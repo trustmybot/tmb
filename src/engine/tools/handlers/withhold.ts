@@ -3,7 +3,7 @@
 // record keeps every word, and the code's own logic reads it there; only the answers go through here.
 import type { Comment, FailedCheck, Issue, IssueProgress, IssueSummary, PullRequest, PullRequestReview, SearchHit, StoredEvent, Store } from "../../record/index.ts";
 import { reviewWriterOf, strangerOf, TEXT_WITHHELD, type Writer, writerOf } from "../../session/index.ts";
-import { loginsOf, readSettings } from "../../workspace/index.ts";
+import { type LoginsByRepo, loginsByRepo } from "../../workspace/index.ts";
 
 /** What stands in an answer beside a text left out. */
 type WithheldMark = { remoteAuthor: string | null; authorAssociation: string; textWithheld: string };
@@ -38,10 +38,10 @@ const WORDS = {
 
 /** Leaves strangers' words out of the answers of one call. */
 export class TextWithholder {
-  private readonly logins: ReadonlySet<string> | null;
+  private readonly logins: LoginsByRepo;
 
   constructor(private readonly store: Store) {
-    this.logins = loginsOf(readSettings(store).account);
+    this.logins = loginsByRepo(store);
   }
 
   /** Whether an issue's text was written on the remote by someone other than the project's account. */
@@ -89,8 +89,8 @@ export class TextWithholder {
     return { ...facts, ...markOf(writer) };
   }
 
-  private reviewWriter({ remoteAuthor, authorAssociation, url }: Pick<PullRequestReview, "remoteAuthor" | "authorAssociation" | "url">): Writer {
-    return reviewWriterOf({ remote_author: remoteAuthor, author_association: authorAssociation, url }, this.logins);
+  private reviewWriter({ pullRequestId, remoteAuthor, authorAssociation, url }: Pick<PullRequestReview, "pullRequestId" | "remoteAuthor" | "authorAssociation" | "url">): Writer {
+    return reviewWriterOf(this.store, { pull_request_id: pullRequestId, remote_author: remoteAuthor, author_association: authorAssociation, url }, this.logins);
   }
 
   /** The progress of an issue: an outcome's evidence is the text of the issue's body, so a stranger's is left out and its status stays. */
@@ -117,7 +117,7 @@ export class TextWithholder {
     if (hit.kind === "comment") return strangerOf(this.store, "comment", hit.id, this.logins);
     if (hit.kind !== "pull_request_review") return null;
     const url = this.store.pullRequestReviews.list(hit.pullRequestId).find(({ id }) => id === hit.id)?.url;
-    const writer = this.reviewWriter({ remoteAuthor: hit.remoteAuthor, authorAssociation: hit.authorAssociation, url });
+    const writer = this.reviewWriter({ pullRequestId: hit.pullRequestId, remoteAuthor: hit.remoteAuthor, authorAssociation: hit.authorAssociation, url });
     return writer.row === 4 ? writer : null;
   }
 
@@ -142,7 +142,7 @@ export class TextWithholder {
 
   private eventsWriter(kind: keyof typeof WORDS, id: string, events: readonly StoredEvent[]): Writer | null {
     if (kind === "pull_request_review") {
-      const writer = reviewWriterOf(Object.assign({}, ...events.map(({ data }) => data)) as Record<string, unknown>, this.logins);
+      const writer = reviewWriterOf(this.store, Object.assign({}, ...events.map(({ data }) => data)) as Record<string, unknown>, this.logins);
       return writer.row === 4 ? writer : null;
     }
     // A passed check never changes, so its first event names its pull request.

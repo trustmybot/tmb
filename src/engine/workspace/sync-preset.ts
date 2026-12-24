@@ -83,6 +83,28 @@ export function syncAnswered(sync: SyncSettings | null): boolean {
   return sync?.enabled !== undefined || sync?.preset !== undefined || sync?.issues !== undefined;
 }
 
+/** `start` with every key `given` sets in place of its own, each kind's table key by key. */
+function keyByKey(start: SyncSettings, given: SyncSettings): SyncSettings {
+  const next: Record<string, unknown> = { ...start };
+  for (const key of Object.keys(SYNC_OWN_VALUES) as (keyof typeof SYNC_OWN_VALUES)[]) if (given[key] !== undefined) next[key] = given[key];
+  for (const kind of SYNC_KINDS) if (given[kind] !== undefined) next[kind] = { ...tableOf(start, kind), ...given[kind] };
+  return next as SyncSettings;
+}
+
+/**
+ * The `sync` in force for a repo: the workspace's with the repo's `own` over it, key by key. A preset
+ * of the repo's own leaves out the workspace's covered keys, which it decides instead. A covered key
+ * with no preset makes the repo `custom`, from the values the workspace had. `pull` with no `push`
+ * empties the workspace's push, which only `bidirectional` can send.
+ */
+export function syncOverridden(workspace: SyncSettings | null, own: SyncSettings): SyncSettings {
+  const base = settledSync(workspace ?? {});
+  const repo = settledSync(own);
+  const start = repo.preset !== undefined ? withoutCovered(base) : setsCovered(repo) ? asCustom(base) : base;
+  const next = keyByKey(start, repo);
+  return repo.issues?.direction === "pull" && repo.issues.push === undefined ? { ...next, issues: { ...next.issues, push: [] } } : next;
+}
+
 /**
  * `current` with a caller's change applied. A preset or a kind's table given replaces its own, the
  * others stay. A named preset given drops the covered keys written before. A covered key given under
@@ -93,8 +115,6 @@ export function syncAnswered(sync: SyncSettings | null): boolean {
 export function changedSync(current: SyncSettings | null, given: SyncSettings): SyncSettings {
   const start: SyncSettings = isNamed(given) ? { ...withoutCovered(current ?? {}), preset: given.preset } : (current ?? {});
   if (!isNamed(start) || !(given.preset === "custom" || setsCovered(given))) return { ...start, ...given };
-  const next: Record<string, unknown> = { ...asCustom(start) };
-  for (const key of Object.keys(SYNC_OWN_VALUES) as (keyof typeof SYNC_OWN_VALUES)[]) if (key !== "preset" && given[key] !== undefined) next[key] = given[key];
-  for (const kind of SYNC_KINDS) if (given[kind] !== undefined) next[kind] = { ...(next[kind] as KindTable | undefined), ...given[kind] };
-  return next as SyncSettings;
+  const { preset: _, ...keys } = given;
+  return keyByKey(asCustom(start), keys);
 }

@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -357,13 +357,16 @@ export function lastSynced(rows: readonly SyncRow[]): string | null {
  * run is never an error: the record is used as it is, and this says why.
  */
 export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
-  if (!syncerRuns(settings)) return [finding("remote sync", { status: "ok", summary: "sync is off: the remote's changes are not brought in" })];
-  const repos = settings.repos === null ? [{ label: "the project", dir: projectDir }] : workingRepos(settings.repos).map((name) => ({ label: name, dir: repoDirOf(projectDir, name) }));
+  const OFF = "sync is off: the remote's changes are not brought in";
+  if (!reposByValue(settings, syncerRuns).has(true)) return [finding("remote sync", { status: "ok", summary: OFF })];
+  const synced = settingsSynced(projectDir, settings);
+  const noEffectOf = syncNoEffect(projectDir, settings);
+  const repos = settings.repos === null ? [{ label: "the project", name: null, inForce: settings }] : workingRepos(settings.repos).map((name) => ({ label: name, name, inForce: synced(name) }));
   const now = env.now().toISOString();
-  return repos.flatMap(({ label, dir }) => {
-    const repo = githubRepoOf(dir);
-    if (repo === null) return [finding("remote sync", { status: "ok", summary: `${label}: origin names no GitHub repository, so the record is all there is` })];
-    const remote = `${repo.host}/${repo.owner}/${repo.name}`;
+  return repos.flatMap(({ label, name, inForce }) => {
+    if (!syncerRuns(inForce)) return [finding("remote sync", { status: "ok", summary: `${label}: ${OFF}` })];
+    const { issueRemote, remote } = listsSource(projectDir, settings, name);
+    if (remote === null) return [finding("remote sync", { status: "ok", summary: `${label}: ${issueRemote === null ? "origin" : `issue_remote ${issueRemote}`} names no GitHub repository, so the record is all there is` })];
     const all = store.mirror.syncRows(remote);
     const rows = pollRows(all);
     const listenerError = all.find((row) => row.list === LISTENER_ROW)?.lastError ?? null;
@@ -373,12 +376,12 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
         ? []
         : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
     // A list turned off is not read again, so its last error says nothing now; the teams of the account have a check of their own.
-    const off: string[] = [TEAMS_ROW, ...LISTS.filter((list) => !listsSynced(settings, LISTS).includes(list))];
+    const off: string[] = [TEAMS_ROW, ...LISTS.filter((list) => !listsSynced(inForce, LISTS).includes(list))];
     const error = rows.find((row) => row.lastError !== null && !off.includes(row.list))?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
     // With no list polled, no row ever says synced.
-    const polled = listsSynced(settings, LISTS).length > 0;
+    const polled = listsSynced(inForce, LISTS).length > 0;
     const last = synced !== null ? `last synced ${synced}` : polled ? "never synced" : "no list is polled";
     const poll = (() => {
       if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
@@ -387,6 +390,9 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
       if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
       return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
     })();
-    return [poll, ...listener];
+    const without = settings.repos === null ? null : noEffectOf(label);
+    // The workspace's sync not applying to one repo is no mistake to mend, so only a repo's own is a warning.
+    const noEffect = without === null ? [] : [finding("remote sync", { status: without.own ? "warn" : "ok", summary: without.line, ...(without.own ? { fix: { say: `ask the planner to set what is read in the sync of the repo ${without.decider}, or to take it out of the repo ${label}'s; direction and push there still count` } } : {}) })];
+    return [poll, ...noEffect, ...listener];
   });
 }

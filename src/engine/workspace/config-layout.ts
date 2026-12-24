@@ -142,10 +142,10 @@ function roleModelBlocks(settings: Partial<Settings>): string[][] {
     .map((table, at) => (at === 0 ? [`# ${VALUE_COMMENTS.role_models}`, ...table] : table));
 }
 
-/** One repo's policy as a table: its fields in a fixed order, each with its comment. */
+/** One repo's policy as a table: its fields in a fixed order, each with its comment, `sync` last, as its parts have headings no other key belongs under. */
 function repoBlock(name: string, policy: Record<string, unknown>, ignored: readonly string[] = []): string[] {
-  const fields = REPO_POLICY_FIELDS.filter((field) => isSet(policy[field])).flatMap((field) => keyLines(field, policy[field]));
-  return [...tomlTableBlock(["repos", name], {}), ...fields, ...ignored];
+  const fields = REPO_POLICY_FIELDS.flatMap((field) => (field === "sync" || !isSet(policy[field]) ? [] : keyLines(field, policy[field])));
+  return [...tomlTableBlock(["repos", name], {}), ...fields, ...ignored, ...(isSet(policy.sync) ? syncLines(policy.sync as SyncSettings) : [])];
 }
 
 /** The `[dashboard]` table: each Theme setting the project sets, with its values. */

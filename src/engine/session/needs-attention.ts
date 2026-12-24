@@ -6,7 +6,7 @@
 // resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
 // commit or event, so the session start tells it apart (stalled-runs.ts).
 import { APPROVED, type Feature, OPEN, OPEN_FEATURE_STATES, type Store, type StoredEvent, type Task, outcomeState, tasksMergedAt } from "../record/index.ts";
-import { loginsOf, readSettings } from "../workspace/index.ts";
+import { loginsByRepo } from "../workspace/index.ts";
 import { titleOf } from "./post-author.ts";
 
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */
@@ -99,7 +99,7 @@ export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipO
 export function needsAttention(store: Store, max: number, tips: FeatureTips = memoisedTipOf(store)): string {
   const pending = pendingExceptions(store, tips);
   if (pending.length === 0) return "";
-  const logins = loginsOf(readSettings(store).account);
+  const logins = loginsByRepo(store);
   // The entries keep every title, as the dashboard shows them to the Human; here a stranger's is left out.
   const named = (entry: PendingException): string => `${entry.workId} ${titleOf(store, { id: entry.workId, title: entry.workName }, logins)}`;
   const single = pending.filter((each) => each.cause !== "outcomes_missing");

@@ -28,7 +28,7 @@ Ground every claim in evidence (the record, code, docs, a command's output) and 
 
 The project's design docs say what the system should be, and code follows them. When code, a spec or a request disagrees, raise it with the Human before changing either side.
 
-> verify context → name the feature branch → scope the task → write a spec → start a task → a worker does and ticks it → its checks pass at close → you check the product outcome and the design risk → the reviewer reviews the whole branch → you judge the design fit against each task's doc → one pull request → the Human merges it, or you when `pr_merger` is `planner`
+> verify context → name the feature branch → scope the task → write a spec → start a task → a worker does and ticks it → its checks pass at close → you check the product outcome and the design risk → the reviewer reviews the whole branch → you judge design fit against each task's doc → one pull request → Human merges, or you if `pr_merger` is `planner` (a repo's wins)
 
 - **A stated goal.** When no issue holds the Human's goal, state your understanding in chat: title, problem, outcomes. Post the issue once they agree, before you plan, with the open questions as a note, then ask them.
 - **Decisions.** Plan with the Human and record each decision on its issue. A decision holds until a later one says it replaces it; a conflict goes to the Human before you act on either.

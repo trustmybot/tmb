@@ -68,3 +68,25 @@ describe("the attribution lines", () => {
     expect(read(context)).toEqual(lines("Claude"));
   });
 });
+
+describe("in a workspace (trustmybot/tmb#1048)", () => {
+  const section = (): string => /## Attribution lines[\s\S]*?(?=\n\n## |$)/.exec(start({ hostFamily: "Claude" }))?.[0].trimEnd() ?? "";
+  const repos = (web: Record<string, unknown>, api: Record<string, unknown> = {}) => withStore((store) => writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", ...web }, api: { base_branch: "main", ...api } }));
+
+  test("the section is word for word the same while no repo differs, and names the repos whose posts take no line where they do", () => {
+    withStore(onboarded);
+    const alone = section();
+    expect(alone).toContain("A body posted to the remote ends with one of these as its last line.\n");
+    repos({});
+    expect(section()).toBe(alone);
+    repos({ attribution: true }, { attribution: true });
+    expect(section()).toBe(alone);
+    repos({ attribution: false });
+    expect(section()).toBe(alone.replace("as its last line.", "as its last line; one posted to web ends with none."));
+    withStore((store) => writeSetting(store, HUMAN, "attribution", false));
+    repos({}, { attribution: true });
+    expect(section()).toBe(alone.replace("as its last line.", "as its last line; one posted to web ends with none."));
+    repos({ attribution: false }, {});
+    expect(section()).toBe("");
+  });
+});

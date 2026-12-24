@@ -1,6 +1,7 @@
 // Who wrote a post on the remote decides what the planner is told of it, and tmb's code decides
 // that, not the model: anyone can write on a public repository.
-import { type PostRow, postRow, type Store, TEXT_WITHHELD } from "../record/index.ts";
+import { type MirroredRow, type PostRow, postRow, type Store, TEXT_WITHHELD } from "../record/index.ts";
+import type { LoginsByRepo } from "../workspace/index.ts";
 
 export { type PostRow, postRow, TEXT_WITHHELD };
 
@@ -9,12 +10,19 @@ export type Writer = { row: PostRow; login: string | null; role: string | null; 
 
 const textOf = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
+/** The repo of a mirrored row: its own, and for a comment that of the issue or the pull request it is on; undefined when the record holds neither. */
+function repoOfPost(store: Store, row: MirroredRow): unknown {
+  if (row.repo_id !== undefined) return row.repo_id;
+  const parent = typeof row.pull_request_id === "string" ? store.mirror.rowOf("pull_request", row.pull_request_id) : typeof row.issue_id === "string" ? store.mirror.rowOf("issue", row.issue_id) : null;
+  return parent?.repo_id;
+}
+
 /**
- * Who wrote a mirrored issue, comment or pull request; null for one with no row, which is told as
+ * Who wrote a mirrored issue, comment or pull request, by the account of the repo it is in; null for one with no row, which is told as
  * the record's own: a local issue or note, a pull request of tmb's own work, and a post whose
  * author the record never read.
  */
-export function writerOf(store: Store, kind: "issue" | "comment" | "pull_request", id: string, logins: ReadonlySet<string> | null): Writer | null {
+export function writerOf(store: Store, kind: "issue" | "comment" | "pull_request", id: string, logins: LoginsByRepo): Writer | null {
   const row = store.mirror.rowOf(kind, id);
   if (row === null || row.remote_id === null || (kind === "comment" && row.kind !== "comment")) return null;
   const login = textOf(kind === "pull_request" ? row.author : row.remote_author);
@@ -25,17 +33,17 @@ export function writerOf(store: Store, kind: "issue" | "comment" | "pull_request
   // poll has read since, so it is treated as before. A new row always carries a role, so a stranger
   // cannot produce this.
   if (login === null && role === null) return null;
-  return { row: postRow(login, role, logins, textOf(row.decided_by)), login, role, url: textOf(kind === "issue" ? row.remote_url : row.url) };
+  return { row: postRow(login, role, logins(repoOfPost(store, row)), textOf(row.decided_by)), login, role, url: textOf(kind === "issue" ? row.remote_url : row.url) };
 }
 
-/** Who wrote a pull request review, from its columns: a review is no row of the mirror, and always the remote's. */
-export function reviewWriterOf(review: { remote_author?: unknown; author_association?: unknown; url?: unknown }, logins: ReadonlySet<string> | null): Writer {
+/** Who wrote a pull request review, from its columns, by the account of its pull request's repo: a review is no row of the mirror, and always the remote's. */
+export function reviewWriterOf(store: Store, review: { pull_request_id?: unknown; remote_author?: unknown; author_association?: unknown; url?: unknown }, logins: LoginsByRepo): Writer {
   const [login, role] = [textOf(review.remote_author), textOf(review.author_association)];
-  return { row: postRow(login, role, logins, null), login, role, url: textOf(review.url) };
+  return { row: postRow(login, role, logins(store.mirror.rowOf("pull_request", String(review.pull_request_id))?.repo_id), null), login, role, url: textOf(review.url) };
 }
 
 /** The writer of a post whose words no agent is given: one of row 4, a stranger; null for any other post. */
-export function strangerOf(store: Store, kind: "issue" | "comment" | "pull_request", id: string, logins: ReadonlySet<string> | null): Writer | null {
+export function strangerOf(store: Store, kind: "issue" | "comment" | "pull_request", id: string, logins: LoginsByRepo): Writer | null {
   const writer = writerOf(store, kind, id, logins);
   return writer?.row === 4 ? writer : null;
 }
@@ -52,7 +60,7 @@ export const hasWithheldTitle = (text: string): boolean => text.includes(TITLE_W
 export const withheldTitle = (writer: Writer): string => `${TITLE_WITHHELD}opened by ${person(writer)}${linkTo(writer.url)})`;
 
 /** An issue's title as the session's text gives it: `shown` of the title, or what stands in its place when a stranger wrote it. */
-export function titleOf(store: Store, issue: { id: string; title: string }, logins: ReadonlySet<string> | null, shown: (title: string) => string = (title) => title): string {
+export function titleOf(store: Store, issue: { id: string; title: string }, logins: LoginsByRepo, shown: (title: string) => string = (title) => title): string {
   const stranger = strangerOf(store, "issue", issue.id, logins);
   return stranger === null ? shown(issue.title) : withheldTitle(stranger);
 }

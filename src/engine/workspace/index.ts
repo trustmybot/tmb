@@ -20,9 +20,11 @@ export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./se
 export { type HostModelRules, hostNameOf, hostTakesEffort, knownModelsOf, registerHostModels, registerHostName } from "./host-models.ts";
 export { renamedHint } from "./setting-renames.ts";
 export { type Account, ACCOUNT_PATTERN, type DashboardSettings, DEFAULT_HOST_ROLE, DEFAULT_SYNC_PRESET, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type RoleHosts, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, type MentionsFrom, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_PRESETS, SYNC_VALUES, type SyncPreset, type SyncState, type SyncSettings, type SyncFilter, type SyncInForce, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, PR_MERGERS, TMB_FILES_VALUES, type TmbFiles, type PrMerger, type PrTests, type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
-export { NOT_REPEATED, roleHostRefusal, SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";
+export { NOT_REPEATED, REPOS_SHAPE, roleHostRefusal, SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf } from "./tmb-files.ts";
-export { billingOf, hostRole, hostsSetUp, hostsWithNoBilling, issueRemoteOf, loginsOf, syncTakesMore, syncerRuns, syncOf, attributionOn, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./settings.ts";
+export { billingOf, hostRole, hostsSetUp, hostsWithNoBilling, issueRemoteOf, settingsOf, loginsOf, syncTakesMore, syncerRuns, syncOf, attributionOn, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting, writeSettings } from "./settings.ts";
+export { type LoginsByRepo, loginsByRepo, remoteNamed, reposByValue, setsItsOwn, type SettingsByRepo, settingsByRepo } from "./repo-settings.ts";
+export { mustAllow, renameSteps, settingsSynced, syncDeciders, syncNoEffect } from "./shared-remotes.ts";
 export { changedSync, NAMED_PRESETS, syncAnswered, syncPresetOf } from "./sync-preset.ts";
 export { type LinkOutcome, SharedFolders, type StaleFolders, staleFoldersLine } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";

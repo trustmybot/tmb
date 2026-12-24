@@ -259,9 +259,9 @@ export class Folder {
   readonly taken: Taken[] = [];
 
   /**
-   * `repoPath` is the repo's path in the project, `.` for the project folder itself. `settings` say
-   * which items not held yet come in; without them, `openOnly` skips a closed issue. The accounts held take the settings'
-   * logins as the project's own first, so for as long as the folder is used their rows say what the setting does.
+   * `repoPath` is the repo's path in the project, `.` for the project folder itself. `settings`, those in
+   * force for that repo, say which items not held yet come in; without them, `openOnly` skips a closed issue. The accounts held of the repo take
+   * the settings' logins as the project's own first, so for as long as the folder is used their rows say what the setting does.
    */
   constructor(
     private readonly store: Store,
@@ -271,7 +271,8 @@ export class Folder {
   ) {
     this.sync = settings === null ? null : syncOf(settings);
     this.logins = loginsOf(settings?.account ?? null);
-    if (settings !== null) store.accounts.applyOwn(syncerActor(null), this.logins);
+    const repoId = settings === null ? null : store.findRepo(repoPath);
+    if (repoId !== null) store.accounts.applyOwn(syncerActor(null), () => this.logins, repoId);
   }
 
   /** What the batched ask found, by remote id; empty until `fold` is given it. */

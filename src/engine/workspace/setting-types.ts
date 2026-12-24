@@ -121,8 +121,8 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
  * checks its tasks run, or exempt, when tmb wires nothing in it; git false for a folder that is no
  * repo, recorded and left alone (trustmybot/tmb#163). Its shared folders
  * are linked from its main folder into every task worktree (trustmybot/tmb#286). Its own pr_tests
- * wins over the workspace's for its feature branches' pull requests. Its own labels, types and
- * fields each replace the default whole; its required wins key by key.
+ * wins over the workspace's for its feature branches' pull requests. Its own labels, types, fields,
+ * account, attribution and pr_merger each replace the default whole; its required and its sync win key by key.
  */
 export type RepoPolicy = {
   base_branch?: string;
@@ -135,13 +135,19 @@ export type RepoPolicy = {
   types?: IssueTypes | FromRemote;
   fields?: IssueFields | FromRemote;
   required?: RequiredMetadata;
+  account?: Account;
+  attribution?: boolean;
+  pr_merger?: PrMerger;
+  sync?: SyncSettings;
   exempt?: boolean;
   git?: false;
 };
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
+/** The policy fields that override a workspace setting outside `[repo_defaults]`; an exempt repo keeps them with no effect. */
+export const REPO_OVERRIDE_NAMES = ["account", "attribution", "pr_merger", "sync"] as const satisfies readonly (SettingName & keyof RepoPolicy)[];
 /** A repo policy's fields, in the order its refusals name them; the checks below keep it equal to RepoPolicy's keys. */
-export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
+export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required", ...REPO_OVERRIDE_NAMES, "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
 // A RepoPolicy field missing from the list fails here: the excluded keys must be none.
 const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY_FIELDS)[number]> extends never ? true : false = true;
 void REPO_POLICY_FIELDS_COMPLETE;

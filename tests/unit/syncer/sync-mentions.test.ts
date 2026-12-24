@@ -14,9 +14,13 @@ import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 setDefaultTimeout(30_000);
 setUpEachTest();
 
+/** A wait after which a full pass is due. */
+const FULL = 8 * 24 * 60 * 60_000;
 let clock = 0;
 beforeEach(() => {
-  clock = Date.now() - 24 * 60 * 60_000;
+  // Further back than any test here moves it on: an id sorts after every one before it, so ids made ahead of
+  // the real clock would date the rows of the test files that follow in this process ahead too.
+  clock = Date.now() - FULL - 24 * 60 * 60_000;
   setSystemTime(new Date(clock));
 });
 afterEach(() => void setSystemTime());
@@ -552,7 +556,7 @@ describe("commented in a filter", () => {
 
     test("is asked again at the next full pass, and once the account changes", async () => {
       await poll(there());
-      tick(8 * 24 * 60 * 60_000);
+      tick(FULL);
       expect(await poll(there())).toMatchObject({ outcome: { fullPass: true }, searches: [GHOST] });
       expect((await poll(there())).searches).toEqual([]);
       set("account", ["ghost"]);

@@ -26,7 +26,7 @@ export class AccountRepository {
   constructor(private readonly log: EventLog) {}
 
   /**
-   * Keeps the logins one read of a repo's items names, `own` being the project's own in lower case: a new one is a row, and a held
+   * Keeps the logins one read of a repo's items names, `own` being the project's own there in lower case: a new one is a row, and a held
    * one takes only what changed, by one event. A role changes only when a new or changed item gives one.
    */
   recordSeen(actor: Actor, repoId: string, seen: readonly SeenAccount[], own: ReadonlySet<string> | null): void {
@@ -59,10 +59,13 @@ export class AccountRepository {
     return row?.role ?? null;
   }
 
-  /** Applies the project's own logins, in lower case and null for none, to every row, by one event for each that changes. */
-  applyOwn(actor: Actor, own: ReadonlySet<string> | null): void {
-    const rows = this.log.db.query("SELECT id, login_key, own FROM accounts ORDER BY id").all() as { id: string; login_key: string; own: number }[];
-    const stale = rows.filter((row) => (row.own === 1) !== (own?.has(row.login_key) ?? false));
+  /**
+   * Applies the project's own logins, which `ownOf` gives by repo in lower case, null for none, to the rows of that repo, by one
+   * event for each that changes: every repo's rows, or those of the repo `only`.
+   */
+  applyOwn(actor: Actor, ownOf: (repoId: string) => ReadonlySet<string> | null, only?: string): void {
+    const rows = this.log.db.query("SELECT id, repo_id, login_key, own FROM accounts ORDER BY id").all() as { id: string; repo_id: string; login_key: string; own: number }[];
+    const stale = rows.filter((row) => (only === undefined || row.repo_id === only) && (row.own === 1) !== (ownOf(row.repo_id)?.has(row.login_key) ?? false));
     if (stale.length === 0) return;
     this.log.transaction(() => {
       for (const row of stale) this.log.update(actor, "account", row.id, { own: 1 - row.own });
