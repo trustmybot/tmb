@@ -172,12 +172,11 @@ describe("the pages", () => {
     expect(missing!.found['main a[href="#/milestones"]']).toEqual(["Milestones", "All milestones"]);
   });
 
-  test("the Issues list, Milestones, a milestone, Labels and Types show one dock with six links, the current one marked", async () => {
+  test("the Issues list, Milestones, a milestone, Labels and Types show one dock with four links, the current one marked, and none named Pinned or Recent activity", async () => {
     const current = `${DOCK} [aria-current="page"]`;
     const pages: [string, string, string][] = [
       ["#/issues", "New issue", "Issues"],
-      ["#/issues?view=pinned", "Pinned issues", "Pinned"],
-      ["#/issues?sort=updated_at&order=desc", "New issue", "Recent activity"],
+      ["#/issues?sort=updated_at&order=desc", "New issue", "Issues"],
       ["#/milestones", NOTE, "Milestones"],
       [`#/milestones/${milestoneIds.beta}`, "beta open 1", "Milestones"],
       ["#/labels", "Labels", "Labels"],
@@ -185,7 +184,7 @@ describe("the pages", () => {
     ];
     const shown = await render(pages.map(([hash, text]) => ({ hash, texts: [text], selectors: [`${DOCK} a`, current] })));
     expect(shown.map((step) => step.found[current])).toEqual(pages.map(([, , name]) => [name]));
-    for (const step of shown) expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Pinned", "Recent activity", "Milestones", "Labels", "Types"]);
+    for (const step of shown) expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Milestones", "Labels", "Types"]);
   });
 
   test("the Issues list has no links above it but New issue, and an issue's own page has no such dock", async () => {
@@ -198,16 +197,21 @@ describe("the pages", () => {
     expect(issue!.found[DOCK]).toEqual([]);
   });
 
-  test("Pinned shows the pinned issues alone, and says how to pin one when there is none", async () => {
+  test("the Issues page has no Pinned view, and a pinned issue is marked Pinned in the list", async () => {
     const issues = (await (await request("issues")).json()) as { id: string; title: string }[];
-    const [none] = await render([{ hash: "#/issues?view=pinned", texts: ["No Pinned Issues"] }]);
-    expect(none!.text).toContain("press the pin icon at the start of a row");
     const { token } = (await (await request("token")).json()) as { token: string };
     const pinned = issues.find((issue) => issue.title === "beta closed 2")!;
     const pin = (to: string) => request(`pins/issues/${to}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ kind: "issue", id: pinned.id }) });
     expect((await pin("pin")).status).toBe(200);
-    const [one] = await render([{ hash: "#/issues?view=pinned", texts: ["beta closed 2", "Show all issues"], selectors: ["main tbody [data-hover-highlight-row]"] }]);
-    expect(one!.found["main tbody [data-hover-highlight-row]"]).toHaveLength(1);
+    const marked = "main tr[data-pinned-row]";
+    const unpin = 'main tr[data-pinned-row] button[aria-label="Unpin beta closed 2"][aria-pressed="true"]';
+    const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["New issue", "In no milestone"], selectors: [marked, unpin, "main h2"] }]);
+    expect(list!.found[marked]).toHaveLength(1);
+    expect(list!.found[marked]![0]).toContain("Pinned");
+    expect(list!.found[marked]![0]).toContain("beta closed 2");
+    expect(list!.found[unpin]).toHaveLength(1);
+    expect(list!.found["main h2"]).not.toContain("Pinned issues");
+    expect(list!.text).not.toContain("Recent activity");
     expect((await pin("unpin")).status).toBe(200);
   });
 });

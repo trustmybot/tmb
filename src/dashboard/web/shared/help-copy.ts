@@ -46,7 +46,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
     pinStep('an issue'),
-    { target: 'sections-dock', title: 'More pages', text: 'This dock opens [Milestones], [Labels], [Types] and other views of the issues. When it is hidden, move the pointer to the left edge of the window to bring it out.' },
+    { target: 'sections-dock', title: 'More pages', text: 'This dock opens [Milestones], [Labels] and [Types]. When it is hidden, move the pointer to the left edge of the window to bring it out.' },
   ],
   issue: [
     { target: 'record-as', title: 'Note or decision', text: 'Pick [Decision] for something the work must follow, or [Note] for anything else. The planner reads both the next time it looks at this issue.' },
