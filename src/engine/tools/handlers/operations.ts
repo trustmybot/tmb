@@ -65,9 +65,9 @@ import {
   withTriageMark,
 } from "../../workspace/index.ts";
 import { issueLacks } from "../../session/index.ts";
-import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, recordableStatus, type RemoteIssueEdit, type RemoteIssueWriter, lacksEntry } from "./common.ts";
+import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, recordableStatus, namesKey, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueWriter, lacksEntry } from "./common.ts";
 import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
-import { HandlerError } from "../errors.ts";
+import { ConflictError, type FieldConflict, HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { issueFormAtBase } from "./issue-forms.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
@@ -156,8 +156,35 @@ function fieldsNotSent(projectDir: string, settings: Settings, own: string | nul
 
 /** Whether two lists of names say the same, whatever their order and letter case, as GitHub reads a label's name and a login. */
 function sameNames(one: readonly string[], other: readonly string[]): boolean {
-  const key = (names: readonly string[]) => JSON.stringify([...new Set(names.map((name) => name.toLowerCase()))].sort());
-  return key(one) === key(other);
+  return namesKey(one) === namesKey(other);
+}
+
+/** The most characters of a text a refusal repeats; a longer one, or one of several lines, is cut to its first line. */
+const SHOWN_TEXT_MAX = 100;
+
+/** A field's value as a conflict's refusal shows it: a long text by its first line and length. */
+function shownValue(value: FieldConflict["mine"]): string {
+  if (value === null) return "none";
+  if (typeof value !== "string") return value.length === 0 ? "none" : value.map((name) => JSON.stringify(name)).join(", ");
+  const [first = ""] = value.split(/\r?\n/);
+  return first === value && value.length <= SHOWN_TEXT_MAX ? JSON.stringify(value) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${value.length} characters)`;
+}
+
+/** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again. */
+function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>> = {}): ConflictError {
+  const lines = conflicts.map(({ field, mine, theirs, changedAt, changedBy }) => {
+    const when = changedBy === null ? `changed at ${changedAt} or before, GitHub does not say by whom` : `changed at ${changedAt} by ${changedBy}`;
+    return `- ${field}: yours is ${shownValue(mine)}; GitHub's is ${shownValue(theirs)}, ${when}.`;
+  });
+  const tokens = JSON.stringify({ ...given, ...Object.fromEntries(conflicts.map(({ field, token }) => [field, token])) });
+  return new ConflictError(
+    [
+      `issue ${id} is mirrored from ${remote} and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The record is unchanged.`,
+      ...lines,
+      `To keep GitHub's, leave the field out; the next sync brings it in. To keep yours, make the same change again with replace_remote ${tokens}: it replaces the value shown here, and asks again if GitHub's changed since.`,
+    ].join("\n"),
+    conflicts,
+  );
 }
 const ISSUE_ORDERS = ["id", "priority"] as const;
 /** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
@@ -224,6 +251,7 @@ export type IssueUpdateRequest = {
   repo?: string;
   link?: IssueLinkInput[];
   unlink?: IssueLinkInput[];
+  replace_remote?: Record<string, unknown>;
 };
 
 /**
@@ -313,6 +341,7 @@ export const issueUpdateSchema: InputSchema = {
     repo: { type: "string", description: "Its repo's workspace name; an issue keeps the repo it names, so only that one is taken.", pattern: NOT_BLANK },
     link: { type: "array", description: "To add.", items: LINKS_ITEM },
     unlink: { type: "array", description: "To remove.", items: UNLINKS_ITEM },
+    replace_remote: { type: "object", description: "The Human's only, for a mirrored issue: each field in conflict, with the token its refusal gave.", additionalProperties: { type: "string" } },
   },
   required: ["id"],
   additionalProperties: false,
@@ -801,7 +830,7 @@ export class IssueService {
           if (!(error instanceof TrialRollback)) throw error;
         }
       });
-      await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status, linksChanged);
+      await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status, linksChanged, request.replace_remote);
       // The record may have changed during the remote write, so the links can still be refused here.
       try {
         recordWrite(() => this.store.transaction(writeLinks));
@@ -970,8 +999,10 @@ export class IssueService {
    * record then takes what the remote holds after it, so the next poll finds nothing new. A change
    * the remote did not take is refused and leaves the record as it was. `linksPending` says the
    * caller writes links after this, so a refusal raised once the remote took the write can say they were not written.
+   * The writer compares each edited field with what the record holds of it, so a value on the remote the record has not
+   * read is replaced only when `replaceRemote` holds its token; else the change is refused whole as a conflict.
    */
-  private async updateMirrored(row: MirroredRow, changes: IssueChanges, wantedStatus?: IssueStatus, linksPending = false): Promise<void> {
+  private async updateMirrored(row: MirroredRow, changes: IssueChanges, wantedStatus?: IssueStatus, linksPending = false, replaceRemote?: Record<string, unknown>): Promise<void> {
     const id = row.id;
     const remote = String(row.remote);
     const url = String(row.remote_url ?? "");
@@ -995,8 +1026,14 @@ export class IssueService {
       if (milestone === null) refuse(`the remote has no milestone named ${JSON.stringify(changes.milestone)} that the record knows of; make it on the remote first, or pick one it has`);
       edit.milestone = { remoteId: String(milestone!.remote_id) };
     }
-    const answer = await this.remoteIssues!({ remote, url, remoteUpdatedAt: row.remote_updated_at === null || row.remote_updated_at === undefined ? null : String(row.remote_updated_at) }, edit);
-    if (!answer.ok) return refuse(answer.why);
+    const remoteUpdatedAt = typeof row.remote_updated_at === "string" && row.remote_updated_at.trim() !== "" ? row.remote_updated_at : null;
+    const target = { remote, url, remoteUpdatedAt, base: this.remoteBase(row, edit), logins: loginsOf(account), shown: replaceRemote };
+    const answer = await this.remoteIssues!(target, edit);
+    if (!answer.ok) {
+      if (answer.conflicts === undefined || answer.conflicts.length === 0) return refuse(answer.why);
+      const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "status" ? wantedStatus : changes[field]) ?? null;
+      throw conflictRefusal(id, remote, answer.conflicts.map(({ field, ...theirs }) => ({ field, mine: mineOf(field), ...theirs })), replaceRemote);
+    }
     const held = answer.issue;
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
@@ -1020,7 +1057,9 @@ export class IssueService {
     const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => !same(now[column], value)));
     // A status always goes with its category, in one event.
     if (data.status !== undefined) data.status_category = after.status_category;
-    if (Object.keys(data).length > 0) this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, remote_updated_at: held.remoteUpdatedAt });
+    // The remote's time moves only when the record missed nothing before the write, so the next sync still takes the issue as changed (issue-status.ts).
+    const nothingUnread = answer.remoteUpdatedAtBeforeWrite !== undefined && answer.remoteUpdatedAtBeforeWrite === now.remote_updated_at;
+    if (Object.keys(data).length > 0) this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, ...(nothingUnread ? { remote_updated_at: held.remoteUpdatedAt } : {}) });
     if (wantedStatus !== undefined && recordableStatus(held).status !== wantedStatus) {
       throw new HandlerError(
         "refused",
@@ -1051,6 +1090,22 @@ export class IssueService {
         `issue ${id} is mirrored from ${remote}, and the remote did not take the change to its ${dropped.join(", ")}${outcome}. GitHub drops such a change when your account has no push access to the repository, and refuses an assignee who cannot be assigned.`,
       );
     }
+  }
+
+  /** What a mirrored row holds of each field `edit` changes, for the writer to compare with the remote; nothing of a row whose remote time was never read. A field an older sync did not store reads as none, which matches the remote only where it holds none too. */
+  private remoteBase(row: MirroredRow, edit: RemoteIssueEdit): RemoteIssueBase {
+    if (typeof row.remote_updated_at !== "string" || row.remote_updated_at.trim() === "") return {};
+    const textOrNull = (value: unknown) => (typeof value === "string" ? value : null);
+    const base: RemoteIssueBase = {};
+    if (edit.title !== undefined) base.title = String(row.title);
+    if (edit.body !== undefined) base.body = textOrNull(row.body) ?? "";
+    if (edit.state !== undefined) base.state = String(row.state);
+    if (edit.status !== undefined) base.status = textOrNull(row.status);
+    if (edit.type !== undefined) base.type = textOrNull(row.type);
+    if (edit.milestone !== undefined) base.milestone = row.milestone_id == null ? null : (textOrNull(this.store.mirror.rowOf("milestone", String(row.milestone_id))?.remote_id) ?? undefined);
+    if (edit.labels !== undefined && typeof row.labels === "string") base.labels = JSON.parse(row.labels) as string[];
+    if (edit.assignees !== undefined && typeof row.assignees === "string") base.assignees = JSON.parse(row.assignees) as string[];
+    return base;
   }
 
   appendComment(input: unknown): Comment {

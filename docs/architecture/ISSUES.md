@@ -300,6 +300,11 @@ flowchart TD
 **An agent changes a remote's issue on the remote, with whatever it has, and the next sync brings the change into the record.** On a mirrored issue, issue_update takes an agent's `link` and `unlink` only, which the record alone holds. A change to anything else is refused whole, naming the fields, with nothing written, even when the call also adds a link. A value the issue already holds is no change. A local issue takes every field.
 
 - **The Human's own edit** on the dashboard or the command line is written to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)), and so are tmb's own status moves and closes.
+- **The Human's edit replaces nothing on GitHub unseen.** Each edited field is compared with GitHub first; one whose value there is neither the record's nor the one asked for is a conflict, and nothing is sent.
+  - **No conflict.** The Human changes the labels, and only the title changed on GitHub. The labels are written, and the next sync brings in the title.
+  - **A conflict.** The title changed in both places. The Human is shown both titles, when GitHub's changed and by whom.
+  - **One's own kept.** The Human repeats the change with `replace_remote` holding the token of the title shown, and it replaces GitHub's. A title changed there again since is shown instead.
+- **An agent's `replace_remote` changes nothing.** Its change to a mirrored issue's fields is refused with it or without it.
 
 ## How a tool names an issue
 

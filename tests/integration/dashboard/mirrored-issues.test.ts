@@ -5,8 +5,9 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
-import { writeIssue } from "../../../src/syncer/index.ts";
-import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter } from "../../../src/engine/index.ts";
+import { Folder, writeIssue } from "../../../src/syncer/index.ts";
+import { toIssue } from "../../../src/syncer/github.ts";
+import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter, type Store, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
 
 setDefaultTimeout(30_000);
@@ -37,30 +38,18 @@ afterEach(async () => {
   rmSync(project, { recursive: true, force: true });
 });
 
-async function close(answer: RemoteIssueAnswer | RemoteIssueWriter): Promise<{ status: number; body: any; sent: unknown[] }> {
+async function close(answer: RemoteIssueAnswer): Promise<{ status: number; body: any; sent: unknown[] }> {
   const sent: unknown[] = [];
-  const remoteIssues: RemoteIssueWriter = typeof answer === "function" ? answer : async (target, edit) => (sent.push({ target, edit }), answer);
+  const remoteIssues: RemoteIssueWriter = async (target, edit) => (sent.push({ target, edit }), answer);
   dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues });
-  const api = (route: string, init?: RequestInit) => fetch(new URL(`api/${route}`, dashboard!.url), init);
-  const token = ((await (await api("token")).json()) as any).token as string;
-  const issue = ((await (await api(`issues/${issueId}`)).json()) as any).issue;
-  const res = await api(`issues/${issueId}/close`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-tmb-token": token },
-    body: JSON.stringify({ updated_at: issue.updated_at }),
-  });
-  return { status: res.status, body: await res.json(), sent };
+  return { ...(await save("close", {})), sent };
 }
 
 function recorded(): { state: string; actor: Actor; events: number } {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    const events = opened.store.history(issueId);
-    return { state: opened.store.getIssue(issueId)!.state, actor: events.at(-1)!.actor, events: events.length };
-  } finally {
-    opened.store.close();
-  }
+  return onRecord((store) => {
+    const events = store.history(issueId);
+    return { state: store.getIssue(issueId)!.state, actor: events.at(-1)!.actor, events: events.length };
+  });
 }
 
 test("a close the remote took is recorded as the Human's", async () => {
@@ -70,7 +59,7 @@ test("a close the remote took is recorded as the Human's", async () => {
   };
   const { status, sent } = await close(answer);
   expect(status).toBe(200);
-  expect(sent).toEqual([{ target: { remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-11-26T00:00:00Z" }, edit: { state: "closed" } }]);
+  expect(sent).toEqual([{ target: { remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-11-26T00:00:00Z", base: { state: "open" }, logins: null }, edit: { state: "closed" } }]);
   expect(recorded()).toMatchObject({ state: "closed", actor: { kind: "human" }, events: 2 });
 });
 
@@ -81,19 +70,127 @@ test("a close the remote did not take is refused with the reason, and the record
   expect(recorded()).toMatchObject({ state: "open", events: 1 });
 });
 
-test("a save over a teammate's newer edit on GitHub answers 409 and sends nothing to the remote", async () => {
-  const patched: unknown[] = [];
-  const remoteNow = { node_id: "I1", number: 1, title: "Mirrored", body: "", state: "open", updated_at: "2026-11-27T00:00:00Z" };
+/** GitHub's issue, changed there by `change` and by what the dashboard sends, with the timeline it gives. */
+function github() {
+  let issue: Record<string, any> = { node_id: "I1", number: 1, html_url: "https://github.com/o/r/issues/1", title: "Mirrored", body: "", state: "open", labels: [], assignees: [], milestone: null, user: { login: "ann" }, created_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-26T00:00:00Z" };
+  let minutes = 0;
+  const sent: Record<string, unknown>[] = [];
+  const timeline: { __typename: string; createdAt: string; actor: { login: string } }[] = [];
+  const answer = (body: unknown) => ({ sent: true as const, status: 200, headers: {}, body: JSON.stringify(body) });
+  const change = (fields: Record<string, unknown>, event?: string) => {
+    const at = `2026-11-27T00:${String(++minutes).padStart(2, "0")}:00Z`;
+    issue = { ...issue, ...fields, updated_at: at };
+    if (event !== undefined) timeline.push({ __typename: event, createdAt: at, actor: { login: "ann" } });
+  };
   const writer: RemoteIssueWriter = (target, edit) =>
     writeIssue({
       target,
       edit,
-      ask: async () => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(remoteNow) }),
-      send: async (change) => (patched.push(change), { sent: true, status: 200, headers: {}, body: JSON.stringify(remoteNow) }),
+      ask: async (request) => answer(request.graphql === undefined ? issue : { data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: timeline } }] } }),
+      send: async ({ fields }) => {
+        sent.push(fields);
+        change({ ...fields, ...(Array.isArray(fields.labels) ? { labels: fields.labels.map((name) => ({ name })) } : {}) });
+        return answer(issue);
+      },
     });
-  const { status, body } = await close(writer);
-  expect(status).toBe(409);
-  expect(body.message).toContain("changed on GitHub since the last sync");
-  expect(patched).toEqual([]);
+  return { writer, sent, change, issue: () => issue };
+}
+
+/** Works on the project's record beside the dashboard. */
+function onRecord<T>(work: (store: Store) => T): T {
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    return work(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+/** The next sync: folds the issue as GitHub holds it. */
+const sync = (remote: ReturnType<typeof github>) => onRecord((store) => void new Folder(store, ".").fold({ issues: [toIssue(remote.issue(), "github.com/o/r")], comments: [], pullRequests: [], milestones: [] }));
+const held = () => onRecord((store) => ({ issue: store.getIssue(issueId)!, remoteUpdatedAt: store.mirror.rowOf("issue", issueId)!.remote_updated_at }));
+
+/** Sends the issue page's change to `route` as the Human makes it, over the issue as the page reads it now. */
+async function save(route: "edit" | "close", change: Record<string, unknown>): Promise<{ status: number; body: any }> {
+  const api = (path: string, init?: RequestInit) => fetch(new URL(`api/${path}`, dashboard!.url), init);
+  const token = ((await (await api("token")).json()) as any).token as string;
+  const issue = ((await (await api(`issues/${issueId}`)).json()) as any).issue;
+  const res = await api(`issues/${issueId}/${route}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ ...change, updated_at: issue.updated_at }) });
+  return { status: res.status, body: await res.json() };
+}
+
+test("an edit to the labels is not a conflict with a new title on GitHub, and the next sync brings the title in", async () => {
+  onRecord((store) => writeSetting(store, { kind: "human" }, "sync", { issues: { direction: "bidirectional", push: ["fields"] } }));
+  const remote = github();
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
+  remote.change({ title: "Theirs" }, "RenamedTitleEvent");
+  expect((await save("edit", { labels: ["area/tests"] })).status).toBe(200);
+  expect(remote.sent).toEqual([{ labels: ["area/tests"] }]);
+  expect(held()).toMatchObject({ issue: { title: "Mirrored", labels: ["area/tests"] }, remoteUpdatedAt: "2026-11-26T00:00:00Z" });
+  sync(remote);
+  expect(held()).toMatchObject({ issue: { title: "Theirs", labels: ["area/tests"] }, remoteUpdatedAt: remote.issue().updated_at });
+});
+
+test("a close goes through after a comment on GitHub, which moves only the issue's update time", async () => {
+  const remote = github();
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
+  remote.change({});
+  expect((await save("close", {})).status).toBe(200);
+  expect(remote.sent).toEqual([{ state: "closed" }]);
+  expect(held().issue.state).toBe("closed");
+});
+
+test("a title changed on both sides answers 409 with the conflict as data; its token replaces the value shown, never a newer one", async () => {
+  const remote = github();
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
+  remote.change({ title: "Theirs" }, "RenamedTitleEvent");
+  const first = await save("edit", { title: "Mine" });
+  expect(first.status).toBe(409);
+  expect(first.body).toEqual({
+    error: "refused",
+    message: expect.stringContaining(`- title: yours is "Mine"; GitHub's is "Theirs", changed at 2026-11-27T00:01:00Z by ann.`),
+    conflicts: [{ field: "title", mine: "Mine", theirs: "Theirs", changedAt: "2026-11-27T00:01:00Z", changedBy: "ann", token: expect.any(String) }],
+  });
+  expect(remote.sent).toEqual([]);
   expect(recorded()).toMatchObject({ state: "open", events: 1 });
+
+  remote.change({ title: "Theirs again" }, "RenamedTitleEvent");
+  const second = await save("edit", { title: "Mine", replace_remote: { title: first.body.conflicts[0].token } });
+  expect(second.status).toBe(409);
+  expect(second.body.conflicts).toMatchObject([{ theirs: "Theirs again", changedAt: "2026-11-27T00:02:00Z" }]);
+  expect(remote.sent).toEqual([]);
+
+  const token = { title: second.body.conflicts[0].token };
+  expect((await save("edit", { title: "Mine", replace_remote: token })).status).toBe(200);
+  expect(remote.sent).toEqual([{ title: "Mine" }]);
+  expect(held().issue.title).toBe("Mine");
+
+  // The token used again lets nothing else through.
+  sync(remote);
+  remote.change({ title: "Theirs once more" }, "RenamedTitleEvent");
+  expect((await save("edit", { title: "Mine too", replace_remote: token })).status).toBe(409);
+  expect(remote.sent).toHaveLength(1);
+});
+
+test("a title GitHub already holds is recorded with no write", async () => {
+  const remote = github();
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
+  remote.change({ title: "Agreed" }, "RenamedTitleEvent");
+  expect((await save("edit", { title: "Agreed" })).status).toBe(200);
+  expect(remote.sent).toEqual([]);
+  expect(held().issue.title).toBe("Agreed");
+});
+
+test("a close of an issue whose update time was never read is a conflict, and the close route takes its token", async () => {
+  onRecord((store) => {
+    issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Old", body: "", remote: "github.com/o/r", remote_id: "I2", remote_url: "https://github.com/o/r/issues/2" });
+  });
+  const remote = github();
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
+  const first = await save("close", {});
+  expect(first).toMatchObject({ status: 409, body: { conflicts: [{ field: "state", mine: "closed", theirs: "open" }] } });
+  expect(remote.sent).toEqual([]);
+  expect((await save("close", { replace_remote: { state: first.body.conflicts[0].token } })).status).toBe(200);
+  expect(held()).toMatchObject({ issue: { state: "closed" }, remoteUpdatedAt: null });
 });

@@ -1,5 +1,5 @@
 // The dashboard API's answers: JSON in, JSON out, and each error as a status and a code the page reads.
-import { HandlerError } from "../../engine/index.ts";
+import { ConflictError, HandlerError } from "../../engine/index.ts";
 import { MAX_BODY_BYTES } from "./constants.ts";
 
 export type Json = Record<string, unknown>;
@@ -30,6 +30,7 @@ export function fail(status: number, error: string, message: string, extra: Json
 /** The error as the page reads it; one the dashboard did not expect is logged and told as an internal error. */
 export function failure(error: unknown): Response {
   if (error instanceof HttpError) return fail(error.status, error.code, error.message);
+  if (error instanceof ConflictError) return fail(HANDLER_STATUS[error.code], error.code, error.message, { conflicts: error.conflicts });
   if (error instanceof HandlerError) return fail(HANDLER_STATUS[error.code], error.code, error.message);
   console.error(`tmb dashboard: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   return fail(500, "internal_error", "the dashboard hit an error; its terminal has the details");

@@ -1,1 +1,19 @@
+import { HandlerError } from "../platform/index.ts";
+
 export { HandlerError, type HandlerErrorCode } from "../platform/index.ts";
+
+/**
+ * One field of a change that would replace a value on the remote the person was not shown: the value asked for, the remote's, when it was
+ * set and by which login, null when the remote names none, and the token that replaces that value.
+ */
+export type FieldConflict = { field: string; mine: string | readonly string[] | null; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string };
+
+/** The refusal of a change in conflict with the remote; `conflicts` is what its message says, as data for a page. */
+export class ConflictError extends HandlerError {
+  constructor(
+    message: string,
+    readonly conflicts: readonly FieldConflict[],
+  ) {
+    super("refused", message);
+  }
+}

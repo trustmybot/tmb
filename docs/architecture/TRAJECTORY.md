@@ -440,7 +440,25 @@ flowchart LR
 - **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first. Under `sync.enabled = false` a change to its labels, type or assignees is refused, naming that key, and the issue's repo when the repo sets it.
 - **Edge case 4.** tmb itself moves an issue's status as a task starts or a pull request opens. The same path runs in the background, and a move the remote did not take is left out: it never holds up the work.
 - **Edge case 5.** With `fields` in `sync.issues.push`, GitHub answers a change to labels, type or assignees without an error but drops it, as it does for an account with no push access. The record takes what the remote answered, and the call says the remote did not take the change and what it holds. Links the same call carried are not written, and the call says so. Of a field the answer leaves out nothing is recorded, and the call says the record keeps what it held.
-- **Edge case 6.** With `fields` in `sync.issues.push`, the Human changes the labels or assignees of an issue whose row holds no `remote_updated_at`. GitHub takes each list whole, so with no time to compare, the write could remove what was added there since the last sync. It is refused before anything is sent, the record is unchanged, and the refusal says to run `tmb sync` and make the change again. A change to any other field is written as before.
+- **Edge case 6.** The Human changes an issue whose row holds no `remote_updated_at`, so the record never read GitHub's values. tmb cannot tell whether they changed: each edited field whose value on GitHub is not the one asked for is a conflict, as below.
+
+**Each edited field is compared with GitHub right before the write.** The value the record holds is the base:
+
+| GitHub's value now | What happens |
+|---|---|
+| The base | No conflict: the field is written |
+| The value asked for | Nothing to write; the record takes it |
+| Neither | A conflict: nothing of the call is sent, not even its other fields |
+
+- **What counts as the same.** Labels, assignees and a type compare whatever their letter case, a list whatever its order, a milestone by GitHub's id, a body without its attribution line and whatever its line endings and trailing white space. Labels are sent as a whole list, so one added on GitHub is a conflict and is never dropped unseen.
+- **The refusal shows the conflict.** It names each field with both values, a long body by its first line and length, when GitHub's changed and by which login, and how to keep one's own. The dashboard's 409 answer carries the same as `conflicts`: `field`, `mine`, `theirs`, `changedAt`, `changedBy` and `token`. The time and the login are those of the newest timeline event that sets the field. For a body, a status or a type, or when the timeline names none or cannot be read, the time is the issue's `updated_at` and the login is null.
+- **Keeping one's own.** The same change with `replace_remote`, a map of each field to its token, replaces the value shown. When GitHub's changed again since, nothing is sent and the new value is shown. A token for a field with no conflict is ignored.
+- **What else changed on GitHub still comes in.** The row's `remote_updated_at` moves with the write only when the record had read everything before it; otherwise the next sync takes the issue as changed.
+- **Example, no conflict.** `ann` retitles an issue on GitHub. Before the next sync the Human adds the label `bug` in tmb. The labels on GitHub are still the record's, so the label is written, and the next sync brings in the title.
+- **Example, a conflict.** `ann` retitles an issue "Export as CSV" on GitHub, and the Human retitles it "CSV export" in tmb. Nothing is sent. The refusal says `yours is "CSV export"; GitHub's is "Export as CSV"`, when it changed and that `ann` changed it.
+- **Example, one's own kept.** The Human repeats that change with the token of "Export as CSV", and GitHub's title becomes "CSV export". Had `ann` changed the title again in between, the Human would be shown her newer title instead.
+- **What can still be lost.** GitHub offers no conditional write for an issue, so a change made there in the moment between tmb's read and its write is replaced unseen.
+
 - **Not sent.** A note or a decision stays local on every issue. To comment on a mirrored issue, comment on the remote; the syncer brings the comment into the record.
 
 ### Every kind of repo

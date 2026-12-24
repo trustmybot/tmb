@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { type RemoteIssueWriter, type Store, takeOutsideChanges, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
-import type { RemoteIssueEdit, RemoteIssueState } from "../../../../../src/engine/tools/handlers/common.ts";
+import type { RemoteIssueConflict, RemoteIssueEdit, RemoteIssueState, RemoteIssueTarget } from "../../../../../src/engine/tools/handlers/common.ts";
+import { ConflictError } from "../../../../../src/engine/tools/index.ts";
 import { HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { configFilePath, readSettings, type SyncSettings } from "../../../../../src/engine/workspace/index.ts";
@@ -28,16 +29,18 @@ afterEach(() => record.close());
 
 const milestone = (remoteId: string, title: string) =>
   store.mirror.createMirrored(SYNCER, "milestone", { title, state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: remoteId, remote_url: `https://github.com/o/r/milestone/${remoteId}` });
-const mirrored = () => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: "", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+const SYNCED = "2026-11-30T00:00:00Z";
+const mirrored = () => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: "", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: SYNCED });
 
 /** A writer that takes every change, answering with the issue as it is after it, plus `held`. */
 function taking(held: Partial<RemoteIssueState> = {}): { writer: RemoteIssueWriter; edits: RemoteIssueEdit[] } {
   const edits: RemoteIssueEdit[] = [];
-  const writer: RemoteIssueWriter = async (_target, edit) => {
+  const writer: RemoteIssueWriter = async (target, edit) => {
     edits.push(edit);
     const state = edit.state ?? "open";
     return {
       ok: true,
+      remoteUpdatedAtBeforeWrite: target.remoteUpdatedAt ?? undefined,
       issue: { title: edit.title ?? "From the remote", body: edit.body ?? "", state, stateReason: state === "closed" ? "completed" : null, status: null, statusCategory: null, milestoneRemoteId: edit.milestone?.remoteId ?? null, remoteUpdatedAt: "2026-12-01T00:00:00Z", ...held },
     };
   };
@@ -426,6 +429,110 @@ test("with no account set, an edit of a mirrored issue reads no line, adds none 
   store.mirror.updateMirrored(SYNCER, "issue", id, { decided_by: "human" });
   await run("issue_update", HUMAN, { id, body: "Another goal" }, writer);
   expect(edits[1]!.body).toBe("Another goal");
+});
+
+describe("a change to a mirrored issue compared with the remote", () => {
+  const LINE = "Posted by Claude via [Trust My Bot](https://trustmy.bot)";
+  const conflict = (field: RemoteIssueConflict["field"], theirs: RemoteIssueConflict["theirs"], more: Partial<RemoteIssueConflict> = {}): RemoteIssueConflict => ({ field, theirs, changedAt: "2026-12-01T10:00:00Z", changedBy: null, token: `token-${field}`, ...more });
+  const conflicting = (...conflicts: RemoteIssueConflict[]): RemoteIssueWriter => async () => ({ ok: false, why: "not shown", conflicts });
+
+  /** The target the writer is given for a change. */
+  async function targetOf(id: string, change: Record<string, unknown>): Promise<RemoteIssueTarget> {
+    let given: RemoteIssueTarget | undefined;
+    await refusal(run("issue_update", HUMAN, { id, ...change }, async (target) => ((given = target), { ok: false, why: "only asked" })));
+    return given!;
+  }
+
+  test("gives the writer what the record holds of each edited field and no other, and the tokens", async () => {
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields"] } });
+    writeSetting(store, HUMAN, "account", "Some-Account");
+    milestone("M2", "Level 2");
+    const id = mirrored();
+    store.mirror.updateMirrored(SYNCER, "issue", id, { body: "Goal", decided_by: "planner", agent_family: "Claude", status: "Building", labels: ["bug"], assignees: ["ann"], type: "Bug", milestone_id: store.mirror.findMirrored("milestone", "M2")!.id });
+    const target = await targetOf(id, { title: "New", body: "New", status: "todo", milestone: "", labels: [], assignees: [], type: "", replace_remote: { title: "t" } });
+    expect(target).toMatchObject({ remoteUpdatedAt: SYNCED, base: { title: "From the remote", body: "Goal", status: "Building", milestone: "M2", labels: ["bug"], assignees: ["ann"], type: "Bug" }, shown: { title: "t" } });
+    expect([...target.logins!]).toEqual(["some-account"]);
+    expect((await targetOf(id, { title: "New" })).base).toEqual({ title: "From the remote" });
+  });
+
+  test("gives nothing for a row whose remote time was never read, and none for a field an older sync did not store", async () => {
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields"] } });
+    const id = mirrored();
+    expect((await targetOf(id, { labels: ["area/tests"], type: "Bug", status: "todo" })).base).toEqual({ labels: [], type: null, status: null });
+    const never = store.mirror.createMirrored(SYNCER, "issue", { title: "Old", body: "", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "I2", remote_url: "https://github.com/o/r/issues/2" });
+    expect(await targetOf(never, { title: "New" })).toMatchObject({ remoteUpdatedAt: null, base: {} });
+  });
+
+  test("a conflict is refused naming both values, when and by whom, and how to keep one's own, as text and as data; nothing is recorded, links neither", async () => {
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields"] } });
+    const id = mirrored();
+    const other = store.createIssue(HUMAN, { title: "Mine" });
+    const before = store.history(id).length;
+    const long = `First line\nsecond line`;
+    const error = await refusal(
+      run(
+        "issue_update",
+        HUMAN,
+        { id, title: "Mine", body: long, assignees: ["ann", "bo"], link: [{ kind: "parent", target: other }] },
+        conflicting(conflict("title", "Theirs", { changedBy: "cy" }), conflict("body", "x".repeat(300)), conflict("assignees", [])),
+      ),
+    );
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error.code).toBe("refused");
+    expect(error.message).toBe(
+      [
+        `issue ${id} is mirrored from github.com/o/r and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The record is unchanged.`,
+        `- title: yours is "Mine"; GitHub's is "Theirs", changed at 2026-12-01T10:00:00Z by cy.`,
+        `- body: yours is "First line"... (22 characters); GitHub's is "${"x".repeat(100)}"... (300 characters), changed at 2026-12-01T10:00:00Z or before, GitHub does not say by whom.`,
+        `- assignees: yours is "ann", "bo"; GitHub's is none, changed at 2026-12-01T10:00:00Z or before, GitHub does not say by whom.`,
+        `To keep GitHub's, leave the field out; the next sync brings it in. To keep yours, make the same change again with replace_remote {"title":"token-title","body":"token-body","assignees":"token-assignees"}: it replaces the value shown here, and asks again if GitHub's changed since.`,
+      ].join("\n"),
+    );
+    expect((error as ConflictError).conflicts[0]).toEqual({ field: "title", mine: "Mine", theirs: "Theirs", changedAt: "2026-12-01T10:00:00Z", changedBy: "cy", token: "token-title" });
+    expect((error as ConflictError).conflicts[1]).toMatchObject({ mine: long, theirs: "x".repeat(300) });
+    expect(store.history(id)).toHaveLength(before);
+    expect(store.getIssue(id)!.links).toEqual([]);
+  });
+
+  test("a new conflict beside a token already given names both tokens, so the next try carries them", async () => {
+    const id = mirrored();
+    const { message } = await refusal(run("issue_update", HUMAN, { id, title: "Mine", body: "Mine", replace_remote: { title: "kept" } }, conflicting(conflict("body", "Theirs"))));
+    expect(message).toContain('replace_remote {"title":"kept","body":"token-body"}');
+  });
+
+  test("a status and a milestone are named as the person asked for them", async () => {
+    milestone("M2", "Level 2");
+    const id = mirrored();
+    const error = await refusal(run("issue_update", HUMAN, { id, status: "todo", milestone: "Level 2" }, conflicting(conflict("status", "Building"), conflict("milestone", null))));
+    expect((error as ConflictError).conflicts.map(({ mine, theirs }) => [mine, theirs])).toEqual([["todo", "Building"], ["Level 2", null]]);
+  });
+
+  test("the row's remote time moves only when nothing on the remote was unread before the write", async () => {
+    const id = mirrored();
+    const answering = (before: string): RemoteIssueWriter => async (target, edit) => ({ ...(await taking().writer(target, edit)), remoteUpdatedAtBeforeWrite: before }) as never;
+    await run("issue_update", HUMAN, { id, title: "One" }, answering("2026-11-30T12:00:00Z"));
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ title: "One", remote_updated_at: SYNCED });
+    await run("issue_update", HUMAN, { id, title: "Two" }, answering(SYNCED));
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ title: "Two", remote_updated_at: "2026-12-01T00:00:00Z" });
+  });
+
+  test("an agent's change is refused with or without replace_remote, and nothing is asked of the remote", async () => {
+    const id = mirrored();
+    const { writer, edits } = taking();
+    for (const more of [{}, { replace_remote: { title: "token-title" } }]) {
+      expect((await refusal(run("issue_update", PLANNER, { id, title: "Mine", ...more }, writer))).message).toContain(`lives on ${REMOTE}`);
+    }
+    expect((await refusal(run("issue_update", PLANNER, { id, replace_remote: { title: "token-title" } }, writer))).code).toBe("invalid_input");
+    expect(edits).toEqual([]);
+    expect(store.getIssue(id)!.title).toBe("From the remote");
+  });
+
+  test("a body the remote already held as asked is recorded as a sync would, without its attribution line", async () => {
+    writeSetting(store, HUMAN, "account", "some-account");
+    const id = mirrored();
+    await run("issue_update", HUMAN, { id, body: "Theirs too" }, taking({ author: "some-account", body: `Theirs too\n\n${LINE}` }).writer);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "Theirs too", decided_by: "planner" });
+  });
 });
 
 test("a change to a local issue is recorded only: nothing is sent", async () => {

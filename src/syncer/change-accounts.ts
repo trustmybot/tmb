@@ -21,11 +21,11 @@ const KINDS_OF: Readonly<Record<string, (value: unknown) => readonly string[]>> 
 export const NAMED_COLUMNS: readonly string[] = Object.keys(KINDS_OF);
 
 /**
- * The login of the newest timeline item that matches a changed column, made later than `after`, the remote time the
+ * The newest timeline item that matches a changed column, made later than `after`, the remote time the
  * row held before, null on a first read, and not later than `until`, the remote time the change was read at: a later
- * one made a change that is not in the event. Null when none matches, or the match names no login: it is never guessed.
+ * one made a change that is not in what was read. Null when none matches.
  */
-export function accountOfChange(changed: Record<string, unknown>, timeline: readonly TimelineItem[] | undefined, after: unknown, until: unknown): string | null {
+export function newestChange(changed: Record<string, unknown>, timeline: readonly TimelineItem[] | undefined, after: unknown, until: unknown): TimelineItem | null {
   const kinds = new Set(Object.entries(changed).flatMap(([column, value]) => KINDS_OF[column]?.(value) ?? []));
   const [from, to] = [after, until].map((time) => Date.parse(String(time)));
   let newest: TimelineItem | null = null;
@@ -34,7 +34,14 @@ export function accountOfChange(changed: Record<string, unknown>, timeline: read
     if (!kinds.has(item.kind) || at <= from! || at > to!) continue;
     if (newest === null || at >= Date.parse(newest.at)) newest = item;
   }
-  return newest?.account ?? null;
+  return newest;
+}
+
+/**
+ * The login of the newest matching change (newestChange); null when none matches, or the match names no login: it is never guessed.
+ */
+export function accountOfChange(changed: Record<string, unknown>, timeline: readonly TimelineItem[] | undefined, after: unknown, until: unknown): string | null {
+  return newestChange(changed, timeline, after, until)?.account ?? null;
 }
 
 /** Names the login of each change the syncer folded into this row with none, where the timeline has a match, by the rule a fold uses. Returns each login named, with the remote time its event carries. */

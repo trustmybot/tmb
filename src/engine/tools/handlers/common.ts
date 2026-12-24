@@ -76,12 +76,50 @@ export type SkillEvaluator = {
   read(runId: string): SkillEvalState | Promise<SkillEvalState>;
 };
 
+/** The fields of a mirrored issue a change writes to its remote. */
+export type RemoteIssueField = "title" | "body" | "state" | "status" | "milestone" | "type" | "labels" | "assignees";
+
+/**
+ * What the record holds of each edited field, as the syncer's fold stores it; the milestone by the remote's own id, null for
+ * none. A field left out was never read from the remote, so the writer cannot tell whether it changed there.
+ */
+export type RemoteIssueBase = {
+  title?: string;
+  body?: string;
+  state?: string;
+  status?: string | null;
+  milestone?: string | null;
+  type?: string | null;
+  labels?: readonly string[];
+  assignees?: readonly string[];
+};
+
 /**
  * Which remote issue a write is for: the remote repository as host/owner/name, the issue's address
- * there, and the `updated_at` the remote showed at the last sync (null when the record holds none),
- * which the writer compares with the remote before it writes.
+ * there, and the `updated_at` the remote showed at the last sync (null when the record holds none).
+ * With `base` the writer compares each edited field with the remote. Without it, as for tmb's own moves, it compares
+ * `remoteUpdatedAt` alone.
  */
-export type RemoteIssueTarget = { remote: string; url: string; remoteUpdatedAt: string | null };
+export type RemoteIssueTarget = {
+  remote: string;
+  url: string;
+  remoteUpdatedAt: string | null;
+  base?: RemoteIssueBase;
+  /** The project's account's logins in lower case: only its own post has an attribution line, which is no part of a body compared. */
+  logins?: ReadonlySet<string> | null;
+  /** By field, the token of the remote's value the person was shown and chose to replace. */
+  shown?: Readonly<Record<string, unknown>>;
+};
+
+/**
+ * An edited field whose value on the remote is neither the record's nor the one asked for. `theirs` is that value, a milestone by its
+ * title; `changedAt` when it was set, or the issue's update time when the remote does not say; `changedBy` the login that set it, null
+ * when the remote names none; `token` stands for the value, to replace it once shown.
+ */
+export type RemoteIssueConflict = { field: RemoteIssueField; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string };
+
+/** A list of label names or logins as one text, whatever its order and letter case, as GitHub reads a label's name and a login. */
+export const namesKey = (names: readonly string[]): string => JSON.stringify([...new Set(names.map((name) => name.toLowerCase()))].sort());
 
 /** A change to a mirrored issue as the remote takes it. A milestone is named by the remote's own id; null removes it. */
 export type RemoteIssueEdit = {
@@ -134,9 +172,10 @@ export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueSta
 
 /**
  * The remote took the change, or it did not and `why` says so in plain words.
- * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`).
+ * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`, or a `base`).
+ * With `conflicts`, one for each field in conflict, nothing was sent.
  */
-export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"] } | { ok: false; why: string };
+export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"] } | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[] };
 
 /**
  * Writes a change to a mirrored issue on its remote, through the user's own login. The engine
