@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type ExchangeDay, type PublishedPrice, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { openSplitSession, PRICED_AT, splitUsage } from "../../../lib/prices.ts";
-import { BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -131,7 +131,9 @@ test("a v43 record opens at the current version with every row and event kept, a
   const upgraded = {
     ...before.rows,
     failed_checks: [],
-    issues: before.rows.issues!.map((row) => ({ ...(row as object), fields: null })),
+    issues: before.rows.issues!.map((row) => ({ ...(row as object), fields: null, ...UNREAD_ATTRIBUTION })),
+    comments: before.rows.comments!.map((row) => ({ ...(row as object), ...UNREAD_ATTRIBUTION })),
+    pull_requests: before.rows.pull_requests!.map((row) => ({ ...(row as object), ...UNREAD_ATTRIBUTION })),
     // The step after that one fills the ended run's effort, by an event EVENTS_SQL leaves out.
     runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT })),
     sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null })),

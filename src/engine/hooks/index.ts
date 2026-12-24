@@ -4,6 +4,7 @@ export { type Decision, decide, MAIN_AGENT, TMB_EVENT_TYPES, type TmbEvent, type
 export { type SpawnCandidate, startableSpawns } from "./spawn-candidates.ts";
 export { judgePush, NO_RECORD, parsePushRefs, type PushRef } from "./push-gate.ts";
 export {
+  ATTRIBUTION_HEADING,
   AWAITING_REVIEW_HEADING,
   CLOSED_ISSUE_TASKS_HEADING,
   DOCTOR_HEADING,

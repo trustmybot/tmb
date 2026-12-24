@@ -72,6 +72,8 @@ export const NOT_STATUS_UPGRADE =
 const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.effort_source') IS NOT NULL)";
 /** Every event but those NOT_STATUS_UPGRADE and NOT_EFFORT_UPGRADE leave out. */
 export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} ORDER BY id`;
+/** The columns version 51 adds to issues, comments and pull requests, as it leaves a row it did not read. */
+export const UNREAD_ATTRIBUTION = { decided_by: null, agent_family: null };
 /** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
 export const BACKFILLED_EFFORT = { effort: "medium", effort_source: "backfilled" };
 
@@ -111,8 +113,16 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database back into what version 49 stored: a milestone has no `due_on`, in its row or in the events that wrote it. The caller sets the user_version. */
+/** Turns a current database back into what version 50 stored: no `decided_by` or `agent_family` column. The caller sets the user_version. */
+export function downgradeAttributionToV50(db: Database): void {
+  for (const table of ["issues", "comments", "pull_requests"]) {
+    for (const column of ["decided_by", "agent_family"]) db.run(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  }
+}
+
+/** Turns a current database back into what version 49 stored: no attribution columns, and a milestone has no `due_on`, in its row or in the events that wrote it. The caller sets the user_version. */
 export function downgradeMilestoneDueOnToV49(db: Database): void {
+  downgradeAttributionToV50(db);
   db.run("ALTER TABLE milestones DROP COLUMN due_on");
   rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.due_on') WHERE record_kind = 'milestone'"));
 }

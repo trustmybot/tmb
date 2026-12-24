@@ -42,11 +42,11 @@ CRITICAL: a review is independent only when it ran in a fresh, separate context 
 
 ### Phase 2: Gather the evidence
 
-#### Step 3: Read the goal in the Human's words
+#### Step 3: Read the goal as the issue states it
 Call MCP tool: `issue_get`
 Parameters: id (the issue the design serves)
-Wait for: the Human's original words, the notes and the decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the Human.
-Write the goal as the Human stated it, and the cost and quality criteria they named. A criterion nobody stated is an open question, not an assumption.
+Wait for: its text, the notes and the decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the Human.
+Write down the goal, and the cost and quality criteria the Human agreed. A criterion nobody stated is an open question, not an assumption.
 
 #### Step 4: Map the design as built
 Call MCP tool: `code_graph_scope`
@@ -60,7 +60,7 @@ Check runs, close attempts (`task_history`), benchmark outputs and earlier syste
 
 #### Step 6: Brief an independent reviewer (Independent and Full only)
 Start a fresh agent. Its prompt carries:
-- the Human's original words and the confirmed decisions;
+- the issue's text and the confirmed decisions;
 - the relevant docs, code graph excerpts and raw evidence (outputs, numbers, logs);
 - the questions to answer, the surfaces in bound and this skill's Phase 3 method.
 
