@@ -1,4 +1,4 @@
-// What a tool's answer gives of a post by a stranger (`PostRow` 4 in session/post-author.ts): who wrote it,
+// What a tool's answer gives of a post by a stranger (`PostRow` 4 in record/post-row.ts): who wrote it,
 // their role, the link and the facts the remote sets, and none of the words the stranger chose. The
 // record keeps every word, and the code's own logic reads it there; only the answers go through here.
 import type { Comment, FailedCheck, Issue, IssueProgress, IssueSummary, PullRequest, PullRequestReview, SearchHit, StoredEvent, Store } from "../../record/index.ts";
@@ -33,6 +33,7 @@ const WORDS = {
   pull_request_review: ["body"],
   // The names of a check and of the tests that failed in it come from the pull request's own code.
   failed_check: ["name", "workflow", "failures"],
+  passed_check: ["name", "workflow"],
 } as const;
 
 /** Leaves strangers' words out of the answers of one call. */
@@ -144,13 +145,15 @@ export class TextWithholder {
       const writer = reviewWriterOf(Object.assign({}, ...events.map(({ data }) => data)) as Record<string, unknown>, this.logins);
       return writer.row === 4 ? writer : null;
     }
+    // A passed check never changes, so its first event names its pull request.
+    if (kind === "passed_check") return this.checkWriter({ pullRequestId: String(events[0]?.data.pull_request_id) });
     if (kind !== "failed_check") return strangerOf(this.store, kind, id, this.logins);
     const check = this.store.getFailedCheck(id);
     return check === null ? null : this.checkWriter(check);
   }
 
   /**
-   * The stranger whose pull request a check failed on; null for any other. A pull request tmb linked to its
+   * The stranger whose pull request a check ran on; null for any other. A pull request tmb linked to its
    * own work runs the project's code, whoever's account opened it.
    */
   checkWriter({ pullRequestId }: Pick<FailedCheck, "pullRequestId">): Writer | null {

@@ -4,7 +4,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { builtInBugForm, type FeedbackEnv, type FeedbackGithub } from "../../src/engine/feedback/index.ts";
+import { builtInBugForm, type FeedbackEnv, type FeedbackGithub, type FoundIssue } from "../../src/engine/feedback/index.ts";
 import type { Program } from "../../src/engine/platform/program.ts";
 import type { Actor, Store } from "../../src/engine/record/index.ts";
 import { REPO_ROOT } from "./paths.ts";
@@ -30,7 +30,7 @@ export type FakeGithub = FeedbackGithub & {
  * A stand-in for gh: no real GitHub call is made. `search` gives the issues its search finds, or
  * an Error it fails with; nothing is found by default.
  */
-export function fakeGithub(signedIn: boolean, search: { url: string; title: string }[] | Error = []): FakeGithub {
+export function fakeGithub(signedIn: boolean, search: FoundIssue[] | Error = []): FakeGithub {
   const issues: { title: string; body: string }[] = [];
   const searches: string[] = [];
   const comments: { url: string; body: string }[] = [];

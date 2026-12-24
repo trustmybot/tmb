@@ -146,11 +146,12 @@ On an issue, a comment or a pull request written by the [`account`](CONFIG.md#ac
   - the list of changes made outside the chat ([ENGINE.md](ENGINE.md#tmbs-own-events));
   - each section of the session start that names an issue or a pull request;
   - the answers of issue_get, issue_list, issue_search, issue_history and issue_update, and the issues code_graph_symbol names;
-  - `tmb issue`, `tmb search` and `tmb history`, since an agent can run them.
+  - feedback_draft's matches, whose issues are on tmb's own repo, so only that repo's roles count there and `account` does not;
+  - `tmb issue`, `tmb search`, `tmb history` and `tmb feedback`, since an agent can run them.
 
   The dashboard is the Human's and shows every post in full. tmb's own logic, such as [automatic closure](#closing-an-issue), still reads the whole body. No tool has a switch that shows the text, and no yes is stored.
 - **What is left out of a row 4 post** is every word its writer chose, and text made from them: the title, the body, a comment's or a review's text and file path, a pull request's head branch, an issue's linked branches, which GitHub names after the title, a search snippet, and an outcome's evidence. Its id, reference, state, times, labels and links stay, with the writer's login, the role (`unknown` when the remote gives none), the link, and the note `textWithheld`. issue_history names the fields it left out in `withheld`. A search hit on someone else's text under a stranger's issue names that issue's writer in `issueWriter`.
-- **A failed check** on a row 4 pull request comes without its name and the names of what failed in it, since that pull request's code chose them. One tmb linked to its own work keeps them.
+- **A check** on a row 4 pull request, failed or passed, comes without its name and the names of what failed in it, since that pull request's code chose them. One tmb linked to its own work keeps them.
 - **Which posts come in.** Which posts the record takes at all is the syncer's part: [`sync`](CONFIG.md#sync)'s filters decide it, so a filter narrows what comes in ([State and filter](TRAJECTORY.md#state-and-filter)). A stranger's post can still come in under one.
 - **Row 1 is the post itself**: its creation, and an edit of only its title or body. What happens to it afterwards, such as a close, a label or a review request, is told like any change, since someone else may have made it and the record does not hold who. The checks of the planner's own pull request are told too.
 - **Rows 2 and 3 read differently in a line.** A row 2 writer is named as the project's account, and a row 3 writer by login and role with the post's link.

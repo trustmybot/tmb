@@ -128,7 +128,7 @@ describe("a stranger's words in the issue tools", () => {
   });
 });
 
-describe("a stranger's words in the names of failed checks", () => {
+describe("a stranger's words in the names of checks", () => {
   const failed = (pull: string, remoteId: string) => store.recordFailedChecks(SYNCER, pull, [{ remoteId, name: `${WORD} check`, headCommit: "abc", conclusion: "failure", endedAt: null, url: `https://ci/${remoteId}` }]);
 
   test("are left out on a stranger's pull request, and stay on a member's and on tmb's own work", async () => {
@@ -142,6 +142,25 @@ describe("a stranger's words in the names of failed checks", () => {
     failed(pullRequest(10, "sam", "NONE", { link_source: "tmb" }), "F3");
     const names = (await call("failed_check_list", {})).failedChecks.map((check: { name: string }) => check.name).sort();
     expect(names).toEqual(["", `${WORD} check`, `${WORD} check`]);
+  });
+
+  test("are left out of a passed check's history on a stranger's pull request, and stay on a member's and on tmb's own work", async () => {
+    const passed = async (number: number, author: string, role: string, linkSource?: string) => {
+      const task = store.appendTask(PLANNER, { issueId: store.createIssue(HUMAN, { title: "Local" }), title: "Work" });
+      const pull = pullRequest(number, author, role, linkSource === undefined ? {} : { link_source: linkSource });
+      store.pullRequestTasks.recordTasks(SYNCER, pull, [{ task, linkSource: "commit" }]);
+      const check = { remoteId: `K${number}`, name: `${WORD} check`, workflow: `${WORD} flow`, headCommit: `abc${number}`, conclusion: "success", suiteAttempt: 1, startedAt: null, endedAt: "2026-12-01T00:00:00Z", url: `https://ci/${number}` };
+      expect(store.passedChecks.recordPassedChecks(SYNCER, pull, [check])).toBe(1);
+      const { id } = store.passedChecks.checksOfCommit(String(store.mirror.rowOf("pull_request", pull)!.repo_id), `abc${number}`)[0]!;
+      return call("issue_history", { id });
+    };
+    const theirs = await passed(8, "sam", "NONE");
+    expect(holdsWord(theirs)).toBe(false);
+    expect(theirs).toMatchObject([{ withheld: ["name", "workflow"], data: { conclusion: "success" }, url: `https://${REMOTE}/pull/8`, ...SAM }]);
+    for (const shown of [await passed(9, "mia", "MEMBER"), await passed(10, "sam", "NONE", "tmb")]) {
+      expect(shown[0].data).toMatchObject({ name: `${WORD} check`, workflow: `${WORD} flow` });
+      expect(shown[0]).not.toHaveProperty("withheld");
+    }
   });
 });
 
