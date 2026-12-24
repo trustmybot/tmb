@@ -576,6 +576,16 @@ describe("a key pasted into the file by mistake (trustmybot/tmb#838)", () => {
     expect(refusalOf(`host_billing = { "${KEY}" = "api" }\n`)).toContain(":1: host_billing names a host tmb does not know; it takes a host set up in the project, and none is");
   });
 
+  test("host_billing under a repo or in the repo defaults is refused at its line, without its value (trustmybot/tmb#1048)", () => {
+    for (const line of [`host_billing.codex = "${KEY}"`, `host_billing."${KEY}" = "api"`, `host_billing = "${KEY}"`]) {
+      const own = refusalOf(`[repos.web]\nbase_branch = "main"\n${line}\n`);
+      expect(own).toMatch(/:3: the repo web's policy takes .*, not host_billing$/);
+      const defaults = refusalOf(`[repo_defaults]\n${line}\n`);
+      expect(defaults).toMatch(/:2: repo_defaults takes .*, not host_billing$/);
+      expect(own + defaults).not.toContain(KEY);
+    }
+  });
+
   test("a host an adapter names keeps its answer after it is no longer set up", () => {
     registerHostName("host-named", "Named");
     mkdirSync(tmbDir, { recursive: true });
