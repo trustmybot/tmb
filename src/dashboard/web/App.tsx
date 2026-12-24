@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { HELP, helpKey, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
+import { HELP, helpKey, IssuesArea, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, MilestonesView, MilestoneView, OverviewView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
 
@@ -76,10 +76,10 @@ export function App() {
 
 function TabView({ tab, id }: { tab: string; id: string | undefined }) {
   switch (tab) {
-    case 'issues': return <IssuesView />;
-    case 'milestones': return id ? <MilestoneView id={id} /> : <MilestonesView />;
-    case 'labels': return <LabelsView />;
-    case 'types': return <TypesView />;
+    case 'issues': return <IssuesArea page="issues"><IssuesView /></IssuesArea>;
+    case 'milestones': return <IssuesArea page="milestones">{id ? <MilestoneView id={id} /> : <MilestonesView />}</IssuesArea>;
+    case 'labels': return <IssuesArea page="labels"><LabelsView /></IssuesArea>;
+    case 'types': return <IssuesArea page="types"><TypesView /></IssuesArea>;
     case 'tasks': return <TasksView />;
     case 'runs': return <RunsView />;
     case 'insights': return <InsightsView section={id} />;

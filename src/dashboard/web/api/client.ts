@@ -72,13 +72,17 @@ export interface IssueDetail {
   changed_on_remote: string[];
 }
 
-/** GET /api/milestones: a milestone with its issues counted; `repo` is null for one of the project folder. */
+/** GET /api/milestones: a milestone with its issues counted; `due_on` is a day as YYYY-MM-DD, `repo` is null for one of the project folder, and a mirrored one names its `remote`, such as github.com/owner/name. */
 export interface Milestone {
   id: string;
   title: string;
   description: string;
+  due_on: string | null;
   state: 'open' | 'closed';
+  updated_at: string;
   repo: string | null;
+  mirrored: boolean;
+  remote: string | null;
   open_issues: number;
   closed_issues: number;
 }
@@ -1109,6 +1113,9 @@ async function postWith(used: string, path: string, body: Row): Promise<Row> {
   return data;
 }
 
+/** Whether a change was refused because what it changes moved on since the page read it. */
+export const isStale = (error: unknown) => error instanceof ApiError && error.body['error'] === 'stale';
+
 const tokenRefused = (error: unknown) => error instanceof ApiError && error.status === 403 && error.body['error'] === 'forbidden';
 
 /** Sends a change. The server makes a new token at each start, so a refused token is read again and the change sent once more. */
@@ -1178,6 +1185,32 @@ export function useIssueWrite(id: string, action: IssueAction) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: Row) => postJson(`issues/${id}/${action}`, body),
+    onSettled: () => refetchRecordReads(client),
+  });
+}
+
+/** Records a new milestone as the Human; a refusal comes back as the mutation's error. */
+export function useMilestoneCreate() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Row) => postJson('milestones/new', body),
+    onSuccess: () => refetchRecordReads(client),
+  });
+}
+
+/** One change to a milestone, from the `updated_at` the page read; `fields` are those an edit sends. */
+export interface MilestoneChange {
+  id: string;
+  updated_at: string;
+  action: 'edit' | 'close' | 'reopen';
+  fields?: Partial<Pick<Milestone, 'title' | 'description'>> & { due_on?: string };
+}
+
+/** Changes a milestone; a refused change also reads the record again, so a stale page shows what it missed. */
+export function useMilestoneWrite() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, updated_at, action, fields }: MilestoneChange) => postJson(`milestones/${id}/${action}`, { updated_at, ...fields }),
     onSettled: () => refetchRecordReads(client),
   });
 }

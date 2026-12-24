@@ -43,7 +43,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
     pinStep('an issue'),
-    { target: 'issue-pages', title: 'More pages', text: '[Labels], [Types] and [Milestones] open pages that the page dock does not show.' },
+    { target: 'sections-dock', title: 'More pages', text: 'This dock opens [Milestones], [Labels], [Types] and other views of the issues. When it is hidden, move the pointer to the left edge of the window to bring it out.' },
   ],
   issue: [
     { target: 'record-as', title: 'Note or decision', text: 'Pick [Decision] for something the work must follow, or [Note] for anything else. The planner reads both the next time it looks at this issue.' },
@@ -52,7 +52,8 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
     { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'A name in this column with no [Edit] is changed on GitHub, where the issue comes from. Press this link to change it there.' },
   ],
   milestones: [
-    { target: 'milestones', title: 'Make a milestone', text: 'To make a milestone, type a new name as the [Milestone] of an issue and save the issue. The milestone then shows on the Milestones page.' },
+    { target: 'new-milestone', title: 'Make a milestone', text: 'Press [New milestone] to make one, with a due date if it has one. You can edit, close and reopen it from its row in the list.' },
+    { target: 'milestones', title: 'Put issues in it', text: 'To put an issue in a milestone, edit the issue and type the name as its [Milestone]. A new name there makes a new milestone.' },
   ],
   labels: [
     { target: 'entry-buttons', title: 'Change a label', text: 'Your changes wait in a bar at the bottom of the page until you press [Save]. Issues that already have a label keep it.' },

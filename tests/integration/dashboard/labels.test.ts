@@ -274,11 +274,10 @@ describe("back to tmb's defaults", () => {
   });
 });
 
-test("the Issues page links to Labels, Types and Milestones, and Milestones links back", async () => {
-  // The page help holds "New issue" too; only the loaded page has the buttons side by side.
-  const [issues] = await page([{ wait: "LabelsTypesMilestonesNew issue" }], "#/issues");
+test("the dock of the Issues pages links Labels, Types and Milestones, and Milestones links back", async () => {
+  const [issues] = await page([{ wait: "Open 3" }], "#/issues");
   expect(issues!.links).toMatchObject({ Labels: "#/labels", Types: "#/types", Milestones: "#/milestones" });
-  const [milestones] = await page([{ wait: "Milestones are made when" }], "#/milestones");
+  const [milestones] = await page([{ wait: "New milestone" }], "#/milestones");
   expect(milestones!.links["Issues"]).toBe("#/issues");
 });
 

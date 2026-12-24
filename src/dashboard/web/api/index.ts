@@ -3,7 +3,7 @@ export { type ActivityRun, type Actor, type AmountTotal, type AttentionEntry, ty
 export { type ActiveBuild, ApiError, buildActive, endedBuilds, retryRead, type GraphBuild, useGraphBuild, useGraphBuilds } from './client.ts';
 export { type ListPins, type PinList, type PinRef, usePinWrite } from './client.ts';
 export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOptions, type IssuePullRequest, type LinkedIssue, useIssueCreate, useIssueLinkWrite } from './client.ts';
-export { type Milestone, type MilestoneDetail } from './client.ts';
+export { isStale, type Milestone, type MilestoneChange, type MilestoneDetail, useMilestoneCreate, useMilestoneWrite } from './client.ts';
 export { type LabelList, type ListSource, type ProjectLabels, type ProjectTypes, useLabelsSave, useTypesSave } from './client.ts';
 export { readTheme, saveTheme } from './client.ts';
 export { type RunListPage, useApiPages } from './client.ts';

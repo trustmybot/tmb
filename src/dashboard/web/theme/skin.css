@@ -741,6 +741,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
     width: var(--tmb-side-dock-icon);
     height: auto;
   }
+  .tmb-side-dock .tmb-dock-name {
+    text-align: center;
+    white-space: normal;
+  }
   .tmb-side-dock .tmb-dock-item:focus-visible {
     outline: 2px solid var(--tmb-teal);
     outline-offset: 1px;

@@ -3,6 +3,7 @@ import { type MilestoneDetail, useApi } from '../../api/index.ts';
 import { Badge, DataTable, hrefFor, Loading, pageHref } from '../../shared/index.ts';
 import { Blankslate } from '../../ui/index.ts';
 import { ISSUE_COLUMNS, issueTone } from '../issues/index.ts';
+import { MilestoneDue } from './MilestoneDue.tsx';
 import { MilestoneProgress } from './MilestoneProgress.tsx';
 
 const MILESTONE_ISSUE_COLUMNS = ISSUE_COLUMNS.filter((column) => column.key !== 'milestone');
@@ -27,6 +28,7 @@ function MilestonePage({ detail: { milestone, issues } }: { detail: MilestoneDet
       <div data-tour="milestones" className="space-y-3 border-b border-(--borderColor-default) pb-4">
         <h2 className="text-2xl leading-tight wrap-anywhere text-fg md:text-[32px]">{milestone.title}</h2>
         <Badge value={milestone.state} size="medium">{milestone.state === 'open' ? 'Open' : 'Closed'}</Badge>
+        <MilestoneDue milestone={milestone} />
         {milestone.description && <p className="max-w-prose text-sm wrap-anywhere whitespace-pre-line text-fg">{milestone.description}</p>}
         <MilestoneProgress milestone={milestone} />
       </div>

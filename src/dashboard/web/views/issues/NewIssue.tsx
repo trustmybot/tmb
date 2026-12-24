@@ -12,7 +12,7 @@ import { WriteError } from './WriteError.tsx';
 const NEW = '~new';
 const PRIORITY_SEGMENTS = [{ value: '', label: 'None' }, ...PRIORITIES.map((value) => ({ value: value as string, label: capitalized(value) }))];
 
-function Labelled({ caption, children }: { caption: string; children: ReactNode }) {
+export function Labelled({ caption, children }: { caption: string; children: ReactNode }) {
   return (
     <div className="min-w-0 space-y-1">
       <span className={CAPTION}>{caption}</span>

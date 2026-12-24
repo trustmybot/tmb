@@ -1,6 +1,6 @@
-// Calendar days as YYYY-MM-DD and months as YYYY-MM, free of any time zone: their arithmetic, the weeks
-// of a month from Monday, and how a day and a span read in words.
-import { DAY_MS } from './time.ts';
+// Calendar days as YYYY-MM-DD and months as YYYY-MM, free of any time zone but for which day is today:
+// their arithmetic, the weeks of a month from Monday, and how a day and a span read in words.
+import { DAY_MS, MINUTE_MS } from './time.ts';
 
 const DAYS_IN_WEEK = 7;
 const MONTHS_IN_YEAR = 12;
@@ -14,6 +14,11 @@ export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Fri
 export type DaySpan = { from: string | null; to: string };
 
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);
+
+/** Today in the browser's time zone, as YYYY-MM-DD. */
+export function localToday(now: Date = new Date()): string {
+  return new Date(now.getTime() - now.getTimezoneOffset() * MINUTE_MS).toISOString().slice(0, 10);
+}
 
 export const addDays = (day: string, by: number) => new Date(utc(day).getTime() + by * DAY_MS).toISOString().slice(0, 10);
 

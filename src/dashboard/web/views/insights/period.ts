@@ -2,9 +2,9 @@
 // browser's time zone, kept in the address as `days`, a preset's key, or as `from` and `to`, and
 // named in words; and the ranges its calendar offers and hands back.
 import { MAX_PERIODS, periodParamNames, type PeriodParamNames } from '../../../../compare-periods.ts';
-import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type PresetRange, quarterNumber, quarterSpan, lastOfMonth, type ListedPresetGroup, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
+import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type PresetRange, quarterNumber, quarterSpan, lastOfMonth, type ListedPresetGroup, localToday, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
 
-export { addDays, dayWords, MAX_PERIODS, spanWords };
+export { addDays, dayWords, localToday, MAX_PERIODS, spanWords };
 
 export const DAYS_PARAM = 'days';
 export const FROM_PARAM = 'from';
@@ -37,11 +37,6 @@ function validDay(text: string): boolean {
   if (!DAY_PATTERN.test(text)) return false;
   const ms = Date.parse(`${text}T00:00:00Z`);
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
-}
-
-/** Today in the browser's time zone, as YYYY-MM-DD. */
-export function localToday(now: Date = new Date()): string {
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
 /**

@@ -10,6 +10,7 @@ export { type Column, DataTable, type TableSort } from './DataTable.tsx';
 export { ANY_VALUE, applyFilters, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, FilterBar, FilteredEmpty, FilterMenu, goQuery, type ListField, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type TabField, tabCounts, textValues, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
 export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
+export { ISSUES_VIEW_PARAM, IssuesArea, PINNED_VIEW } from './IssuesArea.tsx';
 export { useListParams } from './list/index.ts';
 export { Loading } from './Loading.tsx';
 export { endingStatus, endingWord, pullRequestName, RemoteLink } from './remoteChecks.tsx';

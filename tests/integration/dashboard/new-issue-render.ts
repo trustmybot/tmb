@@ -1,14 +1,14 @@
-// Creates an issue on the dashboard's Issues page, or changes one in its page's sidebar, as a person would, against a running server and in
+// Creates an issue on the dashboard's Issues page, changes one in its page's sidebar, or makes and changes milestones, as a person would, against a running server and in
 // a process of its own, as render-page.ts does, and prints what the page showed at each step as JSON.
 //
 // Usage: bun new-issue-render.ts <base url> <hash> '<actions as JSON>'
 // An action clicks the control of that name (its label, or its text), picks a menu's entry, types into the field of that
-// caption, ticks a box, or waits for a text; each is followed by a view of the page.
+// caption, ticks a box, waits for a text, or edits a milestone as another open page would; each is followed by a view of the page.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string };
-export type NewIssueView = { hash: string; text: string; alerts: string[]; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
+export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> };
+export type NewIssueView = { hash: string; text: string; alerts: string[]; statuses: string[]; buttons: string[]; milestones: Record<string, string>; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
 
 type El = {
   textContent: string | null;
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     const label = all("label").find((l) => (el.id !== "" && l.getAttribute("for") === el.id) || l.querySelector("input, textarea") === el);
     return el.getAttribute("aria-label") ?? text(label?.getAttribute("for") ? label : (label?.querySelector("span") ?? el));
   };
-  const fields = () => all("form[aria-label='New issue'] input:not([type=checkbox]), form[aria-label='New issue'] textarea, [data-sidebar-section] input");
+  const fields = () => all("form[aria-label] input:not([type=checkbox]), form[aria-label] textarea, [data-sidebar-section] input");
   const menu = (label: string) => all("[data-choice-menu]").find((el) => el.getAttribute("data-choice-menu") === label);
   const names = (el: El) => Array.from(el.querySelectorAll("[role^=menuitem]"), text);
 
@@ -69,6 +69,11 @@ async function main(): Promise<void> {
       at.dispatchEvent(new Event("input", { bubbles: true }));
     } else if ("tick" in action) {
       (await until(`the box ${action.tick}`, () => all("label").find((l) => text(l).startsWith(action.tick))?.querySelector("input[type=checkbox]"))).click();
+    } else if ("milestoneEditedElsewhere" in action) {
+      const at = `/api/milestones/${action.milestoneEditedElsewhere}`;
+      const [{ token }, { milestone }] = (await Promise.all(["/api/token", at].map(async (url) => (await fetch(url)).json()))) as [{ token: string }, { milestone: { updated_at: string } }];
+      const res = await fetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: milestone.updated_at, ...action.fields }) });
+      if (!res.ok) throw new Error(`the other page's edit answered ${res.status}`);
     } else await until(action.wait, () => text(root).includes(action.wait));
     await new Promise((resolve) => setTimeout(resolve, 60));
   };
@@ -80,6 +85,9 @@ async function main(): Promise<void> {
       hash: dom.window.location.hash,
       text: text(root),
       alerts: all("[role=alert]").map(text),
+      statuses: all("[role=status]").map(text).filter((shown) => shown !== ""),
+      buttons: all("main button").map((b) => b.getAttribute("aria-label") ?? text(b)),
+      milestones: Object.fromEntries(all("[data-milestone]").map((el) => [el.getAttribute("data-milestone"), text(el)])),
       selects: all("select").length,
       saveDisabled: all("button[type=submit]").find((b) => text(b) === "Create issue")?.disabled ?? null,
       values: Object.fromEntries(fields().map((el) => [captionOf(el), el.value])),

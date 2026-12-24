@@ -2,4 +2,7 @@
 export { IssuesView } from './IssuesView.tsx';
 export { ISSUE_COLUMNS } from './issueColumns.tsx';
 export { issueTone } from './IssueList.tsx';
+export { CAPTION } from './FormFields.tsx';
+export { Labelled } from './NewIssue.tsx';
+export { WriteError } from './WriteError.tsx';
 export { IssueView } from './IssueView.tsx';
