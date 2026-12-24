@@ -103,7 +103,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
     },
   ],
   code: [
-    { target: 'code-parts', title: 'Code and databases', text: '[Databases] draws the tables of each database as a diagram.' },
+    { target: 'part-Databases', title: 'Database diagrams', text: '[Databases] draws the tables of each database as a diagram.' },
     { target: 'index', title: 'Make the graph', text: 'Press [Index] to make the graph of a repo, or [Re-index] to update it.' },
     { target: 'search-Find a function by name', title: 'Follow a function', text: 'Open a function to see its [Callers and calls]: what uses it is on the left, what it uses is on the right.' },
     { target: 'folder-view', title: 'See a folder as tiles', text: '[Treemap] shows a folder as tiles, where a bigger tile holds more functions.' },
