@@ -60,7 +60,8 @@ import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRoot
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import type { UsualDuration } from "./run-durations.ts";
-import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import type { HostProcess, HostRunReading } from "./host-report.ts";
+import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import type { ModelUsage } from "./usage.ts";
@@ -82,6 +83,7 @@ export * from "./milestones.ts";
 export * from "./mirror.ts";
 export * from "./prices.ts";
 export * from "./reviews.ts";
+export * from "./host-report.ts";
 export * from "./runs.ts";
 export * from "./sessions.ts";
 export * from "./tasks.ts";
@@ -328,6 +330,9 @@ export class Store {
   setSessionAreas(actor: Actor, id: string, areas: readonly string[]): boolean { return this.sessions.setAreas(actor, id, areas); }
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
+  setSessionRole(actor: Actor, id: string, role: string): void { this.sessions.setRole(actor, id, role); }
+  sessionStartedInTask(id: string): string | null { return this.sessions.startedInTask(id); }
+  sessionStartedInReview(id: string): string | null { return this.sessions.startedInReview(id); }
   sessionsEndedWithoutCost(since: string): { recent: number; older: number } { return this.sessions.endedWithoutCost(since); }
   sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
 
@@ -349,17 +354,20 @@ export class Store {
 
   appendRun(actor: Actor, run: NewRun): string { return this.runs.appendRun(actor, run); }
   endRun(actor: Actor, id: string, end: RunEnd = {}): void { this.runs.endRun(actor, id, end); }
-  setRunFeature(actor: Actor, id: string, featureId: string): void { this.runs.setRunFeature(actor, id, featureId); }
+  setRunFeature(actor: Actor, id: string, featureId: string, asked?: RunAsked): void { this.runs.setRunFeature(actor, id, featureId, asked); }
   getRun(id: string): Run | null { return this.runs.getRun(id); }
   agentStoppedRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.agentStoppedRun(role, host, hostAgentId); }
   agentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.agentRun(role, host, hostAgentId); }
   boundAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.boundAgentRun(role, host, hostAgentId); }
   unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null { return this.runs.unboundOpenRun(role, host, sessionId); }
   boundAgentId(id: string): string | null { return this.runs.boundAgentId(id); }
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string): void { this.runs.bindRunAgent(actor, id, hostAgentId); }
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId); }
+  runOfStart(startId: string): Run | null { return this.runs.runOfStart(startId); }
+  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen?: boolean): void { this.runs.setHostReport(actor, id, reading, process, workOpen); }
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }
   reopenRun(actor: Actor, id: string, hostAgentId: string): void { this.runs.reopenRun(actor, id, hostAgentId); }
   openRuns(role: RoleName, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
+  claimedRun(sessionId: string): Run | null { return this.runs.claimedRun(sessionId); }
   openSessionRun(role: string, sessionId: string): string | null { return this.runs.openSessionRun(role, sessionId); }
   runsEndedSince(role: RoleName, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
@@ -420,6 +428,7 @@ export class Store {
   askGateDecision(actor: Actor, event: string): string { return this.audit.askGateDecision(actor, event); }
   answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null): void { this.audit.answerGateDecision(actor, id, decision, reason, runId); }
   unansweredGateDecisions(askedBefore: string): GateDecision[] { return this.audit.unansweredGateDecisions(askedBefore); }
+  hasSessionDecision(sessionId: string, type: string): boolean { return this.audit.hasSessionDecision(sessionId, type); }
   listGateDecisions(): GateDecision[] { return this.audit.listGateDecisions(); }
   gateDenialsNaming(taskId: string): GateDecision[] { return this.audit.gateDenialsNaming(taskId); }
 }

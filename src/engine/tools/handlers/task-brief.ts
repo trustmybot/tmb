@@ -11,9 +11,12 @@ export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
 import { type PushOutcome } from "./fold.ts";
 import { runGit } from "../../platform/index.ts";
+import type { HostStart, StartOn } from "./start-on.ts";
 
 export const WORKTREES_DIR = "worktrees";
 const SHORT_ID_LENGTH = 8;
+/** The kind of a task the planner writes itself. */
+const DOCS = "docs";
 
 /** What a task is to do. Paths are relative to the project, with `.` for the whole project. */
 export type TaskSpec = { intent: string; files: string[]; checks: string[]; criteria: string[]; review?: ReviewPick };
@@ -48,6 +51,8 @@ export type TaskBrief = {
   startLine: string;
   /** The `task_name` to spawn the worker with, on a host that names a start by it; absent on any other. */
   spawnName?: string;
+  /** The command that starts the worker on another host, in place of a subagent; absent when the worker is the caller's own subagent. */
+  startOn?: StartOn;
   /** Why the task was abandoned; null unless it is. */
   abandonReason: string | null;
   /** The abandoned task this one replaces; null when it replaces none. */
@@ -167,6 +172,15 @@ export function featureName(store: Store, task: Task): string | null {
 
 function pushOf(task: Task): PushOutcome | null {
   return task.pushResult === null ? null : ({ result: task.pushResult, detail: task.pushDetail ?? "" } as PushOutcome);
+}
+
+/**
+ * The brief with how its worker starts, while the task is in progress: the command `hostStart` builds
+ * when the worker runs on another host, else the spawn name. A docs task is the planner's own, so no host is started for it.
+ */
+export function withWorkerStart(brief: TaskBrief, spawnName: SpawnNamer | undefined, hostStart: HostStart | null): TaskBrief {
+  if (hostStart === null || brief.state !== IN_PROGRESS || brief.worktree === null || brief.kind === DOCS) return withSpawnNames(brief, spawnName);
+  return { ...brief, startOn: hostStart(brief.startLine, brief.worktree) };
 }
 
 /** The brief with the worker's spawn name while the task is in progress; unchanged when the host names no start by a `task_name`. */

@@ -1,5 +1,5 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { type Decision, decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { type Decision, decide, decideClaimed, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type SessionReading, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
@@ -31,9 +31,13 @@ function projectDirOf(input: JsonObject): string {
   return projectRootOf(start);
 }
 
-/** Inside a subagent Claude Code names its agent type; the main agent takes the host's role in the record. */
+/**
+ * Inside a subagent Claude Code names its agent type; the main agent takes the host's role in the record. A
+ * session started with `--agent` names that agent's type on its main agent's hooks too, so only an
+ * `agent_id`, which those never carry, tells a subagent.
+ */
 function roleOf(input: JsonObject): string {
-  return stringField(input, "agent_type") ?? MAIN_AGENT;
+  return hostAgentIdOf(input) === undefined ? MAIN_AGENT : (stringField(input, "agent_type") ?? MAIN_AGENT);
 }
 
 /** Claude Code's own id for the session a hook came from; a subagent's hooks carry its main session's. */
@@ -52,9 +56,9 @@ function eventOf(input: JsonObject, type: TmbEventType, action: string, role: st
 }
 
 /** The event a subagent's own hook raises: it names the subagent, so its stop and its resumed calls find the same run (trustmybot/tmb#736). */
-function subagentEventOf(input: JsonObject, type: TmbEventType, action: string): TmbEvent {
+function subagentEventOf(input: JsonObject, type: TmbEventType, action: string, role?: string): TmbEvent {
   const hostAgentId = hostAgentIdOf(input);
-  return { ...eventOf(input, type, action), ...(hostAgentId === undefined ? {} : { hostAgentId }) };
+  return { ...eventOf(input, type, action, role), ...(hostAgentId === undefined ? {} : { hostAgentId }) };
 }
 
 /**
@@ -86,12 +90,13 @@ export type StopTranscriptReader = (transcriptFile: string | undefined) => Subag
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
   private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string>> = {
-    "session-start-role": (input) => this.sessionStartRole(input),
+    "session-start-role": (input, run) => this.sessionStartRole(input, run),
     "session-start": (input, run) => this.sessionStart(input, run),
     "pre-tool-use": (input) => this.preToolUse(input),
     "post-tool-use-failure": (input) => this.postToolUseFailure(input),
     "subagent-stop": (input) => this.subagentStop(input),
-    "user-prompt-submit": (input) => this.userPromptSubmit(input),
+    "user-prompt-submit": (input, run) => this.userPromptSubmit(input, run),
+    stop: (input) => this.stop(input),
     "session-end": (input) => this.sessionEnd(input),
   };
 
@@ -110,13 +115,13 @@ export class HookTranslator {
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
-    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, texts, hostSessionId: hostSessionIdOf(input) });
+    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start });
     return addedText(answer.context);
   }
 
   /** The role, its own text. Claude Code runs it beside the state's hook, so it only reads. */
-  private sessionStartRole(input: JsonObject): string {
-    return addedText(handleEvent({ type: "session-role", projectDir: projectDirOf(input), host: HOST_ID }).context);
+  private sessionStartRole(input: JsonObject, run: HookRun): string {
+    return addedText(handleEvent({ type: "session-role", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start }).context);
   }
 
   /**
@@ -125,25 +130,27 @@ export class HookTranslator {
    * that worktree as the task's. A close says so, and only the engine's deny of one from inside
    * another open task's worktree reaches Claude Code. Any other call goes on, whatever else the engine
    * answers: a record it cannot read or a decision it cannot record must not stop a worker's brief,
-   * and task_close's own handler reports a record problem itself.
+   * and task_close's own handler reports a record problem itself. A main session that claimed a
+   * worker's run names its task as a worker does; any other main agent's call raises nothing.
    */
   private workerInFolder(input: JsonObject, toolName: string, toolInput: JsonObject): string {
     const folder = stringField(input, "cwd");
     const task = stringField(toolInput, "id");
-    if (roleOf(input) !== "worker" || folder === undefined || task === undefined) return this.subagentToolCall(input, toolName);
+    const role = roleOf(input);
+    if ((role !== "worker" && role !== MAIN_AGENT) || folder === undefined || task === undefined) return this.runToolCall(input, toolName);
     const closing = toolName === TASK_CLOSE_TOOL;
-    const answer = decide({ ...subagentEventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
+    const answer = (role === MAIN_AGENT ? decideClaimed : decide)({ ...subagentEventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
     return closing && answer.decision === "deny" && answer.worktreeOwner !== undefined ? denyOutput(answer) : "";
   }
 
   /**
    * A subagent's call of a tmb tool that needs its run open (trustmybot/tmb#736): when Claude Code
    * resumed the subagent after its stop ended the run, the engine reopens that run. Nothing is denied:
-   * the tool's own handler refuses a call with no open run. The main agent's calls raise nothing.
+   * the tool's own handler refuses a call with no open run. A main session's own claimed run is reopened
+   * the same way; any other main agent's calls raise nothing.
    */
-  private subagentToolCall(input: JsonObject, toolName: string): string {
-    if (stringField(input, "agent_type") === undefined || hostAgentIdOf(input) === undefined) return "";
-    decide(subagentEventOf(input, "agent-tool-call", toolName));
+  private runToolCall(input: JsonObject, toolName: string): string {
+    (roleOf(input) === MAIN_AGENT ? decideClaimed : decide)(subagentEventOf(input, "agent-tool-call", toolName));
     return "";
   }
 
@@ -153,7 +160,7 @@ export class HookTranslator {
     if (toolName !== undefined && (TASK_NAMING_TOOLS as readonly string[]).includes(toolName)) {
       return this.workerInFolder(input, toolName, isObject(input.tool_input) ? input.tool_input : {});
     }
-    if (toolName !== undefined && RUN_TOOLS.includes(toolName)) return this.subagentToolCall(input, toolName);
+    if (toolName !== undefined && RUN_TOOLS.includes(toolName)) return this.runToolCall(input, toolName);
     const tool = toolName === undefined ? undefined : TOOL_EVENTS[toolName];
     if (!tool) return "";
     const toolInput = isObject(input.tool_input) ? input.tool_input : {};
@@ -202,7 +209,7 @@ export class HookTranslator {
     const transcript = stringField(input, "agent_transcript_path");
     const { usage: cost, effort, tools, prompt } = this.readStopTranscript(transcript);
     decide({
-      ...subagentEventOf(input, "after-agent-stop", agentType),
+      ...subagentEventOf(input, "after-agent-stop", agentType, agentType),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
@@ -214,13 +221,28 @@ export class HookTranslator {
 
   /**
    * Before the main agent's turn: what changed outside its chat since it was last told, added after
-   * the Human's prompt, so the cached text before it stays the same. Nothing when nothing is new.
+   * the Human's prompt, so the cached text before it stays the same. Nothing when nothing is new. A
+   * session's first prompt that opens with a start line answers with the role it claimed.
    */
-  private userPromptSubmit(input: JsonObject): string {
-    if (stringField(input, "agent_type") !== undefined) return "";
+  private userPromptSubmit(input: JsonObject, run: HookRun): string {
+    if (hostAgentIdOf(input) !== undefined) return "";
     const session = hostSessionIdOf(input);
-    const cost = session === undefined || hostAgentIdOf(input) !== undefined ? null : this.readUsage(stringField(input, "transcript_path"));
-    return addedText(handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost }).context, "UserPromptSubmit");
+    const cost = session === undefined ? null : this.readUsage(stringField(input, "transcript_path"));
+    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start };
+    return addedText(handleEvent({ type: "planner-turn", ...turn }).context, "UserPromptSubmit");
+  }
+
+  /** The main session's own transcript: its tokens, effort and tool calls. */
+  private mainReading(input: JsonObject): SessionReading {
+    const { usage: cost, effort, tools } = this.readStopTranscript(stringField(input, "transcript_path"));
+    return { cost, effort, ...(tools ?? {}) };
+  }
+
+  /** The end of the main agent's turn, which ends the run its session claimed. Claude Code takes no answer. */
+  private stop(input: JsonObject): string {
+    if (hostAgentIdOf(input) !== undefined) return "";
+    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: () => this.mainReading(input) });
+    return "";
   }
 
   /**
@@ -230,9 +252,8 @@ export class HookTranslator {
    * tokens are not its runs'.
    */
   private sessionEnd(input: JsonObject): string {
-    if (stringField(input, "agent_type") !== undefined || hostAgentIdOf(input) !== undefined) return "";
-    const cost = this.readUsage(stringField(input, "transcript_path"));
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), cost });
+    if (hostAgentIdOf(input) !== undefined) return "";
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), ...this.mainReading(input) });
     return "";
   }
 

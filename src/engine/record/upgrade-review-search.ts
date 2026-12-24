@@ -1,4 +1,4 @@
-// Schema version 60: the word search finds a pull request review by its body. The fold writes a `search`
+// Schema version 62: the word search finds a pull request review by its body. The fold writes a `search`
 // row for each review from this version on, and a rebuild from the events does the same; this step writes
 // the row of each review the record already holds, from its `pull_request_reviews` row: a local write, with
 // no request to the remote. A review names no issue in the index: the search reads which issue its pull

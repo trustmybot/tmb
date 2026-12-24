@@ -5,11 +5,22 @@ import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
 import { type Amount, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
+import { CLAIMED_RUN_IDS } from "./runs.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
-/** A session to open: the host, the host's own id for it, the role its main agent takes, and the session that started it. */
-export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null };
+/**
+ * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
+ * started it, and the task or the feature branch in whose task or review worktree it started, if any.
+ */
+export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string };
+
+/** The key of a session's created event that names the task in whose worktree it started (trustmybot/tmb#802). */
+const STARTED_IN_TASK = "started_in_task";
+/** The key of a session's created event that names the feature branch in whose review worktree it started. */
+const STARTED_IN_REVIEW = "started_in_review";
+/** The sessions that started in a task's or a review's worktree: no planner's, whatever role their row holds. */
+const STARTED_IN_A_WORKTREE = `EXISTS (SELECT 1 FROM events WHERE events.record_id = sessions.id AND events.type = 'created' AND coalesce(json_extract(events.data, '$.${STARTED_IN_TASK}'), json_extract(events.data, '$.${STARTED_IN_REVIEW}')) IS NOT NULL)`;
 
 export type Session = {
   id: string;
@@ -155,7 +166,7 @@ export class SessionRepository {
       this.log.create(
         sessionActor({ id, host, role }),
         "session",
-        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version },
+        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version, ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }), ...(session.startedInReview === undefined ? {} : { [STARTED_IN_REVIEW]: session.startedInReview }) },
         id,
       );
       return id;
@@ -189,6 +200,23 @@ export class SessionRepository {
     return this.recordUsage(host, hostSessionId, cost, true);
   }
 
+  /** Gives the session the role of the run its main agent claimed; writes nothing when it has it. */
+  setRole(actor: Actor, id: string, role: string): void {
+    if (this.getSession(id)?.role !== role) this.log.update(actor, "session", id, { role: nonBlank("role", role) });
+  }
+
+  /** The task in whose worktree the session started, as its start recorded; null for any other session. */
+  startedInTask(id: string): string | null {
+    const task = this.log.history(id)[0]?.data[STARTED_IN_TASK];
+    return typeof task === "string" ? task : null;
+  }
+
+  /** The feature branch in whose review worktree the session started, as its start recorded; null for any other session. */
+  startedInReview(id: string): string | null {
+    const feature = this.log.history(id)[0]?.data[STARTED_IN_REVIEW];
+    return typeof feature === "string" ? feature : null;
+  }
+
   /** Replaces the areas the session owns, written by `actor`; false when it owns those already. */
   setAreas(actor: Actor, id: string, areas: readonly string[]): boolean {
     return this.log.transaction(() => {
@@ -208,14 +236,14 @@ export class SessionRepository {
 
   /**
    * The newest session in `role` that started before the session `current`, or, with no current
-   * session, the newest in `role`; null when the record has none.
+   * session, the newest in `role`; null when the record has none. One that started in a task's or a review's worktree is never it.
    */
   previousSession(role: string, current: string | null): Session | null {
     const held = current === null ? null : this.getSession(current);
     const row = (
       held === null
-        ? this.log.db.query("SELECT * FROM sessions WHERE role = ? ORDER BY started_at DESC, id DESC LIMIT 1").get(role)
-        : this.log.db.query("SELECT * FROM sessions WHERE role = ? AND id != ? AND started_at <= ? ORDER BY started_at DESC, id DESC LIMIT 1").get(role, held.id, held.startedAt)
+        ? this.log.db.query(`SELECT * FROM sessions WHERE role = ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role)
+        : this.log.db.query(`SELECT * FROM sessions WHERE role = ? AND id != ? AND started_at <= ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, held.id, held.startedAt)
     ) as SessionRow | null;
     return row === null ? null : toSession(row);
   }
@@ -231,10 +259,13 @@ export class SessionRepository {
     return (this.log.db.query("SELECT * FROM sessions WHERE ended_at IS NULL ORDER BY id").all() as SessionRow[]).map(toSession);
   }
 
-  /** How many sessions ended with no cost, from `since` on and before it. */
+  /** How many sessions ended with no cost, from `since` on and before it; one whose tokens are on the run it claimed is not counted. */
   endedWithoutCost(since: string): { recent: number; older: number } {
     return this.log.db
-      .query("SELECT coalesce(sum(ended_at >= ?1), 0) AS recent, coalesce(sum(ended_at < ?1), 0) AS older FROM sessions WHERE ended_at IS NOT NULL AND cost IS NULL")
+      .query(
+        `SELECT coalesce(sum(ended_at >= ?1), 0) AS recent, coalesce(sum(ended_at < ?1), 0) AS older FROM sessions
+         WHERE ended_at IS NOT NULL AND cost IS NULL AND NOT EXISTS (${CLAIMED_RUN_IDS})`,
+      )
       .get(since) as { recent: number; older: number };
   }
 

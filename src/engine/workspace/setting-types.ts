@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
+export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -172,6 +172,12 @@ export type HostRoleModels = Record<string, RoleModels>;
  */
 export const SESSION_MODEL = "session";
 
+/**
+ * The id of the host that runs each role, by the role's name: the worker, the reviewer or a role the
+ * project created. A role left out runs as the planner's own subagent (ADAPTERS.md, "A worker or reviewer on another host").
+ */
+export type RoleHosts = Record<string, string>;
+
 /** What `labels`, `types` and `fields` say in place of a list: the one last read from the repo's issue remote (lists-in-force.ts). */
 export const FROM_REMOTE = "remote";
 export type FromRemote = typeof FROM_REMOTE;
@@ -209,6 +215,8 @@ export type DashboardSettings = Partial<ThemeValues>;
 
 export type SettingValues = {
   host_roles: HostRoles;
+  /** The host that runs each role; a role left out is the planner's own subagent. */
+  role_hosts: RoleHosts;
   base_branch: string;
   checks: string[];
   shared_folders: string[];

@@ -6,6 +6,7 @@ import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
+import { type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
@@ -166,8 +167,10 @@ function attributionSection(store: Store, projectDir: string, { hostFamily, mode
   return `${ATTRIBUTION_HEADING}\n\nA body posted to the remote ends with one of these as its last line.\n\nThe Human agreed the text or asked for it to be posted:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
 }
 
-/** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's. Reads only; never throws. */
-export function sessionRole(projectDir: string, host?: string): string {
+/** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
+export function sessionRole(projectDir: string, host?: string, session: Pick<MainSession, "hostSessionId" | "folder" | "start"> = {}): string {
+  const own = ownSessionRole({ projectDir, host, hostSessionId: session.hostSessionId, folder: session.folder, start: session.start });
+  if (own !== null) return own;
   return namingProgram(reviewsHere(projectDir, host) ? reviewerRole : plannerRole);
 }
 
@@ -176,7 +179,8 @@ export function sessionRole(projectDir: string, host?: string): string {
  * open work, settings, map and findings; for a host set up as the reviewer the branches waiting
  * for review. When `unattended` says no one can answer in this run, a section saying so comes
  * first, so it is in the head a host shows of a long answer (trustmybot/tmb#281). Nothing about the
- * mode is stored in the project.
+ * mode is stored in the project. A session tmb started for a role, one that started in a task's worktree, or one that claimed a run, gets its
+ * own text instead, and none of the planner's effects (trustmybot/tmb#802); `main` gives its folder and prompt.
  */
 export function sessionStartContext(
   projectDir: string,
@@ -188,7 +192,10 @@ export function sessionStartContext(
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
   activity?: ActivityProbe,
+  main: Pick<MainSession, "folder" | "start"> & MainPrompt = {},
 ): string {
+  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, start: main.start }, { prompt: main.prompt, requestedModel: main.requestedModel });
+  if (own !== null) return own;
   return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, activity }).context(texts);
 }
 

@@ -117,6 +117,17 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database back into what version 61 stored: the word search holds no pull request review. The caller sets the user_version. */
+export function downgradeReviewSearchToV61(db: Database): void {
+  db.run("DELETE FROM search WHERE record_kind = 'pull_request_review'");
+}
+
+/** Turns a current database, whose runs hold no host report, back into what version 60 stored: no review in the word search, and a run has no `host_report`. The caller sets the user_version. */
+export function downgradeRunHostReportToV60(db: Database): void {
+  downgradeReviewSearchToV61(db);
+  db.run("ALTER TABLE runs DROP COLUMN host_report");
+}
+
 /** The columns version 52 added, by record kind, but for the three a pull request's created event held before it. */
 const V52_COLUMNS = {
   issue: ["remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches"],
@@ -143,14 +154,9 @@ export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]):
   }));
 }
 
-/** Turns a current database back into what version 59 stored: the word search holds no pull request review. The caller sets the user_version. */
-export function downgradeReviewSearchToV59(db: Database): void {
-  db.run("DELETE FROM search WHERE record_kind = 'pull_request_review'");
-}
-
-/** Turns a current database back into what version 58 stored: no review in the word search, and no issue, pull request or comment says whether it mentioned the project's account, in its row or in the events that wrote it. The caller sets the user_version. */
+/** Turns a current database back into what version 58 stored: no review in the word search, no host report on a run, and no issue, pull request or comment says whether it mentioned the project's account, in its row or in the events that wrote it. The caller sets the user_version. */
 export function downgradeMentionsToV58(db: Database): void {
-  downgradeReviewSearchToV59(db);
+  downgradeRunHostReportToV60(db);
   for (const table of ["issues", "pull_requests", "comments"]) db.run(`ALTER TABLE ${table} DROP COLUMN mentioned`);
   rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.mentioned') WHERE record_kind IN ('issue', 'pull_request', 'comment')"));
 }

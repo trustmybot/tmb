@@ -1,9 +1,7 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { ModelUsage } from "./record/index.ts";
-import { endHostReviewerRun, isReviewerHost, NO_VERDICT } from "./team/index.ts";
-import { openProjectStore } from "./workspace/index.ts";
-import { type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
-import { type ActivityProbe, plannerTurnContext } from "./session/index.ts";
+import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
+import type { ActivityProbe } from "./session/index.ts";
 
 /**
  * A host-neutral event, raised by a host adapter. `unattended` is true when no one can answer
@@ -16,80 +14,48 @@ import { type ActivityProbe, plannerTurnContext } from "./session/index.ts";
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
  * `session-usage` only saves those tokens so far, for a host with no session end event: it ends
  * nothing and takes no change the planner is still to be told of.
+ * `folder` is the one the session works in and `prompt` the main agent's prompt, given with its turn, or with
+ * the session start by a host that has no event for it: a session's first prompt that opens with a start line
+ * makes it a worker's or a reviewer's (trustmybot/tmb#802). `start` is the role tmb itself started the host for, whose
+ * line wins over the prompt's. `main-agent-stop` is the end of the main agent's
+ * turn, which ends that run; `read` is called only when there is one.
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string }
-  | { type: "session-role"; projectDir: string; host?: string }
-  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; prompt?: string; requestedModel?: string; start?: RoleStart }
+  | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
+  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; start?: RoleStart }
+  | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null }
-  | { type: "session-end"; projectDir: string; host: string; hostSessionId?: string; cost?: ModelUsage[] | null };
+  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string } & Partial<SessionReading>);
 
 export type EngineAnswer = { context: string };
-
-/** Usage accounting must never interrupt a host's hook. */
-function recordTurnUsage(projectDir: string, host: string | undefined, hostSessionId: string | undefined, cost: ModelUsage[] | null | undefined): void {
-  if (host === undefined || hostSessionId === undefined || cost == null) return;
-  try {
-    const opened = openProjectStore(projectDir, { create: false });
-    if (!opened.ok) return;
-    try {
-      opened.store.sessions.recordUsage(host, hostSessionId, cost);
-    } finally {
-      opened.store.close();
-    }
-  } catch {
-    // A later turn or session end can reconcile the next reading.
-  }
-}
-
-/**
- * A session's end: its `sessions` row ends, and a reviewer host's session that ends before its
- * verdict ends its run with none, under that session. The session's own tokens are written with its
- * end, once. Never throws.
- */
-function sessionEnd(projectDir: string, host: string, hostSessionId: string | undefined, cost: ModelUsage[] | null): void {
-  const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return;
-  const { store } = opened;
-  try {
-    const session = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
-    try {
-      if (isReviewerHost(store, host)) endHostReviewerRun(store, host, NO_VERDICT, undefined, session?.id);
-    } catch {
-      // A session's end must never fail the host; the run stays open, and an open run is a finding.
-    }
-    if (hostSessionId !== undefined) store.endSession(host, hostSessionId, cost);
-  } catch {
-    // The session stays without an end, which a later start or resume of it clears.
-  } finally {
-    opened.store.close();
-  }
-}
 
 export function handleEvent(event: EngineEvent): EngineAnswer {
   switch (event.type) {
     case "session-start":
-      return { context: sessionStartContext(event.projectDir, event.unattended, event.host, event.feedback, event.refreshed ?? null, event.doctor, event.texts, event.hostSessionId, event.activity) };
+      return { context: sessionStartContext(event.projectDir, event.unattended, event.host, event.feedback, event.refreshed ?? null, event.doctor, event.texts, event.hostSessionId, event.activity, event) };
     case "session-role":
-      return { context: sessionRole(event.projectDir, event.host) };
+      return { context: sessionRole(event.projectDir, event.host, event) };
     case "planner-turn":
-      recordTurnUsage(event.projectDir, event.host, event.hostSessionId, event.cost);
-      return { context: plannerTurnContext(event.projectDir, event.host) };
+      return { context: mainAgentTurn(event, event) };
+    case "main-agent-stop":
+      mainAgentStop(event, event.read);
+      return { context: "" };
     case "session-usage":
-      recordTurnUsage(event.projectDir, event.host, event.hostSessionId, event.cost);
+      recordTurnUsage(event, event.cost);
       return { context: "" };
     case "session-end":
-      sessionEnd(event.projectDir, event.host, event.hostSessionId, event.cost ?? null);
+      mainSessionEnd(event, { ...event, cost: event.cost ?? null });
       return { context: "" };
   }
 }
 
-export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./hooks/index.ts";
+export { type Decision, decide, decideClaimed, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./hooks/index.ts";
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/index.ts";
 export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, removeProjectSkill } from "./team/index.ts";
 export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./team/index.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
-export { isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
+export { type CommandPair, type HostCommand, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, registerCommandPair, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
 export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
 export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.ts";
@@ -127,6 +93,7 @@ export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from
 export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBackfill, keepBackfill, keepBackfillAccount, keptBackfills, signedInLogins } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
+export { recordHostRun, type RoleStart, roleStartEnvironment, roleStartOf, type SessionReading, startsRole } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { linkedWorktreeOf, openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
@@ -166,6 +133,7 @@ export { HandlerError } from "./tools/index.ts";
 export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreePath, reviewWorktreeRemoval, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, isPullRequestDetail, type PullRequestDetail, type IssueList, type IssueUpdateResult, markLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type WaiveResult } from "./tools/handlers/index.ts";
+export { type HostStartPlan, hostStartPlan, REVIEW_STRATEGIES, type RoleStartRequest } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
@@ -184,7 +152,7 @@ export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type
 export { type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type PrTests, type RepoPolicies, type RepoPolicy } from "./workspace/index.ts";
 export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
-export { type Actor, type ClaimRefusal, type Comment, type PullRequest, type PullRequestReview, emptySyncRow, type CheckPass, type FailedCheck, type FailedCheckEnding, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type SeenAccount, type RemoteReview, type ReleaseLists, type RemoteRelease, type RemoteTag, type PassesAround, pageFailedCheckWork, tasksOfBranchReviews, type Feature, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type HeldPullRequest, type EvidenceMatch, type LinkedTask, type PullRequestLinkSource, type LinkEvidence, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type SplitReader, type EndedUsage, type Role, hasTokens, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, isDay, ValueError, type Amount, type AmountLine, type CostAmounts, type CostGap, type CostLine, type CostPeriod, type CostSource, type MissingAmount, storedAmountOf } from "./record/index.ts";
+export { type Actor, type ClaimRefusal, type Comment, type PullRequest, type PullRequestReview, emptySyncRow, type CheckPass, type FailedCheck, type FailedCheckEnding, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type SeenAccount, type RemoteReview, type ReleaseLists, type RemoteRelease, type RemoteTag, type PassesAround, pageFailedCheckWork, tasksOfBranchReviews, type Feature, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type HeldPullRequest, type EvidenceMatch, type LinkedTask, type PullRequestLinkSource, type LinkEvidence, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type SplitReader, type EndedUsage, type HostEvents, type HostProcess, type HostReport, type HostRunReading, type Role, hasTokens, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, isDay, ValueError, type Amount, type AmountLine, type CostAmounts, type CostGap, type CostLine, type CostPeriod, type CostSource, type MissingAmount, storedAmountOf } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";

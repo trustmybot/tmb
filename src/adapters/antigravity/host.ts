@@ -54,8 +54,37 @@ export const FILES = {
 /** A file or folder of tmb's under the project in `/` form: its parts joined by `/`. */
 export const posixPath = (relative: string): string => relative.split(path.sep).join("/");
 
-/** The models an agent file's `model` takes besides `inherit`, the session's model; agy refuses any other. */
-export const ANTIGRAVITY_MODELS: readonly string[] = ["flash", "pro"];
+/**
+ * The words an agent file's `model` takes besides `inherit`, the session's model, and what agy 1.6.2 runs a
+ * subagent of such a file on: a model family at an effort, as `agy models` names it. agy lists no agent whose
+ * file names any other model, and `agy --model` refuses these words.
+ */
+export const MODEL_ALIASES: ReadonlyMap<string, { readonly family: string; readonly effort: string }> = new Map([
+  ["flash", { family: "gemini-4-hydrogen", effort: "high" }],
+  ["pro", { family: "gemini-helium", effort: "xhigh" }],
+]);
+/** The ids `agy models` lists (1.6.2), the only ones tmb gives `agy --model`. One that ends in an effort runs at that effort alone, and the others take none. */
+export const MODEL_IDS: readonly string[] = [
+  "gemini-4-neon-low",
+  "gemini-4-neon-medium",
+  "gemini-4-neon-high",
+  "gemini-4-neon-xhigh",
+  "gemini-4-carbon-low",
+  "gemini-4-carbon-medium",
+  "gemini-4-carbon-high",
+  "gemini-helium-low",
+  "gemini-helium-medium",
+  "gemini-helium-high",
+  "gemini-helium-xhigh",
+  "gemini-4-hydrogen-low",
+  "gemini-4-hydrogen-medium",
+  "gemini-4-hydrogen-high",
+  "gemini-4-hydrogen-xhigh",
+  "gemini-pro-orchestrator-neon",
+  "gemini-pro-orchestrator",
+];
+/** Every model a role may name on this host. */
+export const ANTIGRAVITY_MODELS: readonly string[] = [...MODEL_ALIASES.keys(), ...MODEL_IDS];
 export const INHERIT_MODEL = "inherit";
 
 /** The levels a model's name in an agy transcript ends in, after a `-`: the effort the model ran at, as in `gemini-4-neon-medium`; those `agy models` of 1.6.1 lists. */
@@ -65,8 +94,14 @@ export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh
 export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "pro"]]);
 
 /**
- * An agent file's frontmatter keys. `subagent: true` and `mainAgent: false` keep the role a subagent, and
- * `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
+ * `agy --print`, one prompt run to its end (`agy --help`, 1.6.2). The help does not say whether the prompt is
+ * the flag's value or a word after the flags, so the flag and the prompt come last, which reads as either.
+ */
+export const ROLE_RUN = { print: "--print", agent: "--agent", model: "--model", effort: "--effort", addFolder: "--add-dir", output: ["--output-format", "stream-json"] } as const;
+
+/**
+ * An agent file's frontmatter keys. `subagent: true` lets a session start the role as its subagent, and
+ * `mainAgent: true` lets `agy --agent` run it, which agy 1.6.2 otherwise refuses as an unknown agent. `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
  */
 export const AGENT_KEYS = { name: "name", description: "description", model: "model", subagent: "subagent", mainAgent: "mainAgent", tools: "tools" } as const;
 

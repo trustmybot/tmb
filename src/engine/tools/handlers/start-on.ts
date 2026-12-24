@@ -1,0 +1,48 @@
+// The start of a role on another host: when role_hosts names a host other than the caller's, the
+// briefs, and team_role_list for a role the project created, carry the tmb command that runs the role there, in place of the hints for starting a subagent
+// (ADAPTERS.md, "A worker or reviewer on another host"). role-start.ts says what that command runs.
+import { runningName } from "../../platform/index.ts";
+import { roleCommandOf, shellWord } from "../../team/index.ts";
+import type { Actor, Store } from "../../record/index.ts";
+import { hostsSetUp, readSettings, roleHostRefusal } from "../../workspace/index.ts";
+import { HandlerError } from "../errors.ts";
+
+/** The line a created role's prompt opens with on another host, which makes that host's main session its agent. */
+export function agentStartLine(name: string): string {
+  return `agent=${name}`;
+}
+
+/** The role a prompt's first line names with agentStartLine, or null when it opens with none. */
+export function agentNameInPrompt(prompt: string): string | null {
+  return /^agent=([a-z0-9-]+)(?![0-9A-Za-z_-])/u.exec(prompt)?.[1] ?? null;
+}
+
+/** The command that starts a role on another host: `command` is `argv` quoted for a shell, and `folder` where it runs. */
+export type StartOn = { host: string; command: string; argv: string[]; folder: string };
+
+/** The start of one role on its own host, for the record its start line names, in `folder`, with the review picked for the reviewer. */
+export type HostStart = (startLine: string, folder: string, review?: string) => StartOn;
+
+/** Refuses a `host` that role_hosts names for `role` and that is not set up or has no adapter. */
+export function roleHostOf(store: Store, role: string, host: string): void {
+  // The config file may be edited by hand, and a host removed after the setting was written.
+  const refusal = roleHostRefusal(role, host, hostsSetUp(readSettings(store)));
+  if (refusal !== null) throw new HandlerError("refused", `role_hosts: ${refusal}`);
+  if (roleCommandOf(host) === null) throw new HandlerError("refused", `role_hosts: tmb has no adapter for ${JSON.stringify(host)}, so it cannot start the ${role} there; name another host or leave the role out`);
+}
+
+/**
+ * How `role` starts on the host role_hosts names, or null when it is the caller's own subagent: the
+ * role is left out, its host is the caller's, or the caller is no agent. Refuses a host that is not set up or has no adapter.
+ * `tmbCommand` runs this tmb; its name when not given.
+ */
+export function hostStartOf(store: Store, actor: Actor, role: string, tmbCommand: readonly string[] = [runningName()]): HostStart | null {
+  if (actor.kind !== "agent") return null;
+  const host = readSettings(store).role_hosts?.[role];
+  if (host === undefined || host === actor.host) return null;
+  roleHostOf(store, role, host);
+  return (startLine, folder, review) => {
+    const argv = [...tmbCommand, "role", "start", role, startLine, ...(review === undefined ? [] : ["--review", review])];
+    return { host, command: argv.map(shellWord).join(" "), argv, folder };
+  };
+}

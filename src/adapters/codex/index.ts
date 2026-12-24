@@ -3,22 +3,27 @@
 // Codex folder, once for all projects, and writes tmb's subagent roles to the project's .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ActivityTarget, type ProjectSkillHost, projectSubagentRoles, registerHostModels, releaseFromGit, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ActivityTarget, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, MachineWiring, SessionListenerHooks } from "../host-adapter.ts";
-import { lastActivityOf } from "./activity.ts";
+import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RESTART_HOST, spawnNameOf } from "./host.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { CodexRoleFiles } from "./role-files.ts";
+import { CodexRoleFiles, commandPair, roleCommand } from "./role-files.ts";
+import { CodexRunReader } from "./run-stream.ts";
+import { sessionReadingOf } from "./rollout.ts";
 import { sandboxChange } from "./sandbox.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 
 // A role's model on this host is one Codex knows: a pair naming another is refused where it is read or written.
 registerHostModels(HOST_ID, { knownModels: CODEX_MODELS });
+registerCommandPair(HOST_ID, commandPair);
+// Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.
+registerSkillFile(HOST_ID, (projectDir, name) => path.join(projectDir, FILES.skillsDir, name, FILES.skillFile));
 
 /** tmb's mark on Codex's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -79,6 +84,10 @@ export class CodexAdapter implements HostAdapter {
     this.projectSkills = { skillFile: (projectDir, name) => parts.skillFiles.filePath(projectDir, name), isTmbSkill: (file) => parts.skillFiles.isTmbFile(file) };
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
+
+  readonly roleCommand = roleCommand;
+  readonly runReader = () => new CodexRunReader();
+  readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(rolloutOf(hostSessionId));
 
   /** Runs `codex --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

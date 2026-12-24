@@ -19,6 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
 import {
@@ -51,7 +52,7 @@ export class FeatureReviewService {
    */
   brief(input: unknown, blockedBy?: string): FeatureBrief {
     const { store, actor } = this;
-    const { feature } = validateInput<{ feature: string }>("feature_brief", featureBriefSchema, input);
+    const { feature, review: asked } = validateInput<{ feature: string; review?: string }>("feature_brief", featureBriefSchema, input);
     const found = this.requireFeature(feature);
     const brief = featureBriefOf(store, this.context.projectDir, found);
     if (blockedBy !== undefined) {
@@ -59,6 +60,7 @@ export class FeatureReviewService {
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, reviewRange, worktree: null, projectFolder: null };
     }
+    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand);
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
     if (review === null) removeReviewWorktree(store, this.context.projectDir, found);
@@ -68,7 +70,11 @@ export class FeatureReviewService {
     const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
     const spawnName = this.context.spawnName;
-    return { ...brief, ...checksOf(store, found, brief.tip), ...(spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }), reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
+    const start =
+      hostStart === null
+        ? spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }
+        : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, asked ?? brief.review.value) };
+    return { ...brief, ...checksOf(store, found, brief.tip), ...start, reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
   }
 
   async record(input: unknown): Promise<ReviewRecordResult> {

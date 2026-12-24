@@ -249,6 +249,12 @@ export class AuditRepository {
     return rows.map(toGateDecision);
   }
 
+  /** Whether a gate decision of the session is on an event of this type. */
+  hasSessionDecision(sessionId: string, type: string): boolean {
+    // A push's event is git's text, not always JSON, and json_extract throws on what is not.
+    return this.log.db.query("SELECT 1 FROM gate_decisions WHERE session_id = ? AND CASE WHEN json_valid(event) THEN json_extract(event, '$.type') END = ? LIMIT 1").get(sessionId, type) !== null;
+  }
+
   /** Every gate decision, oldest first. */
   listGateDecisions(): GateDecision[] {
     const rows = this.log.db.query("SELECT * FROM gate_decisions ORDER BY id").all() as GateDecisionRow[];

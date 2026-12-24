@@ -1,0 +1,107 @@
+// `tmb role start`: run a role on the host role_hosts names, and keep in the record what that host reported of the
+// run (ADAPTERS.md, "A worker or reviewer on another host"). Its stdout is the host's final answer alone.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { constants } from "node:os";
+import { createInterface } from "node:readline";
+import { randomUUID } from "node:crypto";
+import type { HostAdapter } from "../../adapters/index.ts";
+import { HandlerError, type HostProcess, type HostStartPlan, hostStartPlan, openProjectStore, projectRootOf, recordHostRun, type RoleStartRequest, roleStartEnvironment, withoutHandOverVariables } from "../../engine/index.ts";
+import type { Output } from "../program/index.ts";
+import { cannotOpenLine } from "./record.ts";
+
+/** What a start uses of the process it runs in. */
+export type RoleStartPorts = {
+  readonly env: NodeJS.ProcessEnv;
+  readonly once: (signal: NodeJS.Signals, listener: () => void) => void;
+};
+
+/** The signals whoever started this command stops it with, which reach the host too. */
+const FORWARDED = ["SIGINT", "SIGTERM"] as const;
+/** How long the host's output may still arrive after its process ended: a process it left running may hold the pipe open. */
+const DRAIN_MS = 2_000;
+const NOT_STARTED = 1;
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export class RoleStarter {
+  constructor(
+    private readonly output: Output,
+    private readonly adapters: readonly HostAdapter[],
+    private readonly ports: RoleStartPorts,
+  ) {}
+
+  /** Runs the role to its end; resolves to the host's exit code. */
+  async start(cwd: string, request: RoleStartRequest): Promise<number> {
+    const projectDir = projectRootOf(cwd);
+    const plan = this.planOf(projectDir, request);
+    if (plan === null) return NOT_STARTED;
+    const adapter = this.adapters.find(({ id }) => id === plan.host)!;
+    const reader = adapter.runReader();
+    const start = { line: request.prompt, id: randomUUID() };
+    const ended = await this.run(plan, roleStartEnvironment(start), (line) => {
+      if (line.trim() !== "" && !reader.read(line)) this.error(`${adapter.name}: ${line}`);
+    });
+    if ("problem" in ended) {
+      this.error(`${adapter.name} could not start: ${ended.problem}`);
+      return NOT_STARTED;
+    }
+    const reading = reader.end();
+    if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
+    try {
+      const run = recordHostRun({ projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession }, reading, ended);
+      if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${adapter.name} may not run tmb's hooks here`);
+    } catch (error) {
+      this.error(`the run was not recorded: ${messageOf(error)}`);
+    }
+    if (reading.answer !== null) this.output.out(reading.answer.trimEnd());
+    return ended.exitCode;
+  }
+
+  private error(text: string): void {
+    this.output.err(`tmb role start: ${text}`);
+  }
+
+  private planOf(projectDir: string, request: RoleStartRequest): HostStartPlan | null {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) {
+      this.output.err(cannotOpenLine(projectDir, opened.error));
+      return null;
+    }
+    try {
+      return hostStartPlan(opened.store, projectDir, request);
+    } catch (error) {
+      if (!(error instanceof HandlerError)) throw error;
+      this.error(error.message);
+      return null;
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  /** The host's process from its start to its end, with each line it writes on stdout read as it comes. */
+  private async run({ argv, stdin, folder }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
+    const began = Date.now();
+    const [program, ...args] = argv;
+    const child = spawn(program!, args, { cwd: folder, env: { ...withoutHandOverVariables(this.ports.env), ...variables }, stdio: ["pipe", "pipe", "inherit"] });
+    // A host that ends before it read its prompt closes the pipe; its exit says why.
+    child.stdin.on("error", () => {});
+    child.stdin.end(stdin);
+    for (const signal of FORWARDED) this.ports.once(signal, () => child.kill(signal));
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    lines.on("line", read);
+    const drained = once(lines, "close");
+    return new Promise((resolve) => {
+      child.on("error", (error) => {
+        if (child.pid === undefined) resolve({ problem: "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error) });
+      });
+      child.on("exit", async (code, signal) => {
+        const wallMs = Date.now() - began;
+        await Promise.race([drained, Bun.sleep(DRAIN_MS)]);
+        lines.close();
+        child.stdout.destroy();
+        resolve({ exitCode: code ?? 128 + (signal === null ? 0 : constants.signals[signal]), signal, wallMs });
+      });
+    });
+  }
+}

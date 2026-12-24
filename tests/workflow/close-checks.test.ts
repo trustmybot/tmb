@@ -152,6 +152,7 @@ describe("a worker in a worktree its host made", () => {
         hook_event_name: "PreToolUse",
         cwd: hostWorktree,
         agent_type: "worker",
+        agent_id: "agent-1",
         tool_name: "mcp__tmb__task_close",
         tool_input: { id: started.id, role: "worker" },
       });
@@ -179,6 +180,7 @@ describe("a worker in a worktree its host made", () => {
           hook_event_name: "PreToolUse",
           cwd: folder,
           agent_type: "worker",
+          agent_id: "agent-1",
           tool_name: "mcp__tmb__task_close",
           tool_input: { id: started.id, role: "worker" },
         });

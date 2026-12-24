@@ -26,6 +26,12 @@ export function openRunsOf(store: Store, host: string): Run[] {
   return store.openRuns("reviewer").filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === host);
 }
 
+/** The run a host's main session claimed as its own (trustmybot/tmb#802), open or ended; null when it claimed none. */
+export function claimedRunOf(store: Store, host: string, hostSessionId: string): Run | null {
+  const session = store.sessionOf(host, hostSessionId);
+  return session === null ? null : store.claimedRun(session.id);
+}
+
 /** Opens a run for the reviewer host's main agent, in its session when one is known; returns its id. */
 export function openHostReviewerRun(store: Store, host: string, session?: string): string {
   return store.appendRun(reviewerActor(host, session), { role: "reviewer" });

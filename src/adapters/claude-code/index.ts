@@ -1,7 +1,7 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ActivityTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, releaseFromGit, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
+import { type ActivityTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, releaseFromGit, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf } from "./activity.ts";
@@ -9,7 +9,8 @@ import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
-import { isTmbFile, RoleFiles } from "./role-files.ts";
+import { commandPair, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
+import { ClaudeRunReader } from "./run-stream.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
@@ -20,6 +21,7 @@ import { WorktreeLinks } from "./worktree-links.ts";
 
 // A role_models of roles straight to pairs is the shape this host's files had before one table per host; it names no model list, as Claude Code takes a full ID or an alias.
 registerHostModels(HOST_ID, { readsOldRoleModels: true });
+registerCommandPair(HOST_ID, commandPair);
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
 export type ClaudeCodeParts = {
@@ -95,6 +97,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   /** Claude Code sets CLAUDE_PROJECT_DIR for the tool server to the real project; a check runs in a task's worktree. */
   readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
+
+  readonly roleCommand = roleCommand;
+  readonly runReader = () => new ClaudeRunReader();
 
   /** Runs `claude --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

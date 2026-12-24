@@ -1,4 +1,4 @@
-// The reader of a Codex rollout: model, effort and token total, from fixture files in a temp folder.
+// The reader of a Codex rollout: model, effort, token total and tool calls, from fixture files in a temp folder.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ describe("readRollout", () => {
       turn({ model: "gpt-5-codex", effort: "high" }),
       tokens({ total_token_usage: total, last_token_usage: {}, model_context_window: 272000 }),
     );
-    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }) }] });
+    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }) }], tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a token_count with a null info is skipped, and the earlier total stays", () => {
@@ -57,23 +57,62 @@ describe("readRollout", () => {
   });
 
   test("a rollout with no turn_context gives no usage, as there is no model to put it under", () => {
-    expect(readRollout(rollout(tokens({ total_token_usage: total })))).toEqual({ model: null, effort: null, usage: null });
+    expect(readRollout(rollout(tokens({ total_token_usage: total })))).toEqual({ model: null, effort: null, usage: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a rollout with a model and no token_count gives the model with no usage", () => {
-    expect(readRollout(rollout(turn({ model: "m", effort: "low" })))).toEqual({ model: "m", effort: "low", usage: null });
+    expect(readRollout(rollout(turn({ model: "m", effort: "low" })))).toEqual({ model: "m", effort: "low", usage: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a bad line and unknown fields are skipped without an error", () => {
     const file = rollout("not json", "[1]", JSON.stringify({ type: "turn_context" }), turn({ model: "m", extra: { a: 1 } }), tokens({ total_token_usage: { input_tokens: "x" } }));
-    expect(readRollout(file)).toEqual({ model: "m", effort: null, usage: null });
+    expect(readRollout(file)).toEqual({ model: "m", effort: null, usage: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a missing file, a null path and an undefined path give nothing", () => {
-    const nothing = { model: null, effort: null, usage: null };
+    const nothing = { model: null, effort: null, usage: null, tools: null };
     expect(readRollout(path.join(folder, "absent.jsonl"))).toEqual(nothing);
     expect(readRollout(null)).toEqual(nothing);
     expect(readRollout(undefined)).toEqual(nothing);
+  });
+});
+
+describe("a rollout's tool calls", () => {
+  const item = (payload: Record<string, unknown>) => JSON.stringify({ timestamp: "2026-12-01T00:00:02Z", type: "response_item", payload });
+  const call = (call_id: string, name: string, fields: Record<string, unknown> = {}) => item({ type: "function_call", call_id, name, arguments: "{}", ...fields });
+  const output = (call_id: string, value: unknown, type = "function_call_output") => item({ type, call_id, output: value });
+  const toolsIn = (...lines: string[]) => readRollout(rollout(...lines)).tools;
+
+  test("count each function and custom call under its tool's name, with the characters of its output's text", () => {
+    expect(
+      toolsIn(
+        call("c1", "exec", { type: "custom_tool_call", input: "ls" }),
+        output("c1", [{ type: "input_text", text: "four" }, { type: "input_image", image_url: "data:" }], "custom_tool_call_output"),
+        call("c2", "exec", { type: "custom_tool_call", input: "ls" }),
+        output("c2", "ok", "custom_tool_call_output"),
+        call("c3", "wait"),
+      ),
+    ).toEqual({ toolCalls: 3, tools: { exec: { calls: 2, resultChars: 6 }, wait: { calls: 1, resultChars: 0 } } });
+  });
+
+  test("name a namespaced tool as Codex's hooks do", () => {
+    expect(toolsIn(call("c1", "spawn_agent", { namespace: "collaboration" }), call("c2", "task_brief", { namespace: "mcp__tmb__" }))?.tools).toEqual({
+      collaborationspawn_agent: { calls: 1, resultChars: 0 },
+      mcp__tmb__task_brief: { calls: 1, resultChars: 0 },
+    });
+  });
+
+  test("count a call_id once and skip an output with no call, a call with no name and other lines", () => {
+    const other = JSON.stringify({ type: "event_msg", payload: { type: "item_completed", item: { type: "CommandExecution", id: "x" } } });
+    expect(toolsIn(call("c1", "wait"), call("c1", "wait"), output("c1", "ok"), output("c9", "lost"), item({ type: "function_call", call_id: "c2" }), other)).toEqual({ toolCalls: 1, tools: { wait: { calls: 1, resultChars: 2 } } });
+  });
+
+  test("leave out the parent's history that opens a forked thread's rollout", () => {
+    const meta = (payload: Record<string, unknown>) => JSON.stringify({ type: "session_meta", payload });
+    const own = JSON.stringify({ type: "event_msg", payload: { type: "thread_settings_applied", thread_id: "child" } });
+    const history = [call("p1", "exec"), output("p1", "parent's")];
+    expect(toolsIn(meta({ id: "child", forked_from_id: "parent" }), meta({ id: "parent" }), ...history, own, call("c1", "wait"), output("c1", "ok"))).toEqual({ toolCalls: 1, tools: { wait: { calls: 1, resultChars: 2 } } });
+    expect(toolsIn(meta({ id: "child" }), ...history, own, call("c1", "wait"))?.toolCalls).toBe(2);
   });
 });
 

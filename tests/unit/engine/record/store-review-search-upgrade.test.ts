@@ -1,9 +1,9 @@
-// Schema version 60: the word search finds a pull request review by its body, on a fresh record, after the upgrade
-// and after a rebuild from the events. A version-59 record opens upgraded equal to a fresh one.
+// Schema version 62: the word search finds a pull request review by its body, on a fresh record, after the upgrade
+// and after a rebuild from the events. A version-61 record opens upgraded equal to a fresh one.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradeReviewSearchToV59, expectRebuildEqual, HUMAN, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, downgradeReviewSearchToV61, expectRebuildEqual, HUMAN, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -47,7 +47,7 @@ test("a word only in a review's body is found on a fresh record and after a rebu
   expectFound(store, ids);
 });
 
-test("a v59 record upgraded equals a fresh one, in its rows, its search index and its events, and finds the reviews it held", () => {
+test("a v61 record upgraded equals a fresh one, in its rows, its search index and its events, and finds the reviews it held", () => {
   const current = openTestStore();
   const ids = seed(current);
   current.close();
@@ -56,7 +56,7 @@ test("a v59 record upgraded equals a fresh one, in its rows, its search index an
   expect((fresh.rows.search as { record_kind: string }[]).filter((row) => row.record_kind === "pull_request_review")).toHaveLength(3);
   const db = new Database(dbPath);
   try {
-    downgradeReviewSearchToV59(db);
+    downgradeReviewSearchToV61(db);
     expect(snapshot(db).search).not.toEqual(fresh.rows.search);
     db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
   } finally {
