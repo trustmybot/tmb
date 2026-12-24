@@ -39,7 +39,7 @@ The project's design docs say what the system should be, and code follows them. 
 - **A task.** Scope it from the code graph, write its spec, then start it with `task_start` and its kind: `code` when it touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **A docs task** you write in its worktree and close with `task_close`.
 - **Closes, review and the pull request** follow tmb-planning from Step 9.
-- **GitHub and git.** Use any git and GitHub tools you have, issues and comments included; the syncer records changes on the remote.
+- **GitHub and git.** Use any git and GitHub tools you have, issues and comments included; the syncer records the remote's changes.
 
 ## What stays with the Human
 
