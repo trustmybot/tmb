@@ -197,6 +197,20 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       expect(withStore((store) => store.sessionOf(host.adapter.id, claimed))).toMatchObject({ id: row.session_id, role: "worker", cost: null });
     });
 
+    test("of a session tmb started as the worker names the worker as who made the run and the session's row, and both end, the run no earlier than its last usage", () => {
+      const file = transcript();
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      const run = started(`task_id=${task}`);
+      raise(host, host.claim("Go.", file), run);
+      raise(host, host.stop(file), run);
+      const row = rowOf(task);
+      const session = withStore((store) => store.sessionOf(host.adapter.id, SESSION))!;
+      expect(JSON.parse(String(row.created_by))).toMatchObject({ kind: "agent", role: "worker", host: host.adapter.id, session: session.id });
+      expect(session).toMatchObject({ role: "worker", createdBy: { kind: "agent", role: "worker", host: host.adapter.id }, endedAt: expect.any(String) });
+      const used = (JSON.parse(String(row.cost)) as { lastUsedAt?: string }[]).map((usage) => Date.parse(usage.lastUsedAt ?? AT));
+      expect(Date.parse(String(row.ended_at))).toBeGreaterThanOrEqual(Math.max(...used));
+    });
+
     test("takes the model, the effort and the agent from tmb's own command when the host's hook names none", () => {
       const task = withStore((store) => appendOpenTask(store, project, PLANNER));
       raise(host, unnamed(host.claim(`task_id=${task}`, transcript())));
@@ -371,27 +385,68 @@ describe("the skills of a role in a worktree", () => {
 describe("a run tmb's own start ends", () => {
   const ENDED = { exitCode: 0, signal: null, wallMs: 5 };
 
-  test("on Codex, which runs no hook once the close removed its folder, takes its usage from the session's rollout", () => {
+  /** Runs `use` with `lines` as the rollout Codex keeps for the session. */
+  function withRollout(lines: readonly unknown[], use: () => void): void {
     const home = path.join(project, "codex-home");
     const day = path.join(home, "sessions", "2026", "12", "21");
     mkdirSync(day, { recursive: true });
-    writeFileSync(path.join(day, `rollout-2026-12-21T10-00-00-${SESSION}.jsonl`), CODEX.transcript.map((line) => JSON.stringify(line)).join("\n"));
+    writeFileSync(path.join(day, `rollout-2026-12-21T10-00-00-${SESSION}.jsonl`), lines.map((line) => JSON.stringify(line)).join("\n"));
     const saved = process.env.CODEX_HOME;
     process.env.CODEX_HOME = home;
     try {
-      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
-      raise(CODEX, CODEX.claim("Do it.", "/none"), started(`task_id=${task}`));
-      withStore((store) => {
-        store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
-        store.endRun(PLANNER, store.listTaskRuns(task)[0]!.id, { outcome: "finished" });
-      });
-      recordHostRun({ projectDir: project, host: "codex", startId: "start-1", readSession: codex.readSession }, recordedReading(CODEX), ENDED);
-      expect(rowOf(task)).toMatchObject({ outcome: "finished", stop_cause: null, model: "gpt-6-luna", effort: "high", usage_source: "transcript", cost: expect.any(String) });
-      expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ cost: null, endedAt: expect.any(String) });
+      use();
     } finally {
       if (saved === undefined) delete process.env.CODEX_HOME;
       else process.env.CODEX_HOME = saved;
     }
+  }
+
+  /** A task whose Codex run tmb started and whose close removed its folder before the host ended. */
+  function closedCodexTask(): string {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    raise(CODEX, CODEX.claim("Do it.", "/none"), started(`task_id=${task}`));
+    withStore((store) => {
+      store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+      store.endRun(PLANNER, store.listTaskRuns(task)[0]!.id, { outcome: "finished" });
+    });
+    return task;
+  }
+
+  const codexStart = { projectDir: "", host: "codex", startId: "start-1", readSession: codex.readSession };
+
+  test("on Codex, which runs no hook once the close removed its folder, takes its usage from the session's rollout", () => {
+    withRollout(CODEX.transcript, () => {
+      const task = closedCodexTask();
+      recordHostRun({ ...codexStart, projectDir: project }, recordedReading(CODEX), ENDED);
+      expect(rowOf(task)).toMatchObject({ outcome: "finished", stop_cause: null, model: "gpt-6-luna", effort: "high", usage_source: "transcript", cost: expect.any(String) });
+      expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ cost: null, endedAt: expect.any(String) });
+    });
+  });
+
+  test("on Codex counts the command an exec call ran once, as that call: four calls in the rollout are four on the run", () => {
+    const [context, usage] = CODEX.transcript;
+    const ids = ["c-1", "c-2", "c-3", "c-4"];
+    const rollout = ids.flatMap((id) => [
+      { timestamp: AT, type: "response_item", payload: { type: "custom_tool_call", call_id: id, name: "exec", input: "" } },
+      { timestamp: AT, type: "response_item", payload: { type: "custom_tool_call_output", call_id: id, output: "ok" } },
+    ]);
+    const item = (event: string, body: object) => JSON.stringify({ type: `item.${event}`, item: body });
+    const reader = codex.runReader();
+    for (const id of ids) {
+      reader.read(item("started", { id, type: "tool_call", tool: "exec" }));
+      if (id === "c-4") {
+        reader.read(item("started", { id: "command", type: "command_execution", command: "wc -l", aggregated_output: "", status: "in_progress" }));
+        reader.read(item("completed", { id: "command", type: "command_execution", command: "wc -l", aggregated_output: "       3\n", status: "completed" }));
+      }
+      reader.read(item("completed", { id, type: "tool_call", tool: "exec" }));
+    }
+    withRollout([context, usage, ...rollout], () => {
+      const task = closedCodexTask();
+      recordHostRun({ ...codexStart, projectDir: project }, reader.end(), ENDED);
+      const row = rowOf(task);
+      expect(row.tool_calls).toBe(4);
+      expect(JSON.parse(row.tools as string)).toEqual({ exec: { calls: 4, resultChars: 8 } });
+    });
   });
 
   test("is stuck only while its work waits for someone: not once a newer start took it over", () => {

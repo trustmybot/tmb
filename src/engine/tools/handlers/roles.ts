@@ -7,12 +7,12 @@ import { type Actor, isConsultant, MAIN_AGENT, type ProjectRole, type RoleChange
 import { detachRoleFromProjectSkills } from "../../team/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { agentStartLine, hostStartOf, type StartOn } from "./start-on.ts";
+import { AGENT_INSTRUCTIONS, agentStartLine, hostStartOf, type StartOn } from "./start-on.ts";
 import { type InputSchema, validateInput } from "../input.ts";
 
 /**
  * One role's permissions: what it holds now, which of them differ from tmb's defaults, and what a created role is
- * for. `startOn` is the command that starts a created role role_hosts puts on another host than the caller's.
+ * for. `startOn` is the command that starts a created role role_hosts puts on another host than the caller's, with where its instructions go.
  */
 export type RoleView = { role: string; purpose: string | null; permissions: Permission[]; granted: Permission[]; revoked: Permission[]; startOn?: StartOn };
 
@@ -50,7 +50,7 @@ export function roleList(store: Store, actor: Actor, input: unknown, context?: O
   const changes = changesInForce(store);
   const created = store.listRoles().map(({ name }): RoleView => {
     const start = context === undefined ? null : hostStartOf(store, actor, name, context.tmbCommand);
-    return { ...viewOf(store, name, changes), ...(start === null ? {} : { startOn: start(agentStartLine(name), context!.projectDir) }) };
+    return { ...viewOf(store, name, changes), ...(start === null ? {} : { startOn: { ...start(agentStartLine(name), context!.projectDir), instructions: AGENT_INSTRUCTIONS } }) };
   });
   return [...Object.keys(DEFAULT_ROLES).map((role) => viewOf(store, role, changes)), ...created];
 }

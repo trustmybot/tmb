@@ -40,10 +40,9 @@ describe("a recorded run", () => {
     expect(JSON.stringify(report)).not.toContain(ANSWER);
   });
 
-  test("of Codex names its tokens by class and counts the call its exec script made, and no model or cost", () => {
+  test("of Codex names its tokens by class and counts its exec call once, not again as the command it ran, and no model or cost", () => {
     const { report, usage, ...rest } = readingOf("codex", hostRunLines("codex"));
-    const shell = { command_execution: { calls: 1, resultChars: 8 } };
-    expect(rest).toEqual({ answer: ANSWER, model: null, tools: { toolCalls: 2, tools: { exec: { calls: 1, resultChars: 0 }, ...shell } }, nestedTools: { toolCalls: 1, tools: shell } });
+    expect(rest).toEqual({ answer: ANSWER, model: null, tools: { toolCalls: 1, tools: { exec: { calls: 1, resultChars: 0 } } }, nestedTools: null });
     expect(usage).toMatchObject([{ model: null, inputTokens: 4897, outputTokens: 72, cacheReadTokens: 27293, cacheWriteTokens: 0 }]);
     expect(report).toMatchObject({
       hostSessionId: hostRunSession("codex"),
@@ -120,14 +119,16 @@ test("Claude Code: a failed run names its error, and a subagent's calls are not 
   expect(failed.report).toMatchObject({ isError: true, status: "error_during_execution", error: "API error 529: Overloaded" });
 });
 
-test("Codex: a script's calls of tool servers are named as elsewhere, a call outside one is not nested, and a failed turn names its error", () => {
+test("Codex: a script's calls of tool servers are named as elsewhere, its command is no second call, a call outside one is not nested, and a failed turn names its error", () => {
   const item = (event: string, body: object) => ({ type: `item.${event}`, item: body });
   const failed = readingOf("codex", [
     item("completed", { id: "0", type: "command_execution", aggregated_output: "abc" }),
     item("started", { id: "1", type: "tool_call", tool: "exec" }),
     item("started", { id: "2", type: "mcp_tool_call", server: "tmb", tool: "task_brief" }),
     item("completed", { id: "2", type: "mcp_tool_call", server: "tmb", tool: "task_brief", result: { content: [{ type: "text", text: "brief" }] } }),
+    item("started", { id: "4", type: "command_execution", aggregated_output: "" }),
     item("completed", { id: "1", type: "tool_call", tool: "exec" }),
+    item("completed", { id: "4", type: "command_execution", aggregated_output: "late" }),
     item("completed", { id: "3", type: "reasoning", text: "…" }),
     { type: "turn.failed", error: { message: "usage limit" } },
   ]);

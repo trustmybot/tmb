@@ -11,7 +11,6 @@ import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isT
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
-import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
 import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, NewerRecordError, ROLES, type Store } from "../record/index.ts";
 
@@ -85,11 +84,12 @@ function newerRecordRefusal(name: string, error: NewerRecordError, ran: boolean)
 export type SharedFoldersListener = (projectDir: string, folders: readonly string[]) => void;
 
 /**
- * Told the project's subagent roles each time a role is created or deleted, or a role's model
- * changes, so the host's agent files catch up: the command line hands it to the host's adapter.
- * The engine names no host.
+ * Told each time a role is created, changed or deleted, or role_models or role_hosts changes, so the
+ * agent files of every host the project is set up for catch up, each with that host's roles read from
+ * `store`: the command line hands it to the adapters. Returns one line for each host whose files
+ * could not be written, which the tool's answer carries. The engine names no host.
  */
-export type RolesListener = (projectDir: string, roles: readonly SubagentRole[]) => void;
+export type RolesListener = (projectDir: string, store: Store) => string[];
 
 /** Puts tmb's files in git's view as the project's tmb_files says, for every host set up; the lines to tell the Human. */
 export type TmbFilesListener = (projectDir: string) => string[];
@@ -135,8 +135,14 @@ const AGENT_FILE_TOOLS: Partial<Record<string, (input: Record<string, unknown>) 
   team_role_create: (input) => (typeof input.name === "string" ? input.name : undefined),
   team_role_change: (input) => (typeof input.for_role === "string" ? input.for_role : undefined),
 };
-/** The tools that may change a role's model, which reaches the host's agent files too. */
+/** The tools that may change a role's model or host, which reaches the hosts' agent files too. */
 const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
+
+/** The settings that say which model each role runs on, on each host, and which host starts it. */
+function roleSettings(store: Store): string {
+  const { role_models, role_hosts } = readSettings(store);
+  return JSON.stringify({ role_models, role_hosts });
+}
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -256,7 +262,7 @@ export class ToolSession {
       const session = this.session(store, meta);
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? this.sessionRole(store, session), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
-      const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models?.[this.host]) : null;
+      const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? roleSettings(store) : null;
       ran = true;
       const result = await runTool(name, store, actor, input, {
         remoteLists: this.remoteLists,
@@ -282,31 +288,38 @@ export class ToolSession {
           // The setting is recorded either way; tmb doctor's host-files check names a host file left behind.
         }
       }
-      let tmbFilesNotes: string[] = [];
+      let notes: string[] = [];
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("tmb_files")) {
         try {
-          tmbFilesNotes = this.onTmbFiles?.(this.projectDir) ?? [];
+          notes = this.onTmbFiles?.(this.projectDir) ?? [];
         } catch {
           // The setting is recorded either way; the next init or session start puts the files in git's view.
         }
       }
       // A grant or revoke that changed nothing leaves the agent files as they are.
       const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_change" || (result as RoleChangeResult).changed);
-      if (rolesChanged || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models?.[this.host]))) {
+      if (rolesChanged || (modelsBefore !== null && modelsBefore !== roleSettings(store))) {
+        let unwritten: string[];
+        let detail: string | null = null;
         try {
-          this.onRoles?.(this.projectDir, subagentRolesOf(store, this.host));
+          unwritten = this.onRoles?.(this.projectDir, store) ?? [];
         } catch (error) {
+          detail = describe(error);
+          unwritten = [`the change is recorded, but the agent files were not rewritten: ${detail}`];
+        }
+        if (unwritten.length > 0) {
           // The role is recorded either way; its agent row turns broken, which the next session start
           // names, and tmb doctor's host-files check names an agent file left behind.
           const written = AGENT_FILE_TOOLS[name]?.(input);
           const agent = written === undefined ? null : store.findExtension("agent", written, null);
-          if (agent !== null && agent.state !== "removed") store.markExtensionBroken(agent.id, describe(error), actor);
+          if (agent !== null && agent.state !== "removed") store.markExtensionBroken(agent.id, detail ?? unwritten.join(" "), actor);
+          notes = [...notes, ...unwritten];
         }
       }
       // The cap holds the whole call's text, the sync note included; isError answers are never cut.
       const syncNote = !settled && LIST_READ_TOOLS.includes(name);
       const cap = syncNote ? TOOL_ANSWER_CAP - SYNC_RUNNING_NOTE.length : TOOL_ANSWER_CAP;
-      const answer = textResult(capAnswer(JSON.stringify(tmbFilesNotes.length === 0 ? result : { ...(result as object), notes: tmbFilesNotes }), inputFieldsOf(name), cap, input));
+      const answer = textResult(capAnswer(JSON.stringify(notes.length === 0 ? result : { ...(result as object), notes }), inputFieldsOf(name), cap, input));
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {

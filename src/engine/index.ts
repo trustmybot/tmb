@@ -1,6 +1,6 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { ModelUsage } from "./record/index.ts";
-import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
+import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 import type { ActivityProbe } from "./session/index.ts";
 
 /**
@@ -12,8 +12,10 @@ import type { ActivityProbe } from "./session/index.ts";
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
  * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
- * `session-usage` only saves those tokens so far, for a host with no session end event: it ends
- * nothing and takes no change the planner is still to be told of.
+ * `session-usage` only saves those tokens so far, for a host with no session end event: it takes no
+ * change the planner is still to be told of, and ends nothing unless `idle` says the main agent's turn
+ * ended with nothing left running, which ends the session's row until `session-in-use`, a sign of use
+ * from the same session, makes it active again.
  * `folder` is the one the session works in and `prompt` the main agent's prompt, given with its turn, or with
  * the session start by a host that has no event for it: a session's first prompt that opens with a start line
  * makes it a worker's or a reviewer's (trustmybot/tmb#802). `start` is the role tmb itself started the host for, whose
@@ -25,7 +27,8 @@ export type EngineEvent =
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
   | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; start?: RoleStart }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }
-  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null }
+  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean }
+  | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }
   | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string } & Partial<SessionReading>);
 
 export type EngineAnswer = { context: string };
@@ -42,7 +45,10 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
       mainAgentStop(event, event.read);
       return { context: "" };
     case "session-usage":
-      recordTurnUsage(event, event.cost);
+      recordTurnUsage(event, event.cost, event.idle === true);
+      return { context: "" };
+    case "session-in-use":
+      sessionInUse(event);
       return { context: "" };
     case "session-end":
       mainSessionEnd(event, { ...event, cost: event.cost ?? null });

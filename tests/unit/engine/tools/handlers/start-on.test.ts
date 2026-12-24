@@ -116,7 +116,7 @@ describe("a created role on another host", () => {
 
   test("team_role_list answers with the tmb command that starts it and the main folder, for that role alone", () => {
     roleHosts({ designer: OTHER, worker: OTHER });
-    expect(designer().startOn).toEqual({ host: OTHER, argv: [...TMB, "role", "start", "designer", "agent=designer"], command: "'/opt/my tmb' entry role start designer agent=designer", folder: project });
+    expect(designer().startOn).toEqual({ host: OTHER, argv: [...TMB, "role", "start", "designer", "agent=designer"], command: "'/opt/my tmb' entry role start designer agent=designer", folder: project, instructions: expect.stringMatching(/as further words.*no line break.*A lone - among those words stands for what the command's standard input holds, which is read only then/u) });
     expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
   });
 
@@ -165,8 +165,12 @@ describe("what the command runs", () => {
     const prompt = `task_id=${id}`;
     expect(refused({ role: "worker", prompt })).toContain("role_hosts names no host for the worker");
     roleHosts({ worker: OTHER, reviewer: OTHER });
-    expect(refused({ role: "reviewer", prompt })).toContain("the reviewer starts with the line feature=<name>");
-    expect(refused({ role: "worker", prompt: `feature=${FEATURE}` })).toContain("a worker starts with the line task_id=<id>");
+    const forms = "A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for a role the project created";
+    expect(refused({ role: "reviewer", prompt })).toContain(`the reviewer starts with the line feature=<name>, got ${JSON.stringify(prompt)}. ${forms}`);
+    expect(refused({ role: "worker", prompt: `feature=${FEATURE}\nDo it.` })).toContain(`a worker starts with the line task_id=<id>, got "feature=${FEATURE}". ${forms}`);
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+    roleHosts({ worker: OTHER, reviewer: OTHER, designer: OTHER });
+    expect(refused({ role: "designer", prompt: "agent=designernDraw\nthe login page." })).toContain(`the designer starts with the line agent=designer, got "agent=designernDraw". ${forms}`);
     expect(refused({ role: "worker", prompt: "task_id=01MAB0000000000000000000AB" })).toContain("no task 01MAB0000000000000000000AB");
     expect(refused({ role: "worker", prompt, review: "deep" })).toContain("only the reviewer takes a review");
     expect(refused({ role: "reviewer", prompt: "feature=feat/none" })).toContain("no feature branch feat/none");

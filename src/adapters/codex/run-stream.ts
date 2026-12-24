@@ -1,6 +1,7 @@
 // What `codex exec --json` reports of its run (developers.openai.com/codex/noninteractive, read from 0.179.0's own
 // output): one JSON event per line. It names no model and no cost. A call a script makes inside Codex's `exec` tool is
-// an item that starts while the `exec` item is open; the rollout counts only the `exec` call.
+// an item that starts while the `exec` item is open; the rollout counts only the `exec` call. A call of one of
+// Codex's own tools there, such as the command the script runs, is that `exec` call seen again, and is not counted.
 import type { HostRunReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
 
@@ -37,6 +38,8 @@ export class CodexRunReader {
   private readonly calls = new StreamCalls();
   private readonly nested = new Set<unknown>();
   private readonly openScripts = new Set<unknown>();
+  /** The items that are a script's `exec` call seen again. */
+  private readonly seenAgain = new Set<unknown>();
   private threadId: string | null = null;
   private turns = 0;
   private usage: JsonObject | null = null;
@@ -80,7 +83,10 @@ export class CodexRunReader {
     if (type === "agent_message") this.answer = streamText(item.text) ?? this.answer;
     const name = callName(item, type);
     if (name === null) return;
-    if (!this.calls.has(item.id) && this.openScripts.size > 0) this.nested.add(item.id);
+    const inScript = !this.calls.has(item.id) && this.openScripts.size > 0;
+    if (inScript && CALL_ITEMS.includes(type)) this.seenAgain.add(item.id);
+    if (this.seenAgain.has(item.id)) return;
+    if (inScript) this.nested.add(item.id);
     this.calls.begin(item.id, name);
     if (event === "item.completed") {
       this.openScripts.delete(item.id);

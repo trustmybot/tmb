@@ -3,10 +3,10 @@
 // review's worktree and claimed none yet (trustmybot/tmb#802).
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { plannerTurnContext } from "../session/index.ts";
+import { plannerTurnOn } from "../session/index.ts";
 import { hostRole, openProjectStore } from "../workspace/index.ts";
 import { MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
-import { decide, decideClaimed, startLineInRecord } from "./decide.ts";
+import { decideClaimed, decideOn, startLineInRecord, startLineRole } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
 /** The start of a role by tmb: the line that names its work, and an id of this one start, which one session may claim. */
@@ -114,13 +114,31 @@ function ownText(store: Store, session: MainSession, why?: string): string | nul
 }
 
 /** Judges the line tmb started the session with, else its prompt; `claimed` when it made the session a worker's, a reviewer's or a created role's. */
-function judged(session: MainSession, { prompt, requestedModel, runner, cost }: MainPrompt): { claimed: boolean; reason?: string } {
+function judged(store: Store, session: MainSession, { prompt, requestedModel, runner, cost }: MainPrompt): { claimed: boolean; reason?: string } {
   const { projectDir, host, hostSessionId, folder } = session;
-  const start = onRecord(projectDir, null, (store) => ownStart(store, session));
+  const start = ownStart(store, session);
   const action = start?.line ?? prompt;
   if (host === undefined || hostSessionId === undefined || action === undefined) return { claimed: false };
-  const answer = decide({ type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action, folder, requestedModel, runner, cost, ...(start === null ? {} : { startId: start.id }) });
+  const answer = decideOn(store, { type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action, folder, requestedModel, runner, cost, ...(start === null ? {} : { startId: start.id }) });
   return { claimed: answer.decision === "allow" && answer.claimed === true, reason: answer.reason };
+}
+
+/** The role a session's row opens with: the one tmb started its host for, else the host's. */
+function openingRole(store: Store, session: MainSession & { host: string }): string {
+  const start = ownStart(store, session);
+  return (start === null ? null : startLineRole(store, start.line)) ?? hostRole(store, session.host);
+}
+
+/** Opens the row of a session that started in a task's or a review's worktree, or that claimed a run; a failure leaves it to the session's first event. */
+function openOwnSession(store: Store, session: MainSession): void {
+  const { host, hostSessionId } = session;
+  try {
+    const started = startedIn(store, session);
+    if (host === undefined || hostSessionId === undefined || (started === null && runOf(store, session) === null)) return;
+    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), ...started });
+  } catch {
+    // The claim below opens the row itself.
+  }
 }
 
 /**
@@ -129,14 +147,11 @@ function judged(session: MainSession, { prompt, requestedModel, runner, cost }: 
  * event gives the first prompt here, which may claim the run.
  */
 export function ownSessionStart(session: MainSession, prompt: MainPrompt): string | null {
-  const { projectDir, host, hostSessionId } = session;
-  onRecord(projectDir, undefined, (store) => {
-    const started = startedIn(store, session);
-    if (host === undefined || hostSessionId === undefined || (started === null && runOf(store, session) === null)) return;
-    store.openSession({ host, hostSessionId, role: hostRole(store, host), ...started });
+  return onRecord(session.projectDir, null, (store) => {
+    openOwnSession(store, session);
+    const { reason } = judged(store, session, prompt);
+    return ownText(store, session, reason);
   });
-  const { reason } = judged(session, prompt);
-  return onRecord(projectDir, null, (store) => ownText(store, session, reason));
 }
 
 /** The role's own text at a session start, for a host that takes it apart from the state, whose text tells the rest: null when the session starts as its host's role says. */
@@ -144,25 +159,50 @@ export function ownSessionRole(session: MainSession): string | null {
   return onRecord(session.projectDir, null, (store) => (ownText(store, session) === null ? null : ""));
 }
 
-/** Usage accounting must never interrupt a host's hook. A session that claimed a run has its tokens on the run, never on its row too. */
-export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null | undefined): void {
-  const { projectDir, host, hostSessionId } = session;
+/** A session that claimed a run has its tokens on the run, never on its row too. Never throws: a later turn or session end can reconcile the next reading. */
+function saveTurnUsage(store: Store, session: MainSession, cost: ModelUsage[] | null | undefined): void {
+  const { host, hostSessionId } = session;
   if (host === undefined || hostSessionId === undefined || cost == null) return;
-  // A later turn or session end can reconcile the next reading.
-  onRecord(projectDir, undefined, (store) => {
+  try {
     if (runOf(store, session) === null) store.sessions.recordUsage(host, hostSessionId, cost);
+  } catch {
+    // Usage accounting must never interrupt a host's hook.
+  }
+}
+
+/**
+ * Saves a main session's tokens so far. With `idle`, the host says the main agent's turn ended with nothing
+ * left running, the only end a host with no session end event gives: the session's row ends now, again
+ * when it had ended, so its end is its last turn's. `sessionInUse` clears that end. Never throws.
+ */
+export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null | undefined, idle = false): void {
+  const { projectDir, host, hostSessionId } = session;
+  onRecord(projectDir, undefined, (store) => {
+    if (!idle) return saveTurnUsage(store, session, cost);
+    if (host !== undefined && hostSessionId !== undefined) store.endSessionTurn(host, hostSessionId, runOf(store, session) === null ? cost : null);
+  });
+}
+
+/** A sign that a session a turn's end had ended is in use again: its row is active again. Writes nothing for an active session, and opens none. Never throws. */
+export function sessionInUse(session: MainSession): void {
+  const { projectDir, host, hostSessionId } = session;
+  if (host === undefined || hostSessionId === undefined) return;
+  onRecord(projectDir, undefined, (store) => {
+    const held = store.sessionOf(host, hostSessionId);
+    if (held !== null && held.endedAt !== null) store.openSession({ host, hostSessionId, role: held.role });
   });
 }
 
 /**
  * Before the main agent's turn: the role's prompt when this prompt claimed a run, else what the planner is
- * told, which no session that claimed a run or started in a task's or a review's worktree gets.
+ * told, which no session that claimed a run or started in a task's or a review's worktree gets. The record is opened once.
  */
 export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string {
-  if (judged(session, prompt).claimed) return onRecord(session.projectDir, "", (store) => ownText(store, session) ?? "");
-  recordTurnUsage(session, prompt.cost);
-  if (onRecord(session.projectDir, false, (store) => ownText(store, session) !== null)) return "";
-  return plannerTurnContext(session.projectDir, session.host);
+  return onRecord(session.projectDir, "", (store) => {
+    if (judged(store, session, prompt).claimed) return ownText(store, session) ?? "";
+    saveTurnUsage(store, session, prompt.cost);
+    return ownText(store, session) === null ? plannerTurnOn(store, session.host) : "";
+  });
 }
 
 /** Ends the run the session claimed, with what its transcript holds; nothing for a session that claimed none, whose transcript is then not read. */
