@@ -195,7 +195,7 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers and whether one covers the tip. Use it when you start reviewing a feature branch: the reviewer reads it first.",
+      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers and whether one covers the tip. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -233,7 +233,7 @@ const DEFINITIONS = {
     title: "Read a task's brief",
     permission: "record.read",
     description:
-      "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else and works only in that folder.",
+      "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else, verifies each criterion is actionable before it starts, and works only in that folder.",
     inputSchema: taskInputs.taskBriefSchema,
     run: task.taskBrief,
     annotations: { readOnlyHint: true, openWorldHint: false },

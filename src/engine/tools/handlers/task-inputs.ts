@@ -65,7 +65,7 @@ export const taskStartSchema: InputSchema = {
       items: TEXT_ITEM,
       minItems: 1,
     },
-    criteria: { type: "array", description: "One per item.", items: TEXT_ITEM, minItems: 1 },
+    criteria: { type: "array", description: "The worker's checklist: one item each, naming the issue's item it serves.", items: TEXT_ITEM, minItems: 1 },
     checks: {
       type: "array",
       description: "Added to the project's checks.",
@@ -150,7 +150,7 @@ export const taskCloseSchema: InputSchema = {
     reason: { type: "string", description: "The planner's, for a worker's task." },
     checklist: {
       type: "array",
-      description: "One entry per criterion: item, its number in the brief from 1; done; note, one line: the proof, or why it could not be finished. Not with failed.",
+      description: "One entry per criterion: item, its number in the brief from 1; done, true only when the criterion is met; note, one line: the proof, or why it could not be finished. Not with failed.",
       items: {
         type: "object",
         properties: { item: { type: "integer", minimum: 1 }, done: { type: "boolean" }, note: { type: "string", pattern: NOT_BLANK } },
