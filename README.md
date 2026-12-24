@@ -29,25 +29,16 @@ You talk to one planner. It writes the spec, workers write the code, and a revie
 ## What can you get
 
 - **Work you can trace.** Every task has a spec, its checks and a result, and its work is reviewed with its feature branch, all in one record on your machine.
-- **Less spent on review.** A reviewer alone is not a gate: in [our study](https://arxiv.org/abs/2611.33639), every reviewer setting still accepted at least 45% of wrong patches. So tmb puts your project's own checks first and reviews a whole feature branch once, not every commit.
-- **Reviews that cost cents.** One review by Claude Opus 5.5 at medium effort, measured in the same study:
-
-  | | Per review |
-  |---|---|
-  | Tokens (median) | 2,244 output, 598 thinking |
-  | Cost at API list price (mean) | $0.09 |
-  | Anthropic's managed [Code Review](https://claude.com/blog/code-review) | $15–25 |
-  | Saved | over 99% |
-
+- **Checks before opinions.** A reviewer alone is not a gate: [our study](https://arxiv.org/abs/2611.33639v2) ran 1,800 reviews across 20 AI reviewer settings, and none was reliable by itself. They accepted from 10% to 80% of the wrong patches, and the strictest also rejected about a third of the correct ones. So tmb runs your project's own checks first, then reviews the whole feature branch.
 - **Fewer tokens on reading.** The planner scopes a task from the code graph, and each worker starts from a spec that names the files in scope.
 - **A heavier model plans, cheaper ones do the work.**
-- **Your code stays with you.** The engine runs on your machine and needs no internet access. macOS, Windows and Linux.
+- **Your code stays with you.** The engine and its record run on your machine and keep working offline. Your host's model calls go online, as without tmb. tmb also pushes feature branches to your repo's remote, and on GitHub it reads issues and pull requests, marks reviewed commits and updates issues, such as their status. It downloads its own updates, tools and model prices; those downloads send none of your code. macOS, Windows and Linux.
 
 ## Who is tmb for
 
 - **You use Claude Code, Codex or Antigravity every day** and want to hand it bigger tasks without checking every line.
 - **You lead a project** and need to know what the agents did, and why.
-- **You watch the bill** and want reviews and long sessions to cost less.
+- **You watch the bill** and want to see what each agent run used.
 
 ## Install
 
