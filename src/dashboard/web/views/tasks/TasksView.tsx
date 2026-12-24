@@ -58,7 +58,7 @@ const namesBy = (rows: readonly Row[], idKey: string, nameKey: string) => {
 const agentRuns = (task: Row) => (typeof task['agent_runs'] === 'number' ? task['agent_runs'] : null);
 
 /** How a task is tied to a failed remote check, by the engine's read; a candidate is never named the cause. */
-const REMOTE_CHECK_NAME: Readonly<Record<string, string>> = { may_come_from: 'a failed check may come from it', fixes: 'fixes a failed check' };
+const REMOTE_CHECK_NAME: Readonly<Record<string, string>> = { may_come_from: 'A failed remote check may come from it', fixes: 'Fixes a failed remote check' };
 
 /**
  * The Tasks page's filters. Feature branch and issue keep the ids the address has always held under

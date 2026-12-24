@@ -19,6 +19,7 @@ type Rate = InsightQuality['remoteFailures']['passedReview'];
 
 const FAILED_CHECKS = { one: 'failed remote check', many: 'failed remote checks', few: TOO_FEW };
 const BRANCH_REVIEWS = 'Passed branch reviews with a failed remote check';
+const BRANCH_REVIEWS_AFTER = 'Passed branch reviews that a remote check then failed';
 const BRANCHES = 'Feature branches with such a review';
 const TASKS = 'Tasks that passed our review, then failed a remote check';
 const NO_INTERVAL = 'none';
@@ -35,9 +36,8 @@ const shareWords = ({ count, total }: Rate) => (total === 0 ? 'not measured' : p
 const rateCells = (rate: Rate) => [rate.count, rate.total, shareWords(rate), intervalCell(rate.interval)];
 
 export interface RemoteFailuresModel extends CardModel {
-  branchReviews: RateTileProps;
-  /** The feature branches the counted reviews are of; undefined when none is counted. */
-  reviewedBranches?: string;
+  /** `branches` says how many feature branches the counted reviews are of; undefined when none is counted. */
+  branchReviews: Record<RemoteFailureChoice, { rate: RateTileProps; branches?: string }>;
   tasks: RateTileProps;
   /** The task rate as a percentage; undefined when no task is counted. */
   tasksShare?: string;
@@ -71,20 +71,19 @@ export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
     reviewed.total === 0
       ? undefined
       : `Of ${plural(reviewed.total, 'counted task')}, ${exactCount(tasks.reviewedAlone)} passed a review of ${own(tasks.reviewedAlone)} own and ${exactCount(tasks.reviewedWithBranch)} passed with ${own(tasks.reviewedWithBranch)} feature branch`;
-  const { failed, branches, branchesFailed } = branchReviews;
+  const { failed, branches, branchesFailed, failedAfter, branchesFailedAfter } = branchReviews;
+  const branchReviewsOf = (title: string, did: string, rate: Rate, branchesCounted: number) => ({
+    rate: { title, numerator: rate.count, denominator: rate.total, of: 'passed branch reviews', did, ...few(rate.total), ...tileInterval(rate.interval) },
+    branches: rate.total === 0 ? undefined : `${BRANCHES}: ${exactCount(branchesCounted)} of ${exactCount(branches)}`,
+  });
+  const branchCells = (count: number) => [count, branches, shareWords({ count, total: branches, interval: null }), NO_INTERVAL];
   const empty = total === 0 && reviewed.total === 0 && failed.total === 0;
   const branchWords = `${exactCount(branchesFailed)} of ${plural(branches, 'feature branch', 'feature branches')}`;
   return {
     branchReviews: {
-      title: BRANCH_REVIEWS,
-      numerator: failed.count,
-      denominator: failed.total,
-      of: 'passed branch reviews',
-      did: 'had a failed remote check on the commit they reviewed',
-      ...few(failed.total),
-      ...tileInterval(failed.interval),
+      all: branchReviewsOf(BRANCH_REVIEWS, 'had a failed remote check on the commit they reviewed', failed, branchesFailed),
+      passed_review: branchReviewsOf(BRANCH_REVIEWS_AFTER, 'had a remote check fail after they passed the commit', failedAfter, branchesFailedAfter),
     },
-    reviewedBranches: failed.total === 0 ? undefined : `${BRANCHES}: ${exactCount(branchesFailed)} of ${exactCount(branches)}`,
     tasks: {
       title: TASKS,
       numerator: reviewed.count,
@@ -118,14 +117,16 @@ export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
       columns: ['Figure', 'Count', 'Of', 'Percent', '95% interval'],
       rows: [
         [BRANCH_REVIEWS, ...rateCells(failed)],
-        [BRANCHES, branchesFailed, branches, shareWords({ count: branchesFailed, total: branches, interval: null }), NO_INTERVAL],
+        [BRANCHES, ...branchCells(branchesFailed)],
+        [BRANCH_REVIEWS_AFTER, ...rateCells(failedAfter)],
+        [BRANCHES, ...branchCells(branchesFailedAfter)],
         [TASKS, ...rateCells(reviewed)],
         ...held.map((each) => [`Failed remote checks that our review had passed: ${endingWord(each.ending)}`, each.passedReview, each.failed, shareWords({ count: each.passedReview, total: each.failed, interval: null }), NO_INTERVAL]),
       ],
     },
     basis: total === 0 ? undefined : sampleWords(total, FAILED_CHECKS, read.minSample),
     remarks: [
-      'A branch review counts in the period it passed, whenever a check failed on the commit it reviewed, before the review or after it. A review of one task is not a branch review.',
+      'A branch review counts in the period it passed, whenever a check failed on the commit it reviewed, before the review or after it; under Passed our review, only when it failed after our review had passed. A review of one task is not a branch review.',
       'The record holds the remote checks that failed, not how many ran, so this counts failures and gives no failure rate.',
       'Passed our review means that the latest review of the failing commit before the check ended was a pass.',
       'A task passed our review when a review of the task passed, or one of its feature branch at a commit that holds the task. One that passed both ways counts under its own review.',

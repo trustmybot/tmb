@@ -85,7 +85,7 @@ describe("the Tasks page", () => {
 
   test("filters to the tasks a failed remote check may come from and to those that fix one, combined with the other filters", () => {
     const remote = fields.find((f) => f.key === "remote_check")!;
-    expect(facets.facetOptions(TASKS, fields, {}, remote).map((o) => [o.name, o.count])).toEqual([["a failed check may come from it", 2], ["fixes a failed check", 2]]);
+    expect(facets.facetOptions(TASKS, fields, {}, remote).map((o) => [o.name, o.count])).toEqual([["A failed remote check may come from it", 2], ["Fixes a failed remote check", 2]]);
     expect(filtered({ remote_check: ["may_come_from"] })).toEqual(["t1", "t4"]);
     expect(filtered({ remote_check: ["fixes"] })).toEqual(["t3", "t4"]);
     expect(filtered({ remote_check: ["may_come_from"], state: ["done"], issue: ["i2"] })).toEqual(["t4"]);

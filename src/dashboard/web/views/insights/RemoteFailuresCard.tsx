@@ -11,14 +11,10 @@ import { checkCount, REMOTE_FAILURE_CHOICES, type RemoteFailureChoice, type Remo
 import { Remarks } from './Section.tsx';
 
 /** How the failed checks ended: all of them, or only those our own review had passed first. */
-export function RemoteFailureEndings({ model, initial = 'all' }: { model: RemoteFailuresModel; initial?: RemoteFailureChoice }) {
-  const [choice, setChoice] = useState(initial);
+export function RemoteFailureEndings({ model, choice }: { model: RemoteFailuresModel; choice: RemoteFailureChoice }) {
   const { title, segments, label } = model.endings[choice];
   return (
     <div className="space-y-2" data-remote-failures={choice}>
-      <div className="max-w-full overflow-x-auto p-1">
-        <SegmentedControl label="Failed remote checks to show" segments={REMOTE_FAILURE_CHOICES} value={choice} onChange={setChoice} />
-      </div>
       <h4 className="text-xs font-semibold text-fg">{title}</h4>
       {segments.length > 0 && <StackedBar label={label} segments={segments} format={checkCount} />}
     </div>
@@ -58,12 +54,13 @@ export function EscapesToCi({ escapes }: Pick<RemoteFailuresModel, 'escapes'>) {
 }
 
 /** The headline rate, of passed branch reviews, and the task rate below it in small text. */
-export function RemoteFailureRates({ model }: { model: RemoteFailuresModel }) {
+export function RemoteFailureRates({ model, choice }: { model: RemoteFailuresModel; choice: RemoteFailureChoice }) {
+  const { rate, branches } = model.branchReviews[choice];
   return (
     <>
       <div className="space-y-1.5" data-branch-reviews-passed="">
-        <RateTile {...model.branchReviews} />
-        {model.reviewedBranches && <p className="text-xs text-fg-muted">{model.reviewedBranches}.</p>}
+        <RateTile {...rate} />
+        {branches && <p className="text-xs text-fg-muted">{branches}.</p>}
       </div>
       <div role="group" aria-label={model.tasks.title} className="space-y-1.5 text-xs text-fg-muted" data-tasks-past-review="">
         <p>
@@ -79,18 +76,27 @@ export function RemoteFailureRates({ model }: { model: RemoteFailuresModel }) {
   );
 }
 
+/** The card's figures, with the control that has its headline and its endings count every failure or only those our own review had passed. */
+export function RemoteFailureFigures({ model, initial = 'all' }: { model: RemoteFailuresModel; initial?: RemoteFailureChoice }) {
+  const [choice, setChoice] = useState(initial);
+  return (
+    <div className="space-y-3">
+      <div className="max-w-full overflow-x-auto p-1">
+        <SegmentedControl label="Failed remote checks to count" segments={REMOTE_FAILURE_CHOICES} value={choice} onChange={setChoice} />
+      </div>
+      <RemoteFailureRates model={model} choice={choice} />
+      <RateTile {...model.passedReview} />
+      <EscapesToCi escapes={model.escapes} />
+      <RemoteFailureEndings model={model} choice={choice} />
+    </div>
+  );
+}
+
 export function RemoteFailuresCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
     <InsightCard title="Failed remote checks" subtitle="Passed reviews, tasks and checks that failed on a pull request" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.remoteFailures} model={remoteFailures} footer={(m) => <Remarks remarks={m.remarks} />}>
-      {(m) => (
-        <div className="space-y-3">
-          <RemoteFailureRates model={m} />
-          <RateTile {...m.passedReview} />
-          <EscapesToCi escapes={m.escapes} />
-          <RemoteFailureEndings model={m} />
-        </div>
-      )}
+      {(m) => <RemoteFailureFigures model={m} />}
     </InsightCard>
   );
 }

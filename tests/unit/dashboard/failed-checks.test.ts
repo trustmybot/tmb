@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import path from "node:path";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { type InsightScope, NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
+import { parseRunFilters, parseRunSort } from "../../../src/dashboard/record/run-filters.ts";
+import { taskTimeline } from "../../../src/dashboard/web/views/tasks/timeline.ts";
 import type { Actor, FailedCheckEnding, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -96,6 +98,36 @@ describe("the dashboard's failed remote checks", () => {
   });
 });
 
+describe("the pages over a record with a failed remote check", () => {
+  test("Runs & Gates lists it apart from the task's check run, and keeps it by its kind and by how it ended", () => {
+    const { tasks, pullRequest } = branch(1, ["aaa"]);
+    const local = store.appendCheckRun(PLANNER, { taskId: tasks[0]!, commitSha: "aaa", startedAt: ended(1) });
+    const open = fail(pullRequest, "test", "aaa", ended(2));
+    const fixed = fail(pullRequest, "lint", "aaa", ended(3));
+    store.failedChecks.recordPasses(SYNCER, fixed, { nextPass: { commit: "bbb", at: ended(4) }, lastPass: null, noPass: false });
+    const listed = (address: string) => {
+      const params = new URLSearchParams(address);
+      return queries.runList({ filters: parseRunFilters(params), sort: parseRunSort(params), offset: 0 }).rows.map(({ kind, row }) => [kind, row.id]);
+    };
+    expect(listed("")).toEqual([["remote_check", fixed], ["remote_check", open], ["check", local]]);
+    expect(listed("kind=remote_check")).toEqual([["remote_check", fixed], ["remote_check", open]]);
+    expect(listed("kind=check")).toEqual([["check", local]]);
+    expect(listed("ended_as=fixed")).toEqual([["remote_check", fixed]]);
+    expect(listed("ended_as=open")).toEqual([["remote_check", open]]);
+  });
+
+  test("the timeline of each task it may come from shows it after the review that passed its commit", () => {
+    const { feature, tasks, pullRequest } = branch(1, ["aaa", "bbb"]);
+    review(feature, "bbb", "pass", ended(1));
+    const check = fail(pullRequest, "test", "bbb", ended(2));
+    for (const task of tasks) {
+      const detail = queries.taskDetail(task) as unknown as Parameters<typeof taskTimeline>[0];
+      expect(taskTimeline(detail).map(({ kind }) => kind)).toEqual(["review", "remote_check"]);
+      expect(detail.failed_checks).toMatchObject([{ id: check, name: "test", ending: "open", may_come_from: tasks.map((id) => ({ id })) }]);
+    }
+  });
+});
+
 describe("the Quality section's failed remote checks", () => {
   const DAY = "2099-01-01";
 
@@ -111,7 +143,7 @@ describe("the Quality section's failed remote checks", () => {
     store.failedChecks.recordPasses(SYNCER, escaped, { nextPass: { commit: "bbb", at: ended(2) }, lastPass: null, noPass: false });
     expect(queries.failedChecks(300).map((check) => [check.name, check.escaped_review])).toEqual([["build", false], ["test", false], ["lint", true]]);
     expect(quality(DAY, DAY).remoteFailures).toEqual({
-      branchReviews: { failed: { count: 3, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, branches: 1, branchesFailed: 1 },
+      branchReviews: { failed: { count: 3, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, branches: 1, branchesFailed: 1, failedAfter: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, branchesFailedAfter: 1 },
       passedReview: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } },
       escapes: [{ url: url(1), name: "feat/1", verdict: "pass", reviewedAt: new Date(ended(0)).toISOString(), checks: [{ id: escaped, name: "lint", url: null }] }],
       endings: [{ ending: "open", failed: 2, passedReview: 0 }, { ending: "fixed", failed: 1, passedReview: 1 }],
@@ -146,7 +178,7 @@ describe("the Quality section's failed remote checks", () => {
     fail(third.pullRequest, "types", "ddd", "2099-01-04T00:00:00Z");
 
     const { branchReviews } = quality(DAY, DAY).remoteFailures;
-    expect(branchReviews).toEqual({ failed: { count: 2, total: 4, interval: { low: expect.closeTo(0.15, 2), high: expect.closeTo(0.85, 2) } }, branches: 3, branchesFailed: 2 });
+    expect(branchReviews).toEqual({ failed: { count: 2, total: 4, interval: { low: expect.closeTo(0.15, 2), high: expect.closeTo(0.85, 2) } }, branches: 3, branchesFailed: 2, failedAfter: { count: 2, total: 4, interval: expect.anything() }, branchesFailedAfter: 2 });
     const counted = db
       .query(
         `SELECT count(DISTINCT r.id) AS total, count(DISTINCT CASE WHEN c.id IS NOT NULL THEN r.id END) AS failed, count(DISTINCT r.feature_id) AS branches, count(DISTINCT CASE WHEN c.id IS NOT NULL THEN r.feature_id END) AS branchesFailed
@@ -158,7 +190,20 @@ describe("the Quality section's failed remote checks", () => {
 
     expect(quality(DAY, DAY, "shop").remoteFailures.branchReviews).toMatchObject({ failed: { count: 1, total: 1 }, branches: 1, branchesFailed: 1 });
     expect(quality("2099-01-03", "2099-01-03").remoteFailures.branchReviews).toMatchObject({ failed: { count: 1, total: 1 } });
-    expect(quality("2098-01-01", "2098-12-31").remoteFailures.branchReviews).toEqual({ failed: { count: 0, total: 0, interval: null }, branches: 0, branchesFailed: 0 });
+    expect(quality("2098-01-01", "2098-12-31").remoteFailures.branchReviews).toEqual({ failed: { count: 0, total: 0, interval: null }, branches: 0, branchesFailed: 0, failedAfter: { count: 0, total: 0, interval: null }, branchesFailedAfter: 0 });
+  });
+
+  test("the headline can count only a check that failed after the review, while the latest verdict on its commit was a pass", () => {
+    const { feature, pullRequest } = branch(1, ["aaa", "bbb", "ccc"]);
+    fail(pullRequest, "before", "aaa", ended(1));
+    review(feature, "aaa", "pass", ended(2));
+    review(feature, "bbb", "pass", ended(2));
+    review(feature, "bbb", "fail", ended(3));
+    fail(pullRequest, "caught", "bbb", ended(4));
+    review(feature, "ccc", "pass", ended(2));
+    expect(quality(DAY, DAY).remoteFailures.branchReviews).toMatchObject({ failed: { count: 2, total: 3 }, branchesFailed: 1, failedAfter: { count: 0, total: 3 }, branchesFailedAfter: 0 });
+    fail(pullRequest, "escaped", "ccc", ended(5));
+    expect(quality(DAY, DAY).remoteFailures.branchReviews).toMatchObject({ failed: { count: 3 }, failedAfter: { count: 1, total: 3 }, branchesFailedAfter: 1 });
   });
 
   test("count the tasks whose own review passed in the period and then failed a remote check or went back for one", () => {

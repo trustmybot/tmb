@@ -126,3 +126,15 @@ test("Escapes to CI lists the pull requests it counts, each with its link, our v
   expect(page!.found[`${CARD} [data-escape] a[href="${PR}"]`]).toEqual(["feat/charts #12"]);
   expect(page!.found[`${CARD} a[href="https://github.com/o/r/runs/1"]`]).toEqual(["lint"]);
 });
+
+test("the control on the failed remote checks card has its rate count only the failures our review had passed", () => {
+  const CARD = cardAt("remote-failures");
+  const PASSED = "had a remote check fail after they passed the commit";
+  const [all, passed] = render([
+    { hash: "#/insights/quality?days=7", texts: ["Escapes to CI"], selectors: [CARD] },
+    { hash: "#/insights/quality?days=7", press: [`${CARD} [role="radio"][aria-checked="false"]`], texts: [PASSED], selectors: [CARD] },
+  ]);
+  expect(all!.found[CARD]![0]).toContain("1 of 1 passed branch review");
+  expect(all!.found[CARD]![0]).not.toContain(PASSED);
+  expect(passed!.found[CARD]![0]).toContain("1 failed remote check our review had passed");
+});

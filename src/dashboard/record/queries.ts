@@ -610,9 +610,10 @@ export type RemoteFailures = { branchReviews: BranchReviewsPassed; passedReview:
 /**
  * `failed` are, of the feature branch reviews that passed in the period, those with a failed remote check, at any time,
  * on the commit they reviewed, on a pull request of their branch. The reviews are of `branches` feature branches, and
- * the failed ones of `branchesFailed`. A review a rebase carried is its first review again, so it is in none of these.
+ * the failed ones of `branchesFailed`. `failedAfter` and `branchesFailedAfter` count only a check that failed after the
+ * review, while the latest verdict on the commit was a pass. A review a rebase carried is its first review again, so it is in none of these.
  */
-export type BranchReviewsPassed = { failed: ReworkRate; branches: number; branchesFailed: number };
+export type BranchReviewsPassed = { failed: ReworkRate; branches: number; branchesFailed: number; failedAfter: ReworkRate; branchesFailedAfter: number };
 /** A pull request our own review had passed when a remote check failed on it: `name` is its feature branch's or task's, as the record holds no title of a pull request, and `reviewedAt` its newest such pass. */
 export type EscapedPullRequest = { url: string; name: string; verdict: typeof VERDICT_PASS; reviewedAt: string; checks: Array<{ id: string; name: string; url: string | null }> };
 /**
@@ -1758,7 +1759,7 @@ export class RecordQueries {
     const failed = checks.filter((check) => isInWindow(window, check.ended_at ?? check.recorded_at));
     const escaped = (checks: FailedRemoteCheck[]) => checks.filter((check) => check.escaped_review).length;
     return {
-      branchReviews: this.branchReviewsPassed(window, repo),
+      branchReviews: this.branchReviewsPassed(window, repo, checks),
       passedReview: rateOf(escaped(failed), failed.length),
       endings: [...Map.groupBy(failed, (check) => check.ending)].map(([ending, held]) => ({ ending, failed: held.length, passedReview: escaped(held) })).sort((a, b) => b.failed - a.failed || String(a.ending).localeCompare(String(b.ending))),
       escapes: this.escapes(failed),
@@ -1766,20 +1767,29 @@ export class RecordQueries {
     };
   }
 
-  private branchReviewsPassed(window: InsightWindow, repo: string | undefined): BranchReviewsPassed {
+  private branchReviewsPassed(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[]): BranchReviewsPassed {
     const reviews = this.inWindow(
       window,
       repo,
-      `SELECT v.created_at AS at, v.feature_id, EXISTS (
-        SELECT 1 FROM failed_checks c JOIN pull_requests p ON p.id = c.pull_request_id WHERE p.feature_id = v.feature_id AND c.head_commit = v.commit_sha
-      ) AS failed ${REVIEW_FROM}`,
+      `SELECT v.created_at AS at, v.feature_id, (
+        SELECT json_group_array(c.id) FROM failed_checks c JOIN pull_requests p ON p.id = c.pull_request_id WHERE p.feature_id = v.feature_id AND c.head_commit = v.commit_sha
+      ) AS failed_checks ${REVIEW_FROM}`,
       REVIEW_IN_REPO,
       "v.created_at",
       ["v.feature_id IS NOT NULL", "v.carried_from IS NULL", `v.verdict = '${VERDICT_PASS}'`],
     );
-    const failed = reviews.filter((review) => review.failed === 1);
+    const escapedAt = new Map(checks.filter((check) => check.escaped_review).map((check) => [check.id, Date.parse(check.ended_at ?? check.recorded_at)]));
+    const failuresOf = (review: Row) => JSON.parse(String(review.failed_checks)) as string[];
+    const failed = reviews.filter((review) => failuresOf(review).length > 0);
+    const failedAfter = failed.filter((review) => failuresOf(review).some((id) => escapedAt.has(id) && escapedAt.get(id)! >= Date.parse(String(review.at))));
     const branchesOf = (held: Row[]) => new Set(held.map((review) => review.feature_id)).size;
-    return { failed: rateOf(failed.length, reviews.length), branches: branchesOf(reviews), branchesFailed: branchesOf(failed) };
+    return {
+      failed: rateOf(failed.length, reviews.length),
+      branches: branchesOf(reviews),
+      branchesFailed: branchesOf(failed),
+      failedAfter: rateOf(failedAfter.length, reviews.length),
+      branchesFailedAfter: branchesOf(failedAfter),
+    };
   }
 
   private escapes(failed: FailedRemoteCheck[]): EscapedPullRequest[] {
