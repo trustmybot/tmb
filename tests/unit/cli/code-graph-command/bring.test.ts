@@ -133,6 +133,30 @@ describe("a download", () => {
     expect(kept()).toEqual(["0.1.1"]);
   });
 
+  test("of a newer one holds up no call that needs one, once the copy in use is checked", async () => {
+    releases.versions = ["0.1.1"];
+    await placeCodeGraph(install(), ports());
+    releases.versions = ["0.1.1", "0.1.2"];
+    const updated = install("tmb-dev", "2.0.0");
+    const release = releases.hold();
+    const checked = Promise.withResolvers<null>();
+    const newest = placeCodeGraph(updated, { ...ports(), check: (dir) => (path.basename(dir) === "0.1.1" ? checked.promise : Promise.resolve(null)) }, { newest: true });
+    try {
+      let answered = false;
+      const needed = placeCodeGraph(updated, ports()).finally(() => (answered = true));
+      await Bun.sleep(500);
+      expect(answered).toBe(false);
+      checked.resolve(null);
+      expect(await Promise.race([needed, Bun.sleep(5_000)])).toEqual({ done: null, problem: null });
+      expect(inUse()).toBe("0.1.1");
+    } finally {
+      checked.resolve(null);
+      release();
+      await newest;
+    }
+    expect(inUse()).toBe("0.1.2");
+  });
+
   test("the lock of a process that ended, and what it left, are cleared", async () => {
     releases.versions = ["0.1.1"];
     const ended = spawnSync(process.execPath, ["--version"]).pid;

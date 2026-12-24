@@ -36,7 +36,7 @@ export function checkAtSessionStart(updater: Updater, signal: AbortSignal): Prom
 
 /** The host's log line for a code-graph command that could not be put in place. */
 function codeGraphFailure(problem: string, program: string): string {
-  return `tmb: the code-graph command was not put in place: ${problem}. Run \`${program} doctor --fix\` to try again`;
+  return `tmb: the code-graph command was not put in place: ${problem}. Run \`${program} update\` to try again`;
 }
 
 /** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept. The program just installed brings the newest code-graph it takes on its own time: a host waits a few seconds at most for its server to end. */

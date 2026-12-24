@@ -79,6 +79,13 @@ describe.skipIf(process.platform === "win32")("the code-graph command", () => {
     expect(check(doctor)).toMatchObject({ status: "ok", summary: `code-graph 0.1.2 is in place at ${link()}` });
   });
 
+  test("when --fix cannot bring one, it says why and which command tries again", async () => {
+    releases.wrongSums.add("0.1.2");
+    const { io: streams, err } = io(null);
+    await runDoctorCommand(["--fix"], installed(), streams);
+    expect(err.join("\n")).toMatch(/The fix failed: checksum mismatch for .+\. Run `tmb update` to try again\./);
+  });
+
   test("a newer one of another tmb program is fine, with whose it is", async () => {
     const binary = path.join(root, ".local", "state", "tmb-dev", "code-graph", "0.1.3", "code-graph");
     mkdirSync(path.dirname(binary), { recursive: true });

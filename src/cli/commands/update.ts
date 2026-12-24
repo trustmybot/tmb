@@ -105,7 +105,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
   }
 
   private sayCodeGraphFailed(name: string, problem: string): void {
-    this.runtime.err(`${name} update: the code-graph command was not put in place: ${problem}. Run \`${name} doctor --fix\` to try again.`);
+    this.runtime.err(`${name} update: the code-graph command was not put in place: ${problem}. Run \`${name} update\` to try again.`);
   }
 
   /** Why this build never updates itself: it is pinned, runs from source, or updates are off. */

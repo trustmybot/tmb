@@ -49,7 +49,7 @@ export async function answerWithoutCodeGraph(argv: readonly string[], failure: E
     say(`code-graph did not load: ${failure.message.replace(/\.$/, "")}. If the disk is full, free some space; then run \`${program} update\`.`);
     return failedExit;
   }
-  const problem = await bring(argv[0] !== "hook" ? say : () => {});
+  const problem = await bring(argv[0] !== "hook" ? say : () => {}, argv[0] === "doctor" && argv.includes("--fix"));
   if (problem === null) return runAgain(argv);
   say(`code-graph, which it needs, could not be installed: ${problem.replace(/\.$/, "")}. Run \`${program} update\` to try again.`);
   return failedExit;
@@ -64,10 +64,10 @@ function startBringing(): void {
   if (!isBringing(install) && recentFailure(install) === null) startPlacingAlone(process.execPath, process.env, { newest: false });
 }
 
-/** Brings a code-graph, in a process that ends its download also when this one is ended meanwhile; resolves to why there is still none to use, or null. */
-async function bring(say: (text: string) => void): Promise<string | null> {
+/** Brings a code-graph, in a process that ends its download also when this one is ended meanwhile; resolves to why there is still none to use, or null. With `anew`, also right after a try that failed. */
+async function bring(say: (text: string) => void, anew: boolean): Promise<string | null> {
   const install = ownInstall();
-  const failure = recentFailure(install);
+  const failure = anew ? null : recentFailure(install);
   if (failure !== null) return failure;
   say("bringing code-graph, which it needs, first");
   const problem = await new Promise<string | null>((resolve) => startPlacing(process.execPath, process.env, resolve, { waits: true }));

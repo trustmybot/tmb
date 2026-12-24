@@ -74,7 +74,7 @@ describe.skipIf(process.platform === "win32")("a session start", () => {
     const running = await session();
     await until(() => running.stderr().includes("the disk is full"));
     await running.end();
-    expect(running.stderr()).toContain("tmb: the code-graph command was not put in place: the disk is full. Run `tmb doctor --fix` to try again\n");
+    expect(running.stderr()).toContain("tmb: the code-graph command was not put in place: the disk is full. Run `tmb update` to try again\n");
     for (const line of running.stdout().trim().split("\n")) expect(JSON.parse(line)).toMatchObject({ jsonrpc: "2.0" });
   });
 

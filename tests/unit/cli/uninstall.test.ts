@@ -292,10 +292,12 @@ describe("only tmb's own state folder is deleted", () => {
   });
 
   // code-graph writes these from its native code, which the source scan below cannot read.
-  test("a state folder holding what code-graph leaves there is not refused, and an unknown entry beside it still is", () => {
+  test("a state folder holding what code-graph or a crash leaves there is not refused, and an unknown entry beside it still is", () => {
     mkdirSync(path.join(stateDir, "tools"));
     writeFileSync(path.join(stateDir, "tools.json"), "{}");
     mkdirSync(path.join(stateDir, "scratch"));
+    // And what a crash while it took over the updater's lock leaves.
+    writeFileSync(path.join(stateDir, "update.lock.takeover"), "");
     expect(uninstallPlan(runtimeFor().runtime).ok).toBe(true);
     writeFileSync(path.join(stateDir, "notes.txt"), "mine");
     expect(refusal(runtimeFor().runtime)).toContain("holds notes.txt, which tmb does not write there");

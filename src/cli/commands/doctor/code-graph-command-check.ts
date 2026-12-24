@@ -26,7 +26,13 @@ export function codeGraphCommandCheck(env: DoctorEnv): Finding {
       say: `put it back with \`${env.program.name} doctor --fix\``,
       // It deletes nothing of the user's, so doctor does not ask.
       confirm: false,
-      apply: async () => (await placeCodeGraph(install, env.codeGraph)).done ?? "The code-graph command is in place already.",
+      apply: async () => {
+        try {
+          return (await placeCodeGraph(install, env.codeGraph)).done ?? "The code-graph command is in place already.";
+        } catch (error) {
+          throw new Error(`${error instanceof Error ? error.message : String(error)}. Run \`${env.program.name} update\` to try again.`);
+        }
+      },
     },
   });
 }

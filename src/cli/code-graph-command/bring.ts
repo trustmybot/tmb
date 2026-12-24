@@ -119,13 +119,18 @@ export function flawOf(install: Install, copy: CodeGraphInUse | null, platform: 
   return reason === null ? null : { state: "damaged", detail: `it did not load: ${reason}` };
 }
 
-/** Runs `work` alone among the processes that bring a code-graph into this state folder, waiting for the one at it. */
-export async function whileAlone<T>(install: Install, work: () => Promise<T>): Promise<T> {
+/**
+ * Runs `work` alone among the processes that bring a code-graph into this state folder, waiting for the one at
+ * it. With `settled`, waits no longer once that answers other than null, and returns its answer instead.
+ */
+export async function whileAlone<T>(install: Install, work: () => Promise<T>, settled: () => T | null = () => null): Promise<T> {
   const lock = path.join(codeGraphDir(install.stateDir), LOCK_FILE);
   let release: (() => void) | null = null;
   for (const stop = Date.now() + PLACE_TIMEOUT_MS; release === null; ) {
     release = writing(lock, () => takeLock(lock));
     if (release !== null) break;
+    const answer = settled();
+    if (answer !== null) return answer;
     if (Date.now() > stop) throw new Error(`another ${programNameOf(install)} has been bringing a code-graph for ${PLACE_TIMEOUT_MS / 60_000} minutes; try again later`);
     await Bun.sleep(LOCK_POLL_MS);
   }
@@ -279,7 +284,7 @@ export function removeOldCopies(install: Install): void {
   const inUse = codeGraphInUse(install.stateDir);
   const dir = codeGraphDir(install.stateDir);
   const leased = sessionEntries(install.stateDir).filter((entry) => isProcessRunning(entry.pid)).flatMap((entry) => entry.codeGraphs);
-  const kept = [LOCK_FILE, inUse?.version, ...leased];
+  const kept = [inUse?.version, ...leased];
   const leftLately = (name: string) => Date.now() - Date.parse(inUse?.left[name] ?? "") < OLD_COPY_STAYS_MS;
-  for (const name of namesIn(dir)) if (!kept.includes(name) && !name.endsWith(".json") && !leftLately(name)) discard(path.join(dir, name));
+  for (const name of namesIn(dir)) if (!kept.includes(name) && !name.startsWith(LOCK_FILE) && !name.endsWith(".json") && !leftLately(name)) discard(path.join(dir, name));
 }

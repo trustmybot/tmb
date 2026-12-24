@@ -16,7 +16,7 @@ import { openCopiedProjectStore } from "../../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 const NEWER = graph.EXTRACTOR_VERSION + 1;
-const NOTE = "wrote this graph; this session moves to that build at its next tool call or after a restart.";
+const NOTE = "or code-graph wrote this graph; this session moves to it at its next tool call or after a restart.";
 
 let scratch: string;
 let project: string;

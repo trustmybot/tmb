@@ -102,7 +102,7 @@ const toolChangedSince = (row: LayerRow, repoDir: string): boolean => row.strate
  */
 const writtenByNewerReader = (held: LayerRow | null): LayerRow | null => (held !== null && held.extractor > EXTRACTOR_VERSION ? held : null);
 
-const newerReaderNote = (): string => `A newer ${runningName()} wrote this graph; this session moves to that build at its next tool call or after a restart.`;
+const newerReaderNote = (): string => `A newer ${runningName()} or code-graph wrote this graph; this session moves to it at its next tool call or after a restart.`;
 
 /**
  * Whether a read leaves `held` as it is: a newer reader wrote it, or the layer is at `commit`, built by this reader with `strategy`,

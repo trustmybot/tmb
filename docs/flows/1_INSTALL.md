@@ -64,7 +64,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 | `tmb update` | The installed program brings the newest code-graph it takes, also when tmb itself has nothing newer. `--check` says when a newer one is there and changes nothing. |
 | An update at a session's end | The same, in the background: the session's end never waits for a download. |
 | Session start | A missing or damaged command is put back in a process of its own, so the host's answers never wait for it. Else, an hour after the last look, the program looks for a newer code-graph the same way. |
-| A command that needs code-graph finds none it can use | It brings one first, then runs. This covers the first start after an update from a build that held code-graph inside its program. |
+| A command that needs code-graph finds none it can use | It brings one first, then runs. While another process brings a newer one, it waits only until the copy in use is checked. This covers the first start after an update from a build that held code-graph inside its program. |
 | `tmb doctor` | It names the version in use, a newer one this program refused with the reason, and each session that could not move to the one in use. It names a missing or damaged command, and `--fix` puts it back. |
 | Uninstall | See [Uninstall](#uninstall). |
 
@@ -75,7 +75,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 - **Example.** `tmb` and `tmb-dev` are both installed, and `tmb-dev` uses the newer code-graph. The link leads to `tmb-dev`'s copy, and an update of `tmb` leaves it there until `tmb` uses a newer one.
 - **Edge case 1.** A `code-graph` you installed yourself is never replaced or removed. `tmb doctor` names it, also when it only comes earlier on the PATH, with its version when its path names one.
 - **Edge case 2.** Code-graph cannot be brought, as with no network or on a full disk. The program stays installed. The installer says that the install is not complete, why, and that `tmb update` completes it.
-- **Edge case 3.** Until then, a command that needs code-graph says why there is none and names `tmb update`; a host event says the same and never blocks the host. For a minute after a failure the next calls say so at once and do not try again. `--version`, `--help`, `update` and `uninstall` run without it.
+- **Edge case 3.** Until then, a command that needs code-graph says why there is none and names `tmb update`; a host event says the same and never blocks the host. For a minute after a failure the next calls say so at once and do not try again; `tmb update` and `tmb doctor --fix` always try. `--version`, `--help`, `update` and `uninstall` run without it.
 - **Edge case 4.** A session's front asks a build with no code-graph for its version. The build refuses and starts bringing one in the background, so the session stays on its old build for now and [moves](#hot-update) at a tool call once the copy is there.
 - **Edge case 5.** `tmb-local` brings a copy of its own and leaves the link to the installed programs. A tmb run from source uses the package of its checkout, and a build kept for running sessions brings none.
 - **Edge case 6.** A host gives up on a session's start while the first download runs, and ends the server with every process of its group. The download has a group of its own, so it ends all the same, and the next start finds the copy.

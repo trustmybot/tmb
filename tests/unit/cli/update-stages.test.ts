@@ -232,7 +232,7 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     const run = await runUpdate("tmb-dev", [], { tty: false, seen, env: { PLACE_FAILS: "the disk is full", PLACE_EXIT: "1" } });
     expect(run.status).toBe(0);
     expect(run.stdout).toBe(`Updated tmb-dev from ${version} to ${NEXT.dev}.\n`);
-    expect(run.stderr).toEndWith("tmb-dev update: the code-graph command was not put in place: the disk is full. Run `tmb-dev doctor --fix` to try again.\n");
+    expect(run.stderr).toEndWith("tmb-dev update: the code-graph command was not put in place: the disk is full. Run `tmb-dev update` to try again.\n");
   });
 
   test("an update to a build that has no such command says nothing of it", async () => {
@@ -317,7 +317,7 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     writeFileSync(path.join(scratch, "state", "code-graph"), "a file in the folder's place");
     const run = await runUpdate("tmb", [], { tty: false, seen });
     expect(run.status).toBe(0);
-    expect(run.stderr).toMatch(/tmb update: the code-graph command was not put in place: could not write .+ Run `tmb doctor --fix` to try again\.\n$/);
+    expect(run.stderr).toMatch(/tmb update: the code-graph command was not put in place: could not write .+ Run `tmb update` to try again\.\n$/);
   });
 });
 

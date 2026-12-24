@@ -60,8 +60,14 @@ export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {
   if (typeof found === "string") return { done: found === FROM_SOURCE ? FROM_SOURCE : null, problem: null };
   const newest = options.newest === true;
   const link = (copy: CodeGraphInUse) => (isLocal(install) ? null : linkTo(found.site, copy));
-  if (found.flaw === null && !newest) return { done: link(found.copy), problem: null };
+  const inPlace = (): PlacedCodeGraph | null => {
+    const copy = newest ? null : codeGraphInUse(install.stateDir);
+    return copy === null || flawOf(install, copy, found.site.platform) !== null ? null : { done: link(copy), problem: null };
+  };
+  const placed = inPlace();
+  if (placed !== null) return placed;
   const started = Date.now();
+  // `inPlace` ends the wait: the process at it may have checked the copy in use, and be at the download of a newer one.
   return whileAlone(install, async () => {
     // What failed for the process this one waited for would fail again.
     const failure = recentFailure(install, started);
@@ -71,7 +77,7 @@ export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {
     // Only now does the link lead to no copy that goes.
     removeOldCopies(install);
     return { done: [done, linked].filter((line) => line !== null).join("; ") || null, problem };
-  });
+  }, inPlace);
 }
 
 /** Links the command to `copy` when this program takes the link; what it did, or null. */

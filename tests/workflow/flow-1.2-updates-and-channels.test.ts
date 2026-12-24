@@ -14,6 +14,7 @@ import { programOf } from "../../src/engine/platform/program.ts";
 import { assetName, channelOf, compareVersions, isCompiledEntry } from "../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../src/cli/updates/updater-options.ts";
+import { signedOutGh } from "../lib/fake-gh.ts";
 import { fakeClaudeFolder, privateTmbEntry } from "../lib/fake-host.ts";
 import { CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion } from "../lib/code-graph-release.ts";
 import { writeSettings } from "../lib/config.ts";
@@ -207,9 +208,18 @@ describe("an install with no code-graph (trustmybot/tmb#959)", () => {
     expect(codeGraph.requests.length).toBe(asked);
     expect(failures(scenario).at).toBe(at);
 
-    // What the message names does try, and puts it right.
-    expect((await runInstalled(scenario, ["place-code-graph"], { env: codeGraph.env() })).status).toBe(0);
-    expect((await runInstalled(scenario, ["issue", "list"])).status).toBe(0);
+    // What the message names does try, and puts it right; so does a fix asked for on purpose.
+    const gh = signedOutGh(mkdtempSync(path.join(scratch, "gh-")));
+    for (const command of [["update"], ["doctor", "--fix"]]) {
+      const dir = path.join(scenario.stateDir, "code-graph");
+      rmSync(dir, { recursive: true });
+      expect((await runInstalled(scenario, ["issue", "list"])).status).toBe(1);
+      expect(existsSync(path.join(dir, "failed.json"))).toBe(true);
+      const tried = await runInstalled(scenario, command, { env: { ...codeGraph.env(), TMB_NO_UPDATE: "1", PATH: `${gh.bin}${path.delimiter}${scenario.env.PATH}` } });
+      expect(tried.stderr).not.toContain("could not be installed");
+      expect(existsSync(path.join(dir, "in-use.json"))).toBe(true);
+      expect((await runInstalled(scenario, ["issue", "list"])).status).toBe(0);
+    }
   }, 120_000);
 
   test("says its version, but not to a session's front that would move to it", async () => {
