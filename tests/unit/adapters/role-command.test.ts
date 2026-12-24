@@ -1,14 +1,27 @@
 // The command each host runs a role with from another host's planner: its flags, the role's model and
 // effort on that host, and the start line as the prompt's first line.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
+import { git } from "../../lib/git.ts";
 
 setDefaultTimeout(30_000);
 
 const LINE = "task_id=01MAB0000000000000000000AB";
 const REVIEW = "feature=feat/goal";
 
-const argv = (host: string, name: string, pair: { model?: string; effort?: string }, line = LINE) => adapterById(host).roleCommand({ name, ...pair }, line);
+/** A folder in no git repo, so a command built for it names no git folder. */
+let outside: string;
+beforeAll(() => {
+  outside = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-role-command-")));
+});
+afterAll(() => {
+  rmSync(outside, { recursive: true, force: true });
+});
+
+const argv = (host: string, name: string, pair: { model?: string; effort?: string }, line = LINE, folder = outside) => adapterById(host).roleCommand({ name, ...pair }, line, folder);
 
 const CLAUDE_PERMISSIONS = ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", "mcp__tmb"];
 
@@ -37,6 +50,26 @@ describe("Codex", () => {
     expect(argv("codex", "worker", { model: "opus", effort: "medium" }).slice(0, 4)).toEqual(["codex", "exec", "-m", "gpt-6.2-sol"]);
     expect(argv("codex", "worker", { model: "gpt-6-luna" })).toEqual(["codex", "exec", "-m", "gpt-6-luna", "-s", "workspace-write", LINE]);
     expect(argv("codex", "worker", { model: "session" })).toEqual(["codex", "exec", "-s", "workspace-write", LINE]);
+  });
+});
+
+describe("Codex in a linked worktree", () => {
+  test("lets a role that writes write the worktree's own git dir and the common dir's objects, refs and logs, and the reviewer none", () => {
+    const main = path.join(outside, "main");
+    mkdirSync(main);
+    git(main, "init", "-q");
+    git(main, "commit", "-q", "--allow-empty", "-m", "base");
+    // Two worktrees of one folder name: git names the second one's git dir after neither its path nor its branch.
+    const [first, second] = ["a", "b"].map((parent) => path.join(outside, parent, "work"));
+    for (const folder of [first!, second!]) git(main, "worktree", "add", "-q", "--detach", folder);
+    const common = path.join(main, ".git");
+    const roots = [git(second!, "rev-parse", "--absolute-git-dir"), ...["objects", "refs", "logs"].map((name) => path.join(common, name))];
+    expect(path.basename(roots[0]!)).not.toBe("work");
+
+    for (const name of ["worker", "designer"]) {
+      expect(argv("codex", name, {}, LINE, second)).toEqual(["codex", "exec", "-s", "workspace-write", "-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(roots)}`, LINE]);
+    }
+    expect(argv("codex", "reviewer", {}, REVIEW, second)).toEqual(["codex", "exec", "-s", "read-only", REVIEW]);
   });
 });
 

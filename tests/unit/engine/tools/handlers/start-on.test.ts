@@ -17,7 +17,7 @@ const spawnName = (kind: string, id: string) => `${kind}_${id.toLowerCase()}`;
 const hostContext = () => ({ ...context(), spawnName });
 const roleHosts = (hosts: NonNullable<Settings["role_hosts"]>) => writeSetting(store, HUMAN, "role_hosts", hosts);
 
-registerRoleCommand(OTHER, (role, startLine) => ["run it", role.name, role.model ?? "-", role.effort ?? "-", startLine]);
+registerRoleCommand(OTHER, (role, startLine, folder) => ["run it", role.name, role.model ?? "-", role.effort ?? "-", folder, startLine]);
 
 beforeEach(() => {
   writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", [OTHER]: "planner", "host-bare": "planner" });
@@ -25,11 +25,11 @@ beforeEach(() => {
 });
 
 describe("the worker on another host", () => {
-  test("task_start and task_brief answer with its command and the task's worktree, and no spawn name", () => {
+  test("task_start and task_brief answer with its command, its stdin ended, and the task's worktree, and no spawn name", () => {
     roleHosts({ worker: OTHER });
     const started = taskStart(store, PLANNER, spec(), hostContext());
     const line = `task_id=${started.id}`;
-    const startOn = { host: OTHER, argv: ["run it", "worker", "m1", "low", line], command: `'run it' worker m1 low ${line}`, folder: started.worktree };
+    const startOn = { host: OTHER, argv: ["run it", "worker", "m1", "low", started.worktree, line], command: `'run it' worker m1 low ${started.worktree} ${line} < /dev/null`, folder: started.worktree };
     expect(started.brief.startOn).toEqual(startOn);
     expect("spawnName" in started.brief).toBe(false);
     expect(taskBrief(store, PLANNER, { id: started.id }, hostContext()).startOn).toEqual(startOn);
@@ -89,7 +89,7 @@ describe("the reviewer on another host", () => {
     roleHosts({ reviewer: OTHER });
     const brief = await featureBrief();
     const line = `feature=${FEATURE}`;
-    expect(brief.startOn).toEqual({ host: OTHER, argv: ["run it", "reviewer", "m2", "high", line], command: `'run it' reviewer m2 high ${line}`, folder: brief.worktree! });
+    expect(brief.startOn).toEqual({ host: OTHER, argv: ["run it", "reviewer", "m2", "high", brief.worktree!, line], command: `'run it' reviewer m2 high ${brief.worktree} ${line} < /dev/null`, folder: brief.worktree! });
     expect("spawnName" in brief).toBe(false);
   });
 

@@ -224,7 +224,7 @@ describe("role files", () => {
     for (const { name } of ROLES) {
       expect(lines).toContain(`Wrote the ${name} role to .agents/agents/${name}.md.`);
       expect(readFileSync(agentFile(name), "utf8").startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
-      expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter).toMatchObject({ name, subagent: true, mainAgent: false });
+      expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter).toMatchObject({ name, subagent: true, mainAgent: true });
     }
   });
 
@@ -232,7 +232,7 @@ describe("role files", () => {
     adapter.writeRoles(dir, ROLES);
     for (const shipped of ROLES) {
       const { frontmatter, body } = agentParts(readFileSync(agentFile(shipped.name), "utf8"));
-      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: false, tools: agentTools(shipped) });
+      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: true, tools: agentTools(shipped) });
       expect(body).toBe(`${shipped.prompt}\n${SANDBOX_NOTE}\n`);
     }
   });
@@ -271,9 +271,9 @@ describe("role files", () => {
   test("setup gives the worker agy's edit and command tools and the reviewer none to edit with, as a flow list after model", () => {
     adapter.setup(dir, COMMAND);
     const worker = readFileSync(agentFile("worker"), "utf8");
-    expect(worker).toMatch(/^model: .*\nsubagent: true\nmainAgent: false\ntools: \[read_file, edit_file, write_file, run_command, manage_task\]\n---\n/m);
+    expect(worker).toMatch(/^model: .*\nsubagent: true\nmainAgent: true\ntools: \[read_file, edit_file, write_file, run_command, manage_task\]\n---\n/m);
     const reviewer = agentParts(readFileSync(agentFile("reviewer"), "utf8")).frontmatter;
-    expect(reviewer).toMatchObject({ subagent: true, mainAgent: false });
+    expect(reviewer).toMatchObject({ subagent: true, mainAgent: true });
     expect(reviewer.tools).toEqual(expect.arrayContaining(["read_file"]));
     expect(reviewer.tools).not.toContain("edit_file");
     expect(reviewer.tools).not.toContain("write_file");
@@ -288,7 +288,7 @@ describe("role files", () => {
       description: 'Helps: with "quotes".',
       model: "pro",
       subagent: true,
-      mainAgent: false,
+      mainAgent: true,
       tools: ["read_file", "edit_file", "write_file"],
     });
   });

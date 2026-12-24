@@ -1,7 +1,7 @@
 // The entry point to the helpers every host adapter shares: program detection, keeping files out of git, JSON files, files written whole,
 // hook lists and tmb's hook lines in them, the tmb tools hooks guard, tmb-marked files with their
 // checksums and marks, when a file was last written, a folder listing kept for one read of the record,
-// skill files, the log of those the Human edited, the record's setup lines, and the split of a model's tokens by what a price depends on.
+// skill files, the log of those the Human edited, the record's setup lines, the count of a run's tool calls, and the split of a model's tokens by what a price depends on.
 export { type ChecksumState, checksumState, withChecksum } from "./checksum.ts";
 export { CONFLICT_LOG_SHOWN, conflictLogFiles, conflictLogLine, conflictLogPath, readConflictLog, writeConflictLog } from "./conflict-log.ts";
 export { detectProgram } from "./detect.ts";
@@ -15,6 +15,7 @@ export { keptRecordLine, listed, setUpRecord, shown } from "./record.ts";
 export { markedSkillFileText, SkillFiles, type SkillFilesSpec } from "./skill-files.ts";
 export { CHECKSUM_LINE_PREFIX, MARKERS, TmbMark, type TmbMarkSpec } from "./tmb-mark.ts";
 export { RUN_TOOL_NAMES, SERVER_KEY, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "./tmb-tools.ts";
+export { type ToolCall, type ToolCounts, toolCountsOf } from "./tool-counts.ts";
 export { promptRange, type RequestUsage, usageParts } from "./usage-parts.ts";
 export { writeWhole } from "./whole-file.ts";
 export { LISTENER_LEASE_MS } from "./listener-lease.ts";

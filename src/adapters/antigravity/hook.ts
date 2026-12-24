@@ -8,7 +8,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
-import { effortOfUsage, readTranscriptUsage } from "./transcript.ts";
+import { readTranscript } from "./transcript.ts";
 import { CALL_TOOLS_NOTE, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
@@ -259,7 +259,7 @@ export class AntigravityHookTranslator {
   }
 
   /**
-   * An agent's turn ended, with its tokens, and a subagent's effort, read from the transcript the input names. A subagent's ends its
+   * An agent's turn ended, with its tokens, effort and tool calls read from the transcript the input names. A subagent's ends its
    * run, except when `fullyIdle` is false: it waits for a background command or another agent, and agy
    * raises Stop again. The main agent's ends no session, and agy has no session end event, so each one saves
    * the session's tokens so far, or ends the run its session claimed, which its next tmb call reopens. A subagent tmb saw no start of raises nothing.
@@ -268,21 +268,21 @@ export class AntigravityHookTranslator {
     if (subagentIdOf(input) === undefined) return this.mainAgentStop(input);
     const subagent = this.subagentOf(input);
     if (subagent === null || input.fullyIdle === false) return NOTHING;
-    const cost = readTranscriptUsage(stringField(input, "transcriptPath"));
-    const effort = cost === null ? null : effortOfUsage(cost);
+    const { usage: cost, effort, tools } = readTranscript(stringField(input, "transcriptPath"));
     decide({
       ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
+      ...(tools ?? {}),
     });
     return NOTHING;
   }
 
   private mainAgentStop(input: JsonObject): string {
-    const cost = readTranscriptUsage(stringField(input, "transcriptPath"));
+    const { usage: cost, effort, tools } = readTranscript(stringField(input, "transcriptPath"));
     const session = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) };
-    handleEvent({ type: "main-agent-stop", ...session, read: () => ({ cost, effort: cost === null ? null : effortOfUsage(cost) }) });
+    handleEvent({ type: "main-agent-stop", ...session, read: () => ({ cost, effort, ...(tools ?? {}) }) });
     handleEvent({ type: "session-usage", ...session, cost });
     return NOTHING;
   }

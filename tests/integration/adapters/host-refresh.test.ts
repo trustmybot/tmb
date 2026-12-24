@@ -5,6 +5,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
+import { AGENT_FILE_MARK } from "../../../src/adapters/antigravity/role-files.ts";
 import { adapter as claudeCode, roleFiles, settingsFile, skillFiles } from "../../../src/adapters/claude-code/index.ts";
 import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
 import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
@@ -123,6 +125,24 @@ describe("refreshing a project's host files after an update", () => {
     expect(detail).toMatchObject({ program: "tmb", from: A, to: B, hosts: ["claude-code"] });
     expect(detail.changed.join("\n")).toContain("dropped-role");
     expect(withStore(old, tiedProgram)).toEqual({ program: "tmb", version: B, command: COMMAND });
+  });
+
+  test("an Antigravity agent file an earlier tmb wrote as no main agent becomes one, and a file the Human edited is kept", () => {
+    const dir = newProject("agy");
+    wire(dir, A);
+    antigravity.setup(dir, COMMAND);
+    withStore(dir, (store) => writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner", antigravity: "planner" }));
+    const file = (role: string) => path.join(dir, ".agents", "agents", `${role}.md`);
+    const current = readFileSync(file("worker"), "utf8");
+    const asSubagentOnly = (text: string) => AGENT_FILE_MARK.withChecksum(text.replace("mainAgent: true", "mainAgent: false").replace(/^# checksum: .*\n/m, ""));
+    writeFileSync(file("worker"), asSubagentOnly(current));
+    const edited = `${asSubagentOnly(readFileSync(file("reviewer"), "utf8"))}mine\n`;
+    writeFileSync(file("reviewer"), edited);
+
+    refresh(dir);
+    expect(current).toContain("\nmainAgent: true\n");
+    expect(readFileSync(file("worker"), "utf8")).toBe(current);
+    expect(readFileSync(file("reviewer"), "utf8")).toBe(edited);
   });
 
   test("a skill without tmb's mark is named with the step that takes tmb's, and following that step replaces its whole folder", async () => {

@@ -42,8 +42,8 @@ export type ModelAdvice = {
 /** What a host's run of a role is built from: the role's name, and its model and effort on that host as its agent file is written from. */
 export type RoleRun = { readonly name: string; readonly model?: string; readonly effort?: string };
 
-/** The argv of a host's own run of one prompt as a role, `startLine` the prompt's first line. */
-export type RoleCommand = (role: RoleRun, startLine: string) => string[];
+/** The argv of a host's own run of one prompt as a role, `startLine` the prompt's first line and `folder` where it runs. */
+export type RoleCommand = (role: RoleRun, startLine: string, folder: string) => string[];
 
 const roleCommands = new Map<string, RoleCommand>();
 

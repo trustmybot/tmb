@@ -8,6 +8,7 @@ import path from "node:path";
 import type { HostAgentFile, RoleRun, SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { tomlString } from "./config-toml.ts";
+import { commitRootsOverride } from "./sandbox.ts";
 import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
@@ -47,17 +48,23 @@ export function agentFileText(role: SubagentRole, codexModels: readonly string[]
   return AGENT_FILE_MARK.withChecksum(lines.join("\n"));
 }
 
-/** The argv of `codex exec` as the role, on the model and effort its agent file names; with no model Codex knows, on the user's own. */
-export function roleCommand(role: RoleRun, startLine: string): string[] {
+/**
+ * The argv of `codex exec` as the role in `folder`, on the model and effort its agent file names; with no
+ * model Codex knows, on the user's own. A role that writes may also commit there.
+ */
+export function roleCommand(role: RoleRun, startLine: string, folder: string): string[] {
   const model = agentModel(role);
   const effort = model === undefined ? undefined : role.effort?.trim();
+  const reads = role.name === ROLE_RUN.reader;
+  const roots = reads ? null : commitRootsOverride(folder);
   return [
     HOST_COMMAND,
     ROLE_RUN.subcommand,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
     ROLE_RUN.sandbox,
-    role.name === ROLE_RUN.reader ? ROLE_RUN.reads : ROLE_RUN.writes,
+    reads ? ROLE_RUN.reads : ROLE_RUN.writes,
+    ...(roots === null ? [] : [ROLE_RUN.config, roots]),
     startLine,
   ];
 }

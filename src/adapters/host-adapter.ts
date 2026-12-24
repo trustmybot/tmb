@@ -186,9 +186,10 @@ export interface HostAdapter {
   readonly spawnName?: SpawnNamer;
   /**
    * "Start a role from another host": the argv of this host's own run of one prompt as `role`, on the
-   * role's model and effort here, with `startLine` as the prompt's first line. The planner runs it in the folder of the role's work.
+   * role's model and effort here, with `startLine` as the prompt's first line. The planner runs it in
+   * `folder`, the folder of the role's work, with its stdin at its end.
    */
-  roleCommand(role: RoleRun, startLine: string): string[];
+  roleCommand(role: RoleRun, startLine: string, folder: string): string[];
   /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null

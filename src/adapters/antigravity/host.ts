@@ -69,8 +69,8 @@ export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus",
 export const ROLE_RUN = { print: "--print", agent: "--agent", model: "--model", effort: "--effort" } as const;
 
 /**
- * An agent file's frontmatter keys. `subagent: true` and `mainAgent: false` keep the role a subagent, and
- * `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
+ * An agent file's frontmatter keys. `subagent: true` lets a session start the role as its subagent, and
+ * `mainAgent: true` lets `agy --agent` run it, which agy 1.6.2 otherwise refuses as an unknown agent. `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
  */
 export const AGENT_KEYS = { name: "name", description: "description", model: "model", subagent: "subagent", mainAgent: "mainAgent", tools: "tools" } as const;
 

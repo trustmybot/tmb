@@ -3,6 +3,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { writeSetting } from "../../../src/engine/index.ts";
+import { shellWord } from "../../../src/engine/team/index.ts";
 import { taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
 
@@ -19,8 +20,8 @@ for (const planner of HOST_ADAPTERS) {
       writeSetting(store, HUMAN, "role_models", { [planner.id]: { worker: { model: MODELS[planner.id]!, effort: "low" } }, [other.id]: { worker: { model: MODELS[other.id]!, effort: "high" } } });
       writeSetting(store, HUMAN, "role_hosts", { worker: other.id });
       const { id, brief } = taskStart(store, { kind: "agent", role: "planner", host: planner.id }, spec(), context());
-      const argv = other.roleCommand({ name: "worker", model: MODELS[other.id]!, effort: "high" }, `task_id=${id}`);
-      expect(brief.startOn).toEqual({ host: other.id, argv, command: argv.join(" "), folder: brief.worktree! });
+      const argv = other.roleCommand({ name: "worker", model: MODELS[other.id]!, effort: "high" }, `task_id=${id}`, brief.worktree!);
+      expect(brief.startOn).toEqual({ host: other.id, argv, command: `${argv.map(shellWord).join(" ")} < /dev/null`, folder: brief.worktree! });
     });
   }
 }

@@ -35,7 +35,7 @@ export function agentFileText(role: SubagentRole): string {
     `${AGENT_KEYS.description}: ${yamlString(role.description)}`,
     `${AGENT_KEYS.model}: ${agentModel(role)}`,
     `${AGENT_KEYS.subagent}: true`,
-    `${AGENT_KEYS.mainAgent}: false`,
+    `${AGENT_KEYS.mainAgent}: true`,
     `${AGENT_KEYS.tools}: [${agentTools(role).join(", ")}]`,
     "---",
     role.prompt.trimEnd(),

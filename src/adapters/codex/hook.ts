@@ -212,15 +212,15 @@ export class CodexHookTranslator {
 
   /**
    * A subagent's turn ended: the engine ends its run and records the subagent on it, so a later resume
-   * reopens it. The subagent's rollout, named by agent_transcript_path, gives its resolved model, effort and
-   * token use; with none readable the run has no cost and guesses no model. Codex takes no answer.
+   * reopens it. The subagent's rollout, named by agent_transcript_path, gives its resolved model, effort,
+   * token use and tool calls; with none readable the run has no cost and guesses no model. Codex takes no answer.
    */
   private subagentStop(input: JsonObject): string {
     const role = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (role === undefined) return "";
     const transcript = stringField(input, "agent_transcript_path");
-    const { usage, effort } = readRollout(transcript);
+    const { usage, effort, tools } = readRollout(transcript);
     const { agentPath, parentThreadId } = spawnOfRollout(transcript);
     const name = agentPath?.split("/").at(-1);
     const prompt = name === undefined ? null : startLineOfSpawnName(name);
@@ -231,6 +231,7 @@ export class CodexHookTranslator {
       cost: usage,
       ...(usage === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
+      ...(tools ?? {}),
     });
     return "";
   }
@@ -243,10 +244,10 @@ export class CodexHookTranslator {
     return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model") } : {}) }).context;
   }
 
-  /** The main session's own rollout: its tokens and effort. */
+  /** The main session's own rollout: its tokens, effort and tool calls. */
   private mainReading(input: JsonObject): SessionReading {
-    const { usage: cost, effort } = readRollout(stringField(input, "transcript_path"));
-    return { cost, effort };
+    const { usage: cost, effort, tools } = readRollout(stringField(input, "transcript_path"));
+    return { cost, effort, ...(tools ?? {}) };
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */

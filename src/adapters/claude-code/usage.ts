@@ -6,8 +6,8 @@
 // may change: anything unreadable gives no cost and no count, never an error. Its first user line
 // gives the prompt the subagent started with, which its stop is matched to its run by.
 import { readFileSync } from "node:fs";
-import type { ModelUsage, ToolUse } from "../../engine/index.ts";
-import { isObject, promptRange, type RequestUsage, usageParts } from "../common/index.ts";
+import type { ModelUsage } from "../../engine/index.ts";
+import { isObject, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 import { SYNTHETIC_MODEL } from "../../engine/index.ts";
 
 /** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
@@ -145,16 +145,6 @@ export function effortOfTranscript(text: string): string | null {
   return last === undefined ? null : named(last.effort);
 }
 
-/** A run's tool calls in all, and per tool name its calls and the characters its results held. */
-export type ToolCounts = { toolCalls: number; tools: Record<string, ToolUse> };
-
-/** The characters of a tool result's text: its content as text, or the text blocks it holds; an image counts none. */
-function resultChars(content: unknown): number {
-  if (typeof content === "string") return content.length;
-  if (!Array.isArray(content)) return 0;
-  return content.reduce((sum: number, block: unknown) => sum + (isObject(block) && typeof block.text === "string" ? block.text.length : 0), 0);
-}
-
 /**
  * The tool calls in a transcript's text: each tool_use block once, by its id, under its tool's name,
  * and the characters of the tool_result that answers it. A result whose call is not in the
@@ -168,17 +158,11 @@ export function toolsOfTranscript(text: string): ToolCounts | null {
   for (const block of blocks) {
     if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") nameOfCall.set(block.id, block.name);
   }
-  const charsOfCall = new Map<string, number>();
+  const resultOfCall = new Map<string, unknown>();
   for (const block of blocks) {
-    if (block.type === "tool_result" && typeof block.tool_use_id === "string" && nameOfCall.has(block.tool_use_id)) charsOfCall.set(block.tool_use_id, resultChars(block.content));
+    if (block.type === "tool_result" && typeof block.tool_use_id === "string") resultOfCall.set(block.tool_use_id, block.content);
   }
-  const tools: Record<string, ToolUse> = {};
-  for (const [call, name] of nameOfCall) {
-    const tool = (tools[name] ??= { calls: 0, resultChars: 0 });
-    tool.calls += 1;
-    tool.resultChars += charsOfCall.get(call) ?? 0;
-  }
-  return { toolCalls: nameOfCall.size, tools };
+  return toolCountsOf([...nameOfCall].map(([call, name]) => ({ name, result: resultOfCall.get(call) })));
 }
 
 /** The tokens per model in the transcript at `file`, or null when it cannot be read. */

@@ -6,8 +6,11 @@ import type { Actor, Store } from "../../record/index.ts";
 import { hostsSetUp, readSettings, roleHostRefusal } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
-/** The command that starts a role on another host: `command` is `argv` quoted for a shell, and `folder` where it runs. */
+/** The command that starts a role on another host: `command` is `argv` quoted for a shell with its stdin ended, and `folder` where it runs. */
 export type StartOn = { host: string; command: string; argv: string[]; folder: string };
+
+/** Ends the command's stdin: a host's run of one prompt may read a piped stdin to its end before it starts, and the planner's shell may never end it. */
+const NO_STDIN = "< /dev/null";
 
 /** The start of one role on its own host, for the record its start line names, in `folder`. */
 export type HostStart = (startLine: string, folder: string) => StartOn;
@@ -28,7 +31,7 @@ export function hostStartOf(store: Store, actor: Actor, role: string): HostStart
   if (build === null) throw new HandlerError("refused", `role_hosts: tmb has no adapter for ${JSON.stringify(host)}, so it cannot start the ${role} there; name another host or leave the role out`);
   const run = subagentRolesOf(store, host).find(({ name }) => name === role)!;
   return (startLine, folder) => {
-    const argv = build(run, startLine);
-    return { host, command: argv.map(shellWord).join(" "), argv, folder };
+    const argv = build(run, startLine, folder);
+    return { host, command: [...argv.map(shellWord), NO_STDIN].join(" "), argv, folder };
   };
 }

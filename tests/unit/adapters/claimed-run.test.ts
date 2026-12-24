@@ -72,6 +72,8 @@ const CODEX: Host = {
   transcript: [
     { timestamp: AT, type: "turn_context", payload: { model: "gpt-6-luna", effort: "high" } },
     { timestamp: AT, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 100, cached_input_tokens: 0, output_tokens: 20 }, last_token_usage: { input_tokens: 100 } } } },
+    { timestamp: AT, type: "response_item", payload: { type: "custom_tool_call", call_id: "c-1", name: "exec", input: "" } },
+    { timestamp: AT, type: "response_item", payload: { type: "custom_tool_call_output", call_id: "c-1", output: "ok" } },
   ],
   subagent: (task, file) => [
     ["pre-tool-use", { session_id: SESSION, cwd: project, tool_name: "collaborationspawn_agent", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, model: "gpt-6-luna", message: "" } }],
@@ -92,7 +94,10 @@ const agy = (hookEventName: string, conversationId: string, fields: Record<strin
 const ANTIGRAVITY: Host = {
   adapter: antigravity,
   model: "gemini-helium-low",
-  transcript: [{ step_index: 1, type: "PLANNER_RESPONSE", created_at: AT, model: "gemini-helium-low", input_tokens: 100, cache_read_tokens: 0, output_tokens: 20 }],
+  transcript: [
+    { step_index: 1, type: "PLANNER_RESPONSE", created_at: AT, model: "gemini-helium-low", input_tokens: 100, cache_read_tokens: 0, output_tokens: 20, tool_calls: [{ name: "run_command", args: {} }] },
+    { step_index: 2, type: "GENERIC", created_at: AT, content: "ok" },
+  ],
   subagent: (task, file) => {
     const toolCall = { args: { Prompt: `task_id=${task}`, Role: "worker", TypeName: "worker" }, id: "call_1", name: "invoke_subagent" };
     const inProject = { cwd: project, workspacePaths: [project] };
@@ -159,7 +164,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       withStore((store) => addPrices(store, host.model));
       const [row, subagentRow] = [rowOf(task!), rowOf(other!)];
       expect(filled(subagentRow).filter((column) => row[column] === null)).toEqual(host.notGiven.filter((column) => subagentRow[column] !== null));
-      for (const column of ["session_id", "host", "role", "task_id", "model", "effort", "cost", "amount", "usage_source", "started_at", "ended_at", "outcome"]) expect({ column, set: row[column] !== null }).toEqual({ column, set: true });
+      for (const column of ["session_id", "host", "role", "task_id", "model", "effort", "cost", "amount", "usage_source", "tool_calls", "tools", "started_at", "ended_at", "outcome"]) expect({ column, set: row[column] !== null }).toEqual({ column, set: true });
       expect(row).toMatchObject({ model: host.model, usage_source: "transcript", outcome: "stopped", cost: subagentRow.cost, tools: subagentRow.tools, tool_calls: subagentRow.tool_calls });
       expect(withStore((store) => store.sessionOf(host.adapter.id, claimed))).toMatchObject({ id: row.session_id, role: "worker", cost: null });
     });

@@ -141,7 +141,7 @@ export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;
 
 /**
  * `codex exec`, one prompt run to its end (`codex exec --help`, 0.179.0), with the sandbox each role runs
- * its commands in: the reviewer reads, and any other role writes in its folder and in the roots the user's config adds.
+ * its commands in: the reviewer reads, and any other role writes in its folder and in the git folders a commit there writes.
  */
 export const ROLE_RUN = { subcommand: "exec", model: "-m", config: "-c", sandbox: "-s", writes: "workspace-write", reads: "read-only", reader: "reviewer" } as const;
 

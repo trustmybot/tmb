@@ -20,7 +20,7 @@ export const SUPPORTED_HOST_IDS: readonly string[] = registry.supportedIds;
 export const DEFAULT_HOST_ID: string = registry.defaultId;
 
 // A planner on one host asks the engine for the command of another, so every adapter registers its own.
-for (const host of HOST_ADAPTERS) registerRoleCommand(host.id, (role, startLine) => host.roleCommand(role, startLine));
+for (const host of HOST_ADAPTERS) registerRoleCommand(host.id, (role, startLine, folder) => host.roleCommand(role, startLine, folder));
 
 /** The adapter with the id; throws, naming the hosts tmb knows, when there is none. */
 export function adapterById(id: string): HostAdapter {

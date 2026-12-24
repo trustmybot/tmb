@@ -1,15 +1,14 @@
-// What a Codex rollout file holds that tmb records: the model and effort of the last turn_context and
-// the session's token total from the last token_count with a total. A rollout is JSON lines; its shapes
-// are reconstructed from codex-rs/protocol and may change, so anything unreadable gives null for what
-// is missing and never an error.
+// What a Codex rollout file holds that tmb records: the model and effort of the last turn_context,
+// the session's token total from the last token_count with a total, and the model's tool calls. A rollout
+// is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
 import { readFileSync } from "node:fs";
 import type { ModelUsage } from "../../engine/index.ts";
-import { isObject, type JsonObject, promptRange, type RequestUsage, usageParts } from "../common/index.ts";
+import { isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 
-/** What a rollout shows: each field null when the file has no line for it. */
-export type RolloutReading = { model: string | null; effort: string | null; usage: ModelUsage[] | null };
+/** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. */
+export type RolloutReading = { model: string | null; effort: string | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
 
-const NOTHING: RolloutReading = { model: null, effort: null, usage: null };
+const NOTHING: RolloutReading = { model: null, effort: null, usage: null, tools: null };
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
@@ -31,6 +30,51 @@ function timestamp(value: unknown): string | null {
   return new Date(value).toISOString();
 }
 
+type RolloutLine = JsonObject & { payload: JsonObject };
+
+/** The rollout's lines that hold a payload, in order; any other is skipped. */
+function linesOf(rollout: string): RolloutLine[] {
+  return rollout.split("\n").flatMap((line) => {
+    if (line.trim() === "") return [];
+    try {
+      const entry: unknown = JSON.parse(line);
+      return isObject(entry) && isObject(entry.payload) ? [entry as RolloutLine] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
+ * The lines the rollout's own thread wrote. A forked thread's rollout opens with a copy of its parent's
+ * history, which names no thread; its own part starts at the first line that names it.
+ */
+function ownLines(lines: readonly RolloutLine[]): readonly RolloutLine[] {
+  const meta = lines.find(({ type }) => type === "session_meta")?.payload;
+  if (meta === undefined || text(meta.forked_from_id) === null) return lines;
+  const start = lines.findIndex(({ payload }) => payload.thread_id !== undefined && payload.thread_id === meta.id);
+  return start === -1 ? lines : lines.slice(start);
+}
+
+/** The response items that are the model's calls of a tool. A script the model runs with its `exec` tool is one call, whatever the script calls. */
+const CALL_ITEMS: readonly unknown[] = ["function_call", "custom_tool_call"];
+const OUTPUT_ITEMS: readonly unknown[] = ["function_call_output", "custom_tool_call_output"];
+
+/** The thread's own tool calls, each once by its call_id, a namespaced tool named as Codex's hooks name it: the namespace, then the name. */
+function toolsOf(lines: readonly RolloutLine[]): ToolCounts | null {
+  if (lines.length === 0) return null;
+  const calls = new Map<string, ToolCall>();
+  for (const { type, payload } of ownLines(lines)) {
+    const id = text(payload.call_id);
+    if (type !== "response_item" || id === null) continue;
+    const name = text(payload.name);
+    const called = calls.get(id);
+    if (CALL_ITEMS.includes(payload.type) && name !== null) calls.set(id, { ...called, name: `${text(payload.namespace) ?? ""}${name}` });
+    else if (OUTPUT_ITEMS.includes(payload.type) && called !== undefined) calls.set(id, { ...called, result: payload.output });
+  }
+  return toolCountsOf([...calls.values()]);
+}
+
 /** Read cumulative advances under the model active when each total was reported. */
 export function readingOfRollout(rollout: string): RolloutReading {
   let model: string | null = null;
@@ -38,15 +82,8 @@ export function readingOfRollout(rollout: string): RolloutReading {
   const previous = new Map<string, number>();
   const perModel = new Map<string, ModelUsage>();
   const requests = new Map<string, RequestUsage[]>();
-  for (const line of rollout.split("\n")) {
-    if (line.trim() === "") continue;
-    let entry: unknown;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!isObject(entry) || !isObject(entry.payload)) continue;
+  const lines = linesOf(rollout);
+  for (const entry of lines) {
     const { payload } = entry;
     if (entry.type === "turn_context") {
       model = text(payload.model) ?? model;
@@ -95,7 +132,7 @@ export function readingOfRollout(rollout: string): RolloutReading {
     const parts = usageParts(requests.get(name) ?? []);
     if (parts !== undefined) usage.parts = parts;
   }
-  return { model, effort, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)) };
+  return { model, effort, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools: toolsOf(lines) };
 }
 
 /** Reads the rollout at `file`; nothing when the path is missing, null or unreadable. */
