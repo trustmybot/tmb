@@ -208,6 +208,39 @@ describe("issue sync unanswered with the other settings set", () => {
   });
 });
 
+describe("in a workspace, what each repo's own account decides (trustmybot/tmb#1048)", () => {
+  const REMOTE = "github.com/o/r";
+  const SYNCER = { kind: "tmb", source: "syncer" } as const;
+  const WORD = "quokka";
+
+  test("titles, assignees, missing fields and tasks left behind are told by the account of the issue's repo", () => {
+    const ids: Record<string, string> = {};
+    withStore((store) => {
+      onboarded(store);
+      writeSetting(store, HUMAN, "account", "carol");
+      writeSetting(store, HUMAN, "required", { milestone: true });
+      writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", account: ["sam"] }, api: { base_branch: "main" } });
+      for (const [at, repo] of ["web", "api"].entries()) {
+        const row = (number: number, state: string) =>
+          store.mirror.createMirrored(SYNCER, "issue", { title: `${WORD} ${number}`, body: "", state, assignees: ["sam"], repo_id: store.mirror.repoId(SYNCER, repo), remote_author: "sam", author_association: "NONE", remote: REMOTE, remote_id: `I${number}`, remote_url: `https://${REMOTE}/issues/${number}` });
+        ids[repo] = row(at + 1, "open");
+        const closed = row(at + 11, "closed");
+        store.appendTask({ kind: "agent", role: "planner", host: "test" }, { issueId: closed, title: "Work", state: "in_progress" });
+        ids[`${repo} closed`] = closed;
+      }
+    });
+    const lines = context().split("\n");
+    const saying = (text: string) => lines.filter((line) => line.startsWith("- ") && line.includes(text));
+    expect(saying(ids.web!)).toEqual([`- ${ids.web} ${WORD} 1`]);
+    expect(saying(ids.api!)).toEqual([expect.stringMatching(/title withheld: opened by "sam" \(NONE\).*\(assigned to sam\)/)]);
+    expect(saying("/issues/1 ")).toEqual([expect.stringContaining(`"${WORD} 1": milestone`)]);
+    expect(saying("/issues/2 ")).toEqual([expect.stringContaining("title withheld")]);
+    expect(saying(`- issue ${ids["web closed"]}`)).toEqual([expect.stringContaining(`"${WORD} 11"`)]);
+    expect(saying(`- issue ${ids["api closed"]}`)).toEqual([expect.stringContaining("title withheld")]);
+    expect(lines.filter((line) => line.includes(WORD) && /quokka (2|12)/.test(line))).toEqual([]);
+  });
+});
+
 describe("how a host is billed, while not answered (trustmybot/tmb#838)", () => {
   const told = (unattended = false) => handleEvent({ type: "session-start", projectDir: project, unattended }).context;
   const line = "How host-a is billed is not answered yet; until it is, new runs there say unknown.";

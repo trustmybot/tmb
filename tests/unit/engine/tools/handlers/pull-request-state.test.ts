@@ -811,3 +811,40 @@ describe("on a fork, only the base branch of the pull request's target delivers 
     expect(store.getTask(task)!.state).toBe("done");
   });
 });
+
+test("in a workspace, a merge is read from git only in a repo whose pull requests are not synced (trustmybot/tmb#1048)", () => {
+  const origins: string[] = [];
+  const features = ["web", "api"].map((repo) => {
+    const dir = path.join(project, repo);
+    const origin = mkdtempSync(path.join(tmpdir(), "tmb-pr-origin-"));
+    origins.push(origin);
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    mkdirSync(dir);
+    const base = gitRepo(dir, { "a.txt": "a\n" });
+    git(dir, "remote", "add", "origin", origin);
+    git(dir, "checkout", "-q", "-b", `feat/${repo}`);
+    const tip = commitFiles(dir, { "b.txt": "b\n" }, "the feature's change");
+    git(dir, "checkout", "-q", "main");
+    git(dir, "push", "-q", "origin", `${tip}:refs/heads/main`);
+    const id = store.createFeature(HUMAN, { name: `feat/${repo}`, baseBranch: "main", baseCommit: base, repo });
+    store.updateFeature(HUMAN, id, { state: "pr_open", prUrl: `https://github.com/o/${repo}/pull/5` });
+    return id;
+  });
+  try {
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", sync: { pull_requests: { enabled: false } } }, api: { base_branch: "main" } });
+    expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(1);
+    expect(features.map((id) => store.getFeature(id)!.state)).toEqual([MERGED, "pr_open"]);
+    // On one remote, api comes first by path, so with its pull requests off nothing reads web's either.
+    store.updateFeature(HUMAN, features[0]!, { state: "pr_open" });
+    writeSetting(store, HUMAN, "issue_remote", "shared");
+    for (const repo of ["web", "api"]) git(path.join(project, repo), "remote", "add", "shared", "https://github.com/o/shared.git");
+    const off = { base_branch: "main", sync: { pull_requests: { enabled: false } } };
+    writeSetting(store, HUMAN, "repos", { web: off, api: { base_branch: "main" } });
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" }, api: off });
+    for (const repo of ["web", "api"]) git(path.join(project, repo), "update-ref", "refs/remotes/shared/main", `feat/${repo}`);
+    expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(2);
+  } finally {
+    for (const origin of origins) rmSync(origin, { recursive: true, force: true });
+  }
+});

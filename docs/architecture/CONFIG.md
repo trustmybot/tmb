@@ -54,7 +54,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
 
 **Every key has a comment that names its values, behind the value when the whole line is at most 80 characters, else on the line above.**
 
@@ -497,6 +497,7 @@ required.type = true
 - **Default:** unset in a single-repo project. In a multi-repo workspace `tmb init` fills it with the repos it finds
 - **Set by:** `tmb init`; the planner via `settings_set`
 - **Effect:** One policy per folder of a workspace, by its path from the workspace folder.
+
 ### The `repos` policy
 
 A repo is named by its path inside the workspace, relative and with forward slashes, such as `tmb` or `apps/web`. Any field not in this table is refused.
@@ -513,8 +514,58 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `types` | object, as the workspace key `types` | The repo's own issue types, replacing the default whole. |
 | `fields` | object, as the workspace key `fields` | The repo's own issue fields, replacing the default whole. |
 | `required` | object, as the workspace key `required` | What the repo's issues and pull requests must carry, read key by key: the repo's own, else the default's, else `false`. |
-| `exempt` | `true` | tmb does no work in the repo and wires nothing in it. |
+| `account` | string[], as the workspace key `account` | The user's logins for the repo, replacing the workspace's whole. |
+| `attribution` | `true` \| `false` | Whether posts on the repo's remote end with an attribution line, as the workspace key [`attribution`](#attribution). |
+| `pr_merger` | `human` \| `planner` | Who merges the repo's pull requests, as the workspace key [`pr_merger`](#pr_merger). |
+| `sync` | object, as the workspace key `sync` | What comes in from the repo's remote, [over the workspace's key by key](#a-repos-own-sync). |
+| `exempt` | `true` | tmb does no work in the repo and wires nothing in it. Its own `account`, `attribution`, `pr_merger` and `sync` stay in the file with no effect, as its `checks` do: the workspace's are in force there. A change to one of its issues still needs [the repo that decides for the issue's remote](#a-repos-own-sync) to allow it, or every repo whose sync is on when tmb cannot tell which one decides. |
 | `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
+
+### Which value wins
+
+**The repo's value wins, then the workspace's, which is only the default, then tmb's own default** (trustmybot/tmb#1048). It holds for every setting both levels take. `labels`, `types`, `fields`, `account`, `attribution`, `pr_merger` and the other single values are replaced whole; `required` and `sync` are read key by key.
+
+- **Example.** The workspace has `account = ["ann"]` and `pr_merger = "planner"`, and `[repos.shop]` has `account = ["ann-work"]`. In `shop` the user is `ann-work` alone and the planner merges; in every other repo the user is `ann`.
+- **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
+- **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values. What is sent to its remote needs [the repo that decides for that remote](#a-repos-own-sync) to allow it too, or every repo whose sync is on when tmb cannot tell which one decides.
+- **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
+- **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard.
+
+### A repo's own `sync`
+
+**A repo that sets one key of `sync` keeps the workspace's others, by four rules.** Under each, a key neither level sets reads as its [default](#sync).
+
+1. **A preset of the repo's own** takes none of the workspace's keys that [a preset covers](#the-presets), each kind's `enabled` and `filter`. The other keys still come from the workspace.
+    - **Example.** The workspace has `sync.preset = "participating"` and `sync.issues.state = "all"`, and the repo `sync.preset = "all-activity"`. Every issue of the repo comes in, by anyone, open or closed.
+2. **A covered key with no preset** makes the preset `custom` for that repo alone, from the values in force for the workspace.
+    - **Example.** Under the same workspace, the repo has `sync.issues.filter = ["assigned"]`. Its issues come in by `assigned` alone, and its pull requests by the six values of `participating`.
+3. **`sync.issues.direction = "pull"` with no `push`** leaves the repo's `push` empty, whatever the workspace's.
+    - **Example.** The workspace has `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`, and the repo `sync.issues.direction = "pull"`. A change to the labels of the repo's mirrored issue is refused.
+4. **`sync.enabled`** of the repo wins both ways.
+    - **Example.** The workspace has `sync.enabled = false` and the repo `sync.enabled = true`. Only that repo syncs.
+
+What is in force for the repo is checked as the workspace's `sync` is: `push` needs `bidirectional`, and a filter or a preset that needs `account` needs one in force for the repo, its own or the workspace's. A write at either level that breaks this is refused, naming the repo, and nothing is stored.
+
+- **Example.** `[repos.shop]` has `sync.issues.push = ["fields"]`, and the workspace `sync.issues.direction = "bidirectional"`. Setting the workspace's direction to `pull` is refused: `in the repo shop, sync.issues.push needs sync.issues.direction = "bidirectional": set the direction, or leave push empty`.
+- **Edge case.** The workspace's own `sync` is checked against the workspace's `account` alone. `participating` there needs an `account` there, though each repo has one.
+- **`sync` and `repos` in one `settings_set` call** are checked as the whole the call leaves behind. Setting the workspace's direction to `pull` and taking `shop`'s `push` out in one call is stored; a call whose result breaks a rule stores nothing.
+
+**Repos on one remote are read by the settings of one of them, the deciding repo: the first by path whose sync is on. Sending needs both that repo and the issue's own.** What the `sync` of the others says of reading has no effect, and `tmb doctor` and `tmb sync` say so in one line. Their `sync.issues.direction` and `sync.issues.push` still count: a change to an issue's labels, type or assignees is sent only when the settings in force for its own repo and for the deciding repo both allow it ([the rule](TRAJECTORY.md#repos-on-one-remote)). The deciding repo goes by the remote the issue is on, so it is asked for an issue of an exempt repo, of one not in `repos` and of one that now takes its issues from another remote as well. A repo is matched by the remote its issues come from: the one [`issue_remote`](#issue_remote) names, and origin only when it is unset. So a fork whose origin is `ann/shop`, with `issue_remote = "acme/shop"`, is on `acme/shop`. When no repo whose sync is on takes its issues from that remote, tmb cannot tell which one decides, so every repo whose sync is on must allow the change, and the issue's own repo too. When no repo's sync is on, and in a single-repo project, the issue's own settings decide alone.
+
+- **Example of a rename.** `api` and `web` are clones of `acme/shop`, which was renamed to `acme/store` on GitHub. New issues carry `acme/store`, from their page address, while both origins still say `acme/shop`, and neither has an `issue_remote`. `api` has `sync.issues.direction = "pull"`, so a change to the labels of `web`'s issue is refused. Point both origins at the new name with `git remote set-url origin <address>`, and `api` decides, as before the rename; or set `api` to send fields, and the change goes through. Were they forks with `issue_remote = "acme/shop"`, their origins would stay as they are, and `issue_remote` would be set to `acme/store` where it is set, for the repo or the workspace. With `issue_remote = "upstream"`, it is `git remote set-url upstream <address>`.
+- **Two names count as two remotes.** While one repo takes its issues from the old name and another from the new one, by origin or `issue_remote`, tmb takes them for two remotes, until the names agree.
+- **Example of reading.** `api` and `web` have the same origin, and only `web` sets `sync.issues.state = "all"`. The default in force for `api` decides, so no closed issue comes in. Set it for `api`, or for the workspace.
+- **Example of sending.** `api` has `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`, and `web` has `sync.issues.direction = "pull"`. A change to the labels of an issue of `web` is refused, naming `web`'s direction; one of `api` is sent.
+- **Example of an exempt repo.** `api` is `exempt`, `web` has `sync.issues.direction = "pull"`, and the workspace is `bidirectional` with `push = ["fields"]`. A change to the labels of an issue of `api` is refused, naming `web`'s direction.
+
+```toml
+[repos.shop]
+base_branch = "main" # a branch name
+account = ["ann-work"] # your logins on the remote
+
+# The preset never changes the keys in this group.
+sync.issues.direction = "pull" # pull | bidirectional
+```
 
 ## Retired keys
 

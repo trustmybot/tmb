@@ -78,7 +78,7 @@ describe("what the planner is told", () => {
       expect(store.recentEventKinds(1)).toEqual([role === "NONE" ? "account created" : "account updated"]);
       expect(takeOutsideChanges(store)).toBe("");
     }
-    store.accounts.applyOwn(SYNCER, new Set(["ann"]));
+    store.accounts.applyOwn(SYNCER, () => new Set(["ann"]));
     expect(takeOutsideChanges(store)).toBe("");
   });
 
@@ -1294,5 +1294,72 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       store.mirror.updateMirrored(SYNCER, "pull_request", pr, { mentioned_teams: ["core"] });
       expect(takeOutsideChanges(store)).toBe("");
     });
+  });
+});
+
+describe("in a workspace, each repo's own account and merger (trustmybot/tmb#1048)", () => {
+  const REMOTE = "github.com/o/r";
+  const WORD = "quokka";
+  const repos = (web: Record<string, unknown>, api: Record<string, unknown> = {}) => writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", ...web }, api: { base_branch: "main", ...api } });
+  const issueIn = (repo: string, number: number, login: string, data: Record<string, unknown> = {}) =>
+    store.mirror.createMirrored(SYNCER, "issue", { title: `${WORD} ${number}`, body: "", repo_id: store.mirror.repoId(SYNCER, repo), remote_author: login, author_association: "NONE", remote: REMOTE, remote_id: `I${number}`, remote_url: `https://${REMOTE}/issues/${number}`, ...data });
+  const lineOf = (told: string, id: string) => told.split("\n").find((line) => line.startsWith(`- ${id}`))!;
+
+  test("a login is the project's account in its own repo and a stranger in the other", () => {
+    writeSetting(store, HUMAN, "account", "carol");
+    repos({ account: "sam" });
+    takeOutsideChanges(store);
+    const [web, api] = [issueIn("web", 1, "sam"), issueIn("api", 2, "sam")];
+    const [onWeb, onApi] = [web, api].map((issue_id, at) => store.mirror.createMirrored(SYNCER, "comment", { issue_id, kind: "comment", body: `${WORD} said`, remote_author: "sam", author_association: "NONE", remote: REMOTE, remote_id: `C${at}` }));
+    const told = takeOutsideChanges(store);
+    const lines = (issue: string) => told.split("\n").filter((line) => line.startsWith(`- ${issue}`));
+    expect(lines(web)).toHaveLength(2);
+    for (const line of lines(web)) expect(line).toContain(WORD);
+    for (const line of lines(web)) expect(line).toContain("the project's account");
+    expect(lines(api)).toHaveLength(2);
+    for (const line of lines(api)) expect(line).not.toContain(WORD);
+    for (const line of lines(api)) expect(line).toContain('"sam" (NONE)');
+    expect([onWeb, onApi]).toHaveLength(2);
+  });
+
+  test("a review is judged by the account of its pull request's repo", () => {
+    writeSetting(store, HUMAN, "account", "carol");
+    repos({ account: "sam" });
+    takeOutsideChanges(store);
+    for (const [repo, number] of [["web", 1], ["api", 2]] as const) {
+      const pull = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, repo), url: `https://${REMOTE}/pull/${number}`, state: "open", remote: REMOTE, remote_id: `P${number}`, link_source: "tmb" });
+      store.pullRequestReviews.recordReviews(SYNCER, pull, [{ remoteId: `R${number}`, state: "commented", body: `${WORD} review`, author: "sam", authorAssociation: "NONE", commit: null, submittedAt: null, url: null }], false, () => SYNCER);
+    }
+    const told = takeOutsideChanges(store);
+    expect(told).not.toContain("/pull/1");
+    expect(told).toContain("/pull/2");
+    expect(told).not.toContain(WORD);
+  });
+
+  test("who merges is said per repo where repos differ, and word for word as before where none does", () => {
+    const saying = (): string => {
+      takeOutsideChanges(store);
+      store.createIssue(HUMAN, { title: "News" });
+      return /Checks that passed[^.]*\./.exec(takeOutsideChanges(store))![0];
+    };
+    const same = "Checks that passed leave the pull request ready for whoever merges it: the Human, or you when pr_merger is planner, once every check passed, at the reviewed commit.";
+    expect(saying()).toBe(same);
+    writeSetting(store, HUMAN, "pr_merger", "planner");
+    repos({}, { pr_merger: "planner" });
+    expect(saying()).toBe(same);
+    repos({ pr_merger: "human" });
+    expect(saying()).toBe("Checks that passed leave the pull request ready for whoever merges it: the Human in web; you in api, once every check passed, at the reviewed commit.");
+    repos({ pr_merger: "human" }, { pr_merger: "human" });
+    expect(saying()).toBe("Checks that passed leave the pull request ready for whoever merges it: the Human in api, web, once every check passed, at the reviewed commit.");
+  });
+
+  test("a review asked of a team is news only in the repo whose settings count the account's teams", () => {
+    store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "teams"), resume: JSON.stringify({ readAt: new Date().toISOString(), asked: ["sam"], teams: { sam: ["core"] } }) });
+    repos({ account: "sam", sync: { preset: "participating" } });
+    takeOutsideChanges(store);
+    for (const [repo, number] of [["web", 1], ["api", 2]] as const) store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, repo), url: `https://${REMOTE}/pull/${number}`, state: "open", requested_teams: ["core"], author: "mia", author_association: "MEMBER", remote: REMOTE, remote_id: `P${number}` });
+    const told = takeOutsideChanges(store);
+    expect(lineOf(told, "pull request #1")).toContain("review requested from the account's team \"core\"");
+    expect(told).not.toContain("/pull/2");
   });
 });

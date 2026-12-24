@@ -2,7 +2,7 @@
 // the tool runs, so work on an issue just filed never waits for the next poll.
 import { issueRepoOf, type GithubRepo } from "../../platform/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
-import { issueRemoteOf, syncOf, readSettings, repoDirOf, workingRepos, workspaceRepos } from "../../workspace/index.ts";
+import { issueRemoteOf, syncOf, readSettings, repoDirOf, reposByValue, settingsSynced, type SyncInForce, workingRepos, workspaceRepos } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
@@ -48,30 +48,30 @@ function heldPullRequestNamed(store: Store, named: string): boolean {
   }
 }
 
-/** The repos the record's issues come from, each with the remote repository its issue_remote names. */
-function issueRemotes(store: Store, projectDir: string): { path: string; dir: string; remote: GithubRepo }[] {
+/** The repos the record's issues come from, each with the remote repository its issue_remote names and what the `sync` it is read by says of issues; none where issues are off. */
+function issueRemotes(store: Store, projectDir: string): { path: string; dir: string; remote: GithubRepo; issues: SyncInForce["issues"] }[] {
   const settings = readSettings(store);
+  const inForce = settingsSynced(projectDir, settings);
   const policies = workspaceRepos(store);
   const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((path) => ({ path, dir: repoDirOf(projectDir, path) }));
   return repos.flatMap((repo) => {
-    const remote = issueRepoOf(repo.dir, issueRemoteOf(settings, policies === null ? null : repo.path));
-    return remote === null ? [] : [{ ...repo, remote }];
+    const name = policies === null ? null : repo.path;
+    const { issues } = syncOf(inForce(name));
+    const remote = issues.enabled ? issueRepoOf(repo.dir, issueRemoteOf(settings, name)) : null;
+    return remote === null ? [] : [{ ...repo, remote, issues }];
   });
 }
 
 /**
  * Brings in from its remote each issue a call names as owner/repo#N that the record lacks, when that
- * repository is a registered repo's issue remote. Nothing is asked when any other issue the call
+ * repository is the issue remote of a registered repo that syncs issues. Nothing is asked when any other issue the call
  * names cannot be found, since the call would fail all the same. Returns why one was not brought in,
  * or null. The caller has checked the permission.
  */
 export async function bringNamedIssues(tool: string, store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<string | null> {
   const { projectDir, readRemoteIssue } = context;
   if (readRemoteIssue === undefined) return null;
-  const settings = readSettings(store);
-  const { enabled, state } = syncOf(settings).issues;
-  if (!enabled) return null;
-  const openOnly = state === "open";
+  if (!reposByValue(readSettings(store), (settings) => syncOf(settings).issues.enabled).has(true)) return null;
   const missing = new Map<string, { repo: string; number: number }>();
   for (const named of namedIssues(tool, store, actor, input)) {
     const [, repo, number] = REFERENCE.exec(named) ?? [];
@@ -90,7 +90,7 @@ export async function bringNamedIssues(tool: string, store: Store, actor: Actor,
   const remotes = issueRemotes(store, projectDir);
   const lookups = [...missing.values()].map(({ repo, number }) => {
     const found = remotes.find(({ remote }) => `${remote.owner}/${remote.name}`.toLowerCase() === repo);
-    return found === undefined ? null : { repo: { path: found.path, dir: found.dir }, remote: found.remote, number, openOnly };
+    return found === undefined ? null : { repo: { path: found.path, dir: found.dir }, remote: found.remote, number, openOnly: found.issues.state === "open" };
   });
   if (lookups.includes(null)) return null;
   let why: string | null = null;

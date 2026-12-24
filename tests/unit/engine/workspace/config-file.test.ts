@@ -8,8 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, registerHostName, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
-import { isSyncList, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
+import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, registerHostName, SETTING_NAMES, SettingError, type Settings, settingsOf, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -388,7 +388,7 @@ describe("the comment of each key", () => {
       fields: { Priority: ["High", text], [text]: [] },
       required: { labels: ["area"], type: true },
       repos: {
-        web: { base_branch: text, checks: [text], shared_folders: [], graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: text, report: "r.xml" }, labels: "remote", types: { Bug: text }, fields: "remote", required: { type: true } },
+        web: { base_branch: text, checks: [text], shared_folders: [], graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: text, report: "r.xml" }, labels: "remote", types: { Bug: text }, fields: "remote", required: { type: true }, account: ["octo", "octo-work"], attribution: true, pr_merger: "human", sync: { enabled: true, preset: "custom", mentions_from: "anyone", issues: { enabled: true, filter: ["assigned"], state: "all", direction: "bidirectional", push: ["fields"] }, labels: {}, releases: { enabled: true } } },
         api: { exempt: true },
         docs: { git: false },
       },
@@ -574,6 +574,26 @@ describe("a key pasted into the file by mistake (trustmybot/tmb#838)", () => {
       `${configFilePath(tmbDir)}:3: host_billing names a host tmb does not know; it takes the hosts set up in the project, codex; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key`,
     );
     expect(refusalOf(`host_billing = { "${KEY}" = "api" }\n`)).toContain(":1: host_billing names a host tmb does not know; it takes a host set up in the project, and none is");
+  });
+
+  test("host_billing under a repo or in the repo defaults is refused at its line, without its value (trustmybot/tmb#1048)", () => {
+    for (const line of [`host_billing.codex = "${KEY}"`, `host_billing."${KEY}" = "api"`, `host_billing = "${KEY}"`]) {
+      const own = refusalOf(`[repos.web]\nbase_branch = "main"\n${line}\n`);
+      expect(own).toMatch(/:3: the repo web's policy takes .*, not host_billing$/);
+      const defaults = refusalOf(`[repo_defaults]\n${line}\n`);
+      expect(defaults).toMatch(/:2: repo_defaults takes .*, not host_billing$/);
+      expect(own + defaults).not.toContain(KEY);
+    }
+  });
+
+  test("a key where repos or a repo's policy should be a table is refused at its line, not shown (trustmybot/tmb#1048)", () => {
+    for (const value of [`"${KEY}"`, `["${KEY}"]`]) {
+      const repos = refusalOf(`base_branch = "main"\nrepos = ${value}\n`);
+      expect(repos).toContain(":2: ");
+      const policy = refusalOf(`[repos]\nweb = ${value}\n`);
+      expect(policy).toContain(":2: the repo web's policy ");
+      expect(repos + policy).not.toContain(KEY);
+    }
   });
 
   test("a host an adapter names keeps its answer after it is no longer set up", () => {
@@ -949,4 +969,75 @@ describe("the retired branching_strategy and review_mode keys", () => {
     store.recordSettingChange(HUMAN, { key: "repos", oldValue: null, newValue: '{"app":{"base_branch":"main","review_mode":"truest"}}' });
     expect(readSettings(store).repos).toEqual({ app: { base_branch: "main" } });
   });
+});
+
+describe("a repo's own sync, account, attribution and pr_merger in the file (trustmybot/tmb#1048)", () => {
+  const BLOCK = `[repos."apps/web.v2"]
+base_branch = "main" # a branch name
+account = ["bob"] # your logins on the remote
+# Ends each issue, comment and pull request body posted to the remote
+# with a line saying whose decision it was.
+# RISK when false: the Human and the planner share one remote account,
+# so a reader cannot tell which of them a post speaks for.
+attribution = false # true | false
+pr_merger = "planner" # human | planner
+
+sync.enabled = true # true | false
+
+# The preset sets the keys in this group.
+# Change one of them and the preset becomes custom.
+# ignore still brings in your own pull requests and the issues tmb works on.
+sync.preset = "participating" # all-activity | participating | ignore | custom
+
+# The preset never changes the keys in this group.
+sync.issues.state = "all" # open | closed | all
+`;
+  const POLICY: RepoPolicy = { base_branch: "main", account: ["bob"], attribution: false, pr_merger: "planner", sync: { enabled: true, preset: "participating", issues: { state: "all" } } };
+
+  test("each is a dotted key in the repo's table with the workspace's comments, a repo's name with a slash and a dot quoted; a read then a write changes nothing", () => {
+    writeSetting(store, HUMAN, "repos", { "apps/web.v2": POLICY, zoo: { base_branch: "main" } });
+    const written = configText();
+    expect(written).toContain(`\n# Repos\n${BLOCK}\n[repos.zoo]\nbase_branch = "main" # a branch name\n`);
+    expect(readSettings(store).repos).toEqual({ "apps/web.v2": POLICY, zoo: { base_branch: "main" } } as RepoPolicies);
+    writeConfigFile(tmbDir, readSettings(store));
+    expect(configText()).toBe(written);
+  });
+
+  test("a hand edit reads one login as a list and a covered key beside a preset as custom, for the repo as for the workspace", () => {
+    writeFileSync(configFilePath(tmbDir), '[repos."apps/web"]\nbase_branch = "main"\naccount = "bob"\n[repos."apps/web".sync]\npreset = "ignore"\nlabels.enabled = true\n');
+    const { account, sync } = readSettings(store).repos!["apps/web"]!;
+    expect(account).toEqual(["bob"]);
+    expect(sync).toMatchObject({ preset: "custom", issues: { enabled: false }, pull_requests: { filter: ["authored"] }, labels: { enabled: true }, milestones: { enabled: false } });
+    writeConfigFile(tmbDir, readSettings(store));
+    expect(readSettings(store).repos!["apps/web"]).toEqual({ base_branch: "main", account, sync });
+  });
+
+  test("a hand edit that breaks what is in force for a repo is refused at its line, naming the repo", () => {
+    const refusalOf = (...lines: string[]): string => {
+      writeFileSync(configFilePath(tmbDir), `${lines.join("\n")}\n`);
+      try {
+        readSettings(store);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return "";
+    };
+    const file = configFilePath(tmbDir);
+    const web = ['[repos."apps/web"]', 'base_branch = "main"'];
+    expect(refusalOf(...web, 'sync.issues.push = ["fields"]')).toStartWith(`${file}:3: in the repo apps/web, sync.issues.push needs sync.issues.direction = "bidirectional"`);
+    expect(refusalOf(...web, 'sync.preset = "participating"')).toStartWith(`${file}:3: in the repo apps/web, sync.preset = "participating" needs the account setting`);
+    expect(refusalOf(...web, 'pr_merger = "nobody"')).toBe(`${file}:3: in the repo apps/web, pr_merger must be human or planner, got "nobody"`);
+    expect(refusalOf('account = "ann"', 'sync.issues.direction = "bidirectional"', ...web, 'sync.issues.push = ["fields"]', "sync.issues.filter = [\"assigned\"]")).toBe("");
+  });
+});
+
+test("exempt = true added by hand beside a repo's own four settings leaves the file readable, keeps them and takes them out of force (trustmybot/tmb#1048)", () => {
+  // Its sync leans on an account and a direction that nothing sets, which only a repo in force is refused for.
+  const own = ['account = "bob"', "attribution = false", 'pr_merger = "planner"', 'sync.preset = "participating"', 'sync.issues.push = ["fields"]'];
+  writeFileSync(configFilePath(tmbDir), `${['account = "ann"', "[repos.web]", 'base_branch = "main"', ...own, "exempt = true"].join("\n")}\n`);
+  const settings = readSettings(store);
+  expect(settings.repos!.web).toMatchObject({ exempt: true, account: ["bob"], attribution: false, pr_merger: "planner", sync: { preset: "participating", issues: { push: ["fields"] } } });
+  expect(settingsOf(settings, "web")).toBe(settings);
+  writeSetting(store, HUMAN, "base_branch", "main");
+  expect(readSettings(store).repos).toEqual(settings.repos);
 });

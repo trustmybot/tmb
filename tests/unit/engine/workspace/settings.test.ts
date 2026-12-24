@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { billingOf, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
@@ -1132,6 +1132,161 @@ describe("attribution (trustmybot/tmb#970)", () => {
     expect(settingLines(readSettings(store))).toContain("attribution: true (not set)");
     writeSetting(store, HUMAN, "attribution", false);
     expect(settingLines(readSettings(store))).toContain("attribution: false");
+  });
+});
+
+describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#1048)", () => {
+  const FIELDS = { issues: { direction: "bidirectional", push: ["fields"] } };
+  /** Writes the workspace's settings, then one repo's policy under each name. */
+  const given = (workspace: Record<string, unknown>, repos: Record<string, object>): void => {
+    for (const [name, value] of Object.entries(workspace)) writeSetting(store, HUMAN, name as "sync", value);
+    writeSetting(store, HUMAN, "repos", withBase(repos));
+  };
+  const withBase = (repos: Record<string, object>) => Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, { base_branch: "main", ...policy }]));
+  const inForce = (repo: string | null) => settingsOf(readSettings(store), repo);
+  /** The message `write` is refused with, after checking that it stored nothing. */
+  const refused = (write: () => unknown): string => {
+    const text = configFileText(dir);
+    const changes = store.listSettingChanges().length;
+    let message = "";
+    try {
+      write();
+    } catch (error) {
+      if (!(error instanceof SettingError)) throw error;
+      message = error.message;
+    }
+    expect(message).not.toBe("");
+    expect(configFileText(dir)).toBe(text);
+    expect(store.listSettingChanges()).toHaveLength(changes);
+    return message;
+  };
+
+  test("a repo's account, attribution and pr_merger replace the workspace's whole; a repo that sets none, the project folder and an unknown repo follow it", () => {
+    given({ account: ["ann", "ann-work"], attribution: true, pr_merger: "planner", sync: { preset: "participating" } }, { own: { account: "bob", attribution: false, pr_merger: "human" }, none: {} });
+    expect(inForce("own")).toMatchObject({ account: ["bob"], attribution: false, pr_merger: "human", sync: { preset: "participating" } });
+    for (const repo of ["none", null, "gone"]) expect(inForce(repo)).toEqual(readSettings(store));
+    expect(inForce("own").repos).toEqual(readSettings(store).repos);
+  });
+
+  test("with nothing set in the workspace, a repo's own values are in force and the rest is tmb's default", () => {
+    given({}, { own: { account: ["bob"], sync: { issues: { state: "all" } } } });
+    expect(inForce("own")).toMatchObject({ account: ["bob"], attribution: null, pr_merger: null });
+    expect(syncOf(inForce("own"))).toEqual({ ...SYNC_DEFAULTS, issues: { ...SYNC_DEFAULTS.issues, state: "all" } });
+    expect(syncOf(inForce(null))).toEqual(SYNC_DEFAULTS);
+  });
+
+  test("a repo that sets one separate key keeps the rest of the same kind and the workspace's preset", () => {
+    given({ account: "ann", sync: { preset: "participating", mentions_from: "members", issues: { state: "all" } } }, { own: { sync: { issues: { direction: "bidirectional" } } } });
+    const own = syncOf(inForce("own"));
+    expect(own).toEqual({ ...syncOf(inForce(null)), issues: { ...syncOf(inForce(null)).issues, direction: "bidirectional" } });
+    expect(own.issues).toMatchObject({ state: "all", filter: ["assigned", "authored", "commented", "mentioned", "team-mentioned"] });
+    expect(syncPresetOf(inForce("own").sync)).toBe("participating");
+  });
+
+  test("a repo's preset takes none of the workspace's covered keys and keeps the others", () => {
+    given({ account: "ann", sync: { preset: "participating", mentions_from: "members", pull_requests: { state: "open" }, releases: { enabled: true } } }, { own: { sync: { preset: "all-activity" } } });
+    const own = syncOf(inForce("own"));
+    expect(syncPresetOf(inForce("own").sync)).toBe("all-activity");
+    expect(own.issues.filter).toEqual([]);
+    expect(own.pull_requests).toEqual({ enabled: true, direction: "pull", state: "open", filter: [] });
+    expect(own).toMatchObject({ mentions_from: "members", releases: { enabled: true } });
+
+    writeSetting(store, HUMAN, "sync", { preset: "custom", issues: { enabled: false, state: "all" }, labels: { enabled: false } });
+    expect(syncOf(inForce("own"))).toEqual({ ...SYNC_DEFAULTS, issues: { ...SYNC_DEFAULTS.issues, state: "all" } });
+  });
+
+  test("a repo's covered key with no preset is custom for that repo alone, from what is in force for the workspace", () => {
+    given({ account: "ann", sync: { preset: "participating" } }, { own: { sync: { issues: { filter: ["assigned"] } } } });
+    expect(syncPresetOf(inForce("own").sync)).toBe("custom");
+    expect(syncOf(inForce("own"))).toEqual({ ...syncOf(inForce(null)), issues: { ...syncOf(inForce(null)).issues, filter: ["assigned"] } });
+    expect(readSettings(store).sync).toEqual({ preset: "participating" });
+    // The repo's own value alone is stored, so it follows a later change of the workspace's preset.
+    writeSetting(store, HUMAN, "sync", { preset: "ignore" });
+    expect(syncOf(inForce("own"))).toMatchObject({ issues: { enabled: false, filter: ["assigned"] }, pull_requests: { filter: ["authored"] }, labels: { enabled: false } });
+    writeSetting(store, HUMAN, "sync", { pull_requests: { enabled: false } });
+    expect(syncPresetOf(inForce("own").sync)).toBe("custom");
+    expect(syncOf(inForce("own"))).toMatchObject({ issues: { enabled: true, filter: ["assigned"] }, pull_requests: { enabled: false }, labels: { enabled: true } });
+  });
+
+  test("a covered key beside a preset of the repo's own is custom from that preset, not from the workspace's", () => {
+    given({ account: "ann", sync: { preset: "participating" } }, { own: { sync: { preset: "ignore", labels: { enabled: true } } } });
+    expect(readSettings(store).repos!.own!.sync!.preset).toBe("custom");
+    expect(syncOf(inForce("own"))).toMatchObject({ issues: { enabled: false, filter: [] }, pull_requests: { filter: ["authored"] }, labels: { enabled: true }, milestones: { enabled: false } });
+  });
+
+  test("a repo's direction pull with no push empties the workspace's push; its push with no direction goes by the workspace's", () => {
+    given({ sync: FIELDS }, { pulls: { sync: { issues: { direction: "pull" } } }, follows: { sync: { issues: { state: "all" } } }, silent: { sync: { issues: { push: [] } } } });
+    expect(syncOf(inForce("pulls")).issues).toMatchObject({ direction: "pull", push: [] });
+    expect(syncOf(inForce("follows")).issues).toMatchObject({ direction: "bidirectional", push: ["fields"], state: "all" });
+    expect(syncOf(inForce("silent")).issues).toMatchObject({ direction: "bidirectional", push: [] });
+
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional" } });
+    writeSetting(store, HUMAN, "repos", withBase({ pushes: { sync: { issues: { push: ["fields"] } } } }));
+    expect(syncOf(inForce("pushes")).issues).toMatchObject({ direction: "bidirectional", push: ["fields"] });
+  });
+
+  test("a repo's sync.enabled wins both ways", () => {
+    given({ sync: { enabled: false } }, { on: { sync: { enabled: true } }, none: {} });
+    expect(["on", "none"].map((repo) => syncerRuns(inForce(repo)))).toEqual([true, false]);
+    writeSetting(store, HUMAN, "sync", { enabled: true });
+    writeSetting(store, HUMAN, "repos", withBase({ off: { sync: { enabled: false } }, none: {} }));
+    expect(["off", "none"].map((repo) => syncerRuns(inForce(repo)))).toEqual([false, true]);
+  });
+
+  test("a push that has no bidirectional in force is refused naming the repo, whichever side was written", () => {
+    const why = 'in the repo web, sync.issues.push needs sync.issues.direction = "bidirectional": set the direction, or leave push empty';
+    given({}, { web: {} });
+    const pushes = withBase({ web: { sync: { issues: { push: ["fields"] } } } });
+    expect(refused(() => writeSetting(store, HUMAN, "repos", pushes))).toBe(why);
+    expect(refused(() => writeSetting(store, HUMAN, "repos", withBase({ web: { sync: { issues: { direction: "pull", push: ["fields"] } } } })))).toBe(why);
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional" } });
+    writeSetting(store, HUMAN, "repos", pushes);
+    expect(refused(() => writeSetting(store, HUMAN, "sync", { issues: { direction: "pull" } }))).toBe(why);
+    expect(refused(() => unsetSetting(store, HUMAN, "sync"))).toBe(why);
+  });
+
+  test("a preset or a filter needs an account in force for the repo, its own or the workspace's, which cannot go while the repo leans on it", () => {
+    const takesPart = withBase({ web: { sync: { preset: "participating" } } });
+    given({}, { web: {} });
+    expect(refused(() => writeSetting(store, HUMAN, "repos", takesPart))).toStartWith('in the repo web, sync.preset = "participating" needs the account setting');
+    expect(refused(() => writeSetting(store, HUMAN, "repos", withBase({ web: { sync: { issues: { filter: ["assigned"] } } } })))).toStartWith("in the repo web, sync.issues.filter needs the account setting");
+    expect(writeSetting(store, HUMAN, "repos", withBase({ web: { account: "bob", sync: { preset: "participating" } } }))).toBe(true);
+
+    writeSetting(store, HUMAN, "account", "ann");
+    writeSetting(store, HUMAN, "repos", takesPart);
+    expect(refused(() => unsetSetting(store, HUMAN, "account"))).toStartWith("in the repo web, ");
+    expect(inForce("web").account).toEqual(["ann"]);
+  });
+
+  test("a bad value is refused as the workspace's is, naming the repo and the key", () => {
+    const cases: [object, string, string[]][] = [
+      [{ account: "a b" }, "account must be a GitHub login", ["account"]],
+      [{ attribution: "no" }, 'attribution must be true or false, got "no"', ["attribution"]],
+      [{ pr_merger: "nobody" }, 'pr_merger must be human or planner, got "nobody"', ["pr_merger"]],
+      [{ sync: { issues: { state: "opened" } } }, 'sync.issues.state must be open, closed or all, got "opened"', ["sync", "issues", "state"]],
+      [{ sync: { pull_requests: { direction: "bidirectional" } } }, "sync.pull_requests.direction must be pull", ["sync", "pull_requests", "direction"]],
+      [{ sync: "off" }, "sync must be a table", ["sync"]],
+    ];
+    for (const [policy, message, keyPath] of cases) {
+      let error: unknown;
+      try {
+        validateSetting("repos", withBase({ "apps/web": policy }));
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(SettingError);
+      expect((error as SettingError).message).toStartWith(`in the repo apps/web, ${message}`);
+      expect((error as SettingError).keyPath).toEqual(["repos", "apps/web", ...keyPath]);
+    }
+  });
+
+  test("an exempt repo keeps the four with no effect, and a folder that is no repo takes none", () => {
+    for (const field of [{ account: ["ann"] }, { attribution: false }, { pr_merger: "planner" as const }, { sync: { enabled: false } }]) {
+      given({ account: ["zax"] }, { web: { exempt: true, ...field } });
+      expect(readSettings(store).repos!.web).toEqual({ exempt: true, ...field, base_branch: "main" });
+      expect(inForce("web")).toEqual(readSettings(store));
+      expect(() => validateSetting("repos", { web: { git: false, ...field } })).toThrow("the folder web is not a repo, so it takes no ");
+    }
   });
 });
 

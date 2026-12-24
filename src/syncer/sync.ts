@@ -12,7 +12,10 @@ import {
   gitFailure,
   issueRemoteOf,
   issueRepoOf,
+  loginsByRepo,
   loginsOf,
+  syncDeciders,
+  syncNoEffect,
   syncTakesMore,
   type SyncInForce,
   syncerRuns,
@@ -23,6 +26,7 @@ import {
   repoOfRow,
   runGit,
   type Settings,
+  settingsOf,
   type Store,
   type RemoteIssueLookup,
   type RemoteIssueReader,
@@ -102,11 +106,15 @@ export type SyncOptions = {
   lists?: readonly ListName[];
 };
 
-/** What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names. */
-export type SyncOutcome =
+/**
+ * What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names.
+ * `noEffect` is one line that says the repo's `sync` has no effect on what is read, when another repo decides otherwise for its remote.
+ */
+export type SyncOutcome = (
   | { repo: string; remote: string; ok: true; changed: boolean; count: FoldCount; incomplete: ListName[]; fullPass: boolean }
   | { repo: string; remote: string | null; ok: false; cannot: "held"; why: string; until: string }
-  | { repo: string; remote: string | null; ok: false; cannot: Cannot | "off" | "no_record"; why: string };
+  | { repo: string; remote: string | null; ok: false; cannot: Cannot | "off" | "no_record"; why: string }
+) & { noEffect?: string };
 
 const iso = (date: Date): string => date.toISOString();
 
@@ -188,11 +196,23 @@ function keepSettings(store: Store, remote: string, settings: Settings): void {
   if (row?.resume !== resume) store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, SETTINGS_ROW)), resume });
 }
 
-/** Keeps that sync is off, for a remote an earlier poll kept values of; one never polled is read whole anyway. */
-function keepOff(store: Store, repo: Repo | null, settings: Settings): void {
-  if (repo === null) return;
-  const remote = remoteName(repo);
-  if (store.mirror.syncRows(remote).some((row) => row.list === SETTINGS_ROW)) keepSettings(store, remote, settings);
+/**
+ * Keeps that sync is off in the repos where it is, for a remote an earlier poll kept values of, so that once sync is on
+ * again every kind counts as turned on and is read whole; one never polled is read whole anyway. A remote another repo syncs keeps that repo's values.
+ */
+function keepReposOff(store: Store, repos: readonly { dir: string; settings: Settings; runs: boolean; issueRemote: string | null }[]): void {
+  const turnedOff = repos.filter(({ settings }) => settings.sync?.enabled === false);
+  if (turnedOff.length === 0) return;
+  const remoteOf = ({ dir, issueRemote }: (typeof repos)[number]): string | null => {
+    const repo = issueRepoOf(dir, issueRemote);
+    return repo === null ? null : remoteName(repo);
+  };
+  const synced = new Set(repos.filter(({ runs }) => runs).map((repo) => remoteOf(repo)?.toLowerCase()));
+  for (const repo of turnedOff) {
+    const remote = remoteOf(repo);
+    if (remote === null || synced.has(remote.toLowerCase())) continue;
+    if (store.mirror.syncRows(remote).some((row) => row.list === SETTINGS_ROW)) keepSettings(store, remote, repo.settings);
+  }
 }
 
 /** The lists the `sync` setting has read: the comment lists go with the kinds their comments are on. */
@@ -228,19 +248,31 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   try {
     const settings = readSettings(store);
     const policies = workspaceRepos(store);
-    const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
-    if (!syncerRuns(settings)) {
-      // Kept as off, so that once sync is on again every kind counts as turned on and is read whole.
-      if (settings.sync?.enabled === false) for (const repo of repos) keepOff(store, issueRepoOf(repo.dir, issueRemoteOf(settings, policies === null ? null : repo.path)), settings);
-      return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }];
-    }
+    const repos = (policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }))).map((repo) => {
+      const name = policies === null ? null : repo.path;
+      // Each repo is read and folded by the settings in force for it alone.
+      const inForce = settingsOf(settings, name);
+      return { ...repo, settings: inForce, runs: syncerRuns(inForce), issueRemote: issueRemoteOf(settings, name) };
+    });
+    keepReposOff(store, repos);
+    const off = (repo: string): SyncOutcome => ({ repo, remote: null, ok: false, cannot: "off", why: "sync is off" });
+    if (repos.length === 0 ? !syncerRuns(settings) : !repos.some(({ runs }) => runs)) return [off(".")];
     // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
-    store.accounts.applyOwn(syncerActor(null), loginsOf(settings.account));
+    store.accounts.applyOwn(syncerActor(null), loginsByRepo(store, settings));
+    const deciderOf = syncDeciders(projectDir, settings);
+    const noEffectOf = syncNoEffect(projectDir, settings, deciderOf);
     const outcomes: SyncOutcome[] = [];
     for (const repo of repos) {
+      if (!repo.runs) {
+        outcomes.push(off(repo.path));
+        continue;
+      }
       const baseBranch = (): string | null => baseBranchOf(store, projectDir, repo.path, repo.dir);
-      const issueRemote = issueRemoteOf(settings, policies === null ? null : repo.path);
-      outcomes.push(await syncRepo(store, repo.path, repo.dir, options, settings, baseBranch, issueRemote));
+      // A remote keeps one place of its lists and one row of settings, so each of its repos polls it as the one that decides.
+      const decider = repos.find((each) => each.path === deciderOf(repo.path)) ?? repo;
+      const outcome = await syncRepo(store, decider.path, repo.dir, options, decider.settings, baseBranch, repo.issueRemote);
+      const noEffect = noEffectOf(repo.path)?.line;
+      outcomes.push({ ...outcome, repo: repo.path, ...(noEffect === undefined ? {} : { noEffect }) });
     }
     return outcomes;
   } catch (error) {
@@ -318,7 +350,7 @@ function sameRepo(a: Repo, b: Repo): boolean {
 }
 
 /**
- * `settings`: their `sync` says which lists are read and which items come in.
+ * `path`: the repo the items come in under, the one that decides for the remote, and `settings`: those in force for it; their `sync` says which lists are read and which items come in.
  * `baseBranch` names the repo's base branch, asked only after a poll that records a merge.
  * `issueRemote`: the repo's issue_remote; one that names no GitHub repository leaves the repo unread, never origin's.
  * The fetch after a merge targets origin's base branch, so it runs only when the issue repo is origin's own:
@@ -502,7 +534,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     if (read.gone) return { ok: false, cannot: "gone", why: `${remote} has no pull request ${number}` };
     const pullRequest = read.item as RemotePullRequest;
     const changes = { issues: [], comments: [], milestones: [], pullRequests: [pullRequest] };
-    const folder = new Folder(store, path, false, readSettings(store));
+    const folder = new Folder(store, path, false, settingsOf(readSettings(store), path));
     const held = store.mirror.findMirrored("pull_request", pullRequest.remoteId);
     const detailsRow = rows.find((row) => row.list === DETAILS_ROW);
     // A merge or close an earlier ask missed is still owed its account: the row's close is carried
@@ -588,7 +620,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   if (read.gone) return "the remote has no issue of that number (a pull request is not an issue)";
   const issue = read.item as RemoteIssue;
   if (issue.remote.toLowerCase() !== remote.toLowerCase()) return `that issue moved to ${issue.remote}`;
-  const settings = readSettings(store);
+  const settings = settingsOf(readSettings(store), repo.path);
   if (openOnly && issue.state === "closed") return "it is closed, and issue sync copies open issues only";
   if (syncOf(settings).issues.state === "closed" && issue.state === "open") return "it is open, and issue sync copies closed issues only";
   store.mirror.remoteOf(syncerActor(null), remote, repo.path);

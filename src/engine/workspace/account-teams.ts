@@ -4,7 +4,7 @@
 import { emptySyncRow, type Store, type SyncRow } from "../record/index.ts";
 import { LISTS_EVERY_MS, listRepos, listsSource } from "./kept-lists.ts";
 import type { Settings, SyncFilter } from "./setting-types.ts";
-import { loginsOf, syncOf } from "./settings.ts";
+import { loginsOf, settingsOf, syncOf } from "./settings.ts";
 
 export const TEAMS_ROW = "teams";
 
@@ -71,15 +71,15 @@ export function teamsReadFailed(store: Store, remote: string, logins: Iterable<s
   keep(store, remote, { teams: {}, ...before, readAt: now.toISOString(), asked: [...logins] }, { lastError: why.slice(0, 1000), waitUntil });
 }
 
-/** The project's remotes whose teams the last read did not get, with why, whether any were read before, and whether the planner was told. A read the remote only asked to wait for is none: it is made again by itself. */
-export function unreadTeams(store: Store, projectDir: string, settings: Settings): { remote: string; why: string; before: boolean; told: boolean }[] {
-  if (!usesTeams(settings)) return [];
-  const remotes = new Set(listRepos(settings).flatMap((repo) => listsSource(projectDir, settings, repo).remote ?? []));
-  return [...remotes].flatMap((remote) => {
+/** The remotes of the repos where a filter in force counts the account's teams, whose teams the last read did not get, with why, whether any were read before, whether the planner was told, and the workspace names of those repos. A read the remote only asked to wait for is none: it is made again by itself. */
+export function unreadTeams(store: Store, projectDir: string, settings: Settings): { remote: string; repos: string[]; why: string; before: boolean; told: boolean }[] {
+  const byRemote = Map.groupBy(listRepos(settings).filter((repo) => usesTeams(settingsOf(settings, repo))), (repo) => listsSource(projectDir, settings, repo).remote);
+  return [...byRemote].flatMap(([remote, repos]) => {
+    if (remote === null) return [];
     const row = rowOf(store, remote);
     const kept = keptOf(row);
     if (row === undefined || row.lastError === null || row.waitUntil !== null) return [];
-    return [{ remote, why: row.lastError, before: Object.keys(kept?.teams ?? {}).length > 0, told: kept?.told === true }];
+    return [{ remote, repos: repos.filter((repo) => repo !== null), why: row.lastError, before: Object.keys(kept?.teams ?? {}).length > 0, told: kept?.told === true }];
   });
 }
 

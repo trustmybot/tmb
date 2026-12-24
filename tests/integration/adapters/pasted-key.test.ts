@@ -91,6 +91,20 @@ describe.each(Object.entries(PASTES))("a key pasted as %s", (_, paste) => {
   });
 });
 
+describe("a key pasted where repos or a repo's policy should be an object (trustmybot/tmb#1048)", () => {
+  const NO_OBJECTS = [KEY, [KEY], [[KEY]], [{ web: KEY }], `my key is ${KEY}`];
+
+  beforeEach(() => writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" } }));
+
+  test("is not repeated or stored by settings_set, which gives the shape", async () => {
+    for (const paste of NO_OBJECTS) {
+      expect(await refusedCall("settings_set", { repos: paste }, false)).toStartWith("repos must be an object of each repo's policy, {<repo>: {...}}; what was given is not repeated here");
+      expect(await refusedCall("settings_set", { repos: { web: paste } }, false)).toStartWith("the repo web's policy must be an object; what was given is not repeated here");
+      expect(readSettings(store).repos).toEqual({ web: { base_branch: "main" } });
+    }
+  });
+});
+
 describe.each([["with cards", true], ["with no card", false]] as const)("settings_answer, %s", (_, cards) => {
   test("does not repeat an unknown question id, and gives the ids it takes", async () => {
     for (const id of [KEY, `host_billing:${KEY}`, `role_model:${KEY}`, `How is ${KEY} billed?`, `a\n${KEY}`]) {

@@ -4,7 +4,7 @@
 // branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3),
 // and to the open feature branches it waits on, derived from issue links (IP-13).
 import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
-import { loginsOf, readSettings } from "../workspace/index.ts";
+import { type LoginsByRepo, loginsByRepo, readSettings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { oneLineText } from "./project-map.ts";
 import { titleOf } from "./post-author.ts";
@@ -37,10 +37,10 @@ function openIssues(store: Store, max: number, areas: readonly string[]): string
 }
 
 function issueList(store: Store, max: number, open: readonly IssueSummary[]): string {
-  const logins = loginsOf(readSettings(store).account);
+  const logins = loginsByRepo(store);
   const lines = open.slice(0, max).map((issue) => {
     const decision = store.newestDecision(issue.id);
-    const others = othersAssignees(issue.assignees, logins);
+    const others = othersAssignees(issue.assignees, logins(store.mirror.rowOf("issue", issue.id)?.repo_id));
     return `- ${issue.id} ${titleOf(store, issue, logins)}${others ? ` (assigned to ${others.join(", ")})` : ""}${decision ? ` (decision: ${clip(decision.body)})` : ""}`;
   });
   if (open.length > max) lines.push(`- …and ${open.length - max} older open issues; issue_list shows them all.`);
@@ -74,7 +74,7 @@ function openFeatures(store: Store, max: number, tipOf: FeatureTips): string {
 function featureLine(store: Store, feature: Feature, tipOf: FeatureTips): string {
   const tasks = store.listFeatureTasks(feature.id);
   const issues = [...new Set(tasks.map((task) => task.issueId))].flatMap((id) => store.getIssue(id) ?? []);
-  const logins = loginsOf(readSettings(store).account);
+  const logins = loginsByRepo(store);
   const served = issues.length === 0 ? "no issue yet" : issues.map((issue) => `issue ${issue.id} ${titleOf(store, issue, logins)} (goal: ${goalAbove(store, issue.id, logins)})`).join(", ");
   const counts = COUNTED_TASK_STATES.map(([state, label]) => `${tasks.filter((task) => task.state === state).length} ${label}`).join(", ");
   const tip = tipOf(feature);
@@ -91,7 +91,7 @@ function waitLine(dependency: FeatureDependency): string {
 }
 
 /** The nearest parent's title and newest decision, the goal issue_get's intent names first; "none" when it has no parent. */
-function goalAbove(store: Store, issueId: string, logins: ReadonlySet<string> | null): string {
+function goalAbove(store: Store, issueId: string, logins: LoginsByRepo): string {
   const parent = store.parentsOf(issueId, 1)[0];
   if (parent === undefined) return "none";
   const decision = store.newestDecision(parent.id);
