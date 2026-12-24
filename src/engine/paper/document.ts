@@ -5,37 +5,21 @@ import { type CrossReferenceKind, type NumberFormat, scanInline, splitSentences 
 
 export type SentenceKind = "prose" | "heading" | "caption" | "table" | "reference";
 
-/** The sentence kinds that are the paper's own words: every one but a reference entry. */
-export const TEXT_KINDS: readonly SentenceKind[] = ["prose", "heading", "caption", "table"];
-
 export type Section = { level: number; title: string; line: number };
 /** A sentence, in the section at index `section` of the sections, or null before the first heading. */
 export type Sentence = { text: string; line: number; section: number | null; kind: SentenceKind; claims: string[] };
 export type Table = { line: number; endLine: number; rows: string[][] };
 export type Figure = { line: number; alt: string; src: string };
 export type Caption = { kind: "table" | "figure"; number: number; line: number; text: string };
-/** A reference list entry; `key` is its citation key when the paper is LaTeX. */
-export type Reference = { number: number; line: number; text: string; key?: string };
-/** A citation, in the sentence at index `sentence`, null when no sentence holds it; `keys` are the keys a LaTeX \cite names. */
-export type Citation = { line: number; text: string; numbers: number[]; sentence: number | null; keys?: string[] };
+export type Reference = { number: number; line: number; text: string };
+/** A citation, in the sentence at index `sentence`, null when no sentence holds it. */
+export type Citation = { line: number; text: string; numbers: number[]; sentence: number | null };
 /** A cross-reference in prose to a table, figure or section, in the sentence at index `sentence`. */
 export type CrossReference = { kind: CrossReferenceKind; target: string; line: number; text: string; sentence: number | null };
 /** A number as written, with its value and format; `sentence` is the index of the sentence holding it, null when no sentence holds it. */
 export type PaperNumber = { text: string; value: number; format: NumberFormat; inInterval: boolean; line: number; sentence: number | null };
-/** A claim tag naming `id`, on the sentence at index `sentence`; `at` is where it sits in the sentence's text, its length when it follows the sentence. */
-export type ClaimTag = { id: string; line: number; sentence: number; at: number };
-
-/** Lines `from` to `to` of a LaTeX paper's document graph are lines `from - offset` to `to - offset` of `file`. */
-export type SourceFile = { file: string; from: number; to: number; offset: number };
-/** An \input or \include not read: its file is not in the repo at the commit, or includes itself through `chain`. */
-export type LatexInclude = { file: string; line: number; problem: "missing" | "cycle"; chain: string[] };
-/** A LaTeX macro or environment the reader has no rule for, kept out of every sentence, with the line of each use. */
-export type LatexUnread = { name: string; lines: number[] };
-/**
- * What a LaTeX paper's reading adds: the included files and the .bib files read with their lines, the includes
- * not read, the constructs not read, and whether a bibliography the paper names is missing, so its keys go unchecked.
- */
-export type LatexSource = { files: SourceFile[]; read: string[]; includes: LatexInclude[]; unread: LatexUnread[]; bibliographyMissing: boolean };
+/** A claim tag naming `id`, on the sentence at index `sentence`. */
+export type ClaimTag = { id: string; line: number; sentence: number };
 
 export type DocumentGraph = {
   sections: Section[];
@@ -48,8 +32,6 @@ export type DocumentGraph = {
   crossReferences: CrossReference[];
   numbers: PaperNumber[];
   claimTags: ClaimTag[];
-  /** Present when the paper was read from LaTeX. */
-  latex?: LatexSource;
 };
 
 /** Why the source gives no document graph, and the line the problem starts at. */
@@ -167,7 +149,7 @@ export function parseDocument(source: string): ParseResult {
       const sentence = document.sentences.length - 1;
       if (sentence < 0) return { line: tag.line, reason: `the claim tag at line ${tag.line} follows no sentence: put it at the end of the sentence it tags` };
       for (const id of tag.ids) {
-        document.claimTags.push({ id, line: tag.line, sentence, at: document.sentences[sentence]!.text.length });
+        document.claimTags.push({ id, line: tag.line, sentence });
         document.sentences[sentence]!.claims.push(id);
       }
     }
@@ -214,10 +196,8 @@ export function parseDocument(source: string): ParseResult {
         if (failure) return failure;
         continue;
       }
-      const held = sentences[sentence]!;
-      const at = Math.min(joined.slice(held.start, offset).replace(/\s+/g, " ").length, held.text.length);
       for (const id of tag.ids) {
-        document.claimTags.push({ id, line: tag.line, sentence: firstSentence + sentence, at });
+        document.claimTags.push({ id, line: tag.line, sentence: firstSentence + sentence });
         document.sentences[firstSentence + sentence]!.claims.push(id);
       }
     }
