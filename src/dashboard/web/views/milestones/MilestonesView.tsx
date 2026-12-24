@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MilestoneIcon, PlusIcon } from '@primer/octicons-react';
 import { isStale, type Milestone, type MilestoneChange, useMilestoneWrite } from '../../api/index.ts';
-import { BackButton, ENTITY_LINK, goQuery, inRepo, Loading, pageHref, RemoteLink, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
+import { ENTITY_LINK, goQuery, inRepo, Loading, pageHref, RemoteLink, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
 import { Blankslate, Box, BoxRow, Button, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { WriteError } from '../issues/index.ts';
@@ -9,7 +9,8 @@ import { MilestoneDue } from './MilestoneDue.tsx';
 import { EditMilestone, NewMilestone } from './MilestoneForm.tsx';
 import { MilestoneProgress } from './MilestoneProgress.tsx';
 
-const STATE_PARAM = 'state';
+/** Set in the address while the list shows the closed milestones. */
+export const MILESTONE_STATE_PARAM = 'state';
 const STATES = [
   { value: 'open', name: 'Open' },
   { value: 'closed', name: 'Closed' },
@@ -26,16 +27,14 @@ export function MilestonesView() {
   const showCreated = (title: string) => {
     setCreating(false);
     setCreated(title);
-    goQuery({ [STATE_PARAM]: null });
+    goQuery({ [MILESTONE_STATE_PARAM]: null });
   };
   return (
     <div className="space-y-4">
-      <BackButton page="issues" />
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div data-tour="milestones" className="space-y-1">
-          <h2 className="text-xl font-normal text-fg">Milestones</h2>
-          <p className="text-sm text-fg-muted">A milestone is a group of issues to finish together. To put an issue in one, edit the issue.</p>
-        </div>
+        <p data-tour="milestones" className="text-sm text-fg-muted">
+          A milestone is a group of issues to finish together. To put an issue in one, edit the issue.
+        </p>
         {!creating && (
           <Button
             data-tour="new-milestone"
@@ -65,7 +64,7 @@ export function MilestonesView() {
 
 function MilestoneList({ milestones }: { milestones: Milestone[] }) {
   const repo = useChosenRepo();
-  const state = useHashParam(STATE_PARAM) === 'closed' ? 'closed' : 'open';
+  const state = useHashParam(MILESTONE_STATE_PARAM) === 'closed' ? 'closed' : 'open';
   const change = useMilestoneWrite();
   /** By milestone id: true while its form is open, false once it closed. */
   const [editing, setEditing] = useState<Readonly<Record<string, boolean>>>({});
@@ -86,7 +85,7 @@ function MilestoneList({ milestones }: { milestones: Milestone[] }) {
         onChange={(next) => {
           setEditing({});
           change.reset();
-          goQuery({ [STATE_PARAM]: next === 'open' ? null : next });
+          goQuery({ [MILESTONE_STATE_PARAM]: next === 'open' ? null : next });
         }}
       />
       <div role="status">
@@ -143,7 +142,7 @@ function MilestoneRow({ milestone, showRepo, wasEdited, busy, error, onEdit, onC
   const [confirming, setConfirming] = useState<boolean>();
   return (
     <div className="space-y-3">
-      <div className="grid gap-x-8 gap-y-3 md:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-3 @2xl:grid-cols-2">
         <div className="min-w-0 space-y-1">
           <h3 className="text-base font-semibold wrap-anywhere text-fg">
             <a href={pageHref(`milestones/${encodeURIComponent(milestone.id)}`)} className={ENTITY_LINK}>

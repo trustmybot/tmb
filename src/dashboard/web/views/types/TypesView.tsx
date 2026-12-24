@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PlusIcon } from '@primer/octicons-react';
 import { type LabelList, type ProjectTypes, useTypesSave } from '../../api/index.ts';
-import { BackButton, inRepo, Loading, useChosenRepo, useRepoRead } from '../../shared/index.ts';
+import { inRepo, Loading, useChosenRepo, useRepoRead } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Button } from '../../ui/index.ts';
 import { type Editing, EntryRows, IDLE, IN_USE_SOURCE, InUseHeader, listOf, NO_GROUP, ownListsText, readOnlyReason, ReadOnlyRows, ResetToDefaults, SaveBar, useListDraft } from '../labels/index.ts';
 
@@ -19,8 +19,6 @@ export function TypesView() {
   const [editing, setEditing] = useState(IDLE);
   return (
     <div className="space-y-4">
-      <BackButton page="issues" />
-      <h2 className="text-xl font-normal text-fg">Types</h2>
       <Loading q={q}>{(data) => <TypesPage data={data} editing={editing} setEditing={setEditing} />}</Loading>
     </div>
   );

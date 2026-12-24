@@ -3,13 +3,14 @@ import type { Row } from '../../api/index.ts';
 import { goQuery, Loading, useHashParam, useListPins, useRepoFilter, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
 import { ISSUE_PINS, IssueList } from './IssueList.tsx';
-import { ManageMenu } from './ManageMenu.tsx';
+import { ManageButton } from './ManageMenu.tsx';
 import { NewIssue } from './NewIssue.tsx';
 
 /** Set in the address while the New issue form is open, so a link to the list leaves the form. */
 const NEW_PARAM = 'new';
 
-export function IssuesView() {
+/** `managing` says the Manage drawer is open over the list. */
+export function IssuesView({ managing = false }: { managing?: boolean }) {
   const creating = useHashParam(NEW_PARAM) !== null;
   const filter = useRepoFilter();
   const q = useRepoRead<Row[]>('issues');
@@ -21,7 +22,7 @@ export function IssuesView() {
       <Button leadingVisual={PlusIcon} className="min-h-(--tmb-ctl-h)" onClick={() => goQuery({ [NEW_PARAM]: '1' })}>
         New issue
       </Button>
-      <ManageMenu />
+      <ManageButton open={managing} />
     </div>
   );
   return <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <IssueList rows={rows} pins={pins} action={actions} account={identity.data?.account} />}</Loading>;

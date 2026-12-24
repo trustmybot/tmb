@@ -3,7 +3,7 @@ import { CodeIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/
 import { useLiveRefresh } from './api/index.ts';
 import { ACCOUNT_PARAM, HELP, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
-import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, LiveView, MilestonesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
+import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
@@ -78,11 +78,11 @@ export function App() {
 }
 
 function TabView({ tab, id }: { tab: string; id: string | undefined }) {
+  const managed = managedPageOf(tab, id);
+  if (managed !== null) return <TrajectoryArea page="issues"><IssuesView managing /><ManageDrawer page={managed} /></TrajectoryArea>;
   switch (tab) {
     case 'issues': return <TrajectoryArea page="issues"><IssuesView /></TrajectoryArea>;
-    case 'milestones': return <TrajectoryArea page="issues">{id ? <MilestoneView id={id} /> : <MilestonesView />}</TrajectoryArea>;
-    case 'labels': return <TrajectoryArea page="issues"><LabelsView /></TrajectoryArea>;
-    case 'types': return <TrajectoryArea page="issues"><TypesView /></TrajectoryArea>;
+    case 'milestones': return <TrajectoryArea page="issues"><MilestoneView id={id!} /></TrajectoryArea>;
     case 'live': return <LiveView />;
     case 'pulls': return <TrajectoryArea page="pulls"><PullRequestsView /></TrajectoryArea>;
     case 'tasks': return <TrajectoryArea page="tasks"><TasksView /></TrajectoryArea>;

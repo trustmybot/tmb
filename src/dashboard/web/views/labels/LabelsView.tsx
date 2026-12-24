@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { type ProjectLabels, useLabelsSave } from '../../api/index.ts';
-import { BackButton, Loading, useRepoRead } from '../../shared/index.ts';
+import { Loading, useRepoRead } from '../../shared/index.ts';
 import { Flash } from '../../ui/index.ts';
 import { draftGroups, labelNames, listOf } from './draft.ts';
 import { FollowedList, LabelGroup, LabelsInUse, UngroupedEntries } from './LabelGroup.tsx';
@@ -16,8 +16,6 @@ export function LabelsView() {
   const [editing, setEditing] = useState(IDLE);
   return (
     <div className="space-y-4">
-      <BackButton page="issues" />
-      <h2 className="text-xl font-normal text-fg">Labels</h2>
       <Loading q={q}>{(data) => <LabelsPage data={data} editing={editing} setEditing={setEditing} />}</Loading>
     </div>
   );

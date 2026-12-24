@@ -37,7 +37,7 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
   live: { source: ["views/live"] },
-  issues: { source: ["views/issues/ManageMenu.tsx", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
+  issues: { source: ["views/issues/ManageMenu.tsx", "views/manage", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
   issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`) },
   milestones: { source: ["views/milestones", "views/issues/issueColumns.tsx", BACK_LINK] },
   labels: { source: ["views/labels", BACK_LINK] },
@@ -170,10 +170,12 @@ describe("the product tours' steps", () => {
     expect(HELP[page]!.length).toBeLessThanOrEqual(MOST_STEPS);
   });
 
-  test("on Issues, one step points at the Manage button and names it and the three pages its menu opens", () => {
+  test("on Issues, one step points at the Manage button and says it opens Milestones, Labels and Types in a drawer", () => {
     const steps = HELP["issues"]!.filter(({ target }) => target === "manage-issues");
     expect(steps).toHaveLength(1);
     expect(stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text)).toEqual([MANAGE_LABEL, "Milestones", "Labels", "Types"]);
+    expect(steps[0]!.text).toMatch(/drawer/);
+    expect(steps[0]!.text).not.toMatch(/menu/);
     expect(tourTargets(sources("views/issues/ManageMenu.tsx"))("manage-issues")).toBe(true);
     expect(HELP["issues"]!.length).toBeLessThanOrEqual(MOST_STEPS);
   });

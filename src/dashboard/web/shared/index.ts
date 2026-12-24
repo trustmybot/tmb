@@ -2,6 +2,7 @@
 export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
+export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';
 export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
 export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';

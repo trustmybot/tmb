@@ -21,9 +21,12 @@ export interface SaveBarProps {
 /** Held above the dock while there is something to say, so a change to any row of a long page keeps Save in view. */
 const BAR = 'sticky bottom-(--tmb-dock-clearance) z-10 flex max-h-[60dvh] flex-col gap-3 overflow-y-auto rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-3 shadow-(--tmb-hl)';
 
+/** On the bar while it holds an edit not yet saved, for what closes around it to ask first. */
+export const UNSAVED_MARK = 'data-unsaved';
+
 export function SaveBar({ noun, changed, saved, busy, refusal, confirming, onSave, onConfirm, onKeepEditing, onDiscard }: SaveBarProps) {
   return (
-    <div className={changed || saved || refusal !== null ? BAR : undefined}>
+    <div {...(changed ? { [UNSAVED_MARK]: '' } : {})} className={changed || saved || refusal !== null ? BAR : undefined}>
       {refusal !== null && <Flash variant="danger">{refusal}</Flash>}
       {confirming !== null ? (
         <Confirm noun={noun} changes={confirming} busy={busy} onConfirm={onConfirm} onKeepEditing={onKeepEditing} />

@@ -61,7 +61,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
     pinStep('an issue'),
-    { target: 'manage-issues', title: 'Milestones, labels and types', text: '[Manage] opens a menu of [Milestones], [Labels] and [Types], the lists an issue takes its milestone, labels and type from.' },
+    { target: 'manage-issues', title: 'Milestones, labels and types', text: '[Manage] opens [Milestones], [Labels] and [Types] side by side in a drawer, the lists an issue takes its milestone, labels and type from.' },
     trajectoryStep('issues'),
   ],
   issue: [
