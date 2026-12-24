@@ -2,7 +2,7 @@
 // raised twice, and every column of the run set that a subagent's run of the same host sets.
 import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
@@ -163,6 +163,21 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       for (const column of ["session_id", "host", "role", "task_id", "model", "effort", "cost", "amount", "usage_source", "started_at", "ended_at", "outcome"]) expect({ column, set: row[column] !== null }).toEqual({ column, set: true });
       expect(row).toMatchObject({ model: host.model, usage_source: "transcript", outcome: "stopped", cost: subagentRow.cost, tools: subagentRow.tools, tool_calls: subagentRow.tool_calls });
       expect(withStore((store) => store.sessionOf(host.adapter.id, claimed))).toMatchObject({ id: row.session_id, role: "worker", cost: null });
+    });
+
+    test("takes its usage from a stop raised after its close removed the worktree the session works in", () => {
+      const file = transcript();
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      raise(host, host.claim(`task_id=${task}`, file));
+      withStore((store) => {
+        store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+        store.endRun(PLANNER, store.listTaskRuns(task)[0]!.id, { outcome: "finished" });
+      });
+      rmSync(worktree(), { recursive: true });
+      raise(host, host.stop(file));
+      const row = rowOf(task);
+      expect(row).toMatchObject({ outcome: "finished", model: host.model, usage_source: "transcript" });
+      expect(row.cost).not.toBeNull();
     });
 
     test("is not opened by the same prompt from the main folder", () => {
