@@ -6,7 +6,7 @@
 // remote's takes; notes and decisions stay local, and one an older tmb published is found by its
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
-import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -441,14 +441,9 @@ export class Folder {
     return { labels: pullRequest.labels, assignees: pullRequest.assignees, milestone_id: milestoneId };
   }
 
-  /**
-   * A post's text and attribution columns. The line is read only from a post by the project's own
-   * account: anyone may write those words on a public repository, so on any other post, or with no
-   * account set, they stay plain text.
-   */
+  /** A post's text and attribution columns, the line read only as `readOwnAttribution` allows. */
   private attributed(item: RemoteItem & { body: string }): { body: string } & ReturnType<typeof attributionColumns> {
-    const own = this.account !== null && item.author?.toLowerCase() === this.account;
-    const read = own ? readAttribution(item.body) : null;
+    const read = readOwnAttribution(item, this.account);
     return { body: read?.text ?? item.body, ...attributionColumns(read) };
   }
 

@@ -38,6 +38,7 @@ import {
   type Store,
   type StoredEvent,
   readAttribution,
+  readOwnAttribution,
   ValueError,
   writeAttribution,
 } from "../../record/index.ts";
@@ -780,8 +781,10 @@ export class IssueService {
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote");
-    // The stored text lost its attribution line, so a new body carries it again, unless it ends with its own.
-    const line = attributionOf(row);
+    // The stored text lost its attribution line, so a new body carries it again, unless it ends with
+    // its own. A row holds a line only of a post by the project's account, so none with no account set.
+    const { account } = readSettings(this.store);
+    const line = account ? attributionOf(row) : null;
     const body = changes.body === undefined || line === null || readAttribution(changes.body) !== null ? changes.body : writeAttribution(changes.body, line);
     const edit: RemoteIssueEdit = { title: changes.title, body, state: changes.state, status: wantedStatus };
     if (changes.milestone === null) edit.milestone = null;
@@ -796,9 +799,9 @@ export class IssueService {
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
     if (changes.body !== undefined) {
-      const read = readAttribution(held.body);
+      const read = readOwnAttribution(held, account);
       after.body = read?.text ?? held.body;
-      Object.assign(after, attributionColumns(read));
+      if (read !== null) Object.assign(after, attributionColumns(read));
     }
     if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held) });
     if (changes.milestone !== undefined) {

@@ -100,6 +100,8 @@ export type RemoteIssueEdit = {
 export type RemoteIssueState = {
   title: string;
   body: string;
+  /** The account that wrote the issue; absent or null when the remote names none. */
+  author?: string | null;
   state: "open" | "closed";
   stateReason: string | null;
   /** The status the remote shows after the write, in the record's word for it, or null when it shows none. */

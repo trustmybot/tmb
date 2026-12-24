@@ -68,6 +68,16 @@ export function readAttribution(text: string): (Attribution & { text: string }) 
   return { ...found, text: [before, host.join("\n")].filter((part) => part !== "").join("\n\n") };
 }
 
+/**
+ * The attribution line of a post on the remote, read only from a post by the project's own
+ * `account`: anyone may write those words on a public repository, so on any other post, or with no
+ * account set, they stay plain text and this answers null.
+ */
+export function readOwnAttribution({ author, body }: { author?: string | null; body: string }, account: string | null | undefined): ReturnType<typeof readAttribution> {
+  const own = !!account && author?.toLowerCase() === account.toLowerCase();
+  return own ? readAttribution(body) : null;
+}
+
 /** The text ending with one attribution line, replacing any it ended with. Throws ValueError for a planner with no one-word family. */
 export function writeAttribution(text: string, { decidedBy, family }: Attribution): string {
   if (decidedBy === "planner" && (family === null || !FAMILY.test(family))) {
