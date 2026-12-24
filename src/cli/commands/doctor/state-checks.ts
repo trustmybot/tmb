@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -164,11 +164,10 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
   return findings;
 }
 
-/** The review worktree feature_brief handed over for a branch that ended since, still on disk; doctor --fix removes each after a yes. */
+/** Each review worktree feature_brief handed over for a branch that ended since, a panel reviewer's own included, still on disk; doctor --fix removes each after a yes. */
 export function reviewWorktreeChecks(env: DoctorEnv, projectDir: string, store: Store): Finding[] {
-  const findings = endedReviewWorktrees(store, projectDir).map((feature) => {
-    const worktree = reviewWorktreePath(projectDir, feature);
-    const remove = reviewWorktreeRemoval(store, projectDir, feature);
+  const findings = endedReviewWorktrees(store, projectDir).map(({ feature, worktree }) => {
+    const remove = reviewWorktreeRemoval(store, projectDir, feature, worktree);
     return finding("review worktrees", {
       status: "warn",
       summary: `the feature branch ${feature.name} is ${feature.state} and its review worktree ${worktree} is still on disk`,

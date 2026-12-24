@@ -195,16 +195,17 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers, whether one covers the tip, and the review's checklist. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
+      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers, whether one covers the tip, and the review's checklist. With review panel and the Human's approval, the planner opens a panel review: one reviewer per host reports, then a last one gives the verdict. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    // It opens and ends a panel review.
+    annotations: { readOnlyHint: false, openWorldHint: false },
   },
   feature_review: {
     title: "Review a feature branch",
     permission: "review.record",
     description:
-      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding, each item of the brief's checklist marked. It counts only for that commit. Use it when you finish reviewing a feature branch; for the reviewer.",
+      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding, each item of the brief's checklist marked. It counts only for that commit; in a panel review, tmb keeps it as your report unless your part is the last. Use it when you finish reviewing a feature branch; for the reviewer.",
     inputSchema: reviewInputs.reviewRecordSchema,
     run: review.reviewRecord,
     annotations: { readOnlyHint: false, openWorldHint: true },

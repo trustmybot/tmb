@@ -111,7 +111,8 @@ export const RUN_STATES = ["running", "ended", "stale"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 export const RUN_PAGE_DEFAULT = 50;
 export const RUN_PAGE_MAX = 200;
-export type RunFilter = { state?: RunState; taskId?: string; role?: string; limit: number; offset: number };
+/** `without` holds the ids of runs the list leaves out, and its total with them. */
+export type RunFilter = { state?: RunState; taskId?: string; role?: string; without?: readonly string[]; limit: number; offset: number };
 /** One page of runs, newest first, and how many the filter matches in all. */
 export type RunPage = { runs: Run[]; total: number };
 
@@ -733,10 +734,19 @@ export class RunRepository {
       where.push("runs.role = ?");
       parameters.push(filter.role);
     }
+    if (filter.without !== undefined && filter.without.length > 0) {
+      where.push("runs.id NOT IN (SELECT value FROM json_each(?))");
+      parameters.push(JSON.stringify(filter.without));
+    }
     const clause = where.length === 0 ? "" : `WHERE ${where.map((part) => `(${part})`).join(" AND ")}`;
     const { n } = this.log.db.query(`SELECT count(*) AS n FROM runs ${clause}`).get(...parameters) as { n: number };
     const rows = this.log.db.query(`SELECT * FROM runs ${clause} ORDER BY runs.id DESC LIMIT ? OFFSET ?`).all(...parameters, filter.limit, filter.offset) as RunRow[];
     return { runs: rows.map(toRun), total: n };
+  }
+
+  /** Every run that names a feature branch, open or ended, oldest first. */
+  listFeatureRuns(featureId: string): Run[] {
+    return (this.log.db.query("SELECT * FROM runs WHERE feature_id = ? ORDER BY id").all(featureId) as RunRow[]).map(toRun);
   }
 
   /** Every run on a task, of any role, oldest first. */

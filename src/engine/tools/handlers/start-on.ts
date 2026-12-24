@@ -30,12 +30,12 @@ export type StartOn = { host: string; command: string; argv: string[]; folder: s
 /** The start of one role on its own host, for the record its start line names, in `folder`, with the review picked for the reviewer. */
 export type HostStart = (startLine: string, folder: string, review?: string) => StartOn;
 
-/** Refuses a `host` that role_hosts names for `role` and that is not set up or has no adapter. */
-export function roleHostOf(store: Store, role: string, host: string): void {
+/** Refuses a `host` named for `role`, by role_hosts or by `namedBy`, that is not set up or has no adapter. */
+export function roleHostOf(store: Store, role: string, host: string, namedBy = "role_hosts"): void {
   // The config file may be edited by hand, and a host removed after the setting was written.
   const refusal = roleHostRefusal(role, host, hostsSetUp(readSettings(store)));
-  if (refusal !== null) throw new HandlerError("refused", `role_hosts: ${refusal}`);
-  if (roleCommandOf(host) === null) throw new HandlerError("refused", `role_hosts: tmb has no adapter for ${JSON.stringify(host)}, so it cannot start the ${role} there; name another host or leave the role out`);
+  if (refusal !== null) throw new HandlerError("refused", `${namedBy}: ${refusal}`);
+  if (roleCommandOf(host) === null) throw new HandlerError("refused", `${namedBy}: tmb has no adapter for ${JSON.stringify(host)}, so it cannot start the ${role} there; name another host or leave the role out`);
 }
 
 /**
@@ -48,8 +48,11 @@ export function hostStartOf(store: Store, actor: Actor, role: string, tmbCommand
   const host = readSettings(store).role_hosts?.[role];
   if (host === undefined || host === actor.host) return null;
   roleHostOf(store, role, host);
-  return (startLine, folder, review) => {
-    const argv = [...tmbCommand, "role", "start", role, startLine, ...(review === undefined ? [] : ["--review", review])];
-    return { host, command: argv.map(shellWord).join(" "), argv, folder };
-  };
+  return (startLine, folder, review) => startOnOf(host, role, startLine, folder, review === undefined ? [] : ["--review", review], tmbCommand);
+}
+
+/** The command that starts `role` on `host` in `folder`: `flags` follow its start line. */
+export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()]): StartOn {
+  const argv = [...tmbCommand, "role", "start", role, startLine, ...flags];
+  return { host, command: argv.map(shellWord).join(" "), argv, folder };
 }

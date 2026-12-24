@@ -2,7 +2,7 @@
 // which turns a recorded review into the summary a result shows.
 import { type Actor, type FeatureDependency, PANEL_REPORT, type Review } from "../../record/index.ts";
 import type { Finding as DocFinding } from "../../rules/index.ts";
-import { type LocalMerge, PR_OPEN, REVIEW_STRATEGIES, type ReviewPick, type TaskDoc } from "./common.ts";
+import { type LocalMerge, PANEL_REVIEW, PR_OPEN, REVIEW_STRATEGIES, type ReviewPick, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
 import type { StartOn } from "./start-on.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
@@ -52,6 +52,21 @@ export type BaseMerge = { commit: string; base: string };
  */
 export type FeatureReviewRange = ReviewRange & { baseMerges: BaseMerge[]; files: string[] };
 
+/** What a reviewer does in a panel: `report` its own findings, or give the `last` verdict on every report. */
+export type PanelPart = "report" | "last";
+
+/** One host's report as the planner sees it; `model` is null while its host has named none. */
+export type PanelReportCount = { host: string; model: string | null; blocking: number };
+/** A host of the panel with no report at the tip, and why. */
+export type MissingReport = { host: string; why: string };
+/** One start of the panel: on another host its command, on the caller's own host the line its subagent's prompt carries. */
+export type PanelStart = { part: PanelPart; startOn: StartOn } | { part: PanelPart; host: string; startLine: string; spawnName?: string };
+
+/** The panel as whoever is no reviewer reads it; `waitsFor` says what the last reviewer waits for, null once one may start. */
+export type PanelStatus = { hosts: string[]; approval: string; at: string; reports: PanelReportCount[]; missing: MissingReport[]; waitsFor: string | null; starts: PanelStart[] };
+/** The panel as a reviewer reads it: its part, and for the last one what each report holds beside the blocking findings of its checklist. */
+export type PanelRole = { part: "report"; means: string } | { part: "last"; means: string; reports: (PanelReportCount & { notes: string[] })[]; missing: MissingReport[] };
+
 export type FeatureBrief = {
   name: string;
   state: string;
@@ -95,6 +110,11 @@ export type FeatureBrief = {
   spawnName?: string;
   /** The command that starts the reviewer on another host, in place of a subagent; absent when the reviewer is the caller's own subagent. */
   startOn?: StartOn;
+  /**
+   * The panel review open at the tip; absent when none is. A reviewer reads its own part of it; anyone else the
+   * whole panel with the starts to make, in place of startOn and spawnName.
+   */
+  panel?: PanelStatus | PanelRole;
   /**
    * The open feature branches of the same repo and base branch it waits on, derived from issue links on
    * each read and never stored: one per blocked_by link, with its issues and stage (IP-13). An uncertain
@@ -161,7 +181,11 @@ const FEATURE_FIELD = { type: "string", description: "As feature_list names it."
 
 export const featureBriefSchema: InputSchema = {
   type: "object",
-  properties: { feature: FEATURE_FIELD, review: { type: "string", enum: REVIEW_STRATEGIES, description: "The review startOn asks for, when you changed the pick." } },
+  properties: {
+    feature: FEATURE_FIELD,
+    review: { type: "string", enum: [...REVIEW_STRATEGIES, PANEL_REVIEW], description: "The review startOn asks for, when you changed the pick. panel opens a panel review at this tip; standard or deep ends one." },
+    approval: { type: "string", description: "With panel: the Human's yes to it, in one line. Ask the Human first.", pattern: NOT_BLANK },
+  },
   required: ["feature"],
   additionalProperties: false,
 };

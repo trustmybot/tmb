@@ -37,7 +37,7 @@ export { lastTipTmbMade } from "./review-tree.ts";
 export * from "./review-inputs.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
-export { REVIEW_STRATEGIES } from "./common.ts";
+export { PANEL_REVIEW, REVIEW_STRATEGIES } from "./common.ts";
 export { type HostStartPlan, hostStartPlan, type RoleStartRequest } from "./role-start.ts";
 export { agentNameInPrompt, agentStartLine } from "./start-on.ts";
 export * from "./rules-scan.ts";

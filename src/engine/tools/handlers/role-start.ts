@@ -5,13 +5,14 @@ import { type HostCommand, roleCommandOf, subagentRolesOf } from "../../team/ind
 import { IN_PROGRESS, REVIEWER, type Store, WORKER } from "../../record/index.ts";
 import { readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
-import type { ReviewStrategy } from "./common.ts";
-import { reviewLine, reviewWorktreePath, featureNameInPrompt, takesReview } from "./review-brief.ts";
+import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
+import { reviewFolderOn } from "./panel-review.ts";
+import { reviewLine, featureNameInPrompt, takesReview } from "./review-brief.ts";
 import { agentNameInPrompt, agentStartLine, roleHostOf } from "./start-on.ts";
 import { taskIdInPrompt, taskStartLine } from "./task-brief.ts";
 
-/** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked. */
-export type RoleStartRequest = { role: string; prompt: string; review?: ReviewStrategy };
+/** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked; `host` goes with a panel's review and names the host of it to start on. */
+export type RoleStartRequest = { role: string; prompt: string; review?: ReviewStrategy | typeof PANEL_REVIEW; host?: string };
 /** The host that runs the role, its own run of one prompt, and the folder it runs in. */
 export type HostStartPlan = HostCommand & { host: string; folder: string };
 
@@ -25,7 +26,7 @@ function notStartLine(role: string, prompt: string): HandlerError {
 }
 
 /** The folder of the work the prompt's start line names. Refuses a line that is not the role's, and work that takes no start now, which the started session could not claim. */
-function folderOf(store: Store, projectDir: string, role: string, prompt: string): string {
+function folderOf(store: Store, projectDir: string, host: string, { role, prompt, review }: RoleStartRequest): string {
   if (role === WORKER) {
     const id = taskIdInPrompt(prompt);
     if (id === null || !prompt.startsWith(taskStartLine(""))) throw notStartLine(role, prompt);
@@ -40,8 +41,8 @@ function folderOf(store: Store, projectDir: string, role: string, prompt: string
     if (name === null || !prompt.startsWith(reviewLine(""))) throw notStartLine(role, prompt);
     const feature = store.findFeature(name);
     if (feature === null) throw refused(`no feature branch ${name} is in this project's record`);
-    const worktree = reviewWorktreePath(projectDir, feature);
     if (!takesReview(feature)) throw refused(`feature branch ${name} is ${feature.state}, so it takes no review`);
+    const worktree = reviewFolderOn(store, projectDir, feature, host, review === PANEL_REVIEW);
     if (!existsSync(worktree)) throw refused(`feature branch ${name} has no review worktree yet; call feature_brief first, which makes it`);
     return worktree;
   }
@@ -49,14 +50,18 @@ function folderOf(store: Store, projectDir: string, role: string, prompt: string
   return projectDir;
 }
 
-/** How the role starts on the host role_hosts names. Throws a refusal naming what is missing. */
-export function hostStartPlan(store: Store, projectDir: string, { role, prompt, review }: RoleStartRequest): HostStartPlan {
+/** How the role starts on the host role_hosts names, or a panel's reviewer on the host the request names. Throws a refusal naming what is missing. */
+export function hostStartPlan(store: Store, projectDir: string, request: RoleStartRequest): HostStartPlan {
+  const { role, prompt, review } = request;
   if (review !== undefined && role !== REVIEWER) throw refused(`only the reviewer takes a review, not the ${role}`);
-  const host = readSettings(store).role_hosts?.[role];
+  const ofPanel = review === PANEL_REVIEW;
+  if (request.host !== undefined && !ofPanel) throw refused(`--host goes only with --review ${PANEL_REVIEW}; any other start runs on the host role_hosts names`);
+  if (ofPanel && request.host === undefined) throw refused(`--review ${PANEL_REVIEW} needs --host <id>, a host the panel names; feature_brief gives the whole command`);
+  const host = request.host ?? readSettings(store).role_hosts?.[role];
   if (host === undefined) throw refused(`role_hosts names no host for the ${role}, so it starts as the planner's own subagent`);
-  roleHostOf(store, role, host);
+  roleHostOf(store, role, host, ofPanel ? "--host" : undefined);
   const run = subagentRolesOf(store, host).find(({ name }) => name === role);
   if (run === undefined) throw refused(`this project has no role ${role}`);
-  const folder = folderOf(store, projectDir, role, prompt);
+  const folder = folderOf(store, projectDir, host, request);
   return { host, ...roleCommandOf(host)!(run, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder), folder };
 }

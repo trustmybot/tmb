@@ -1,7 +1,7 @@
 // A review's checklist: feature_brief hands it to the reviewer, and feature_review takes it back
 // with one mark per item. tmb writes it from the record, so the brief and the verdict at one tip
 // hold the same list.
-import type { Feature, Store } from "../../record/index.ts";
+import type { Feature, Review, Store } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { lastReviewBefore, mergeBaseOf } from "./review-brief.ts";
 import { type Finding, findingsOf, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
@@ -10,12 +10,21 @@ import { type CriterionMark, inItemOrder, markProblems } from "./task-checklist.
 /** One item of a review's checklist; `carried` is the text of the finding it carries from the last verdict, absent for an item of this round's own. */
 export type ReviewItem = { text: string; carried?: string };
 
+/** The items of a review with no earlier round behind it. */
+export function firstReviewItems(): ReviewItem[] {
+  return itemsAfter(undefined);
+}
+
 /**
- * The items of a review of `feature` at `tip`, in order; `dir` is its repo's folder. They follow from
+ * The items of an ordinary review of `feature` at `tip`, in order; `dir` is its repo's folder. They follow from
  * the recorded reviews alone, never from the tasks, which can change while the tip stands still.
  */
 export function reviewItemsOf(store: Store, dir: string, feature: Feature, tip: string): ReviewItem[] {
-  const last = lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip);
+  return itemsAfter(lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip));
+}
+
+/** The items of a review whose last earlier round is `last`; with none, a first review's. */
+function itemsAfter(last: Review | undefined): ReviewItem[] {
   const own = (...texts: string[]): ReviewItem[] => texts.map((text) => ({ text }));
   const leftUndone = last === undefined ? [] : findingsOf(last).filter((finding) => finding.undone === true);
   return [
@@ -37,8 +46,13 @@ export function reviewItemsOf(store: Store, dir: string, feature: Feature, tip: 
 
 /** The commits a review of `feature` at `tip` judges, short, as from..to: the same range feature_brief's reviewRange names. */
 export function judgedRangeOf(store: Store, dir: string, feature: Feature, tip: string): string {
-  const from = lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip)?.commitSha ?? mergeBaseOf(store, dir, feature, tip);
-  return `${from.slice(0, 12)}..${tip.slice(0, 12)}`;
+  const last = lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip);
+  return last === undefined ? wholeRangeOf(store, dir, feature, tip) : `${last.commitSha.slice(0, 12)}..${tip.slice(0, 12)}`;
+}
+
+/** The commits of the whole branch at `tip`, short, as a first or a panel review judges them. */
+export function wholeRangeOf(store: Store, dir: string, feature: Feature, tip: string): string {
+  return `${mergeBaseOf(store, dir, feature, tip).slice(0, 12)}..${tip.slice(0, 12)}`;
 }
 
 /** The items as feature_brief shows them, each led by the number its mark names. */
