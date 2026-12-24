@@ -419,7 +419,7 @@ function dashboardSettings(value: unknown): DashboardSettings {
 }
 
 /** The values proposed for `sync` and not built yet, each with the issue that tracks it. */
-const SYNC_NOT_BUILT: Readonly<Record<string, string>> = { "issues.direction.bidirectional": "trustmybot/tmb#948", "issues.filter.mentioned": "trustmybot/tmb#952", "pull_requests.filter.mentioned": "trustmybot/tmb#952" };
+const SYNC_NOT_BUILT: Readonly<Record<string, string>> = { "issues.direction.bidirectional": "trustmybot/tmb#948" };
 
 /** Checks one value of a kind's key against the values it takes, and returns it. Throws SettingError. */
 function syncValue(kind: SyncKind, key: string, value: unknown, allowed: readonly string[]): string {

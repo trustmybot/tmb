@@ -1,12 +1,13 @@
 // What a poll owes after its fold, kept on the details row until the remote answered: the items the
 // batched ask missed, the comments of an item taken after they were written, and the open blockers,
-// parents and duplicated issues the `sync` setting's state and filter leave out.
+// parents and duplicated issues the `sync` setting's state and filter leave out; and, on a row of their
+// own, the items the record lacks that a comment mentions the project's account on.
 import { emptySyncRow, type Store, type SyncRow } from "../engine/index.ts";
-import type { DetailsWanted, Folder } from "./fold.ts";
+import type { DetailsWanted, Folder, MentionedOn } from "./fold.ts";
 import { type Repo, remoteName } from "./github.ts";
 import { readItem, readItemComments } from "./reader.ts";
 import type { Ask } from "./transport.ts";
-import type { DetailsAnswer, Kept, RemoteIssue } from "./types.ts";
+import type { DetailsAnswer, Kept, RemoteIssue, RemotePullRequest } from "./types.ts";
 
 /**
  * The sync_state row of the batched ask: not a list, but where its last error and wait are kept,
@@ -17,6 +18,14 @@ export const DETAILS_ROW = "details";
 export const COMMENT_ASKS_MAX = 20;
 /** How many open blockers, parents and duplicated issues left out by the setting one poll takes in. */
 export const LINKED_TAKES_MAX = 20;
+
+/**
+ * The sync_state row of the items a comment mentions the account on that the record lacks: not a
+ * list, but those still to ask the remote for in `resume`, with the last ask's error and wait.
+ */
+export const MENTIONS_ROW = "mentions";
+/** How many items a comment mentions the account on one poll asks the remote for. */
+export const MENTION_TAKES_MAX = 20;
 
 /** The items the batched ask missed last time, from its row; none when the row is missing or unreadable. */
 export function missedOf(row: SyncRow | undefined): DetailsWanted[] {
@@ -176,4 +185,74 @@ export async function takeLinked({ store, remote, repo, ask, folder, clock }: La
     changeMissed(store, remote, (entries) => afterAsking(entries, done));
     referrers = fresh.filter((remoteId) => lacking(remoteId).length > 0);
   }
+}
+
+/** The items still to ask for, from the mentions row; none when the row is missing or unreadable. */
+function mentionedOf(row: SyncRow | undefined): MentionedOn[] {
+  try {
+    const kept = JSON.parse(row?.resume ?? "[]") as unknown;
+    if (!Array.isArray(kept)) return [];
+    return kept.filter((entry): entry is MentionedOn => entry !== null && typeof entry === "object" && (entry.kind === "issue" || entry.kind === "pull_request") && Number.isInteger(entry.number));
+  } catch {
+    return [];
+  }
+}
+
+const sameItem = (a: MentionedOn, b: MentionedOn): boolean => a.kind === b.kind && a.number === b.number;
+
+/** Writes the mentions row's entries as `change` makes them; a remote with no row and nothing to keep gets none. */
+function changeMentioned(store: Store, remote: string, change: (entries: MentionedOn[]) => MentionedOn[], more: Partial<SyncRow> = {}): void {
+  const row = store.mirror.syncRows(remote).find((each) => each.list === MENTIONS_ROW);
+  const entries = change(mentionedOf(row));
+  const resume = entries.length === 0 ? null : JSON.stringify(entries);
+  if (row === undefined ? resume === null : resume === row.resume && Object.keys(more).length === 0) return;
+  store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, MENTIONS_ROW)), ...more, resume });
+}
+
+/**
+ * Keeps the items the folder found a comment mentioning the account on, which the record lacks, to
+ * ask the remote for: kept in the fold's transaction, so a poll given up before the ask still asks.
+ */
+export function oweMentioned(store: Store, remote: string, folder: Folder): void {
+  const found = folder.mentionedOn.splice(0);
+  if (found.length > 0) changeMentioned(store, remote, (entries) => [...entries, ...found.filter((each) => !entries.some((entry) => sameItem(entry, each)))]);
+}
+
+/**
+ * Asks the remote for each item kept as mentioned in a comment, one request an item and
+ * MENTION_TAKES_MAX items at most a poll, and folds it in under the `mentioned` filter value: an
+ * item whose kind's filter no longer has it, or whose state the setting leaves out, is not taken.
+ * One taken owes its comments and its details, as any item taken after its comments were read. A
+ * failed ask stays kept, behind the others; one that asks for a wait ends the asking and keeps the wait.
+ */
+export async function takeMentioned({ store, remote, repo, ask, folder, clock }: Late): Promise<void> {
+  const row = store.mirror.syncRows(remote).find((each) => each.list === MENTIONS_ROW);
+  if (row === undefined || (row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime())) return;
+  let failed = false;
+  for (const entry of mentionedOf(row).slice(0, MENTION_TAKES_MAX)) {
+    const { kind, number } = entry;
+    const drop = (entries: MentionedOn[]) => entries.filter((each) => !sameItem(each, entry));
+    const held = kind === "issue" ? store.mirror.issueIdOn(remote, number) : store.mirror.pullRequestIdOn(remote, number);
+    if (held !== null) {
+      changeMentioned(store, remote, drop);
+      continue;
+    }
+    const read = await readItem({ repo, ask, kind, number, now: clock() });
+    if (!read.ok) {
+      failed = true;
+      changeMentioned(store, remote, (entries) => [...drop(entries), entry], { lastError: `${read.cannot}: the ${kind === "issue" ? "issue" : "pull request"} ${number} a comment mentions the account on: ${read.why}`.slice(0, 1000), waitUntil: read.waitUntil });
+      if (read.waitUntil !== null) return;
+      continue;
+    }
+    const item = read.gone ? null : (read.item as RemoteIssue | RemotePullRequest);
+    // One that moved to another repository is that repository's item.
+    if (item !== null && item.remote.toLowerCase() === remote.toLowerCase()) {
+      folder.takeAsMentioned(item.remoteId);
+      const changes = kind === "issue" ? { issues: [item as RemoteIssue], pullRequests: [] } : { issues: [], pullRequests: [item as RemotePullRequest] };
+      takeOwing(store, remote, folder, () => folder.fold({ ...changes, comments: [], milestones: [] }));
+    }
+    changeMentioned(store, remote, drop);
+  }
+  // A good round clears what an earlier one's refusal left on the row.
+  if (!failed && (row.lastError !== null || row.waitUntil !== null)) changeMentioned(store, remote, (entries) => entries, { lastError: null, waitUntil: null });
 }

@@ -142,8 +142,15 @@ export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]):
   }));
 }
 
-/** Turns a current database back into what version 57 stored: no accounts, in rows or in events. The caller sets the user_version. */
+/** Turns a current database back into what version 58 stored: no issue, pull request or comment says whether it mentioned the project's account, in its row or in the events that wrote it. The caller sets the user_version. */
+export function downgradeMentionsToV58(db: Database): void {
+  for (const table of ["issues", "pull_requests", "comments"]) db.run(`ALTER TABLE ${table} DROP COLUMN mentioned`);
+  rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.mentioned') WHERE record_kind IN ('issue', 'pull_request', 'comment')"));
+}
+
+/** Turns a current database back into what version 57 stored: no mention marks, and no accounts, in rows or in events. The caller sets the user_version. */
 export function downgradeAccountsToV57(db: Database): void {
+  downgradeMentionsToV58(db);
   db.run("DROP TABLE accounts");
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'account'"));
 }
