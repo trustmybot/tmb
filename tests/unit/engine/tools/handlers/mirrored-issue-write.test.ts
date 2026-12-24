@@ -139,6 +139,23 @@ describe("a change to the body of a mirrored issue whose text lost its attributi
     expect(store.getIssue(id)!.body).toBe("A new goal");
   });
 
+  test("keeps the line the new body ends with, not the row's old one", async () => {
+    const id = signed();
+    const { writer, edits } = taking();
+    const human = "Powered by [Trust My Bot](https://trustmy.bot)";
+    await run("issue_update", HUMAN, { id, body: `A new goal\n\n${human}` }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${human}`);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "A new goal", decided_by: "human", agent_family: null });
+  });
+
+  test("records the line sent of a row that held none", async () => {
+    const id = mirrored();
+    const { writer, edits } = taking();
+    await run("issue_update", HUMAN, { id, body: `A new goal\n\n${LINE}` }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${LINE}`);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "A new goal", decided_by: "planner", agent_family: "Claude" });
+  });
+
   test("that changes only the title sends no body", async () => {
     const id = signed();
     const { writer, edits } = taking({ body: `Goal\n\n${LINE}` });

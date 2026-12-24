@@ -85,6 +85,13 @@ describe("hook session-start", () => {
     expect(context).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
   });
 
+  test("names the family of the model the input names, and Claude for a name that tells no vendor", () => {
+    wireRoleHook();
+    const given = (model: string) => JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project, model }), ATTENDED)).hookSpecificOutput.additionalContext as string;
+    expect(given("gpt-6-luna")).toContain("\nPosted by Codex via [Trust My Bot](https://trustmy.bot)\n");
+    expect(given("some-local-model")).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
+  });
+
   test("names no model on a session start without a record", () => {
     expect(sessionStartContext(false)).not.toContain(HOST_NOTE_HEADING);
   });
