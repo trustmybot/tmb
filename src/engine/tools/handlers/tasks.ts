@@ -479,7 +479,10 @@ export class TaskService {
    */
   fail(input: unknown): TaskFailResult {
     const { store, actor } = this;
-    const { id, failed: cause, detail } = validateInput<TaskCloseRequest>("task_close", taskCloseSchema, input);
+    const { id, checklist, failed: cause, detail } = validateInput<TaskCloseRequest>("task_close", taskCloseSchema, input);
+    if (cause !== undefined && checklist !== undefined) {
+      throw new HandlerError("invalid_input", "failed and checklist do not go together: pass failed with detail to mark the task failed, or checklist without failed to close it");
+    }
     if (cause === undefined) throw new HandlerError("invalid_input", "detail goes with failed: pass failed, environment_broken or spec_contradictory, to mark the task failed");
     const note = detail?.trim() ?? "";
     if (note === "") throw new HandlerError("invalid_input", `failed needs detail: say what is broken or which parts of the spec contradict each other, for the planner to act on`);

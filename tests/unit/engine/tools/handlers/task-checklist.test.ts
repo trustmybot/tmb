@@ -86,7 +86,7 @@ describe("a close with an item not finished", () => {
     const task = committedTask();
     const tip = featureTip();
     const error = await asyncRefusal(() => taskClose(store, WORKER, { id: task.id, checklist: [FIRST, UNFINISHED] }, context()));
-    for (const text of [`2. ${CRITERIA[1]}`, UNFINISHED.note, "Report these to the planner", "task_start with reopen"]) expect(error.message).toContain(text);
+    for (const text of [`2. ${CRITERIA[1]}`, UNFINISHED.note, "the planner reopens the task with new criteria", "task_start with reopen, note and criteria", "a worker reports them to the planner"]) expect(error.message).toContain(text);
     expect(error.message).not.toContain(CRITERIA[0]!);
     expectStillOpen(task.id, tip);
     expect(existsSync(task.worktree)).toBe(true);
@@ -139,6 +139,19 @@ describe("who needs a checklist", () => {
     const task = committedTask();
     await OPERATIONS.task_close.run(store, PLANNER, { id: task.id, failed: "environment_broken", detail: "no network" }, context());
     expect(store.getTask(task.id)!.state).toBe("failed");
+  });
+
+  test("failed with a checklist is refused, naming both, and nothing is written", async () => {
+    const task = committedTask();
+    const events = store.history(task.id).length;
+    for (const checklist of [[FIRST, UNFINISHED], []]) {
+      const error = await asyncRefusal(async () => OPERATIONS.task_close.run(store, PLANNER, { id: task.id, failed: "environment_broken", detail: "no network", checklist }, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toContain("failed and checklist do not go together");
+    }
+    expect(store.getTask(task.id)!.state).toBe("in_progress");
+    expect(store.history(task.id)).toHaveLength(events);
+    expect(briefSpec(task.id).checklist).toBeUndefined();
   });
 
   test("a task whose old spec has no criteria needs none, and a mark there is refused", async () => {

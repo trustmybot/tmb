@@ -8,7 +8,7 @@ import { IN_PROGRESS } from "./common.ts";
 export type CriterionMark = { item: number; done: boolean; note: string };
 
 /** The task's spec as the fields task_start stored; none for a task recorded another way. */
-export function storedSpec(task: Task): Record<string, unknown> {
+export function storedSpec(task: Pick<Task, "spec">): Record<string, unknown> {
   try {
     const stored: unknown = JSON.parse(task.spec);
     return typeof stored === "object" && stored !== null ? (stored as Record<string, unknown>) : {};
@@ -66,6 +66,6 @@ export function refuseUnfinished(store: Store, actor: Actor, task: Task, criteri
   const lines = unfinished.map((mark) => `  ${mark.item}. ${criteria[mark.item - 1]}\n     not finished: ${mark.note}`);
   throw new HandlerError(
     "refused",
-    `task ${task.id} has criteria that are not finished, so no check ran, nothing was merged and it stays ${IN_PROGRESS}; tmb kept the marks:\n${lines.join("\n")}\nReport these to the planner, who changes or removes them by reopening the task with new criteria (task_start with reopen, note and criteria).`,
+    `task ${task.id} has criteria that are not finished, so no check ran, nothing was merged and it stays ${IN_PROGRESS}; tmb kept the marks:\n${lines.join("\n")}\nNext, the planner reopens the task with new criteria that change or remove these (task_start with reopen, note and criteria); a worker reports them to the planner and stops.`,
   );
 }

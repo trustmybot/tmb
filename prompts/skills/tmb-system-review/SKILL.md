@@ -19,6 +19,7 @@ Copy this list into your working notes and tick each item as you finish it. An i
 - [ ] This skill owns the question; the mode picked (Steps 1-2)
 - [ ] The goal and each item of the issue's checklist written down (Step 3)
 - [ ] The design as built mapped; recorded evidence reused (Steps 4-5)
+- [ ] Independent and Full only: a fresh reviewer briefed (Step 6)
 - [ ] For each material question: a counterexample sought, the cheapest experiment named (Step 7)
 - [ ] Each finding marked defect, risk or question, with its evidence (Step 8)
 - [ ] The report gives the verdict, the mode, the revision and what was not tested (Step 9)

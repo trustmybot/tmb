@@ -245,6 +245,30 @@ describe("task_history", () => {
     expect(kinds.indexOf("check_run")).toBeLessThan(kinds.indexOf("close"));
   });
 
+  test("a close refused for unfinished items is a change that names each one's number and note, and nothing else of the spec", async () => {
+    const started = taskStart(store, PLANNER, spec({ criteria: ["SC1: it reads", "SC2: it writes", "SC3: it streams"] }), context());
+    commitWork(started.worktree);
+    const checklist = [
+      { item: 1, done: true, note: "read.test.ts passes" },
+      { item: 2, done: false, note: "the library cannot write it" },
+      { item: 3, done: false, note: "needs the writer" },
+    ];
+    await refusal(() => taskClose(store, WORKER, { id: started.id, checklist }, context()));
+    taskStart(store, PLANNER, { reopen: started.id, note: "reading is enough", criteria: ["SC1: it reads"] }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
+
+    const details = taskHistory(store, PLANNER, { id: started.id }).trail.flatMap((entry) => ("detail" in entry ? [entry] : []));
+    expect(details.find((entry) => entry.what === "change")!.detail).toEqual({
+      unfinished: [
+        { item: 2, note: "the library cannot write it" },
+        { item: 3, note: "needs the writer" },
+      ],
+    });
+    // The start, the reopen, the close and the push show no spec and no items.
+    expect(details.filter((entry) => "unfinished" in entry.detail)).toHaveLength(1);
+    expect(details.filter((entry) => "spec" in entry.detail)).toEqual([]);
+  });
+
   test("holds the drop with its reason and the task started to replace it", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     taskDrop(store, PLANNER, { id: started.id, reason: "the approach is wrong" }, context());
