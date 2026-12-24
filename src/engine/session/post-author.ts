@@ -40,11 +40,3 @@ export function writerOf(store: Store, kind: "issue" | "comment" | "pull_request
   if (login === null && role === null) return null;
   return { row: postRow(login, role, logins, textOf(row.decided_by)), login, role };
 }
-
-/**
- * Whether an issue opened by a row 4 writer is not accepted yet. Accepted means a decision is
- * recorded on it in tmb: the syncer mirrors a remote comment as a comment, never as a decision.
- */
-export function awaitsYes(store: Store, issueId: string, logins: ReadonlySet<string> | null): boolean {
-  return writerOf(store, "issue", issueId, logins)?.row === 4 && store.newestDecision(issueId) === null;
-}

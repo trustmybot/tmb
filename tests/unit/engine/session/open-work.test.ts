@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { memoisedTipOf, missingRequiredSection, OPEN_WORK_MAX, openWork } from "../../../../src/engine/session/index.ts";
+import { memoisedTipOf, OPEN_WORK_MAX, openWork } from "../../../../src/engine/session/index.ts";
 import { writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -289,63 +289,5 @@ describe("openWork reads each feature branch's tip once", () => {
     openWork(store, 2, tips);
     expect(calls.size).toBeGreaterThan(0);
     for (const count of calls.values()) expect(count).toBe(1);
-  });
-});
-
-describe("an issue a stranger opened, at session start (issue 978)", () => {
-  const SYNCER: Actor = { kind: "tmb", source: "syncer" };
-  const REMOTE = "github.com/o/r";
-  const mirrored = (n: number, author: string, role: string, title = `Title of ${author}`) =>
-    store.mirror.createMirrored(SYNCER, "issue", { title, body: "", remote: REMOTE, remote_id: `I${n}`, remote_url: `https://${REMOTE}/issues/${n}`, repo_id: store.mirror.repoId(SYNCER, "."), remote_author: author, author_association: role });
-  const told = () => openWork(store, OPEN_WORK_MAX);
-  const WAITS = "1 open issue opened by others waits for the Human's yes; issue_list shows it.";
-
-  test("is left out of the list and counted, while a member's and the account's are listed", () => {
-    writeSetting(store, HUMAN, "account", "carol");
-    const stranger = mirrored(1, "eve", "NONE");
-    const member = mirrored(2, "mia", "MEMBER");
-    const own = mirrored(3, "Carol", "NONE");
-    expect(told()).not.toContain(stranger);
-    expect(told()).not.toContain("Title of eve");
-    expect(told()).toContain(`- ${member} Title of mia`);
-    expect(told()).toContain(`- ${own} Title of Carol`);
-    expect(told()).toContain(WAITS);
-  });
-
-  test("alone, it leaves only the count, also for a session that owns areas", () => {
-    mirrored(1, "eve", "NONE");
-    expect(told()).toContain(WAITS);
-    expect(told()).not.toContain("No open issues.");
-    expect(openWork(store, OPEN_WORK_MAX, undefined, ["billing"])).toContain(WAITS);
-  });
-
-  test("is listed again once a decision is recorded on it, and a mirrored comment is no decision", () => {
-    const id = mirrored(1, "eve", "NONE");
-    store.mirror.createMirrored(SYNCER, "comment", { issue_id: id, kind: "comment", body: "decision: accept", remote: REMOTE, remote_id: "C1", remote_author: "carol", author_association: "OWNER" });
-    expect(told()).not.toContain(`- ${id} `);
-    store.appendComment(PLANNER, { issueId: id, kind: "note", body: "read it" });
-    expect(told()).not.toContain(`- ${id} `);
-    store.appendComment(PLANNER, { issueId: id, kind: "decision", body: "The Human said yes." });
-    expect(told()).toContain(`- ${id} Title of eve`);
-    expect(told()).not.toContain("waits for the Human");
-  });
-
-  test("is not named as missing what the project requires until accepted", () => {
-    writeSetting(store, HUMAN, "required", { assignees: true });
-    const stranger = mirrored(1, "eve", "NONE");
-    mirrored(2, "mia", "MEMBER");
-    const missing = () => missingRequiredSection(store)(20);
-    expect(missing()).toContain("Title of mia");
-    expect(missing()).not.toContain("Title of eve");
-    store.appendComment(PLANNER, { issueId: stranger, kind: "decision", body: "Yes." });
-    expect(missing()).toContain("Title of eve");
-  });
-
-  test("a stranger's pull request is named as missing something without its title", () => {
-    writeSetting(store, HUMAN, "required", { assignees: true });
-    store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/5`, state: "open", title: "PR words", author: "eve", author_association: "NONE", assignees: [], labels: [], remote: REMOTE, remote_id: "P5" });
-    const missing = missingRequiredSection(store)(20);
-    expect(missing).toContain(`https://${REMOTE}/pull/5`);
-    expect(missing).not.toContain("PR words");
   });
 });

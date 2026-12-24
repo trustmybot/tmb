@@ -2,10 +2,9 @@
 // planner's session start name it. Nothing is refused here.
 import path from "node:path";
 import { clip, issueRefOf, type MirroredRow, type Store } from "../record/index.ts";
-import { keptListsOf, labelsInForce, loginsOf, readSettings, requiredOf, type RequiredInForce, type Settings, syncerRuns } from "../workspace/index.ts";
+import { keptListsOf, labelsInForce, readSettings, requiredOf, type RequiredInForce, type Settings, syncerRuns } from "../workspace/index.ts";
 import { type CountedLabels, hasArea, inAreas, labelReader } from "./areas.ts";
 import { lacking, type RequiredFacts, requiredHere } from "./lacks.ts";
-import { awaitsYes, writerOf } from "./post-author.ts";
 import { oneLineText } from "./project-map.ts";
 
 export const MISSING_REQUIRED_HEADING = "Missing what the project requires:";
@@ -102,15 +101,13 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
   const found: Gap[] = [];
   const counted = labelReader(store, settings);
   const required = requiredReader(store, settings);
-  const logins = loginsOf(settings.account);
   const opened = (row: MirroredRow) => String(row.remote_created_at ?? row.created_at);
   const add = (row: MirroredRow, name: () => string, lacks: string[]) => {
     if (lacks.length > 0) found.push({ opened: opened(row), name: name(), lacks });
   };
   for (const issue of store.listIssues({ state: "open" })) {
     const row = store.mirror.rowOf("issue", issue.id)!;
-    // An issue a stranger opened is not work until the Human says yes, and its title stays untold.
-    if (row.remote_gone_at !== null || awaitsYes(store, issue.id, logins)) continue;
+    if (row.remote_gone_at !== null) continue;
     const labels = counted(String(row.repo_id), issue.labels);
     if (areas.length > 0 && hasArea(labels) && !inAreas(labels, counted(String(row.repo_id), areas))) continue;
     const link = issueRefOf(row.remote_url as string | null) === null ? issue.id : String(row.remote_url);
@@ -120,9 +117,7 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
   for (const pullRequest of store.openPullRequests()) {
     const row = store.mirror.rowOf("pull_request", pullRequest.id)!;
     if (owned !== null && !inAreas(labelsOf(row, counted) ?? [], counted(String(row.repo_id), areas)) && !(list(row.closes) ?? []).some((number) => owned.has(`${row.repo_id}#${number}`))) continue;
-    // A row 4 writer's title is left out; the feature branch and the task are the record's own.
-    const title = () => (writerOf(store, "pull_request", pullRequest.id, logins)?.row === 4 ? null : pullRequest.title);
-    add(row, () => [String(row.url), pullRequestTitle(store, row, title())].filter(Boolean).join(" "), lacking(requiredFor(store, required, row), pullRequestFacts(store, row, counted)));
+    add(row, () => `${String(row.url)} ${pullRequestTitle(store, row, pullRequest.title)}`, lacking(requiredFor(store, required, row), pullRequestFacts(store, row, counted)));
   }
   return found.sort((a, b) => b.opened.localeCompare(a.opened));
 }
@@ -135,8 +130,7 @@ function pullRequestTitle(store: Store, row: MirroredRow, title: string | null):
   const task = typeof row.task_id === "string" ? store.getTask(row.task_id) : null;
   const featureId = typeof row.feature_id === "string" ? row.feature_id : (task?.featureId ?? null);
   const feature = featureId === null ? null : store.getFeature(featureId);
-  const named = feature?.name ?? title ?? task?.title;
-  return named === undefined ? "" : quoted(named);
+  return quoted(feature?.name ?? title ?? task?.title ?? "");
 }
 
 /**
