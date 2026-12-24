@@ -3,10 +3,10 @@
 // served locally; a running session moves to it at its next tool call, whatever tasks are open.
 // This file is long because it is one scenario run end to end; ci.yml's update-scenario job runs
 // it by this path, so it stays one file.
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,7 +15,7 @@ import { assetName, channelOf, compareVersions, isCompiledEntry } from "../../sr
 import { Updater } from "../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../src/cli/updates/updater-options.ts";
 import { fakeClaudeFolder, privateTmbEntry } from "../lib/fake-host.ts";
-import { CodeGraphReleases, installedCodeGraphVersion } from "../lib/code-graph-release.ts";
+import { CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion } from "../lib/code-graph-release.ts";
 import { writeSettings } from "../lib/config.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 import { gitRepo } from "../lib/project.ts";
@@ -167,7 +167,7 @@ describe("an install with no code-graph (trustmybot/tmb#959)", () => {
     await session.end();
 
     const dir = path.join(scenario.stateDir, "code-graph", VERSION);
-    expect(readdirSync(path.join(scenario.stateDir, "code-graph")).sort()).toEqual([VERSION, "in-use.json"]);
+    expect(readdirSync(path.join(scenario.stateDir, "code-graph")).sort()).toEqual([VERSION, "in-use.json", "last-look.json"]);
     if (process.platform !== "win32") expect(realpathSync(path.join(path.dirname(scenario.installed), "code-graph"))).toBe(realpathSync(path.join(dir, "code-graph")));
     // The tools load that folder, and nothing else: without it, the next command brings it again.
     rmSync(dir, { recursive: true });
@@ -235,6 +235,159 @@ describe("an install with no code-graph (trustmybot/tmb#959)", () => {
     expect((await runInstalled(scenario, ["issue", "list"])).status).toBe(0);
     expect(readFileSync(file).equals(whole)).toBe(true);
   }, 120_000);
+});
+
+describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
+  const FIRST = installedCodeGraphVersion();
+  const SECOND = "0.1.0-dev.9001.gh1";
+  const THIRD = "0.1.0-dev.9002.gh1";
+  let releases: CodeGraphReleases;
+  beforeEach(() => {
+    releases = CodeGraphReleases.installed();
+  });
+  afterEach(() => releases.stop());
+
+  /** Releases `version`, which is the real code-graph; with `breaksEngines`, one that passes the check and does not load in a session's engine. */
+  function publish(version: string, breaksEngines = false): void {
+    const files = installedCodeGraph();
+    if (breaksEngines) files.main["dist/index.js"] = `if (process.argv.includes("--engine")) throw new Error("it broke in the engine");\n${new TextDecoder().decode(files.main["dist/index.js"] as Uint8Array)}`;
+    releases.files.set(version, files);
+    releases.versions.push(version);
+  }
+  /** An install that is the newest on the dev channel. */
+  const newestInstall = (env: Record<string, string> = {}) => install(CHANNELS.dev.next, { ...releaseEnv(), ...releases.env(), ...env });
+  const inUseFile = (scenario: Scenario) => path.join(scenario.stateDir, "code-graph", "in-use.json");
+  const readInUse = (scenario: Scenario) => JSON.parse(readFileSync(inUseFile(scenario), "utf8")) as { version: string; left: Record<string, string> };
+  const copies = (scenario: Scenario) => readdirSync(path.dirname(inUseFile(scenario))).filter((name) => name.startsWith("0.")).sort();
+  const lease = (scenario: Scenario, pid: number) => JSON.parse(readFileSync(path.join(scenario.stateDir, "sessions", `${pid}.json`), "utf8")) as { build?: string; codeGraph: string | null; codeGraphs: string[]; moveError: string | null };
+  async function until(what: string, holds: () => boolean): Promise<void> {
+    for (const stop = Date.now() + 60_000; !holds(); await Bun.sleep(50)) if (Date.now() > stop) throw new Error(`waited a minute until ${what}`);
+  }
+  /** Makes every switch away from a copy two hours old, then has `tmb update` look once more. */
+  async function anHourLater(scenario: Scenario): Promise<void> {
+    const inUse = readInUse(scenario);
+    for (const version of Object.keys(inUse.left)) inUse.left[version] = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+    writeFileSync(inUseFile(scenario), JSON.stringify(inUse));
+    expect((await runUpdate(scenario)).status).toBe(0);
+  }
+
+  test("tmb update puts it in use, an open session's next call runs on it and says so, and the copy no session uses goes", async () => {
+    const scenario = newestInstall();
+    const moving = await startSession(scenario);
+    const idle = await startSession(scenario);
+    expect(await moving.call()).not.toContain("moved this session");
+    await idle.call();
+    expect(lease(scenario, moving.pid)).toMatchObject({ codeGraph: FIRST, codeGraphs: [FIRST] });
+
+    publish(SECOND);
+    const checked = await runUpdate(scenario, "--check");
+    expect(checked.output).toContain(`code-graph ${SECOND} is there; tmb uses ${FIRST}.`);
+    expect(copies(scenario)).toEqual([FIRST]);
+    const updated = await runUpdate(scenario);
+    expect(updated.output).toContain(`tmb ${CHANNELS.dev.next} is the newest on the dev channel.`);
+    expect(updated.output).toContain(`installed code-graph ${SECOND}`);
+
+    expect(await moving.call()).toContain(`tmb moved this session from code-graph ${FIRST} to ${SECOND}.`);
+    expect(await moving.call()).not.toContain("moved this session");
+    // The front held the old copy too, until it replaced itself.
+    if (process.platform !== "win32") await until("the session holds only the new copy", () => lease(scenario, moving.pid).codeGraphs.join() === SECOND);
+    expect(lease(scenario, moving.pid)).toMatchObject({ build: CHANNELS.dev.next, codeGraph: SECOND });
+    const db = new Database(projectDbPath(scenario.project), { readonly: true });
+    expect(JSON.stringify(db.query("SELECT * FROM events").all())).not.toContain(`"from":"${CHANNELS.dev.next}"`);
+    db.close();
+
+    // The other session made no call, so its engine still runs the first one.
+    await anHourLater(scenario);
+    expect(copies(scenario)).toEqual([FIRST, SECOND]);
+    expect(await idle.call()).toContain(`from code-graph ${FIRST} to ${SECOND}`);
+    await idle.end();
+    if (process.platform === "win32") await moving.end();
+    await anHourLater(scenario);
+    expect(copies(scenario)).toEqual([SECOND]);
+    if (process.platform !== "win32") expect(await moving.call()).toContain("issues");
+  }, 240_000);
+
+  test("a session that could not move keeps working on the old one, and moves to the next one", async () => {
+    const scenario = newestInstall();
+    const session = await startSession(scenario);
+    await session.call();
+    publish(SECOND, true);
+    expect((await runUpdate(scenario)).output).toContain(`installed code-graph ${SECOND}`);
+    const failed = await session.call();
+    expect(failed).toContain("issues");
+    expect(failed).toContain(`code-graph ${SECOND} is in use, but this session stays on ${FIRST}: its tool server could not move`);
+    const again = await session.call();
+    expect(again).toContain("issues");
+    expect(again).not.toContain("stays on");
+    expect(lease(scenario, session.pid)).toMatchObject({ codeGraph: FIRST, moveError: expect.any(String) });
+
+    publish(THIRD);
+    expect((await runUpdate(scenario)).output).toContain(`installed code-graph ${THIRD}`);
+    expect(await session.call()).toContain(`tmb moved this session from code-graph ${FIRST} to ${THIRD}.`);
+    expect(lease(scenario, session.pid)).toMatchObject({ codeGraph: THIRD, moveError: null });
+  }, 240_000);
+
+  test("a session start looks for one once the last look is an hour old, and the session moves to it", async () => {
+    const scenario = newestInstall();
+    await (await startSession(scenario)).end();
+    publish(SECOND);
+    writeFileSync(path.join(scenario.stateDir, "code-graph", "last-look.json"), JSON.stringify({ at: new Date(Date.now() - 2 * 60 * 60_000).toISOString() }));
+    const session = await startSession(scenario);
+    await until("the new one is in use", () => readInUse(scenario).version === SECOND);
+    expect(await session.call()).toContain(`to ${SECOND}.`);
+  }, 180_000);
+
+  test("with updates off a session looks for none, and the copy it loaded is not deleted by another tmb's update", async () => {
+    const scenario = newestInstall({ TMB_NO_UPDATE: "1" });
+    const session = await startSession(scenario);
+    publish(SECOND);
+    expect((await runUpdate(scenario)).output).not.toContain("installed code-graph");
+    expect(releases.downloaded).toEqual([FIRST]);
+    const updating = { ...scenario, env: { ...scenario.env, TMB_NO_UPDATE: "" } };
+    expect((await runUpdate(updating)).output).toContain(`installed code-graph ${SECOND}`);
+    await anHourLater(updating);
+    expect(copies(scenario)).toEqual([FIRST, SECOND]);
+    expect(lease(scenario, session.pid).build).toBeUndefined();
+    expect(await session.call()).not.toContain("moved this session");
+    await session.end();
+    await anHourLater(updating);
+    expect(copies(scenario)).toEqual([SECOND]);
+  }, 180_000);
+
+  test("an engine that an older build's front moved to names its code-graph in the session's entry, which that front does not", async () => {
+    const scenario = newestInstall();
+    expect((await runInstalled(scenario, ["place-code-graph"])).status).toBe(0);
+    // The front is this process.
+    const entry = { pid: process.pid, project: scenario.project, startedAt: new Date().toISOString(), build: CHANNELS.dev.old, front: CHANNELS.dev.old };
+    mkdirSync(path.join(scenario.stateDir, "sessions"));
+    writeFileSync(path.join(scenario.stateDir, "sessions", `${process.pid}.json`), JSON.stringify(entry));
+    const engine = await runInstalled(scenario, ["mcp", "--host", "test", "--engine"], { env: { TMB_MOVED_FROM: CHANNELS.dev.old, TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: scenario.installed } });
+    expect(engine.status).toBe(0);
+    expect(lease(scenario, process.pid)).toEqual({ ...entry, codeGraphs: [FIRST] } as unknown as ReturnType<typeof lease>);
+  }, 60_000);
+
+  // A host may end the whole process group it started, not only the server.
+  test.skipIf(process.platform === "win32").each<[string, Record<string, string>]>([
+    ["a session's front", {}],
+    ["a server without a front", { TMB_NO_UPDATE: "1" }],
+  ])("a host that gives up on %s during the first download does not cut it short, and the next start finds the copy", async (_, env) => {
+    const scenario = newestInstall(env);
+    const release = releases.hold();
+    try {
+      const server = spawn(scenario.installed, ["mcp", "--host", "test", "--project", scenario.project], { env: scenario.env, stdio: ["pipe", "ignore", "ignore"], detached: true });
+      const ended = new Promise((resolve) => server.once("exit", resolve));
+      server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } })}\n`);
+      await until("the download starts", () => releases.requests.some((name) => name.endsWith("/SHA256SUMS")));
+      process.kill(-server.pid!, "SIGKILL");
+      await ended;
+    } finally {
+      release();
+    }
+    await until("the download ended", () => existsSync(inUseFile(scenario)));
+    const session = await startSession(scenario);
+    expect(await session.call()).toContain("issues");
+    expect(releases.downloaded).toEqual([FIRST]);
+  }, 180_000);
 });
 
 describe("versions and channels", () => {

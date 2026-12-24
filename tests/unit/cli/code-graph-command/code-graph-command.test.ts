@@ -73,7 +73,7 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
       await place(install("tmb"), built(from));
       await place(install("tmb"), built(to));
       expect(run()).toBe(`${to} x`);
-      expect(readdirSync(path.join(root, "state", "tmb", "code-graph")).sort()).toEqual([from, to, "in-use.json"].sort());
+      expect(readdirSync(path.join(root, "state", "tmb", "code-graph")).sort()).toEqual([from, to, "in-use.json", "last-look.json"].sort());
       expect(readdirSync(bin)).toEqual(["code-graph"]);
     });
 
@@ -152,7 +152,7 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
       onAnotherDisk(install("tmb-dev").stateDir);
       await place(install("tmb-dev"), built("0.1.2"));
       await place(install("tmb"), built("0.1.1"));
-      expect(codeGraphState(install("tmb"), built("0.1.1"))).toEqual({ state: "another-tmbs", link: link(), version: "0.1.2", program: "tmb-dev" });
+      expect(codeGraphState(install("tmb"), built("0.1.1"))).toEqual({ state: "another-tmbs", link: link(), version: "0.1.2", program: "tmb-dev", inUse: "0.1.1" });
       expect(releaseCodeGraph(install("tmb-dev"), built("0.1.2"))).toBe(`${link()} now runs code-graph 0.1.1 of tmb.`);
       expect(run()).toBe("0.1.1 x");
       expect(releaseCodeGraph(install("tmb"), built("0.1.1"))).toBe(`${link()} now runs code-graph 0.1.2 of tmb-dev.`);
@@ -211,7 +211,7 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
       await place(install(newer), built("0.1.0-dev.40"));
       expect(await place(install(older), built("0.1.0-dev.39"))).toBe(`installed code-graph 0.1.0-dev.39 in ${copy(older, "0.1.0-dev.39")}`);
       expect(run()).toBe("0.1.0-dev.40 x");
-      expect(codeGraphState(install(older), built("0.1.0-dev.39"))).toEqual({ state: "another-tmbs", link: link(), version: "0.1.0-dev.40", program: newer });
+      expect(codeGraphState(install(older), built("0.1.0-dev.39"))).toEqual({ state: "another-tmbs", link: link(), version: "0.1.0-dev.40", program: newer, inUse: "0.1.0-dev.39" });
       rmSync(link());
       await place(install(older), built("0.1.0-dev.39"));
       expect(run()).toBe("0.1.0-dev.39 x");

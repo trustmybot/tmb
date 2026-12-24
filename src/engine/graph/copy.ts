@@ -29,8 +29,8 @@ export type CodeGraphInUse = {
   version: string;
   /** Its folder. */
   dir: string;
-  /** The version in use before it, whose folder is kept; null when there was none. */
-  previous: string | null;
+  /** When each version used before it stopped being the one in use, for those still on disk. */
+  left: Readonly<Record<string, string>>;
   /** The tmb version whose check it passed last. */
   checkedBy: string;
   /** Each of its files, by its path in the folder with forward slashes, with its size in bytes. */
@@ -44,11 +44,18 @@ export function codeGraphInUse(stateDir: string = programStateDir(runningName())
   try {
     const kept = JSON.parse(readFileSync(inUseFile(stateDir), "utf8")) as Omit<CodeGraphInUse, "dir">;
     if (typeof kept.version !== "string" || typeof kept.files !== "object" || kept.files === null) return null;
-    return { ...kept, dir: path.join(codeGraphDir(stateDir), kept.version) };
+    return { ...kept, left: kept.left ?? {}, dir: path.join(codeGraphDir(stateDir), kept.version) };
   } catch {
     // Not there, or not readable: as none, so a download replaces it.
     return null;
   }
+}
+
+let loaded: string | null = null;
+
+/** The version of the downloaded code-graph this process runs, whichever is in use by now; null for one that loaded none, as a run from source. */
+export function loadedCodeGraph(): string | null {
+  return loaded;
 }
 
 let notLoading: { dir: string; reason: string } | null = null;
@@ -58,15 +65,20 @@ export function whyNotLoaded(dir: string): string | null {
   return notLoading?.dir === dir ? notLoading.reason : null;
 }
 
+/** Forgets that failure, once another process may have put the copy right. */
+export function forgetLoadFailure(): void {
+  notLoading = null;
+}
+
 /** Makes a code-graph that passed the check the one in use, in one rename. */
 export function putCodeGraphInUse(stateDir: string, copy: Omit<CodeGraphInUse, "dir">): void {
   const file = inUseFile(stateDir);
   mkdirSync(path.dirname(file), { recursive: true });
   const partial = `${file}.${process.pid}.tmp`;
-  const { version, previous, checkedBy, files } = copy;
-  writeFileSync(partial, `${JSON.stringify({ version, previous, checkedBy, files }, null, 2)}\n`);
+  const { version, left, checkedBy, files } = copy;
+  writeFileSync(partial, `${JSON.stringify({ version, left, checkedBy, files }, null, 2)}\n`);
   renameSync(partial, file);
-  notLoading = null;
+  forgetLoadFailure();
 }
 
 /**
@@ -147,7 +159,9 @@ export async function loadCodeGraphInUse(): Promise<CodeGraphModules> {
   if (damaged.length > 0) throw new Error(`in ${copy.dir}, ${damaged.join(", ")} is missing or damaged`);
   if (copy.checkedBy !== tmbVersion) throw new Error(`${runningName()} ${tmbVersion} has not checked code-graph ${copy.version} yet`);
   try {
-    return await loadCodeGraphIn(copy.dir);
+    const modules = await loadCodeGraphIn(copy.dir);
+    loaded = copy.version;
+    return modules;
   } catch (error) {
     notLoading = { dir: copy.dir, reason: error instanceof Error ? error.message : String(error) };
     throw error;

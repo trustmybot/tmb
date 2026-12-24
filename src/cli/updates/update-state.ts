@@ -20,6 +20,10 @@ export type Lease = {
   build?: string;
   /** The version of the front that holds the host's connection; a lease from a build whose front could not replace itself names none. */
   front?: string;
+  /** The code-graph version the session's engine loaded; none for an engine that names none. */
+  codeGraph?: string | null;
+  /** Every code-graph version the session's processes loaded, those of replaced engines still at work included: none of these copies is deleted. */
+  codeGraphs?: string[];
   /** The title the Human gave the session, when the host passes it. */
   title?: string | null;
   /** The processes above the tool server, nearest first, so a hook of the same session can find it. */

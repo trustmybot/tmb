@@ -14,9 +14,8 @@ export type CodeGraphState =
   | { state: "whole"; link: string; version: string }
   /** `placeCodeGraph` puts each right; `detail` says what is wrong. `version` is the one in use, null when there is none; `link` is null for tmb-local, which has no link. */
   | { state: "missing" | "damaged" | "unusable"; link: string | null; version: string | null; detail: string }
-  /** The link leads to another program's code-graph, no older than this one's; null when it is not known whose. */
-  | { state: "another-tmbs"; link: string; version: string; program: string | null }
-  /** `inUse` is the version this tmb itself uses. */
+  /** The link leads to another program's code-graph, no older than this one's; null when it is not known whose. `inUse` is the version this tmb itself uses. */
+  | { state: "another-tmbs"; link: string; version: string; program: string | null; inUse: string }
   | { state: "users"; link: string; leadsTo: string; version: string | null; inUse: string };
 
 const FROM_SOURCE = "this tmb runs from source and installs no code-graph command";
@@ -52,24 +51,21 @@ function takesLink(link: Link, version: string): boolean {
 /**
  * Makes sure a usable code-graph is in use, downloading one when it is not, and links its command
  * beside the program, but for tmb-local, which leaves the link to the others. With `newest`, looks for a
- * newer one too; with `heedFailure`, a try that failed within the last minute stands for this one. `done` says what it did in one line,
+ * newer one too, when this program takes one, and deletes the old copies. `done` says what it did in one line,
  * null when all was in place; `problem`, what failed while the one in use stays. Throws, saying what
  * failed, when no usable one is in place or the link cannot be written.
  */
-export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {}, options: { newest?: boolean; heedFailure?: boolean } = {}): Promise<PlacedCodeGraph> {
+export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {}, options: { newest?: boolean } = {}): Promise<PlacedCodeGraph> {
   const found = look(install, ports);
   if (typeof found === "string") return { done: found === FROM_SOURCE ? FROM_SOURCE : null, problem: null };
   const newest = options.newest === true;
   const link = (copy: CodeGraphInUse) => (isLocal(install) ? null : linkTo(found.site, copy));
   if (found.flaw === null && !newest) return { done: link(found.copy), problem: null };
-  const heedFailure = () => {
-    const failure = options.heedFailure === true ? recentFailure(install) : null;
-    if (failure !== null) throw new Error(failure);
-  };
-  heedFailure();
+  const started = Date.now();
   return whileAlone(install, async () => {
-    // The process this one waited for may have failed.
-    heedFailure();
+    // What failed for the process this one waited for would fail again.
+    const failure = recentFailure(install, started);
+    if (failure !== null) throw new Error(failure);
     const { done, problem } = await keepingFailure(install, () => bringCopy(install, ports, newest));
     const linked = link(codeGraphInUse(install.stateDir)!);
     // Only now does the link lead to no copy that goes.
@@ -97,7 +93,7 @@ export function codeGraphState(install: Install, ports: CodeGraphPorts = {}): Co
   if (link.kind === "users") return { state: "users", link: at, leadsTo: link.leadsTo, version: link.version, inUse: version };
   if (link.kind === "none") return { state: "missing", link: at, version, detail: `${at} is not there` };
   if (takesLink(link, version)) return { state: "missing", link: at, version, detail: `${at} leads to ${link.broken ? "a missing file" : `code-graph ${link.version}`}` };
-  return link.own ? { state: "whole", link: at, version } : { state: "another-tmbs", link: at, version: link.version, program: link.program };
+  return link.own ? { state: "whole", link: at, version } : { state: "another-tmbs", link: at, version: link.version, program: link.program, inUse: version };
 }
 
 /** What an uninstall does with this program's own link: hands it to the newest code-graph of another tmb program, or deletes it. */

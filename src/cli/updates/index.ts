@@ -8,7 +8,7 @@ export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
 export { type HandOver, readHandOver, replacementBy, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer } from "./hand-over.ts";
 export { runFront } from "./tool-front.ts";
-export { AnswerError, checksumOf, compareVersions, fetchBuild, fetchText, isCompiledEntry, type OnUpdateProgress, parseVersion, streamToFile, type UpdateProgress } from "./release-channel.ts";
+export { AnswerError, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, isCompiledEntry, type OnUpdateProgress, parseVersion, streamToFile, type UpdateProgress } from "./release-channel.ts";
 export { isLocked, readJson, takeLock, writeJson } from "./update-state.ts";
 export { unusedBuildsLine } from "./unused-builds.ts";
 export { Updater } from "./updater.ts";

@@ -86,7 +86,7 @@ describe.skipIf(process.platform === "win32")("the code-graph command", () => {
     symlinkSync(binary, link());
     const doctor = installed();
     await place(doctor);
-    expect(check(doctor)).toMatchObject({ status: "ok", summary: `${link()} runs code-graph 0.1.3 of tmb-dev, no older than this program's own` });
+    expect(check(doctor)).toMatchObject({ status: "ok", summary: `${link()} runs code-graph 0.1.3 of tmb-dev, no older than 0.1.2, which this program uses` });
   });
 
   test("the user's own at the link's place is fine, named with its version beside tmb's", async () => {
@@ -109,6 +109,29 @@ describe.skipIf(process.platform === "win32")("the code-graph command", () => {
     await runDoctorCommand(["--fix"], doctor, streams);
     expect(check(doctor)).toMatchObject({ status: "ok", details: [line] });
     expect(readFileSync(theirs, "utf8")).toContain("theirs");
+  });
+
+  test("a newer one this tmb refused is named with the reason, and each session that could not move to the one in use", async () => {
+    const doctor = installed();
+    await place(doctor);
+    releases.versions.push("0.1.3");
+    await placeCodeGraph({ version: VERSION, target: doctor.installed, stateDir, program: doctor.program }, { ...doctor.codeGraph, check: async () => "it lacks lookupSymbol" }, { newest: true });
+    mkdirSync(path.join(stateDir, "sessions"), { recursive: true });
+    const entry = (pid: number, fields: object) => writeFileSync(path.join(stateDir, "sessions", `${pid}.json`), JSON.stringify({ pid, project: `/p/${pid}`, build: VERSION, front: VERSION, moveError: "it exited (1); to move it, restart the host", ...fields }));
+    entry(1, { codeGraph: "0.1.1" });
+    // It moved since, or its build did not.
+    entry(2, { codeGraph: "0.1.2" });
+    entry(3, { codeGraph: "0.1.1", moveError: null });
+    entry(4, { codeGraph: "0.1.1", build: "0.0.1" });
+    const { status, details } = check({ ...doctor, isRunning: () => true });
+    expect({ status, details }).toEqual({
+      status: "ok",
+      details: [
+        `code-graph 0.1.3 is newer, but does not work with tmb ${VERSION}: it lacks lookupSymbol`,
+        "the session in /p/1 (process 1) stays on code-graph 0.1.1: it could not move to 0.1.2: it exited (1); to move it, restart the host",
+      ],
+    });
+    expect(check({ ...doctor, isRunning: () => false }).details).toHaveLength(1);
   });
 
   test("a session start does not count it: that start puts it in place", () => {

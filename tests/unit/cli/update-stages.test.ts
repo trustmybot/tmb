@@ -163,7 +163,7 @@ describe("tmb update prints each stage to stderr", () => {
     const run = await runUpdate("tmb-dev", ["--check"], { tty: false, seen });
     expect(run.stderr).not.toContain("Installing…");
     expect(run.stderr).toContain("Verifying…");
-    expect(run.stdout).toBe(`tmb-dev ${NEXT.dev} is ready on the dev channel; this is ${version}.\n`);
+    expect(run.stdout).toBe(`tmb-dev ${NEXT.dev} is ready on the dev channel; this is ${version}.\ncode-graph 0.1.2 is there; tmb-dev uses none yet. \`tmb-dev update\` installs it.\n`);
   });
 
   test("a build already kept and matching its checksum is not downloaded again", async () => {
@@ -272,21 +272,47 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     expect(run.stdout).toBe(`Updated tmb-dev from ${version} to ${NEXT.dev}.\n0.1.2 stays in use\n`);
   });
 
-  test("with nothing newer, tmb update brings the newest code-graph and --check does not", async () => {
+  test("with nothing newer, tmb update brings the newest code-graph and --check only says it is there", async () => {
     const seen = serveRelease({ version, build: buildBytes(16) });
-    await runUpdate("tmb", ["--check"], { tty: false, seen });
-    expect(codeGraphs.requests).toEqual([]);
+    const inState = () => (existsSync(path.join(scratch, "state", "code-graph")) ? readdirSync(path.join(scratch, "state", "code-graph")) : []).sort();
+    const unused = await runUpdate("tmb", ["--check"], { tty: false, seen });
+    expect(unused.stdout).toBe(`tmb ${version} is the newest on the stable channel.\ncode-graph 0.1.2 is there; tmb uses none yet. \`tmb update\` installs it.\n`);
+    expect(inState()).toEqual([]);
     const run = await runUpdate("tmb", [], { tty: false, seen });
     expect(run.status).toBe(0);
     expect(run.stdout).toContain(`${link()} now runs code-graph 0.1.2`);
     const again = await runUpdate("tmb", [], { tty: false, seen });
     expect(again.stdout).toBe(`tmb ${version} is the newest on the stable channel.\n`);
-    codeGraphs.versions.push("0.1.3");
+    codeGraphs.versions.push("0.1.3", "0.1.9");
+    codeGraphs.bare.add("0.1.9");
+    const before = inState();
+    expect((await runUpdate("tmb", ["--check"], { tty: false, seen })).stdout).toContain("code-graph 0.1.3 is there; tmb uses 0.1.2.");
+    expect(inState()).toEqual(before);
+    expect(codeGraphs.downloaded).not.toContain("0.1.3");
     expect((await runUpdate("tmb", [], { tty: false, seen })).stdout).toContain(`${link()} now runs code-graph 0.1.3`);
     codeGraphs.versions.push("0.1.4");
     const refused = await runUpdate("tmb", [], { tty: false, seen, check: async () => "it is broken" });
     expect(refused.status).toBe(0);
     expect(refused.stderr).toContain("tmb update: a newer code-graph does not work with tmb");
+    // One it refused is none it would install.
+    expect((await runUpdate("tmb", ["--check"], { tty: false, seen })).stdout).toBe(`tmb ${version} is the newest on the stable channel.\n`);
+    const away = await runUpdate("tmb", ["--check"], { tty: false, seen, env: { TMB_CODE_GRAPH_RELEASES_URL: "http://127.0.0.1:9" } });
+    expect(away).toMatchObject({ status: 0, stderr: expect.stringContaining("tmb update: could not look for a newer code-graph: could not read the versions") });
+  });
+
+  test.each<[string, string, Record<string, string>]>([
+    ["with TMB_NO_UPDATE=1", "tmb-dev", { TMB_NO_UPDATE: "1" }],
+    ["of a pinned program", "tmb-1.2.3", {}],
+  ])("tmb update %s brings a code-graph when there is none, and looks for no newer one", async (_, program, env) => {
+    const seen = serveRelease({ version, build: buildBytes(16) });
+    const update = (...args: string[]) => runUpdate(program, args, { tty: false, seen, env });
+    await update();
+    expect(codeGraphs.downloaded).toEqual(["0.1.2"]);
+    codeGraphs.versions.push("0.1.3");
+    codeGraphs.requests.length = 0;
+    await update();
+    await update("--check");
+    expect(codeGraphs.requests).toEqual([]);
   });
 
   test("with nothing newer and a folder that cannot be written, it names the fix and exits 0", async () => {

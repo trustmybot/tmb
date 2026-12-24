@@ -4,13 +4,13 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, damagedCodeGraphFiles, putCodeGraphInUse, runningProgramOf, whyNotLoaded } from "../../engine/index.ts";
-import { compareVersions, isLocked, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, takeLock, type UpdaterOptions, writeJson } from "../updates/index.ts";
+import { CHECK_INTERVAL_MS, compareVersions, isLocked, isProcessRunning, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, sessionEntries, takeLock, type UpdaterOptions, writeJson } from "../updates/index.ts";
 import { checkInOwnProcess } from "./check.ts";
-import { discard, namesIn } from "./link.ts";
-import { codeGraphUrl, download, type Files, taggedVersions } from "./releases.ts";
+import { discard, LOCAL_PROGRAM, namesIn } from "./link.ts";
+import { codeGraphUrl, download, type Files, releaseOf, taggedVersions } from "./releases.ts";
 
 /** Which install, as `updaterOptions` answers it. */
-export type Install = Pick<UpdaterOptions, "version" | "target" | "stateDir" | "program" | "handedOver">;
+export type Install = Pick<UpdaterOptions, "version" | "target" | "stateDir" | "program" | "handedOver"> & Partial<Pick<UpdaterOptions, "enabled">>;
 
 export type CodeGraphPorts = {
   env?: NodeJS.ProcessEnv;
@@ -27,6 +27,9 @@ type Refusal = { version: string; reason: string; tmb: string };
 const LOCK_FILE = "bring.lock";
 const REFUSED_FILE = "refused.json";
 const FAILED_FILE = "failed.json";
+const LAST_LOOK_FILE = "last-look.json";
+/** How long a copy stays after another took its place, for a command still running on it, which no session's lease names. */
+const OLD_COPY_STAYS_MS = 60 * 60 * 1000;
 /** How long a failed try stands for the calls after it, so a machine with no network is not held up at each hook. */
 const FAILURE_STANDS_MS = 60_000;
 const LOCK_POLL_MS = 200;
@@ -40,6 +43,18 @@ export const programNameOf = (install: Install): string => (install.program ?? r
 
 function rangeOf(install: Install): string | null {
   return codeGraphRangeOf(install.program ?? runningProgramOf(install.target, install.version));
+}
+
+/** Whether this program takes a newer code-graph while it has one it can use: not with updates off, nor when pinned to one version. */
+function looksForNewer(install: Install): boolean {
+  const program = install.program ?? runningProgramOf(install.target, install.version);
+  return install.enabled !== false && (program.channel !== null || program.name === LOCAL_PROGRAM);
+}
+
+/** Whether a session start looks for a newer one: the last finished look was long enough ago, and none is under way. */
+export function isLookDue(install: Install): boolean {
+  const last = readJson<{ at: string }>(path.join(codeGraphDir(install.stateDir), LAST_LOOK_FILE));
+  return looksForNewer(install) && !isBringing(install) && !(last !== null && Date.now() - Date.parse(last.at) < CHECK_INTERVAL_MS);
 }
 
 function takes(install: Install, version: string): boolean {
@@ -59,6 +74,11 @@ function refuse(install: Install, version: string, reason: string): void {
   writeJson(refusedFile(install), [...refusals(install).filter((refusal) => refusal.version !== version), { version, reason, tmb: install.version }]);
 }
 
+/** The versions newer than `inUse` that this very tmb refused, newest first. */
+export function refusedNewer(install: Install, inUse: string): { version: string; reason: string }[] {
+  return refusals(install).filter(({ version }) => compareVersions(version, inUse) > 0).sort((a, b) => compareVersions(b.version, a.version));
+}
+
 /** The last try that left this tmb with no usable code-graph. */
 type Failure = { at: string; problem: string; tmb: string };
 
@@ -72,11 +92,12 @@ function keepFailure(install: Install, problem: string): void {
   }
 }
 
-/** Why the last try of this very tmb failed, while it is under a minute old; null otherwise. */
-export function recentFailure(install: Install): string | null {
+/** Why the last try of this very tmb failed, when that was after `since`, a minute ago unless given; null otherwise. */
+export function recentFailure(install: Install, since: number = Date.now() - FAILURE_STANDS_MS): string | null {
   const failure = readJson<Failure>(failureFile(install));
   if (failure === null || failure.tmb !== install.version) return null;
-  return Math.abs(Date.now() - Date.parse(failure.at)) < FAILURE_STANDS_MS ? failure.problem : null;
+  const at = Date.parse(failure.at);
+  return at > since && at <= Date.now() ? failure.problem : null;
 }
 
 /** Whether a process is bringing a code-graph into this state folder now. */
@@ -136,8 +157,27 @@ export async function keepingFailure<T>(install: Install, bring: () => Promise<T
   }
 }
 
+/** The versions this program takes, newest first; with `above`, only those newer than it. */
+async function candidatesOf(install: Install, url: string, above: string | null): Promise<string[]> {
+  return (await taggedVersions(url)).filter((version) => takes(install, version) && (above === null || compareVersions(version, above) > 0));
+}
+
+/** The newer code-graph `placeCodeGraph` would download with `newest`, and the usable one in use; null when there is none. Changes nothing. */
+export async function newerCodeGraph(install: Install, ports: CodeGraphPorts): Promise<{ version: string; inUse: string | null } | null> {
+  if (!looksForNewer(install)) return null;
+  const platform = ports.platform ?? process.platform;
+  const url = codeGraphUrl(ports.env ?? process.env);
+  const current = codeGraphInUse(install.stateDir);
+  const inUse = current !== null && flawOf(install, current, platform) === null ? current.version : null;
+  const refused = refusals(install).map(({ version }) => version);
+  for (const version of await candidatesOf(install, url, inUse)) {
+    if (!refused.includes(version) && (await releaseOf(url, version, platform)) !== null) return { version, inUse };
+  }
+  return null;
+}
+
 /**
- * Makes sure a usable code-graph is in use, and with `newest` that it is the newest usable one. Call it
+ * Makes sure a usable code-graph is in use, and with `newest` that it is the newest usable one, when this program looks for one. Call it
  * in `whileAlone`. Its `problem` says what failed while the one in use stays; throws when none is usable.
  */
 export async function bringCopy(install: Install, ports: CodeGraphPorts, newest: boolean): Promise<PlacedCodeGraph> {
@@ -153,7 +193,7 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, newest:
     else refuse(install, current.version, reason);
     flaw = flawOf(install, codeGraphInUse(install.stateDir), platform);
   }
-  if (flaw === null && !newest) return { done: null, problem: null };
+  if (flaw === null && !(newest && looksForNewer(install))) return { done: null, problem: null };
 
   /** The version that stays when nothing newer is brought; null when it cannot be used. */
   const stays = flaw === null ? current!.version : null;
@@ -161,10 +201,9 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, newest:
   let done: string | null = null;
   try {
     const url = codeGraphUrl(ports.env ?? process.env);
-    const candidates = (await taggedVersions(url)).filter((version) => takes(install, version));
+    const candidates = await candidatesOf(install, url, stays);
     const known = refusals(install);
     for (const version of candidates) {
-      if (stays !== null && compareVersions(version, stays) <= 0) break;
       const before = known.find((refusal) => refusal.version === version);
       if (before !== undefined) {
         // Told when it was refused; again only when it leaves no code-graph to use.
@@ -176,13 +215,13 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, newest:
       const dir = path.join(codeGraphDir(install.stateDir), version);
       const reason = await check(dir);
       if (reason === null) {
-        const previous = current?.version === version ? current.previous : (current?.version ?? null);
-        putCodeGraphInUse(install.stateDir, { version, previous, checkedBy: install.version, files });
+        putCodeGraphInUse(install.stateDir, { version, left: leftFor(install, current, version), checkedBy: install.version, files });
         done = `installed code-graph ${version} in ${dir}`;
         break;
       }
       refuse(install, version, reason);
-      discard(dir);
+      // It goes, unless it was there before, for a session still on it.
+      removeOldCopies(install);
       if (refused.push(`${version}: ${reason}`) >= MOST_REFUSED) break;
     }
     if (done === null && stays === null) {
@@ -190,6 +229,7 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, newest:
       const which = `code-graph release${range === null ? "" : ` in ${range}`}`;
       throw new Error(refused.length > 0 ? `no ${which} works with ${programNameOf(install)} ${install.version} (${refused.join("; ")})` : `${url} has no ${which} with files for this machine`);
     }
+    keepLook(install);
   } catch (error) {
     if (stays === null) throw error;
     return { done, problem: `could not bring a newer code-graph, so ${stays} stays in use: ${(error as Error).message}` };
@@ -214,11 +254,32 @@ async function bringVersion(install: Install, url: string, version: string, plat
   }
 }
 
-/** Deletes every copy but the one in use and the one before it, and what a download cut short left. Call it in `whileAlone`. */
+/** `CodeGraphInUse.left` once `version` takes the place of `current`. */
+function leftFor(install: Install, current: CodeGraphInUse | null, version: string): Record<string, string> {
+  if (current === null) return {};
+  const left = { ...current.left, ...(current.version === version ? {} : { [current.version]: new Date().toISOString() }) };
+  return Object.fromEntries(Object.entries(left).filter(([name]) => name !== version && existsSync(path.join(codeGraphDir(install.stateDir), name))));
+}
+
+/** Only a finished look counts: one that failed is tried again at the next session start. */
+function keepLook(install: Install): void {
+  try {
+    writeJson(path.join(codeGraphDir(install.stateDir), LAST_LOOK_FILE), { at: new Date().toISOString() });
+  } catch {
+    // The next session start looks again.
+  }
+}
+
+/**
+ * Deletes every copy but the one in use, those a running session's lease names and those whose place
+ * was taken under an hour ago; and what a download cut short left. One that cannot be deleted, as one
+ * Windows holds open, stays for the next call. Call it in `whileAlone`.
+ */
 export function removeOldCopies(install: Install): void {
   const inUse = codeGraphInUse(install.stateDir);
-  if (inUse === null) return;
   const dir = codeGraphDir(install.stateDir);
-  const kept = [LOCK_FILE, inUse.version, inUse.previous];
-  for (const name of namesIn(dir)) if (!kept.includes(name) && !name.endsWith(".json")) discard(path.join(dir, name));
+  const leased = sessionEntries(install.stateDir).filter((entry) => isProcessRunning(entry.pid)).flatMap((entry) => entry.codeGraphs);
+  const kept = [LOCK_FILE, inUse?.version, ...leased];
+  const leftLately = (name: string) => Date.now() - Date.parse(inUse?.left[name] ?? "") < OLD_COPY_STAYS_MS;
+  for (const name of namesIn(dir)) if (!kept.includes(name) && !name.endsWith(".json") && !leftLately(name)) discard(path.join(dir, name));
 }

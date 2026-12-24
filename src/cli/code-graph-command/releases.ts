@@ -32,18 +32,31 @@ export async function taggedVersions(url: string): Promise<string[]> {
 /** The files of a downloaded version, by path in its folder, with their sizes. */
 export type Files = Record<string, number>;
 
-/**
- * Downloads `version` into the folder `dir`, made new, both tarballs checked before either is unpacked.
- * Null when the release does not have its files for this machine, or not yet: a tag is there before they are.
- */
-export async function download(url: string, version: string, dir: string, platform: NodeJS.Platform): Promise<Files | null> {
+type Release = { base: string; sums: string; main: string; own: string };
+
+/** The release of `version` with its files for this machine; null when it does not have them, or not yet: a tag is there before they are. */
+export async function releaseOf(url: string, version: string, platform: NodeJS.Platform): Promise<Release | null> {
   const base = `${url}/releases/download/v${version}`;
-  const target = codeGraphTarget(platform);
   const main = `trustmybot-code-graph-${version}.tgz`;
-  const own = `trustmybot-code-graph-${target}-${version}.tgz`;
+  const own = `trustmybot-code-graph-${codeGraphTarget(platform)}-${version}.tgz`;
   try {
     const sums = await fetchText(`${base}/SHA256SUMS`);
-    if (checksumOf(sums, main) === null || checksumOf(sums, own) === null) return null;
+    return checksumOf(sums, main) === null || checksumOf(sums, own) === null ? null : { base, sums, main, own };
+  } catch (error) {
+    if (error instanceof AnswerError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/**
+ * Downloads `version` into the folder `dir`, made new, both tarballs checked before either is unpacked.
+ * Null when the release does not have its files for this machine.
+ */
+export async function download(url: string, version: string, dir: string, platform: NodeJS.Platform): Promise<Files | null> {
+  const release = await releaseOf(url, version, platform);
+  if (release === null) return null;
+  const { base, sums, main, own } = release;
+  try {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     for (const asset of [main, own]) await downloadChecked(base, asset, checksumOf(sums, asset)!, path.join(dir, asset));
@@ -52,7 +65,7 @@ export async function download(url: string, version: string, dir: string, platfo
     throw error;
   }
   const binary = codeGraphBinaryFile(platform);
-  const addon = codeGraphAddonFile(target);
+  const addon = codeGraphAddonFile(codeGraphTarget(platform));
   const files: Files = {
     ...(await unpack(path.join(dir, main), dir, (name) => name === "package.json" || name.startsWith("dist/"))),
     ...(await unpack(path.join(dir, own), dir, (name) => [binary, addon, "typescript-process.js"].includes(name) || /^[^/]+\.wasm$/.test(name))),

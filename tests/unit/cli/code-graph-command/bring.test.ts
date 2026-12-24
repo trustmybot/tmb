@@ -2,11 +2,11 @@
 // its checksums, and passed by the check. Releases are served locally; the check is given, but where
 // a test says that it runs.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { CodeGraphPorts, Install } from "../../../../src/cli/code-graph-command/bring.ts";
+import { type CodeGraphPorts, type Install, isLookDue, recentFailure } from "../../../../src/cli/code-graph-command/bring.ts";
 import { checkInOwnProcess } from "../../../../src/cli/code-graph-command/check.ts";
 import { codeGraphState, placeCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
 import { codeGraphInUse, CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion, layOutCodeGraphOffering, layOutInstalledCodeGraph, madeUpCodeGraph } from "../../../lib/code-graph-release.ts";
@@ -142,35 +142,120 @@ describe("a download", () => {
     expect(kept()).toEqual(["0.1.1"]);
   });
 
-  test("a switch keeps the one in use and the one before it", async () => {
-    for (const version of ["0.1.1", "0.1.2", "0.1.3"]) {
-      releases.versions = [version];
-      await placeCodeGraph(install(), ports(), { newest: true });
-    }
+});
+
+describe("an old copy", () => {
+  const bring = async (version: string, refuses: string[] = []) => {
+    releases.versions = [version];
+    await placeCodeGraph(install(), ports(refuses), { newest: true });
+  };
+  /** Makes the switch away from `version` `minutes` old. */
+  function switched(version: string, minutes: number): void {
+    const file = path.join(copies(), "in-use.json");
+    const inUse = JSON.parse(readFileSync(file, "utf8")) as { left: Record<string, string> };
+    expect(inUse.left[version]).toBeString();
+    inUse.left[version] = new Date(Date.now() - minutes * 60_000).toISOString();
+    writeFileSync(file, JSON.stringify(inUse));
+  }
+  function lease(pid: number, codeGraphs: string[]): void {
+    mkdirSync(path.join(root, "state", "tmb-dev", "sessions"), { recursive: true });
+    writeFileSync(path.join(root, "state", "tmb-dev", "sessions", `${pid}.json`), JSON.stringify({ pid, project: "/p", codeGraphs }));
+  }
+
+  test("stays for an hour after the switch away from it, then goes at the next look, though nothing newer is there", async () => {
+    for (const version of ["0.1.1", "0.1.2", "0.1.3"]) await bring(version);
+    expect(kept()).toEqual(["0.1.1", "0.1.2", "0.1.3"]);
+    switched("0.1.1", 61);
+    switched("0.1.2", 59);
+    await bring("0.1.3");
     expect(kept()).toEqual(["0.1.2", "0.1.3"]);
+    switched("0.1.2", 61);
+    await bring("0.1.4");
+    expect(kept()).toEqual(["0.1.3", "0.1.4"]);
+    expect(Object.keys(codeGraphInUse(path.join(root, "state", "tmb-dev"))!.left)).not.toContain("0.1.1");
+  });
+
+  test("that a running session's lease names stays however old, and goes once that session ended", async () => {
+    await bring("0.1.1");
+    await bring("0.1.2");
+    switched("0.1.1", 24 * 60);
+    const session = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+    try {
+      lease(session.pid!, ["0.1.2", "0.1.1"]);
+      await bring("0.1.2");
+      expect(kept()).toEqual(["0.1.1", "0.1.2"]);
+    } finally {
+      const ended = new Promise((resolve) => session.once("exit", resolve));
+      session.kill("SIGKILL");
+      await ended;
+    }
+    await bring("0.1.2");
+    expect(kept()).toEqual(["0.1.2"]);
+  });
+
+  test("a running session uses is not deleted when another tmb version refuses it", async () => {
+    await bring("0.1.2");
+    lease(process.pid, ["0.1.2"]);
+    releases.versions = ["0.1.1", "0.1.2"];
+    // 2.0.0 refuses it and falls back; 3.0.0 finds it whole on disk, and refuses it too.
+    for (const version of ["2.0.0", "3.0.0"]) await placeCodeGraph(install("tmb-dev", version), ports(["0.1.2"]), { newest: true });
+    expect(inUse()).toBe("0.1.1");
+    expect(kept()).toEqual(["0.1.1", "0.1.2"]);
+  });
+});
+
+describe("a look at a session start", () => {
+  test("is due an hour after the last finished one, and never with updates off or for a pinned program", async () => {
+    releases.versions = ["0.1.1"];
+    await placeCodeGraph(install(), ports());
+    expect(isLookDue(install())).toBe(false);
+    const file = path.join(copies(), "last-look.json");
+    writeFileSync(file, JSON.stringify({ at: new Date(Date.now() - 61 * 60_000).toISOString() }));
+    expect(isLookDue(install())).toBe(true);
+    expect(isLookDue({ ...install(), enabled: false })).toBe(false);
+    expect(isLookDue({ ...install(), program: { name: "tmb-1.0.0", channel: null } })).toBe(false);
+    // One that failed does not count.
+    await placeCodeGraph(install(), { ...ports(), env: { HOME: root, TMB_CODE_GRAPH_RELEASES_URL: NO_CODE_GRAPH_RELEASES } }, { newest: true });
+    expect(isLookDue(install())).toBe(true);
+    // Nor is one started while another is under way.
+    writeFileSync(path.join(copies(), "bring.lock"), String(process.pid));
+    expect(isLookDue(install())).toBe(false);
+  });
+
+  test.each<[string, Partial<Install>, string]>([
+    ["updates off", { enabled: false }, "0.1.1"],
+    ["a program pinned to a version", { program: { name: "tmb-1.0.0", channel: null } }, "0.1.1"],
+    ["tmb-local", { program: { name: "tmb-local", channel: null } }, "0.1.2"],
+  ])("with %s, asked for the newest while it has one, uses %#: %s", async (_, differs, expected) => {
+    const tmb = { ...install(), ...differs };
+    releases.versions = ["0.1.1"];
+    await placeCodeGraph(tmb, ports(), { newest: true });
+    releases.versions = ["0.1.1", "0.1.2"];
+    await placeCodeGraph(tmb, ports(), { newest: true });
+    expect(inUse()).toBe(expected);
   });
 });
 
 describe("a failed try", () => {
-  test("stands for a call that heeds it, for a minute, for that tmb version only", async () => {
+  test("is told for a minute, of that tmb version only, until one works", async () => {
     await expect(placeCodeGraph(install(), { ...ports(), env: { HOME: root, TMB_CODE_GRAPH_RELEASES_URL: NO_CODE_GRAPH_RELEASES } })).rejects.toThrow("could not read the versions");
-    releases.versions = ["0.1.1"];
-    const heed = (tmb: Install) => placeCodeGraph(tmb, ports(), { heedFailure: true });
-    await expect(heed(install())).rejects.toThrow("could not read the versions");
-    expect(releases.requests).toEqual([]);
+    expect(recentFailure(install())).toStartWith("could not read the versions");
+    expect(recentFailure(install("tmb-dev", "1.0.1"))).toBeNull();
     const file = path.join(copies(), "failed.json");
     const failure = JSON.parse(readFileSync(file, "utf8")) as { at: string };
     writeFileSync(file, JSON.stringify({ ...failure, at: new Date(Date.now() - 61_000).toISOString() }));
-    await heed(install());
-    expect(inUse()).toBe("0.1.1");
+    expect(recentFailure(install())).toBeNull();
+    releases.versions = ["0.1.1"];
+    await placeCodeGraph(install(), ports());
     expect(existsSync(file)).toBe(false);
   });
 
-  test("of another tmb version does not stand", async () => {
-    await expect(placeCodeGraph(install(), ports())).rejects.toThrow("no code-graph release");
-    releases.versions = ["0.1.1"];
-    await placeCodeGraph(install("tmb-dev", "1.0.1"), ports(), { heedFailure: true });
-    expect(inUse()).toBe("0.1.1");
+  test("stands for a call that waited for it", async () => {
+    await expect(placeCodeGraph(install("tmb-dev", "0.9.0"), ports())).rejects.toThrow("no code-graph release");
+    const asked = releases.requests.length;
+    const both = await Promise.allSettled([placeCodeGraph(install(), ports()), placeCodeGraph(install(), ports())]);
+    expect(both.map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+    expect(releases.requests).toHaveLength(2 * asked);
   });
 
   test("a check the machine ended refuses nothing: the next try checks the same one again", async () => {

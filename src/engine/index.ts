@@ -151,7 +151,7 @@ export { baseCommit, gitFailure, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FI
 export { keepOutOfGit, releaseFromGit, trackedTargets, type GitTarget } from "./platform/index.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl } from "./platform/index.ts";
 export { areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CallCounts, type CallState, codeGraphLoadFailure, countsOf, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, LANGUAGES, languageCounts, languageNamed, layerNoteText, layerRow, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadSummary, openGraphDb, openGraphDbReadOnly, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
-export { checkCodeGraph, CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, makeCodeGraphSample, putCodeGraphInUse, whyNotLoaded } from "./graph/index.ts";
+export { checkCodeGraph, CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, forgetLoadFailure, loadedCodeGraph, makeCodeGraphSample, putCodeGraphInUse, whyNotLoaded } from "./graph/index.ts";
 export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
 export { baseBranchOf, baseLayerState, GraphUnusable, graphProblem, graphUnusable, indexProject, LeftToNewerReader, openView, resolveRepo } from "./workspace/index.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
@@ -186,7 +186,7 @@ export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type CheckPa
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";
-export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, RERUN_KEY, SYNC_RUNNING_NOTE, type RolesListener, serveNoTools, serveTools, type SharedFoldersListener, type TmbFilesListener } from "./tools/index.ts";
+export { briefly, CODE_GRAPH_KEY, RECORD_READ_WAIT_MS, type RecordReadListener, RERUN_KEY, SYNC_RUNNING_NOTE, type RolesListener, serveNoTools, serveTools, type SharedFoldersListener, type TmbFilesListener } from "./tools/index.ts";
 export { version, versionLine } from "./platform/index.ts";
 
 export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";

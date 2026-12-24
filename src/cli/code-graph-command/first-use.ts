@@ -2,10 +2,9 @@
 // a build that carried one, or an install by a package manager: a call that needs it brings it and
 // runs again; the others run as they are.
 import { spawn } from "node:child_process";
-import { codeGraphInUse, HANDED_OVER_VARIABLE, runningName, version, withoutHandOverVariables } from "../../engine/index.ts";
-import { isCompiledEntry, startPlacingAlone, Updater, updaterOptions } from "../updates/index.ts";
+import { codeGraphInUse, forgetLoadFailure, HANDED_OVER_VARIABLE, runningName, version, withoutHandOverVariables } from "../../engine/index.ts";
+import { isCompiledEntry, startPlacing, startPlacingAlone, Updater, updaterOptions } from "../updates/index.ts";
 import { flawOf, isBringing, recentFailure } from "./bring.ts";
-import { placeCodeGraph } from "./command.ts";
 
 /** Marks the call tmb runs again, so it is run again once only. */
 const RUN_AGAIN_VARIABLE = "TMB_RUN_AGAIN";
@@ -65,19 +64,17 @@ function startBringing(): void {
   if (!isBringing(install) && recentFailure(install) === null) startPlacingAlone(process.execPath, process.env, { newest: false });
 }
 
-/** Brings a code-graph; resolves to why there is still none to use, or null. */
+/** Brings a code-graph, in a process that ends its download also when this one is ended meanwhile; resolves to why there is still none to use, or null. */
 async function bring(say: (text: string) => void): Promise<string | null> {
   const install = ownInstall();
-  const isUsable = () => flawOf(install, codeGraphInUse(install.stateDir), process.platform) === null;
-  let problem = "a build kept for running sessions brings none itself";
-  if (recentFailure(install) === null) say("bringing code-graph, which it needs, first");
-  try {
-    await placeCodeGraph(install, { command: [process.execPath] }, { heedFailure: true });
-  } catch (error) {
-    problem = error instanceof Error ? error.message : String(error);
-  }
+  const failure = recentFailure(install);
+  if (failure !== null) return failure;
+  say("bringing code-graph, which it needs, first");
+  const problem = await new Promise<string | null>((resolve) => startPlacing(process.execPath, process.env, resolve, { waits: true }));
+  forgetLoadFailure();
   // A link that cannot be written leaves tmb with a code-graph all the same.
-  return isUsable() ? null : problem;
+  const flaw = flawOf(install, codeGraphInUse(install.stateDir), process.platform);
+  return flaw === null ? null : (problem ?? flaw.detail);
 }
 
 /** Runs this call again, with the stdin, stdout and stderr it was given; resolves to its exit code. */

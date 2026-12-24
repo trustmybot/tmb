@@ -1,19 +1,20 @@
 // The tool server in two parts (trustmybot/tmb#159). The front holds the host's connection for
 // the whole session and passes every message through to the engine, a child tmb that serves the
-// tools. When a newer build is installed, the session's next tool call has the front start the
-// installed build's engine and open it as the host opened the old one, whatever tasks are open
-// (docs/flows/1_INSTALL.md, "Hot update"), so the host sees no break. The old engine drains: it
-// answers the requests it already holds, then ends. A call it refuses because the record is newer
-// runs once more on the installed build, and the host gets that answer alone. A host opens with `initialize`, or, from
-// MCP 2026-07-28, with `server/discover`: then every request carries its own `_meta`, and the one
-// thing to carry over is an open `subscriptions/listen`. When the move fails, the old engine keeps
-// serving and the session is told how to restart the tool server in its host.
+// tools. When a newer build is installed, or the installed one uses another code-graph than the engine
+// loaded, the session's next tool call has the front start the installed build's engine and open it as
+// the host opened the old one, whatever tasks are open (docs/flows/1_INSTALL.md, "Hot update"), so the
+// host sees no break. The old engine drains: it answers the requests it already holds, then ends. A
+// call it refuses because the record is newer runs once more on the installed build, and the host gets
+// that answer alone. A host opens with `initialize`, or, from MCP 2026-07-28, with `server/discover`:
+// then every request carries its own `_meta`, and the one thing to carry over is an open
+// `subscriptions/listen`. When the move fails, the old engine keeps serving and the session is told how
+// to restart the tool server in its host.
 // Once a move succeeded and nothing runs, the front replaces its own process with the installed build
 // too (hand-over.ts), and the new front goes on with the session on the same connection.
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, type DiscoverResult, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY, type SubscriptionFilter } from "@modelcontextprotocol/server";
-import { RERUN_KEY } from "../../engine/index.ts";
+import { CODE_GRAPH_KEY, RERUN_KEY } from "../../engine/index.ts";
 import type { FrontReplacement, HandOver, Successor } from "./hand-over.ts";
 import { HostInput } from "./host-input.ts";
 
@@ -69,10 +70,14 @@ export type FrontOptions = {
   installedEngine: string[] | null;
   /** The version the installed file reports, or null when it cannot say. */
   installedVersion: () => string | null;
-  /** Env for every engine. A moved-in engine also gets TMB_MOVED_FROM, the version it replaces. */
+  /** The code-graph the installed build, whose version is given, has in use; null when there is none it checked. Without it, builds are compared by version alone. */
+  codeGraphInUse?: (installed: string) => string | null;
+  /** Env for every engine. One of another build than the engine it replaces also gets TMB_MOVED_FROM, that one's version. */
   env: NodeJS.ProcessEnv;
   /** Called when the engine the session runs changes version: at its first answer, and after a move. */
   onVersion: (version: string) => void;
+  /** Called when the code-graph versions change that the session's engine and, with it in `all`, every running engine loaded. */
+  onCodeGraphs?: (engine: string | null, all: string[]) => void;
   /** Called when the reason the session waits for another build changes, with null once it no longer waits. */
   onWait: (reason: string | null) => void;
   /** Called when the session cannot move, with why and to restart the host. */
@@ -178,6 +183,12 @@ function versionOf(message: Message): string | null {
   return typeof info?.version === "string" ? info.version : null;
 }
 
+/** The code-graph an engine names in that answer; null for one that names none, as an older build or a run from source. */
+function codeGraphOf(message: Message): string | null {
+  const version = (message.result?._meta as Record<string, unknown> | undefined)?.[CODE_GRAPH_KEY];
+  return typeof version === "string" ? version : null;
+}
+
 /** The `_meta` an MCP 2026-07-28 request describes itself with, or null for an older protocol's request. */
 function envelopeOf(message: Message): Record<string, unknown> | null {
   const meta = message.params?._meta as Record<string, unknown> | undefined;
@@ -243,7 +254,10 @@ export async function runFront(options: FrontOptions): Promise<number> {
   let replacing = false;
   /** Whether the session's engine is being ended for the replacement, or opened after it. */
   let betweenEngines = false;
-  let failedFor: string | null = null;
+  /** The code-graph each running engine named. */
+  const codeGraphs = new Map<Engine, string>();
+  /** The build and the code-graph a move to failed, which is not tried again. */
+  let failedFor: { build: string; codeGraph: string | null } | null = null;
   let hostClosed = false;
   /** Whether the session's engine crashed, so no other may start. */
   let over = false;
@@ -255,8 +269,17 @@ export async function runFront(options: FrontOptions): Promise<number> {
     options.onWait(reason);
   };
 
-  /** Takes the version the session's engine named, if it named one. */
-  const runs = (version: string | null) => {
+  /** Tells which code-graphs are loaded: at the session's engine's opening, after a move and once an engine ended. */
+  const tellCodeGraphs = () => options.onCodeGraphs?.(codeGraphs.get(engine) ?? null, [...new Set(codeGraphs.values())]);
+
+  /** Takes the versions the session's engine named in its answer to an opening, if it named any. */
+  const runs = (answer: Message) => {
+    const codeGraph = codeGraphOf(answer);
+    if (codeGraph !== null && codeGraph !== codeGraphs.get(engine)) {
+      codeGraphs.set(engine, codeGraph);
+      tellCodeGraphs();
+    }
+    const version = versionOf(answer);
     if (version === null || version === engineVersion) return;
     engineVersion = version;
     options.onVersion(version);
@@ -338,7 +361,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       // The front can move the session to a build with other tools, so it says the list may change.
       const capabilities = (message.result.capabilities ?? {}) as Record<string, unknown>;
       message.result.capabilities = { ...capabilities, tools: { ...((capabilities.tools as object | undefined) ?? {}), listChanged: true } };
-      if (from === engine) runs(versionOf(message));
+      if (from === engine) runs(message);
       answerHost(request, message, JSON.stringify(message));
       return;
     }
@@ -367,6 +390,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     void started.ended.then(() => {
       endedWhileDraining(started);
       alive.delete(started);
+      if (codeGraphs.delete(started)) tellCodeGraphs();
       for (const [id, asked] of engineRequests) if (asked.engine === started) engineRequests.delete(id);
       tryLater();
     });
@@ -422,7 +446,10 @@ export async function runFront(options: FrontOptions): Promise<number> {
   /** Records why the session cannot move, with how to move it by hand. */
   const cannotMove = (reason: string) => options.onMoveFailed(`${reason}; to move it, ${options.restartHost}`);
 
-  /** Moves the session to the installed build when one other than its own is there; the engine it leaves drains. Returns the line for this call's answer, or null. */
+  /** Whether the session's engine loaded another code-graph than `inUse`, the one the engine's own build has in use. */
+  const isOtherCodeGraph = (inUse: string | null) => inUse !== null && codeGraphs.has(engine) && codeGraphs.get(engine) !== inUse;
+
+  /** Moves the session to the installed build when that is another than its own, or uses another code-graph; the engine it leaves drains. Returns the line for this call's answer, or null. */
   const maybeMove = async (call: Message): Promise<Note | null> => {
     if (options.installedEngine === null || over) return null;
     // A refusal in a session that stays for good says how to move it, whatever the refusal advises.
@@ -431,7 +458,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     // A host whose opening told no version, as with a refused `server/discover`: the front asks the engine itself.
     if (engineVersion === null && envelope !== null) {
       const answer = await engine.request("server/discover", { _meta: envelope }, MOVE_TIMEOUT_MS).catch(() => null);
-      if (answer !== null) runs(versionOf(answer));
+      if (answer !== null) runs(answer);
     }
     // A new engine is opened in the protocol of the host's calls.
     if (envelope === null && initialize === null) {
@@ -445,14 +472,16 @@ export async function runFront(options: FrontOptions): Promise<number> {
       return stays;
     }
     const installed = options.installedVersion();
-    if (installed === null || installed === engineVersion || installed === failedFor) {
-      // A failed move is told by onMoveFailed; with no other build there is nothing to wait for.
-      waitFor(installed === null ? NO_INSTALLED_VERSION : null);
-      return installed !== null && installed === failedFor ? stays : null;
-    }
-    waitFor(null);
+    waitFor(installed === null ? NO_INSTALLED_VERSION : null);
+    if (installed === null) return null;
+    const codeGraph = options.codeGraphInUse?.(installed) ?? null;
+    const otherBuild = installed !== engineVersion;
+    if (!otherBuild && !isOtherCodeGraph(codeGraph)) return null;
+    // A failed move is told by onMoveFailed.
+    if (failedFor !== null && failedFor.build === installed && failedFor.codeGraph === codeGraph) return stays;
     const from = engineVersion;
-    const next = start(options.installedEngine, { ...options.env, TMB_MOVED_FROM: from });
+    const fromCodeGraph = codeGraphs.get(engine);
+    const next = start(options.installedEngine, otherBuild ? { ...options.env, TMB_MOVED_FROM: from } : options.env);
     try {
       const request: Message = envelope === null ? { method: "initialize", params: initialize!.params } : { method: "server/discover", params: { _meta: envelope } };
       const answer = await open(next, request);
@@ -462,17 +491,22 @@ export async function runFront(options: FrontOptions): Promise<number> {
       draining.set(old, from);
       engineVersion = versionOf(answer) ?? installed;
       options.onVersion(engineVersion);
+      const loaded = codeGraphOf(answer);
+      if (loaded !== null) codeGraphs.set(next, loaded);
+      tellCodeGraphs();
       subscribeAgain([...requests.values()].filter((held) => held.engine === old && isListen(held.message)), true);
       behind = true;
       replacement?.onStays(null);
       retireIfDone(old);
-      return { text: `${options.program} moved this session from ${from} to ${engineVersion}.`, onlyOnError: false };
+      const change = otherBuild ? `${from} to ${engineVersion}` : `code-graph ${fromCodeGraph} to ${loaded ?? codeGraph}`;
+      return { text: `${options.program} moved this session from ${change}.`, onlyOnError: false };
     } catch (error) {
       next.child.kill();
-      failedFor = installed;
+      failedFor = { build: installed, codeGraph };
       const reason = error instanceof Error ? error.message : String(error);
       cannotMove(reason);
-      return { text: `${options.program} ${installed} is installed, but this session stays on ${from}: its tool server could not move (${reason}). To move it, ${options.restartHost}.`, onlyOnError: false };
+      const change = otherBuild ? `${options.program} ${installed} is installed, but this session stays on ${from}` : `code-graph ${codeGraph} is in use, but this session stays on ${fromCodeGraph}`;
+      return { text: `${change}: its tool server could not move (${reason}). To move it, ${options.restartHost}.`, onlyOnError: false };
     }
   };
 
@@ -548,8 +582,8 @@ export async function runFront(options: FrontOptions): Promise<number> {
     try {
       const next = await replacement!.successor();
       if (typeof next === "string") stays(next);
-      // A build installed since the move is moved to at the next tool call, and then asked.
-      else if (next.version === engineVersion && next.current() && isQuiet()) await replaceBy(next);
+      // A build installed, or a code-graph put in use, since the move is moved to at the next tool call, and then asked.
+      else if (next.version === engineVersion && next.current() && !isOtherCodeGraph(options.codeGraphInUse?.(engineVersion) ?? null) && isQuiet()) await replaceBy(next);
     } finally {
       replacing = false;
     }
@@ -567,6 +601,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
    */
   const replaceBy = async (next: Successor) => {
     const leaving = engine;
+    const codeGraph = codeGraphs.get(leaving);
     const subscriptions = [...requests.values()];
     betweenEngines = true;
     // Its end is no end of a subscription, which goes on with the next engine.
@@ -613,18 +648,19 @@ export async function runFront(options: FrontOptions): Promise<number> {
       return;
     }
     engine = start(options.installedEngine!, options.env);
-    inTurn(() => reopen(subscriptions));
+    inTurn(() => reopen(subscriptions, codeGraph));
     host.release();
     if (failure !== null) stays(`replacing its process failed: ${failure}`);
   };
 
-  /** Opens the session's new engine as the host opened the first one, with the host's open subscriptions. */
-  const reopen = async (subscriptions: HostRequest[]) => {
+  /** Opens the session's new engine as the host opened the first one, with the host's open subscriptions. `codeGraph` is what the engine before it loaded, where that is known. */
+  const reopen = async (subscriptions: HostRequest[], codeGraph?: string) => {
     betweenEngines = true;
     try {
-      const version = versionOf(await open(engine, opening!));
-      const changed = version !== null && version !== engineVersion;
-      runs(version);
+      const answer = await open(engine, opening!);
+      const version = versionOf(answer);
+      const changed = (version !== null && version !== engineVersion) || (codeGraph !== undefined && codeGraph !== (codeGraphOf(answer) ?? undefined));
+      runs(answer);
       subscribeAgain(subscriptions, changed);
       // Another build was installed meanwhile: this front is behind its engine again.
       if (changed) behind = true;

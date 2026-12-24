@@ -210,8 +210,8 @@ export class Updater {
   // --- sessions, projects and kept builds ---------------------------------------------
 
   /** Marks a session as running in `projectDir` on build `version` (this tmb's unless given) until `endSession`, and remembers the project. */
-  startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[] } = {}): void {
-    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, front: info.build ?? this.options.version, title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null, frontError: null };
+  startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[]; codeGraphs?: string[] } = {}): void {
+    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, front: info.build ?? this.options.version, codeGraph: null, codeGraphs: info.codeGraphs ?? [], title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null, frontError: null };
     writeJson(path.join(this.leaseDir, `${pid}.json`), lease);
     // One file per project, so sessions starting together never lose one another's project.
     const name = createHash("sha256").update(projectDir).digest("hex").slice(0, 32);

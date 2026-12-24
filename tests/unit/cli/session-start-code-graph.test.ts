@@ -6,6 +6,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { placeCodeGraph } from "../../../src/cli/code-graph-command/index.ts";
+import { type ProcessPorts, Runtime } from "../../../src/cli/program/index.ts";
+import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -79,6 +82,41 @@ describe.skipIf(process.platform === "win32")("a session start", () => {
     const running = await session();
     await until(() => running.stderr().includes("was not put in place"));
     expect(await running.end()).toBe(0);
+  });
+
+  /** Puts a code-graph in place that this tmb takes for whole and checked, last looked for `minutes` ago. */
+  async function inPlace(minutes: number): Promise<void> {
+    install("");
+    const releases = new CodeGraphReleases("0.1.2");
+    const { version } = new Runtime({ main: "/src/main.ts", env: {}, stderr: { isTTY: false } } as unknown as ProcessPorts);
+    await placeCodeGraph({ version, target: installed, stateDir: path.join(root, "state") }, { env: { HOME: root, ...releases.env() }, check: async () => null });
+    releases.stop();
+    writeFileSync(path.join(root, "state", "code-graph", "last-look.json"), JSON.stringify({ at: new Date(Date.now() - minutes * 60_000).toISOString() }));
+  }
+  /** Updates are on, and tmb's own look, which fails, reaches nothing. */
+  const UPDATES_ON = { TMB_NO_UPDATE: "", TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9" };
+
+  test("has the installed program look for a newer one an hour after the last look, waiting for nothing", async () => {
+    await inPlace(61);
+    writeFileSync(installed, `#!/bin/sh\necho "$*" >>'${log()}'\nwhile [ ! -e '${release()}' ]; do sleep 0.05; done\n`);
+    try {
+      const running = await session({ env: UPDATES_ON });
+      await until(() => existsSync(log()));
+      expect(await running.end()).toBe(0);
+      expect(readFileSync(log(), "utf8")).toContain("place-code-graph --newest\n");
+    } finally {
+      writeFileSync(release(), "");
+    }
+  });
+
+  test.each<[string, number, Record<string, string>]>([
+    ["within the hour", 59, UPDATES_ON],
+    ["with TMB_NO_UPDATE=1", 61, {}],
+  ])("%s it looks for none", async (_, minutes, env) => {
+    await inPlace(minutes);
+    const running = await session({ env });
+    await running.end();
+    expect(existsSync(log()) ? readFileSync(log(), "utf8") : "").not.toContain("place-code-graph");
   });
 
   test.each<[string, Parameters<typeof session>[0]]>([

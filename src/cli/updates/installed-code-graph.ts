@@ -47,22 +47,25 @@ export function startPlacingAlone(file: string, env: NodeJS.ProcessEnv, options:
   }
 }
 
-/** Has the program installed at `file` put its code-graph in place, without waiting: neither the caller nor its exit does. `onProblem` hears why it failed. */
-export function startPlacing(file: string, env: NodeJS.ProcessEnv, onProblem: (problem: string) => void): void {
-  const child = spawn(file, [PLACE_CODE_GRAPH], { stdio: ["ignore", "ignore", "pipe"], timeout: PLACE_TIMEOUT_MS, env: withoutHandOverVariables(env), windowsHide: true });
+/**
+ * Has the program installed at `file` put its code-graph in place; `onEnd` hears why it failed, or null.
+ * The process has a group of its own: a host that gives up on this one, and ends its whole group, does
+ * not cut the download short. This process may end before it, unless it `waits`.
+ */
+export function startPlacing(file: string, env: NodeJS.ProcessEnv, onEnd: (problem: string | null) => void, options: { waits?: boolean } = {}): void {
+  const child = spawn(file, [PLACE_CODE_GRAPH], { stdio: ["ignore", "ignore", "pipe"], detached: true, timeout: PLACE_TIMEOUT_MS, env: withoutHandOverVariables(env), windowsHide: true });
   let stderr = "";
   let failed: Error | undefined;
   child.once("error", (error) => {
     failed = error;
     // A program that did not start has no exit to wait for.
-    if (child.pid === undefined) onProblem(error.message);
+    if (child.pid === undefined) onEnd(error.message);
   });
   child.stderr.setEncoding("utf8").on("data", (text: string) => (stderr += text));
   child.once("close", (status) => {
-    if (child.pid === undefined) return;
-    const { problem } = placedBy({ status, stdout: "", stderr, error: failed });
-    if (problem !== null) onProblem(problem);
+    if (child.pid !== undefined) onEnd(placedBy({ status, stdout: "", stderr, error: failed }).problem);
   });
+  if (options.waits === true) return;
   child.unref();
   (child.stderr as unknown as { unref?: () => void }).unref?.();
 }
