@@ -94,6 +94,33 @@ describe("what a host reported of a run", () => {
   });
 });
 
+describe("a stopped run whose work is still open", () => {
+  test("says it is stuck, in the agent's last words, cut to a bounded length", () => {
+    const s = (store = openTestStore());
+    const stopOf = (answer: string | null) => {
+      const id = endedRun(s);
+      s.setHostReport(TMB, id, reading({ answer }), ENDED, true);
+      return s.getRun(id)!;
+    };
+    expect(stopOf(" I could not load the skill.\n")).toMatchObject({ outcome: "stopped", stopCause: "stuck", stopDetail: "I could not load the skill." });
+    expect(stopOf("a".repeat(1_000)).stopDetail).toBe("a".repeat(1_000));
+    expect(stopOf("a".repeat(5_000)).stopDetail).toBe(`${"a".repeat(999)}…`);
+    for (const nothing of [null, " \n"]) expect(stopOf(nothing).stopDetail).toContain("no final answer");
+  });
+
+  test("keeps the host's failure, or a cause it already has, and loses its cause once the run goes on", () => {
+    const s = (store = openTestStore());
+    const failed = endedRun(s);
+    s.setHostReport(TMB, failed, reading(), { ...ENDED, exitCode: 3 }, true);
+    expect(s.getRun(failed)).toMatchObject({ stopCause: "failed" });
+    const escalated = endedRun(s, { stopCause: "escalated", stopDetail: "the spec is wrong" });
+    s.setHostReport(TMB, escalated, reading(), ENDED, true);
+    expect(s.getRun(escalated)).toMatchObject({ stopCause: "escalated", stopDetail: "the spec is wrong" });
+    s.reopenRun(PLANNER, failed, "s-1");
+    expect(s.getRun(failed)).toMatchObject({ outcome: null, stopCause: null, stopDetail: null });
+  });
+});
+
 test("a start's id leads to the run it was claimed for, and to none before", () => {
   const s = (store = openTestStore());
   const id = s.appendRun(PLANNER, { role: "worker" });

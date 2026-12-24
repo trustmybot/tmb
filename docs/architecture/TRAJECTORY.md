@@ -436,7 +436,7 @@ stateDiagram-v2
 
 **A run names its host and its effort, and says where the effort came from.** The effort is the one the host's transcript says the run ran at. Until the stop brings it, it is the one the start asked for: the start's own, else its role's on that host. One tmb filled in later is marked `backfilled`, and an unknown one stays empty. A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
 
-**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`. An abandoned task's runs are `canceled`, with the drop's reason as the detail; a start the host failed to make is `not_started`, with the host's words. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
+**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`. An abandoned task's runs are `canceled`, with the drop's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. A run its host resumes loses its cause. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
@@ -1035,7 +1035,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `events` | Per kind of event of the output, `{count, kept}`: how many came, and up to 20 as read, less the fields above that hold the conversation. Prompts, answers, commands and tool results are left out, and a text over 1,000 characters is cut |
 | `exitCode`, `signal`, `wallMs` | The host's process: its exit code, the signal that ended it, and its time from start to end |
 
-The report also fills `model`, `cost` with its `amount`, `tool_calls` and `tools` where the host's transcript left them NULL, `usage_source` then being `host_report`, and gives a stopped run whose host failed the `stop_cause` `failed`. Calls made inside another tool's call, which no transcript counts, are added to `tool_calls` and `tools`.
+The report also fills `model`, `cost` with its `amount`, `tool_calls` and `tools` where the host's transcript left them NULL, `usage_source` then being `host_report`, and gives a stopped run with no `stop_cause` one: `failed` when its host failed, else `stuck` when its work is still open. Calls made inside another tool's call, which no transcript counts, are added to `tool_calls` and `tools`.
 
 - **Example.** The planner's session is on one vendor's host and the worker runs on a local model. The run's `host` and `runner` say so from its start and its `model` from its stop; the session's row does not change.
 - **Edge case.** A worker starts with `sonnet` asked for, and its host dies before any stop. Its `requested_model` is `sonnet` and its `model` stays NULL: no one reported what it ran on.

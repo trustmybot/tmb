@@ -49,7 +49,7 @@ export const HOST: HostAdapter = {
     return ["wired a"];
   },
   remove: () => [],
-  roleCommand: (role, startLine) => ["host-a", role.name, startLine],
+  roleCommand: (role, startLine) => ({ argv: ["host-a", role.name, startLine] }),
   runReader: () => { throw new Error("this host runs no role in this test"); },
   answerHook: () => "",
 };

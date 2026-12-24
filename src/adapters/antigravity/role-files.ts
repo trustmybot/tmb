@@ -5,17 +5,33 @@
 // tools for the role's capabilities; the pre-tool hook also denies agy's edit tools to a role with no edit right.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type CommandPair, type HostAgentFile, type RoleRun, type SubagentRole } from "../../engine/index.ts";
+import { CAPABILITIES, type CommandPair, type HostAgentFile, type HostCommand, projectRootOf, type RoleRun, type SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
-import { AGENT_KEYS, ANTIGRAVITY_MODELS, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, FALLBACK_TOOLS, FILES, HOST_COMMAND, INHERIT_MODEL, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SANDBOX_NOTE } from "./host.ts";
+import { AGENT_KEYS, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, FALLBACK_TOOLS, FILES, HOST_COMMAND, INHERIT_MODEL, MARKERS, MODEL_ALIASES, MODEL_COUNTERPARTS, MODEL_IDS, ROLE_RUN, SANDBOX_NOTE } from "./host.ts";
+import { effortOfModel } from "./transcript.ts";
 
 /** tmb's mark on agy's agent files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
-/** The model the role's agent file names: the role's when agy takes it, else its agy counterpart, else the session's, `inherit`. */
-export function agentModel(role: RoleRun): string {
-  if (role.model === undefined) return INHERIT_MODEL;
-  return ANTIGRAVITY_MODELS.includes(role.model) ? role.model : (MODEL_COUNTERPARTS.get(role.model) ?? INHERIT_MODEL);
+/** The alias a role's model is, or stands for on agy; undefined when it is none. */
+function aliasOf(model: string): string | undefined {
+  return MODEL_ALIASES.has(model) ? model : MODEL_COUNTERPARTS.get(model);
+}
+
+/** The model the role's agent file names: its alias, or the one of its id's family, as the file takes no id; else the session's, `inherit`. */
+export function agentModel({ model }: RoleRun): string {
+  if (model === undefined) return INHERIT_MODEL;
+  const ofFamily = MODEL_IDS.includes(model) ? [...MODEL_ALIASES].find(([, { family }]) => model.startsWith(`${family}-`))?.[0] : undefined;
+  return aliasOf(model) ?? ofFamily ?? INHERIT_MODEL;
+}
+
+/** The id the role's command names: the role's own, or its alias's family at the role's effort where agy lists that, else at the alias's own; undefined for the session's model. */
+function commandModel({ model, effort }: RoleRun): string | undefined {
+  if (model === undefined || MODEL_IDS.includes(model)) return model;
+  const alias = MODEL_ALIASES.get(aliasOf(model) ?? "");
+  if (alias === undefined) return undefined;
+  const asked = `${alias.family}-${effort?.trim()}`;
+  return MODEL_IDS.includes(asked) ? asked : `${alias.family}-${alias.effort}`;
 }
 
 /** agy's built-in tools for the role's capabilities, in CAPABILITY_TOOLS's order; FALLBACK_TOOLS when none maps. */
@@ -45,25 +61,34 @@ export function agentFileText(role: SubagentRole): string {
   return AGENT_FILE_MARK.withChecksum(lines.join("\n"));
 }
 
-/** The model and effort the role's command names; a role on the session's model, neither. */
+/** The model and effort the role's command names, the effort being the one in the model's id, as agy refuses any other with it; a role on the session's model, neither. */
 export function commandPair(role: RoleRun): CommandPair {
-  const model = agentModel(role);
-  return model === INHERIT_MODEL ? {} : { model, ...(role.effort ? { effort: role.effort } : {}) };
+  const model = commandModel(role);
+  if (model === undefined) return {};
+  const effort = effortOfModel(model);
+  return { model, ...(effort === null ? {} : { effort }) };
 }
 
-/** The argv of `agy --print` as the role, telling its run as JSON lines, on the model its agent file names and its effort; a role on the session's model names neither. */
-export function roleCommand(role: RoleRun, prompt: string): string[] {
+/**
+ * `agy --print` as the role, telling its run as JSON lines, on commandPair's model and effort. agy reads agents,
+ * skills, hooks and tool servers from its workspace folders alone and never from a folder above, so a run in a
+ * worktree takes the project's main folder, which holds tmb's, into its workspace.
+ */
+export function roleCommand(role: RoleRun, prompt: string, folder: string): HostCommand {
   const { model, effort } = commandPair(role);
-  return [
+  const main = projectRootOf(folder);
+  const argv = [
     HOST_COMMAND,
     ROLE_RUN.agent,
     role.name,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
+    ...(path.resolve(main) === path.resolve(folder) ? [] : [ROLE_RUN.addFolder, main]),
     ...ROLE_RUN.output,
     ROLE_RUN.print,
     prompt,
   ];
+  return { argv };
 }
 
 /** tmb's agent files in the project's .agents/agents. */

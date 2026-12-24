@@ -30,7 +30,7 @@ export function fakeHost(id: string, installed: boolean): HostAdapter {
       return [`wired ${id}`];
     },
     remove: () => [],
-    roleCommand: (role, startLine) => [id, role.name, startLine],
+    roleCommand: (role, startLine) => ({ argv: [id, role.name, startLine] }),
     runReader: () => { throw new Error("this host runs no role in this test"); },
     answerHook: () => "",
   };

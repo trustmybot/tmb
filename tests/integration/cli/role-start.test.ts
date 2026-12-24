@@ -59,14 +59,14 @@ for (const host of HOSTS) {
       settings({ worker: host.id });
       const { status, stdout, stderr, seen } = onHost(host, ["worker", `task_id=${task}`]);
       expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
-      expect(seen).toMatchObject({ cwd: path.join(project, ".tmb", "worktrees", "a"), stdin: "" });
-      expect(seen.args).toContain(`task_id=${task}`);
+      expect(seen).toMatchObject({ cwd: path.join(project, ".tmb", "worktrees", "a"), stdin: host.id === "codex" ? `task_id=${task}` : "" });
+      if (host.id !== "codex") expect(seen.args).toContain(`task_id=${task}`);
       expect(seen.answers[0]).toContain("You are a worker");
 
       withStore((store) => {
         const [run, ...others] = store.listTaskRuns(task);
         expect(others).toEqual([]);
-        expect(run).toMatchObject({ role: "worker", host: host.id, outcome: "stopped", model: host.model, endedAt: expect.any(String) });
+        expect(run).toMatchObject({ role: "worker", host: host.id, outcome: "stopped", stopCause: "stuck", stopDetail: ANSWER.trim(), model: host.model, endedAt: expect.any(String) });
         // The recorded Codex run names no model, and with no transcript nothing says which one its tokens are of.
         if (host.model !== null) expect(run).toMatchObject({ usageSource: "host_report", cost: [{ model: host.model }] });
         expect(run!.toolCalls).toBeGreaterThan(0);

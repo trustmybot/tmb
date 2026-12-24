@@ -49,7 +49,7 @@ export class RoleStarter {
     const reading = reader.end();
     if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
     try {
-      const run = recordHostRun({ projectDir, host: plan.host, startId: start.id }, reading, ended);
+      const run = recordHostRun({ projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession }, reading, ended);
       if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${adapter.name} may not run tmb's hooks here`);
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
@@ -80,10 +80,13 @@ export class RoleStarter {
   }
 
   /** The host's process from its start to its end, with each line it writes on stdout read as it comes. */
-  private async run({ argv, folder }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
+  private async run({ argv, stdin, folder }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
     const began = Date.now();
     const [program, ...args] = argv;
-    const child = spawn(program!, args, { cwd: folder, env: { ...withoutHandOverVariables(this.ports.env), ...variables }, stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn(program!, args, { cwd: folder, env: { ...withoutHandOverVariables(this.ports.env), ...variables }, stdio: ["pipe", "pipe", "inherit"] });
+    // A host that ends before it read its prompt closes the pipe; its exit says why.
+    child.stdin.on("error", () => {});
+    child.stdin.end(stdin);
     for (const signal of FORWARDED) this.ports.once(signal, () => child.kill(signal));
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     lines.on("line", read);

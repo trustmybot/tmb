@@ -42,8 +42,11 @@ export type ModelAdvice = {
 /** What a host's run of a role is built from: the role's name, and its model and effort on that host as its agent file is written from. */
 export type RoleRun = { readonly name: string; readonly model?: string; readonly effort?: string };
 
-/** The argv of a host's own run of one prompt as a role, `prompt` opening with the start line and `folder` where it runs. */
-export type RoleCommand = (role: RoleRun, prompt: string, folder: string) => string[];
+/** A host's command: its argv, and what it reads on stdin, which is ended at once when there is none. */
+export type HostCommand = { readonly argv: string[]; readonly stdin?: string };
+
+/** A host's own run of one prompt as a role, `prompt` opening with the start line and `folder` where it runs. */
+export type RoleCommand = (role: RoleRun, prompt: string, folder: string) => HostCommand;
 
 /** The model and effort a host's command names for a role, each absent when it names none and the host picks its own. */
 export type CommandPair = { model?: string; effort?: string };

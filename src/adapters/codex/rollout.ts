@@ -2,7 +2,7 @@
 // the session's token total from the last token_count with a total, and the model's tool calls. A rollout
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
 import { readFileSync } from "node:fs";
-import type { ModelUsage } from "../../engine/index.ts";
+import type { ModelUsage, SessionReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 
 /** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. */
@@ -143,6 +143,12 @@ export function readRollout(file: string | undefined | null): RolloutReading {
   } catch {
     return NOTHING;
   }
+}
+
+/** What a main session's own rollout at `file` says of it: its tokens, effort and tool calls. */
+export function sessionReadingOf(file: string | undefined | null): SessionReading {
+  const { usage: cost, effort, tools } = readRollout(file);
+  return { cost, effort, ...(tools ?? {}) };
 }
 
 /** The spawn name and parent thread recorded in a subagent's session metadata. */

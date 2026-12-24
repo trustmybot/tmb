@@ -2,7 +2,7 @@
 // worker's, a reviewer's or a created role's run with its first prompt, or one that started in a task's or a
 // review's worktree and claimed none yet (trustmybot/tmb#802).
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
-import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, NO_VERDICT, projectSkillsOf, SUBAGENT_ROLES } from "../team/index.ts";
+import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
 import { plannerTurnContext } from "../session/index.ts";
 import { hostRole, openProjectStore } from "../workspace/index.ts";
 import { MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
@@ -81,13 +81,11 @@ function startLineOfRun(store: Store, run: Run): string {
   return run.taskId !== null ? taskStartLine(run.taskId) : reviewLine(store.getFeature(run.featureId!)!.name);
 }
 
-/** What a session that claimed a run is told: its start line, then its role's prompt. */
-function claimedText(store: Store, run: Run): string {
+/** What a session of `host` that claimed a run is told: its start line, then its role's skills and prompt. */
+function claimedText(store: Store, projectDir: string, host: string, run: Run): string {
   const role = roleOfRun(store, run);
   const line = startLineOfRun(store, run);
-  // A subagent's host loads its role's skills; nothing loads them for a main session.
-  const skills = role?.skills ?? [];
-  const load = skills.length === 0 ? "" : ` Load ${skills.length === 1 ? "the skill" : "the skills"} ${skills.join(", ")} before you start.`;
+  const load = role === undefined ? "" : roleSkillsText(projectDir, host, role);
   return `${line}\n\ntmb recorded this session as the ${run.role} of the line above, and not as the planner.${load}\n\n${role?.prompt ?? ""}`;
 }
 
@@ -108,7 +106,7 @@ function worktreeText(store: Store, started: StartedIn): string {
 /** The text of a session that is not the planner's, or null for any other session; `why` is why its start line opened no run. */
 function ownText(store: Store, session: MainSession, why?: string): string | null {
   const run = runOf(store, session);
-  if (run !== null) return claimedText(store, run);
+  if (run !== null) return claimedText(store, session.projectDir, session.host!, run);
   const start = ownStart(store, session);
   if (start !== null) return unclaimedText(start, why);
   const started = startedIn(store, session);

@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, inGitWorkTree, type RoleRun, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, type RoleRun, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { ToolServer } from "./tool-server.ts";
@@ -124,10 +124,10 @@ export function commandPair(role: RoleRun): CommandPair {
   return { ...(role.model ? { model: role.model } : {}), ...(role.effort ? { effort: role.effort } : {}) };
 }
 
-/** The argv of `claude -p` as the role, telling its run as JSON lines, on its model and effort; the session's pair names neither, so Claude Code picks its own. */
-export function roleCommand(role: RoleRun, prompt: string): string[] {
+/** `claude -p` as the role, telling its run as JSON lines, on its model and effort; the session's pair names neither, so Claude Code picks its own. */
+export function roleCommand(role: RoleRun, prompt: string): HostCommand {
   const { model, effort } = commandPair(role);
-  return [
+  const argv = [
     HOST_COMMAND,
     ROLE_RUN.print,
     prompt,
@@ -138,6 +138,7 @@ export function roleCommand(role: RoleRun, prompt: string): string[] {
     ...ROLE_RUN.output,
     ...ROLE_RUN.permissions,
   ];
+  return { argv };
 }
 
 /** tmb's agent files in the project's .claude/agents. */

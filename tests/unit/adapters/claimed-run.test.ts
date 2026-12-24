@@ -2,7 +2,7 @@
 // raised twice, and every column of the run set that a subagent's run of the same host sets.
 import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
@@ -122,8 +122,8 @@ const ANTIGRAVITY: Host = {
   claim: (prompt) => [["session-start", agy("SessionStart", SESSION, { cwd: worktree(), workspacePaths: [worktree()], lastUserInput: prompt })]],
   stop: (file) => [["stop", agy("Stop", SESSION, { cwd: worktree(), workspacePaths: [worktree()], fullyIdle: true, transcriptPath: file })]],
   asked: "gemini-helium-low",
-  commanded: "pro",
-  pair: "flash",
+  commanded: "gemini-helium-medium",
+  pair: "gemini-4-hydrogen-low",
 };
 
 const withStore = <T>(use: (store: Store) => T): T => withRecordAt(project, use);
@@ -331,3 +331,75 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
     });
   });
 }
+
+/** Puts tmb's skill `name` where Codex and agy keep a project's skills, in the main folder; returns its file. */
+function skillInMainFolder(name: string): string {
+  const file = path.join(project, ".agents", "skills", name, "SKILL.md");
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "# A skill\n");
+  return file;
+}
+
+describe("the skills of a role in a worktree", () => {
+  test("come with their files' paths on Codex, which finds none there: the role's own, and those its prompt names", () => {
+    const own = skillInMainFolder("tmb-code-review");
+    const named = skillInMainFolder("tmb-doc-review");
+    const other = skillInMainFolder("tmb-planning");
+    withStore((store) => store.createRole(PLANNER, { name: "judge", purpose: "Judges.", prompt: "Follow tmb-code-review; block drift under tmb-doc-review." }));
+    const told = String(raise(CODEX, inMainFolder(CODEX.claim("Judge it.", "/none")), started("agent=judge"))[0]);
+    for (const file of [own, named]) expect(told).toContain(file);
+    expect(told).not.toContain(other);
+  });
+
+  test("are left to the host's own list on Claude Code and Antigravity, and to it too where no file is there", () => {
+    const file = skillInMainFolder("tmb-programming");
+    for (const host of [CLAUDE_CODE, ANTIGRAVITY]) {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      const told = String(raise(host, host.claim("Do it.", "/none"), { ...ATTENDED, start: { line: `task_id=${task}`, id: `start-${host.adapter.id}` } })[0]);
+      expect(told).toContain("Load the skill tmb-programming before you start.");
+      expect(told).not.toContain(file);
+      withStore((store) => store.updateTask(PLANNER, task, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "test" } }));
+    }
+    rmSync(file);
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    const told = String(raise(CODEX, CODEX.claim("Do it.", "/none"), { ...ATTENDED, start: { line: `task_id=${task}`, id: "start-3" } })[0]);
+    expect(told).toContain("Load the skill tmb-programming before you start.");
+    expect(told).not.toContain("SKILL.md");
+  });
+});
+
+describe("a run tmb's own start ends", () => {
+  const ENDED = { exitCode: 0, signal: null, wallMs: 5 };
+
+  test("on Codex, which runs no hook once the close removed its folder, takes its usage from the session's rollout", () => {
+    const home = path.join(project, "codex-home");
+    const day = path.join(home, "sessions", "2026", "12", "21");
+    mkdirSync(day, { recursive: true });
+    writeFileSync(path.join(day, `rollout-2026-12-21T10-00-00-${SESSION}.jsonl`), CODEX.transcript.map((line) => JSON.stringify(line)).join("\n"));
+    const saved = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = home;
+    try {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      raise(CODEX, CODEX.claim("Do it.", "/none"), started(`task_id=${task}`));
+      withStore((store) => {
+        store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+        store.endRun(PLANNER, store.listTaskRuns(task)[0]!.id, { outcome: "finished" });
+      });
+      recordHostRun({ projectDir: project, host: "codex", startId: "start-1", readSession: codex.readSession }, recordedReading(CODEX), ENDED);
+      expect(rowOf(task)).toMatchObject({ outcome: "finished", stop_cause: null, model: "gpt-6-luna", effort: "high", usage_source: "transcript", cost: expect.any(String) });
+      expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ cost: null, endedAt: expect.any(String) });
+    } finally {
+      if (saved === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = saved;
+    }
+  });
+
+  test("is stuck only while its work waits for someone: not once a newer start took it over", () => {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    raise(CODEX, CODEX.claim("Do it.", "/none"), started(`task_id=${task}`));
+    raise(CODEX, asSession(CODEX.claim("Do it.", "/none"), SUBAGENT), { ...ATTENDED, start: { line: `task_id=${task}`, id: "start-2" } });
+    for (const startId of ["start-1", "start-2"]) recordHostRun({ projectDir: project, host: "codex", startId }, recordedReading(CODEX), ENDED);
+    const runs = withStore((store) => store.listTaskRuns(task)).sort((a, b) => a.id.localeCompare(b.id));
+    expect(runs.map(({ outcome, stopCause }) => ({ outcome, stopCause }))).toEqual([{ outcome: "stopped", stopCause: null }, { outcome: "stopped", stopCause: "stuck" }]);
+  });
+});

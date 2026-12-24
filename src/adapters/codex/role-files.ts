@@ -5,7 +5,7 @@
 // those come from the parent session, so the role's capabilities are not written.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import type { CommandPair, HostAgentFile, RoleRun, SubagentRole } from "../../engine/index.ts";
+import type { CommandPair, HostAgentFile, HostCommand, RoleRun, SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { tomlString } from "./config-toml.ts";
 import { commitRootsOverride } from "./sandbox.ts";
@@ -57,24 +57,27 @@ export function commandPair(role: RoleRun): CommandPair {
 }
 
 /**
- * The argv of `codex exec` as the role in `folder`, telling its run as JSON lines, on the model and effort its agent file names; with no
+ * `codex exec` as the role in `folder`, telling its run as JSON lines, on the model and effort its agent file names; with no
  * model Codex knows, on the user's own. A role that writes may also commit there, and write where the user's own config lets it.
  */
-export function roleCommand(role: RoleRun, prompt: string, folder: string): string[] {
+export function roleCommand(role: RoleRun, prompt: string, folder: string): HostCommand {
   const { model, effort } = commandPair(role);
   const reads = role.name === ROLE_RUN.reader;
   const roots = reads ? null : commitRootsOverride(folder, new UserWideWiring().config.settings());
-  return [
+  const argv = [
     HOST_COMMAND,
     ROLE_RUN.subcommand,
     ROLE_RUN.output,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
+    ROLE_RUN.config,
+    ROLE_RUN.approval,
     ROLE_RUN.sandbox,
     reads ? ROLE_RUN.reads : ROLE_RUN.writes,
     ...(roots === null ? [] : [ROLE_RUN.config, roots]),
-    prompt,
+    ROLE_RUN.prompt,
   ];
+  return { argv, stdin: prompt };
 }
 
 /** tmb's agent files in the project's .codex/agents. */

@@ -1,9 +1,9 @@
 // A role tmb started on another host itself (trustmybot/tmb#802): how the host's session learns of it from its
 // environment, and what the host reported of the run, stored once its process ended.
-import { claimedRunOf } from "../team/index.ts";
+import { claimedRunOf, STOPPED } from "../team/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import type { HostProcess, HostRunReading, Run, Store } from "../record/index.ts";
-import { mainSessionEnd, type RoleStart } from "./main-session.ts";
+import { type HostProcess, type HostRunReading, REVIEWER, type Run, type Store, WORKER } from "../record/index.ts";
+import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-session.ts";
 
 const LINE_VARIABLE = "TMB_START_LINE";
 const ID_VARIABLE = "TMB_START_ID";
@@ -27,12 +27,19 @@ function runStarted(store: Store, host: string, startId: string, hostSessionId: 
   return store.runOfStart(startId) ?? (hostSessionId === null ? null : claimedRunOf(store, host, hostSessionId));
 }
 
+/** Whether an ended run left the work it claimed to do: a worker's stopped before its task closed or a reviewer's before its verdict, and no newer start took the work over. */
+function leftOpen(store: Store, runId: string): boolean {
+  const run = store.getRun(runId);
+  return run !== null && (run.role === WORKER || run.role === REVIEWER) && run.outcome === STOPPED && !store.hasLaterRun(run);
+}
+
 /**
  * Stores what a host that tmb started reported of its run, once its process ended, and ends the run and its
- * session when the host raised no end of them. Returns the run's id; null when no session claimed a run, so
+ * session when the host raised no end of them. `readSession` reads the host's own files of a session whose stop
+ * left the run no usage. Returns the run's id; null when no session claimed a run, so
  * there is nothing to store it on. Throws when the record cannot be read or written.
  */
-export function recordHostRun({ projectDir, host, startId }: { projectDir: string; host: string; startId: string }, reading: HostRunReading, process: HostProcess): string | null {
+export function recordHostRun({ projectDir, host, startId, readSession }: { projectDir: string; host: string; startId: string; readSession?: (hostSessionId: string) => SessionReading }, reading: HostRunReading, process: HostProcess): string | null {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) throw opened.error;
   const { store } = opened;
@@ -40,8 +47,9 @@ export function recordHostRun({ projectDir, host, startId }: { projectDir: strin
     const run = runStarted(store, host, startId, reading.report.hostSessionId);
     if (run === null) return null;
     const session = run.sessionId === null ? null : store.getSession(run.sessionId);
-    if (session !== null && (run.endedAt === null || session.endedAt === null)) mainSessionEnd({ projectDir, host, hostSessionId: session.hostSessionId }, { cost: null });
-    store.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process);
+    const unread = run.cost === null && readSession !== undefined;
+    if (session !== null && (run.endedAt === null || session.endedAt === null || unread)) mainSessionEnd({ projectDir, host, hostSessionId: session.hostSessionId }, readSession?.(session.hostSessionId) ?? { cost: null });
+    store.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process, leftOpen(store, run.id));
     return run.id;
   } finally {
     store.close();

@@ -316,7 +316,7 @@ Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
 | `max_turns` | The agent hit its turn limit (the Agent SDK's word) |
 | `canceled` | It was stopped from outside: its task was abandoned; `stop_detail` holds the reason |
 | `escalated` | The agent handed the work up |
-| `stuck` | The agent made no progress |
+| `stuck` | The agent made no progress: it ended with its work still open and handed nothing up; `stop_detail` holds its last words |
 | `not_started` | The host failed to make the agent after the gate allowed its start; `stop_detail` holds the host's words |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it, and refuses one on any run that did not end `stopped`. NULL when tmb does not know the cause (trustmybot/tmb#256). Before schema version 34 `max_turns` was stored `out_of_turns` and `canceled` was `killed`; the upgrade rewrites the rows, and an older event's old value reads as the new one.

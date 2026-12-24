@@ -245,9 +245,10 @@ describe("role files", () => {
     expect(agentParts(agentFileText(role({ capabilities: ["run-commands"] }))).body).toBe(`Help.\n\n${SANDBOX_NOTE}\n`);
   });
 
-  test("model is the role's when flash or pro, pro for opus, else inherit", () => {
+  test("model is the role's when flash or pro, the alias of an id's family, as agy lists no agent whose file names an id, pro for opus, else inherit", () => {
     for (const model of ["flash", "pro"]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe(model);
     expect(agentParts(agentFileText(role({ model: "opus" }))).frontmatter.model).toBe("pro");
+    for (const [id, alias] of [["gemini-4-hydrogen-low", "flash"], ["gemini-helium-medium", "pro"], ["gemini-4-neon-low", "inherit"], ["gemini-pro-orchestrator", "inherit"]]) expect(agentParts(agentFileText(role({ model: id }))).frontmatter.model).toBe(alias);
     for (const model of ["session", "gemini-3-pro", "constructor", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
   });
 
@@ -256,6 +257,8 @@ describe("role files", () => {
     for (const name of ["worker", "reviewer"]) expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter.model).toBe("pro");
     const opened = openRecord({}, dir);
     try {
+      opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "session" } } });
+      opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "gemini-4-neon-low" } } });
       opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "session" } } });
       for (const model of ["gemini-3-pro", "opus"]) {
         expect(() => opened.set("role_models", { antigravity: { reviewer: { model } } })).toThrow(`antigravity does not know the model "${model}"`);

@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById } from "../../../src/adapters/index.ts";
 import { git } from "../../lib/git.ts";
+import { withRecordAt } from "../../lib/record.ts";
+import { useParentClimb } from "../../lib/test-flag.ts";
 
 setDefaultTimeout(30_000);
 
@@ -21,7 +23,8 @@ afterAll(() => {
   rmSync(outside, { recursive: true, force: true });
 });
 
-const argv = (host: string, name: string, pair: { model?: string; effort?: string }, line = LINE, folder = outside) => adapterById(host).roleCommand({ name, ...pair }, line, folder);
+const command = (host: string, name: string, pair: { model?: string; effort?: string }, line = LINE, folder = outside) => adapterById(host).roleCommand({ name, ...pair }, line, folder);
+const argv = (...given: Parameters<typeof command>) => command(...given).argv;
 
 const CLAUDE_FLAGS = ["--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "mcp__tmb"];
 
@@ -36,20 +39,28 @@ describe("Claude Code", () => {
   });
 });
 
+/** Approvals are off: a headless run has no one to give one, and the sandbox still bounds it. */
+const ASKS_NOTHING = ["-c", 'approval_policy="never"'];
+
 describe("Codex", () => {
   test("runs codex exec on the role's pair, the worker writing in its folder and the reviewer reading only", () => {
-    expect(argv("codex", "worker", { model: "gpt-6-luna", effort: "high" })).toEqual(["codex", "exec", "--json", "-m", "gpt-6-luna", "-c", "model_reasoning_effort=high", "-s", "workspace-write", LINE]);
-    expect(argv("codex", "reviewer", { model: "gpt-6.2-sol", effort: "low" }, REVIEW)).toEqual(["codex", "exec", "--json", "-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=low", "-s", "read-only", REVIEW]);
+    expect(argv("codex", "worker", { model: "gpt-6-luna", effort: "high" })).toEqual(["codex", "exec", "--json", "-m", "gpt-6-luna", "-c", "model_reasoning_effort=high", ...ASKS_NOTHING, "-s", "workspace-write", "-"]);
+    expect(argv("codex", "reviewer", { model: "gpt-6.2-sol", effort: "low" }, REVIEW)).toEqual(["codex", "exec", "--json", "-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=low", ...ASKS_NOTHING, "-s", "read-only", "-"]);
+  });
+
+  test("reads its prompt from stdin, where Codex says nothing of it; no other host is given one there", () => {
+    expect(command("codex", "worker", {}).stdin).toBe(LINE);
+    for (const host of ["claude-code", "antigravity"]) expect(command(host, "worker", {}).stdin).toBeUndefined();
   });
 
   test("a role the project created writes in its folder", () => {
-    expect(argv("codex", "designer", {})).toEqual(["codex", "exec", "--json", "-s", "workspace-write", LINE]);
+    expect(argv("codex", "designer", {})).toEqual(["codex", "exec", "--json", ...ASKS_NOTHING, "-s", "workspace-write", "-"]);
   });
 
   test("a model Codex does not know runs on its counterpart; a pair with no effort names none", () => {
     expect(argv("codex", "worker", { model: "opus", effort: "medium" }).slice(0, 5)).toEqual(["codex", "exec", "--json", "-m", "gpt-6.2-sol"]);
-    expect(argv("codex", "worker", { model: "gpt-6-luna" })).toEqual(["codex", "exec", "--json", "-m", "gpt-6-luna", "-s", "workspace-write", LINE]);
-    expect(argv("codex", "worker", { model: "session" })).toEqual(["codex", "exec", "--json", "-s", "workspace-write", LINE]);
+    expect(argv("codex", "worker", { model: "gpt-6-luna" })).toEqual(["codex", "exec", "--json", "-m", "gpt-6-luna", ...ASKS_NOTHING, "-s", "workspace-write", "-"]);
+    expect(argv("codex", "worker", { model: "session" })).toEqual(["codex", "exec", "--json", ...ASKS_NOTHING, "-s", "workspace-write", "-"]);
   });
 });
 
@@ -67,9 +78,9 @@ describe("Codex in a linked worktree", () => {
     expect(path.basename(roots[0]!)).not.toBe("work");
 
     for (const name of ["worker", "designer"]) {
-      expect(argv("codex", name, {}, LINE, second)).toEqual(["codex", "exec", "--json", "-s", "workspace-write", "-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(roots)}`, LINE]);
+      expect(argv("codex", name, {}, LINE, second)).toEqual(["codex", "exec", "--json", ...ASKS_NOTHING, "-s", "workspace-write", "-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(roots)}`, "-"]);
     }
-    expect(argv("codex", "reviewer", {}, REVIEW, second)).toEqual(["codex", "exec", "--json", "-s", "read-only", REVIEW]);
+    expect(argv("codex", "reviewer", {}, REVIEW, second)).toEqual(["codex", "exec", "--json", ...ASKS_NOTHING, "-s", "read-only", "-"]);
   });
 });
 
@@ -103,11 +114,40 @@ describe("Codex with folders the user lets it write", () => {
 });
 
 describe("Antigravity", () => {
-  test("runs the role's agent in print mode on its pair, the prompt right after --print and last", () => {
-    expect(argv("antigravity", "worker", { model: "flash", effort: "low" })).toEqual(["agy", "--agent", "worker", "--model", "flash", "--effort", "low", "--output-format", "stream-json", "--print", LINE]);
-    expect(argv("antigravity", "reviewer", { model: "pro", effort: "high" }, REVIEW)).toEqual(["agy", "--agent", "reviewer", "--model", "pro", "--effort", "high", "--output-format", "stream-json", "--print", REVIEW]);
+  const pairOf = (model: string, effort?: string) => argv("antigravity", "worker", { model, effort }).slice(3, -4);
+
+  test("runs the role's agent in print mode on its model's id and the id's effort, the prompt right after --print and last", () => {
+    expect(argv("antigravity", "reviewer", { model: "gemini-4-hydrogen-low" }, REVIEW)).toEqual(["agy", "--agent", "reviewer", "--model", "gemini-4-hydrogen-low", "--effort", "low", "--output-format", "stream-json", "--print", REVIEW]);
   });
 
+  test("gives agy an id for an alias: its family at the role's effort, else at the effort agy runs the alias at", () => {
+    expect(pairOf("flash")).toEqual(["--model", "gemini-4-hydrogen-high", "--effort", "high"]);
+    expect(pairOf("pro")).toEqual(["--model", "gemini-helium-xhigh", "--effort", "xhigh"]);
+    expect(pairOf("flash", "low")).toEqual(["--model", "gemini-4-hydrogen-low", "--effort", "low"]);
+    expect(pairOf("opus", "medium")).toEqual(["--model", "gemini-helium-medium", "--effort", "medium"]);
+    expect(pairOf("pro", "max")).toEqual(["--model", "gemini-helium-xhigh", "--effort", "xhigh"]);
+  });
+
+  test("passes no effort agy refuses: an id's own wins over the role's, and an id with none gets none", () => {
+    expect(pairOf("gemini-4-hydrogen-low", "high")).toEqual(["--model", "gemini-4-hydrogen-low", "--effort", "low"]);
+    expect(pairOf("gemini-pro-orchestrator", "high")).toEqual(["--model", "gemini-pro-orchestrator"]);
+  });
+});
+
+describe("Antigravity in a project", () => {
+  useParentClimb();
+
+  test("in a worktree of the project takes the main folder, which holds tmb's agents, skills and hooks, into its workspace; in the main folder it does not", () => {
+    const main = path.join(outside, "agy-main");
+    const worktree = path.join(main, ".tmb", "worktrees", "a");
+    mkdirSync(worktree, { recursive: true });
+    withRecordAt(main, () => {});
+    expect(argv("antigravity", "worker", { model: "session" }, LINE, worktree)).toEqual(["agy", "--agent", "worker", "--add-dir", main, "--output-format", "stream-json", "--print", LINE]);
+    expect(argv("antigravity", "worker", { model: "session" }, LINE, main)).not.toContain("--add-dir");
+  });
+});
+
+describe("Antigravity on the session's model", () => {
   test("the session's pair names no model and no effort", () => {
     expect(argv("antigravity", "worker", { model: "session" })).toEqual(["agy", "--agent", "worker", "--output-format", "stream-json", "--print", LINE]);
   });

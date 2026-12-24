@@ -1,11 +1,11 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
-import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type SessionReading, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { readRollout, spawnOfRollout } from "./rollout.ts";
+import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
 import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
@@ -245,23 +245,17 @@ export class CodexHookTranslator {
     return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start } : {}) }).context;
   }
 
-  /** The main session's own rollout: its tokens, effort and tool calls. */
-  private mainReading(input: JsonObject): SessionReading {
-    const { usage: cost, effort, tools } = readRollout(stringField(input, "transcript_path"));
-    return { cost, effort, ...(tools ?? {}) };
-  }
-
   /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */
   private stop(input: JsonObject): string {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
-    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: () => this.mainReading(input) });
+    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: () => sessionReadingOf(stringField(input, "transcript_path")) });
     return "";
   }
 
   /** Codex takes no answer to a session's end; the session's row ends with the main rollout's token use, read from transcript_path, or none when it is unreadable. */
   private sessionEnd(input: JsonObject): string {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), ...this.mainReading(input) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), ...sessionReadingOf(stringField(input, "transcript_path")) });
     return "";
   }
 

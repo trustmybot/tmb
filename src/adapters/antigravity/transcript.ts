@@ -101,10 +101,14 @@ export function toolsOfTranscript(transcript: string): ToolCounts | null {
   return toolCountsOf(calls);
 }
 
-/** The effort a run's usage shows: the level its main model's name ends in; null when the name ends in none of EFFORT_LEVELS. */
-export function effortOfUsage(usage: readonly ModelUsage[]): string | null {
-  const model = mainModelOf(usage);
+/** The effort a model's name ends in; null when it ends in none of EFFORT_LEVELS. */
+export function effortOfModel(model: string | null): string | null {
   return EFFORT_LEVELS.find((level) => model?.endsWith(`-${level}`)) ?? null;
+}
+
+/** The effort a run's usage shows: the one its main model's name ends in. */
+export function effortOfUsage(usage: readonly ModelUsage[]): string | null {
+  return effortOfModel(mainModelOf(usage));
 }
 
 /** What an agent's stop reads from its transcript: its tokens per model, its effort and its tool calls. */

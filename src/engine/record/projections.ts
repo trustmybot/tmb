@@ -73,6 +73,8 @@ type RecordShape = {
    * the remote's value as it is (trustmybot/tmb#402).
    */
   mirroredLists?: Record<string, readonly string[]>;
+  /** Columns of `lists` a later event may empty again. */
+  clearable?: readonly string[];
 };
 
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
@@ -141,6 +143,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report"],
     hasUpdatedAt: false,
     searchable: false,
+    // A run its host resumes loses the cause its stop had.
+    clearable: ["stop_cause"],
     // A run's role may name a role the project created, so RunRepository.appendRun checks it against the record (trustmybot/tmb#437).
     lists: { stop_cause: STOP_CAUSES, usage_source: USAGE_SOURCES, effort_source: EFFORT_SOURCES },
   },
@@ -324,7 +328,8 @@ export function assertValues(recordKind: string, data: Record<string, unknown>, 
   assertOneOf("record kind", RECORD_KINDS, recordKind);
   const shape = RECORDS[recordKind as RecordKind];
   for (const [column, list] of Object.entries(shape.lists ?? {})) {
-    if (column in data) assertOneOf(`a ${recordKind}'s ${column}`, list, data[column]);
+    const cleared = data[column] === null && shape.clearable?.includes(column) === true;
+    if (column in data && !cleared) assertOneOf(`a ${recordKind}'s ${column}`, list, data[column]);
   }
   const mirrored = actor.kind === "tmb" && actor.source === "syncer";
   for (const [column, list] of Object.entries(shape.mirroredLists ?? {})) {

@@ -328,7 +328,7 @@ export class Store {
   boundAgentId(id: string): string | null { return this.runs.boundAgentId(id); }
   bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId); }
   runOfStart(startId: string): Run | null { return this.runs.runOfStart(startId); }
-  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess): void { this.runs.setHostReport(actor, id, reading, process); }
+  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen?: boolean): void { this.runs.setHostReport(actor, id, reading, process, workOpen); }
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }
   reopenRun(actor: Actor, id: string, hostAgentId: string): void { this.runs.reopenRun(actor, id, hostAgentId); }
   openRuns(role: RoleName, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }

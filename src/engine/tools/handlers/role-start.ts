@@ -1,7 +1,7 @@
 // What `tmb role start` runs: the role's own host, the prompt it opens with and the folder of its work, read from
 // the record when it starts and not taken from whoever typed it (ADAPTERS.md, "A worker or reviewer on another host").
 import { existsSync } from "node:fs";
-import { roleCommandOf, subagentRolesOf } from "../../team/index.ts";
+import { type HostCommand, roleCommandOf, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, REVIEWER, type Store, WORKER } from "../../record/index.ts";
 import { readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -12,8 +12,8 @@ import { taskIdInPrompt, taskStartLine } from "./task-brief.ts";
 
 /** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked. */
 export type RoleStartRequest = { role: string; prompt: string; review?: ReviewStrategy };
-/** The host that runs the role, the argv of its own run of one prompt, and the folder it runs in. */
-export type HostStartPlan = { host: string; argv: string[]; folder: string };
+/** The host that runs the role, its own run of one prompt, and the folder it runs in. */
+export type HostStartPlan = HostCommand & { host: string; folder: string };
 
 const refused = (why: string): HandlerError => new HandlerError("refused", why);
 
@@ -51,5 +51,5 @@ export function hostStartPlan(store: Store, projectDir: string, { role, prompt, 
   const run = subagentRolesOf(store, host).find(({ name }) => name === role);
   if (run === undefined) throw refused(`this project has no role ${role}`);
   const folder = folderOf(store, projectDir, role, prompt);
-  return { host, argv: roleCommandOf(host)!(run, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder), folder };
+  return { host, ...roleCommandOf(host)!(run, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder), folder };
 }

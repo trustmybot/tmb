@@ -281,6 +281,16 @@ function failureOf(report: HostReport, { exitCode, signal }: HostProcess): strin
   return report.error === null ? ended : `${ended}: ${report.error}`;
 }
 
+/** The most of an agent's final answer a run's stop detail holds. */
+const STOP_DETAIL_MAX = 1_000;
+
+/** What a run whose agent ended with its work open says of it: the agent's last words, cut to STOP_DETAIL_MAX. */
+function unfinishedDetail(answer: string | null): string {
+  const words = answer?.trim() ?? "";
+  if (words === "") return "the host ended with no final answer, and the work is still open";
+  return words.length <= STOP_DETAIL_MAX ? words : `${words.slice(0, STOP_DETAIL_MAX - 1)}…`;
+}
+
 export class RunRepository {
   constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
 
@@ -478,9 +488,10 @@ export class RunRepository {
   /**
    * Stores what the host reported of the run it ran, once its process ended (trustmybot/tmb#802): the whole
    * report, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
-   * made inside another tool's call are added to the counted ones, as no transcript counts them.
+   * made inside another tool's call are added to the counted ones, as no transcript counts them. A stopped run
+   * with no cause yet gets one: `failed` when the host failed, else `stuck` when its work is still open (`workOpen`).
    */
-  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess): void {
+  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen = false): void {
     this.log.transaction(() => {
       const run = this.getRun(id);
       if (run === null) throw new ValueError(`no run ${id}`);
@@ -489,12 +500,13 @@ export class RunRepository {
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
       const failure = failureOf(reading.report, process);
       const report: HostReport & HostProcess = { ...process, ...reading.report };
+      const stop = failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
       this.log.update(actor, "run", id, {
         host_report: report,
         ...(run.model === null ? modelData(model) : {}),
         ...(cost === null ? {} : { ...this.costData(cost), usage_source: "host_report" }),
         ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
-        ...(run.outcome === STOPPED_OUTCOME && run.stopCause === null && failure !== null ? { stop_cause: "failed", stop_detail: failure } : {}),
+        ...(run.outcome === STOPPED_OUTCOME && run.stopCause === null ? stop : {}),
       });
     });
   }
@@ -512,12 +524,15 @@ export class RunRepository {
 
   /**
    * Opens again a run a subagent's stop ended, when the host resumes that subagent (trustmybot/tmb#736):
-   * it is running again, with no end or outcome. A stop sets no stop cause, so there is none to clear.
+   * it is running again, with no end, outcome or stop cause.
    * Its cost and usage so far stay until the next stop, whose whole-transcript reading replaces them. The reopen is an event of the run
    * that names the subagent.
    */
   reopenRun(actor: Actor, id: string, hostAgentId: string): void {
-    this.log.update(actor, "run", id, { ended_at: null, outcome: null, [REOPENED_FOR]: hostAgentId });
+    this.log.transaction(() => {
+      const cause = this.getRun(id)?.stopCause == null ? {} : { stop_cause: null, stop_detail: null };
+      this.log.update(actor, "run", id, { ended_at: null, outcome: null, ...cause, [REOPENED_FOR]: hostAgentId });
+    });
   }
 
 

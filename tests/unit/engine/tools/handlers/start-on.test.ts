@@ -19,7 +19,7 @@ const TMB = ["/opt/my tmb", "entry"];
 const hostContext = () => ({ ...context(), spawnName, tmbCommand: TMB });
 const roleHosts = (hosts: NonNullable<Settings["role_hosts"]>) => writeSetting(store, HUMAN, "role_hosts", hosts);
 
-registerRoleCommand(OTHER, (role, prompt, folder) => ["run it", role.name, role.model ?? "-", role.effort ?? "-", folder, prompt]);
+registerRoleCommand(OTHER, (role, prompt, folder) => ({ argv: ["run it", role.name, role.model ?? "-", role.effort ?? "-", folder, prompt] }));
 
 beforeEach(() => {
   writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", [OTHER]: "planner", "host-bare": "planner" });

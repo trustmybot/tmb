@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostRunReading, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostRunReading, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -198,13 +198,18 @@ export interface HostAdapter {
    */
   readonly spawnName?: SpawnNamer;
   /**
-   * "Start a role from another host": the argv of this host's own run of one prompt as `role`, on the
+   * "Start a role from another host": this host's own run of one prompt as `role`, on the
    * role's model and effort here, telling its run in the host's machine-readable output, with `prompt`
-   * opening with the start line. tmb runs it in `folder`, the folder of the role's work, with its stdin ended.
+   * opening with the start line. tmb runs it in `folder`, the folder of the role's work.
    */
-  roleCommand(role: RoleRun, prompt: string, folder: string): string[];
+  roleCommand(role: RoleRun, prompt: string, folder: string): HostCommand;
   /** Reads the output of one run of `roleCommand`. */
   runReader(): HostRunReader;
+  /**
+   * What the host's own files say of the session `hostSessionId`, for a run whose stop hook never ran: a worker's
+   * close removes the folder its session runs in, and Codex runs no hook there after. Never throws. Absent when no run needs it.
+   */
+  readSession?(hostSessionId: string): SessionReading;
   /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null
