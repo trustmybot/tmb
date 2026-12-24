@@ -21,8 +21,19 @@ const OPTIONAL = {
 } as const;
 type Optional = keyof typeof OPTIONAL;
 
-/** What an error that names each part says: its field, or its type. */
-const NAMES: Record<Optional, RegExp> = { issueTypes: /issueTypes|IssueType\b/, issueFields: /issueFields|IssueField/, milestones: /milestones/i, role: /viewerPermission|viewerIsAMember/ };
+/** What an error that names each part says: its field, or its type. The role's short names count only quoted, as a path or a message gives them. */
+const NAMES: Record<Optional, RegExp> = {
+  issueTypes: /issueTypes|IssueType\b/,
+  issueFields: /issueFields|IssueField/,
+  milestones: /milestones/i,
+  role: /viewerPermission|viewerIsAMember|isPrivate|["'](viewer|login|owner)\\?["']|type '?Organization\b/,
+};
+
+/** The parts asked for that the errors name. A repository that was not found is no part's error, though its message holds the repo's name. */
+function namedIn(errors: readonly Raw[], parts: readonly Optional[]): Optional[] {
+  const said = JSON.stringify(errors.filter((error) => error?.type !== "NOT_FOUND" || String(error.path) !== "repository"));
+  return parts.filter((part) => NAMES[part].test(said));
+}
 
 const LABELS = "labels(first: 100, after: $after) { nodes { id name description color } pageInfo { hasNextPage endCursor } }";
 
@@ -53,7 +64,7 @@ function pageOf(answer: Answer, repo: Repo, now: Date): Page {
   const errors: Raw[] = Array.isArray(body?.errors) ? (body!.errors as Raw[]) : [];
   if (errors.some((error) => error?.type === "RATE_LIMITED")) {
     const waitUntil = waitAsked({ ...sent, status: 403, headers: { "x-ratelimit-remaining": "0", ...sent.headers } }, now) ?? new Date(now.getTime() + 60_000).toISOString();
-    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, errors, rejected: false };
+    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, errors: [], rejected: false };
   }
   const repository = body?.data?.repository;
   if (repository !== null && typeof repository === "object") return { repository, viewer: body!.data.viewer ?? null, errors };
@@ -89,8 +100,8 @@ const colorOf = (node: Raw): { color?: string } => (typeof node.color === "strin
 
 /**
  * Reads the repo's lists, one query and one more for each further page of labels. A query the
- * remote rejects for issue types or issue fields is asked again without them, and what was not
- * read is null. Without the labels the read fails, saying why, unless `labels` is false, which
+ * remote refuses for an optional part is asked again without that part, and what was not read is
+ * null, or left out for the viewer. Without the labels the read fails, saying why, unless `labels` is false, which
  * asks for none and gives an empty list.
  */
 export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; now?: Date; labels?: boolean }): Promise<RemoteListsAnswer> {
@@ -103,9 +114,10 @@ export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; no
   try {
     let parts = Object.keys(OPTIONAL) as Optional[];
     let first = await page(parts, null);
-    while ("refusal" in first && first.rejected && parts.length > 0) {
-      const said = JSON.stringify(first.errors);
-      const named = parts.filter((part) => NAMES[part].test(said));
+    while ("refusal" in first && parts.length > 0) {
+      // An error on a non-null field of a part leaves the whole repository null, so a named part is dropped then too.
+      const named = namedIn(first.errors, parts);
+      if (named.length === 0 && !first.rejected) break;
       // An error that names no part, such as a missing permission, is tried once with none.
       parts = named.length === 0 ? [] : parts.filter((part) => !named.includes(part));
       first = await page(parts, null);

@@ -140,6 +140,45 @@ describe("who the read was signed in as, and whether they belong to the project"
     expect(lists.viewer).toBeUndefined();
     expect(lists.types).toEqual([{ name: "Bug", description: "Broken." }]);
   });
+
+  // An error on a non-null field nulls its parent: the repository, or for the viewer the whole data.
+  const forbidden = (...path: string[]) => ({ type: "FORBIDDEN", path, message: "Resource not accessible" });
+  const refusals: [string, unknown][] = [
+    ["the membership", { data: { viewer: { login: "octo" }, repository: null }, errors: [forbidden("repository", "owner", "viewerIsAMember")] }],
+    ["the owner", { data: { viewer: { login: "octo" }, repository: null }, errors: [forbidden("repository", "owner")] }],
+    ["the permission", { data: { viewer: { login: "octo" }, repository: null }, errors: [forbidden("repository", "viewerPermission")] }],
+    ["the privacy", { data: { viewer: { login: "octo" }, repository: null }, errors: [forbidden("repository", "isPrivate")] }],
+    ["the login", { data: null, errors: [forbidden("viewer", "login")] }],
+    ["the viewer", { data: null, errors: [forbidden("viewer")] }],
+    ["a viewer the server lacks", { errors: [{ message: "Field 'viewer' doesn't exist on type 'Query'" }] }],
+    ["an owner the server lacks", { errors: [{ message: "Field 'owner' doesn't exist on type 'Repository'" }] }],
+    ["an organization type the server lacks", { errors: [{ message: "No such type Organization, so it can't be a fragment condition" }] }],
+  ];
+  test.each(refusals)("an error on %s costs one more ask, and the lists read whole", async (_, refusal) => {
+    const { got, asked } = await read((request) => (request.graphql!.query.includes("viewer") ? said(refusal) : said({ data: { repository: repository(["a"]) } })));
+    expect(got).toEqual({
+      ok: true,
+      lists: { labels: [{ name: "a", description: "a." }], types: [{ name: "Bug", description: "Broken." }], fields: [{ name: "Size", options: ["S"] }, { name: "Due", options: [] }], openMilestone: true },
+    });
+    expect(asked).toHaveLength(2);
+    for (const field of ["labels", "issueTypes", "issueFields", "milestones"]) expect(has(asked[1]!, field)).toBe(true);
+  });
+});
+
+test("an error on another optional part that nulls the repository drops that part alone", async () => {
+  const lists = await listsOf((request) =>
+    has(request, "issueFields") ? said({ data: { repository: null }, errors: [{ path: ["repository", "issueFields", "nodes", 0, "name"], message: "no" }] }) : said({ data: { repository: repository(["a"], { issueFields: undefined }) } }),
+  );
+  expect(lists).toMatchObject({ labels: [{ name: "a" }], types: [{ name: "Bug" }], fields: null, openMilestone: true });
+});
+
+test("a missing repository and a rate limit are not asked again, even where the answer names a part", async () => {
+  const missing = await read(() => said({ data: { repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"], message: "Could not resolve to a Repository with the name 'octo/milestones'." }] }));
+  expect(missing.got).toMatchObject({ ok: false, cannot: "failed" });
+  expect(missing.asked).toHaveLength(1);
+  const limited = await read(() => said({ data: null, errors: [{ type: "RATE_LIMITED", path: ["viewer"], message: "slow" }] }));
+  expect(limited.got).toMatchObject({ ok: false, cannot: "rate_limited" });
+  expect(limited.asked).toHaveLength(1);
 });
 
 describe("the kept row", () => {

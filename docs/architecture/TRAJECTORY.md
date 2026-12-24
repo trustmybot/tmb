@@ -314,7 +314,7 @@ flowchart LR
 
 ### How much of the remote comes in
 
-**The Human chooses, in the [`sync`](CONFIG.md#sync) setting, which kinds come in, and which issues and pull requests the record takes that it does not hold yet: by a preset, or by their state and a filter on whose they are. An item the record holds keeps following the remote whatever its state, and narrowing the setting deletes nothing.** The presets, and the order of the rules that decide on an item, are in [CONFIG.md](CONFIG.md#the-presets). The defaults take open issues, every pull request, labels and milestones, and no releases. Onboarding asks only about issues: open, all, or nothing at all ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). Which of an item's fields on GitHub are kept, and why the others are not, is in [GITHUB_FIELDS.md](GITHUB_FIELDS.md).
+**The Human chooses, in the [`sync`](CONFIG.md#sync) setting, which kinds come in, and which issues and pull requests the record takes that it does not hold yet: by a preset, or by their state and a filter on whose they are. An item the record holds keeps following the remote whatever its state, and narrowing the setting deletes nothing.** The presets, and the order of the rules that decide on an item, are in [CONFIG.md](CONFIG.md#the-presets). The defaults take open issues, every pull request, labels and milestones, and no releases. Onboarding asks how much of the repo comes in, by preset ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)), and under `participating` also [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question). Which of an item's fields on GitHub are kept, and why the others are not, is in [GITHUB_FIELDS.md](GITHUB_FIELDS.md).
 
 #### Each kind
 
