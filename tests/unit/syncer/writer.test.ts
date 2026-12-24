@@ -190,6 +190,74 @@ describe("a status written to a mirrored issue", () => {
   });
 });
 
+describe("labels, a type and assignees written to a mirrored issue", () => {
+  const sending = (sent: Change[], answer: Record<string, unknown>): Send => async (change) => (sent.push(change), printed(200, answer));
+  const noAsk: Ask = async () => {
+    throw new Error("nothing is read for this change");
+  };
+  // A whole-list write needs the remote's update time from the last sync; the read before the write finds it unchanged.
+  const synced = { ...TARGET, remoteUpdatedAt: "2026-11-27T00:00:00Z" };
+  const unchanged: Ask = async () => printed(200, rawIssue());
+  // GitHub answers labels and assignees as objects and the type as an object with its name.
+  const held = rawIssue({ labels: [{ name: "bug", color: "d73a4a", description: null }, { name: "area/sync" }], assignees: [{ login: "octocat" }], type: { id: 1, node_id: "IT_1", name: "Bug", description: null }, updated_at: "2026-11-28T00:00:00Z" });
+
+  test("go in one PATCH, each list whole and the type by its name, and the answer carries what the remote holds", async () => {
+    const sent: Change[] = [];
+    const answer = await writeIssue({ ask: unchanged, send: sending(sent, held), target: synced, edit: { labels: ["area/sync", "bug"], assignees: ["octocat"], type: "Bug" }, now: NOW });
+    expect(sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues/1", method: "PATCH", fields: { labels: ["area/sync", "bug"], assignees: ["octocat"], type: "Bug" } }]);
+    expect(answer).toMatchObject({ ok: true, issue: { labels: ["bug", "area/sync"], assignees: ["octocat"], type: "Bug", remoteUpdatedAt: "2026-11-28T00:00:00Z" } });
+  });
+
+  test("an empty list and a null type are sent as they are, to clear each", async () => {
+    const sent: Change[] = [];
+    const answer = await writeIssue({ ask: unchanged, send: sending(sent, rawIssue({ type: null })), target: synced, edit: { labels: [], assignees: [], type: null }, now: NOW });
+    expect(sent[0]!.fields).toEqual({ labels: [], assignees: [], type: null });
+    expect(answer).toMatchObject({ ok: true, issue: { labels: [], assignees: [], type: null } });
+  });
+
+  test("an edit that names none of them sends none of them", async () => {
+    const sent: Change[] = [];
+    await writeIssue({ ask: noAsk, send: sending(sent, held), target: TARGET, edit: { title: "T" }, now: NOW });
+    expect(sent[0]!.fields).toEqual({ title: "T" });
+  });
+
+  test("one the remote refuses, or that fails on the way, says why", async () => {
+    const answers: [Answer, RegExp][] = [
+      [printed(422, { message: "Validation Failed" }), /GitHub refused the change: Validation Failed/],
+      [printed(403, { message: "Must have admin rights to Repository." }), /no write access there/],
+      [{ sent: false, why: "no_network", said: "dial tcp: no such host" }, /GitHub could not be reached/],
+    ];
+    for (const [answer, why] of answers) {
+      const written = await writeIssue({ ask: unchanged, send: async () => answer, target: synced, edit: { labels: ["bug"], type: "Bug", assignees: ["octocat"] }, now: NOW });
+      expect(written).toMatchObject({ ok: false, why: expect.stringMatching(why) });
+    }
+  });
+
+  test("labels or assignees for a record with no remote update time are refused before anything is read or sent, saying what to do", async () => {
+    const sent: Change[] = [];
+    for (const [edit, lists] of [
+      [{ labels: ["bug"] }, "labels"],
+      [{ assignees: ["octocat"] }, "assignees"],
+      [{ title: "T", labels: [], assignees: [] }, "labels or assignees"],
+    ] as const) {
+      const answer = await writeIssue({ ask: noAsk, send: sending(sent, held), target: TARGET, edit, now: NOW });
+      expect(answer).toEqual({ ok: false, why: `the record holds no update time for it from the remote, so tmb cannot tell whether its ${lists} changed there since the last sync; run \`tmb sync\`, then make the change again` });
+    }
+    expect(sent).toEqual([]);
+  });
+
+  test("a type, title, body, state, status or milestone for a record with no remote update time is written as before, with no read of the issue", async () => {
+    const sent: Change[] = [];
+    const milestones = takingRemote();
+    for (const edit of [{ type: "Bug" }, { type: null }, { title: "T" }, { body: "B" }, { state: "closed" }, { status: "in_progress" }, { milestone: null }] as const) {
+      const answer = await writeIssue({ ask: noAsk, send: sending(sent, held), target: TARGET, edit, now: NOW });
+      expect(answer.ok).toBe(true);
+    }
+    expect((await writeIssue({ ask: milestones.ask, send: sending(sent, held), target: TARGET, edit: { milestone: { remoteId: "M2" } }, now: NOW })).ok).toBe(true);
+    expect(sent.map((change) => change.fields)).toEqual([{ type: "Bug" }, { type: null }, { title: "T" }, { body: "B" }, { state: "closed" }, { status: "In progress" }, { milestone: null }, { milestone: 2 }]);
+  });
+});
+
 describe("a change to a mirrored issue that a teammate changed on GitHub since the last sync", () => {
   const target = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z" };
   const now = new Date("2026-11-28T00:00:00Z");

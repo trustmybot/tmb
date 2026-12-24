@@ -57,6 +57,7 @@ function session(options: { replacement?: FrontReplacement; takeOver?: HandOver;
     onWait: () => {},
     onMoveFailed: () => {},
     restartHost: "restart it",
+    reloadTools: "a new chat",
     program: "tmb",
     replacement: options.replacement,
     takeOver: options.takeOver,

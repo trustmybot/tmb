@@ -115,6 +115,191 @@ describe("a change to a mirrored issue", () => {
   });
 });
 
+describe("a change to a mirrored issue's labels, type or assignees", () => {
+  const bidirectional = () => writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional" } });
+  const CHANGES = [{ labels: ["area/tests"] }, { type: "Bug" }, { assignees: ["octocat"] }] as const;
+  /** A writer that takes these three as asked, answering each list in the remote's own spelling and order. */
+  const remoteTaking = () => taking({ labels: ["kind/bug", "area/billing"], type: "Bug", assignees: ["Octocat"] });
+
+  test("under bidirectional goes to the writer, and the record holds what the remote answered", async () => {
+    bidirectional();
+    writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing." } }, kind: { labels: { "kind/bug": "A defect." } } } });
+    const id = mirrored();
+    const { writer, edits } = remoteTaking();
+    const result = await run("issue_update", HUMAN, { id, labels: ["area/billing", "kind/bug"], type: "bug", assignees: ["octocat"] }, writer);
+    expect(edits).toEqual([{ labels: ["area/billing", "kind/bug"], type: "bug", assignees: ["octocat"] }]);
+    expect(store.getIssue(id)).toMatchObject({ labels: ["kind/bug", "area/billing"], type: "Bug", assignees: ["Octocat"] });
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ labels: '["kind/bug","area/billing"]', type: "Bug", assignees: '["Octocat"]', remote_updated_at: "2026-12-01T00:00:00Z" });
+    expect((result as { changed: string[] }).changed).toEqual(["type", "labels", "assignees"]);
+  });
+
+  test("under bidirectional clears each of them, sending the empty list and no type", async () => {
+    bidirectional();
+    const id = mirrored();
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: ["bug"], type: "Bug", assignees: ["octocat"] });
+    const { writer, edits } = taking({ labels: [], type: null, assignees: [] });
+    await run("issue_update", HUMAN, { id, labels: [], type: "", assignees: [] }, writer);
+    expect(edits).toEqual([{ labels: [], type: null, assignees: [] }]);
+    expect(store.getIssue(id)).toMatchObject({ labels: [], type: null, assignees: [] });
+  });
+
+  test("under bidirectional sends only the field that changed", async () => {
+    bidirectional();
+    const id = mirrored();
+    const { writer, edits } = taking({ assignees: ["octocat"] });
+    await run("issue_update", HUMAN, { id, assignees: ["octocat"], labels: [] }, writer);
+    expect(edits).toEqual([{ assignees: ["octocat"] }]);
+  });
+
+  test("under bidirectional, a write the remote refuses or that fails says why and leaves the record unchanged", async () => {
+    bidirectional();
+    const id = mirrored();
+    const before = store.history(id).length;
+    for (const change of CHANGES) {
+      const error = await refusal(run("issue_update", HUMAN, { id, ...change }, async () => ({ ok: false, why: "GitHub could not be reached; check the network and try again" })));
+      expect(error.code).toBe("refused");
+      expect(error.message).toContain("GitHub could not be reached");
+      expect(error.message).toContain("The record is unchanged.");
+    }
+    expect(store.getIssue(id)).toMatchObject({ labels: [], type: null, assignees: [] });
+    expect(store.history(id)).toHaveLength(before);
+  });
+
+  test("under bidirectional, a change the remote dropped is told, and the record holds what the remote holds", async () => {
+    bidirectional();
+    const id = mirrored();
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: ["bug"] });
+    const before = store.history(id).length;
+    const error = await refusal(run("issue_update", HUMAN, { id, labels: [], assignees: ["octocat"] }, taking({ labels: ["bug"], assignees: [] }).writer));
+    expect(error.message).toContain("did not take the change to its labels (it holds bug), assignees (it holds none)");
+    expect(error.message).toContain("no push access");
+    expect(store.getIssue(id)).toMatchObject({ labels: ["bug"], assignees: [] });
+    expect(store.history(id)).toHaveLength(before);
+  });
+
+  test("under bidirectional, a dropped change in a call that carried links says the links were not written, and writes none", async () => {
+    bidirectional();
+    const id = mirrored();
+    const other = store.createIssue(HUMAN, { title: "Mine" });
+    const error = await refusal(run("issue_update", HUMAN, { id, assignees: ["octocat"], link: [{ kind: "blocked_by", target: other }] }, taking({ assignees: [] }).writer));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("did not take the change to its assignees (it holds none); what it holds is recorded; its links were not written.");
+    expect(store.getIssue(id)!.links).toEqual([]);
+    // With no link in the call, nothing is said of links.
+    const alone = await refusal(run("issue_update", HUMAN, { id, assignees: ["octocat"] }, taking({ assignees: [] }).writer));
+    expect(alone.message).toContain("(it holds none); what it holds is recorded. GitHub drops");
+    expect(alone.message).not.toContain("links");
+  });
+
+  test("under bidirectional, an answer that leaves a field out claims nothing recorded for it, and the record keeps what it held", async () => {
+    bidirectional();
+    const id = mirrored();
+    const other = store.createIssue(HUMAN, { title: "Mine" });
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: ["bug"], type: "Bug" });
+    const before = store.history(id).length;
+    // The stand-in writer names no labels, type or assignees unless told to.
+    const none = await refusal(run("issue_update", HUMAN, { id, assignees: ["octocat"], type: "Feature", link: [{ kind: "blocked_by", target: other }] }, taking().writer));
+    expect(none.message).toContain("did not take the change to its assignees (its answer leaves them out, so the record keeps what it held), type (its answer leaves it out, so the record keeps what it held); its links were not written. GitHub drops");
+    expect(none.message).not.toContain("is recorded");
+    expect(store.getIssue(id)).toMatchObject({ assignees: [], type: "Bug", links: [] });
+    // One field answered and one left out: only the answered one is said to be recorded.
+    const mixed = await refusal(run("issue_update", HUMAN, { id, type: "Feature", labels: [] }, taking({ labels: ["bug"] }).writer));
+    expect(mixed.message).toContain("did not take the change to its labels (it holds bug), type (its answer leaves it out, so the record keeps what it held); what it holds of the labels is recorded. GitHub drops");
+    expect(store.getIssue(id)).toMatchObject({ labels: ["bug"], type: "Bug" });
+    expect(store.history(id)).toHaveLength(before);
+  });
+
+  test("under bidirectional, a label off the list in force is refused before anything is sent, and one the remote gave stays", async () => {
+    bidirectional();
+    writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing." } } } });
+    const id = mirrored();
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: ["from-github"] });
+    const { writer, edits } = taking({ labels: ["from-github", "area/billing"] });
+    const error = await refusal(run("issue_update", HUMAN, { id, labels: ["from-github", "theme/regression"] }, writer));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("theme/regression");
+    expect(edits).toEqual([]);
+    expect(store.getIssue(id)!.labels).toEqual(["from-github"]);
+    await run("issue_update", HUMAN, { id, labels: ["from-github", "area/billing"] }, writer);
+    expect(edits).toEqual([{ labels: ["from-github", "area/billing"] }]);
+  });
+
+  test("under pull, set or left out, is refused naming the setting that allows it; nothing is sent and the record is unchanged", async () => {
+    const id = mirrored();
+    const before = store.history(id).length;
+    const { writer, edits } = remoteTaking();
+    const refusedEach = async () => {
+      for (const change of [...CHANGES, { title: "Renamed", labels: ["bug"] }]) {
+        const error = await refusal(run("issue_update", HUMAN, { id, ...change }, writer));
+        expect(error.code).toBe("refused");
+        expect(error.message).toContain('sync.issues.direction = "bidirectional"');
+        expect(error.message).toContain("The record is unchanged.");
+      }
+    };
+    await refusedEach();
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "pull" } });
+    await refusedEach();
+    expect(edits).toEqual([]);
+    expect(store.getIssue(id)).toMatchObject({ title: "From the remote", labels: [], type: null, assignees: [] });
+    expect(store.history(id)).toHaveLength(before);
+  });
+
+  test("its priority is refused under both directions, even beside labels", async () => {
+    const id = mirrored();
+    const { writer, edits } = remoteTaking();
+    for (const direction of ["pull", "bidirectional"] as const) {
+      writeSetting(store, HUMAN, "sync", { issues: { direction } });
+      for (const change of [{ priority: "high" }, { priority: "high", labels: ["bug"] }]) {
+        const error = await refusal(run("issue_update", HUMAN, { id, ...change }, writer));
+        expect(error.message).toContain("cannot write its priority to the remote yet");
+      }
+    }
+    expect(edits).toEqual([]);
+    expect(store.getIssue(id)).toMatchObject({ priority: null, labels: [] });
+  });
+
+  test("an agent's change is refused under both directions, and nothing is sent", async () => {
+    const id = mirrored();
+    const { writer, edits } = remoteTaking();
+    for (const direction of ["pull", "bidirectional"] as const) {
+      writeSetting(store, HUMAN, "sync", { issues: { direction } });
+      for (const change of [...CHANGES, { title: "Renamed" }]) {
+        const error = await refusal(run("issue_update", PLANNER, { id, ...change }, writer));
+        expect(error.message).toContain(`lives on ${REMOTE}`);
+        expect(error.message).toContain("nothing was written");
+      }
+    }
+    expect(edits).toEqual([]);
+  });
+
+  test("a title, a state and a milestone are sent the same under both directions", async () => {
+    milestone("M2", "Level 2");
+    const sent: RemoteIssueEdit[][] = [];
+    for (const direction of ["pull", "bidirectional"] as const) {
+      writeSetting(store, HUMAN, "sync", { issues: { direction } });
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: "", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: `I-${direction}`, remote_url: `https://github.com/o/r/issues/${direction}` });
+      const { writer, edits } = taking();
+      await run("issue_update", HUMAN, { id, title: "Renamed", body: "New text", state: "closed", milestone: "Level 2" }, writer);
+      expect(store.getIssue(id)).toMatchObject({ title: "Renamed", body: "New text", state: "closed", milestone: "Level 2" });
+      sent.push(edits);
+    }
+    expect(sent[0]).toEqual(sent[1]!);
+    expect(sent[0]).toHaveLength(1);
+  });
+
+  test("under bidirectional, a note, a decision and a local issue are still not sent", async () => {
+    bidirectional();
+    const id = mirrored();
+    const local = store.createIssue(HUMAN, { title: "Mine" });
+    const { writer, edits } = taking();
+    await run("issue_note", HUMAN, { issue_id: id, kind: "note", body: "kept here" }, writer);
+    await run("issue_note", PLANNER, { issue_id: id, kind: "decision", body: "kept here too" }, writer);
+    await run("issue_update", HUMAN, { id: local, assignees: ["octocat"], type: "bug" }, writer);
+    expect(edits).toEqual([]);
+    expect(store.getIssue(local)).toMatchObject({ assignees: ["octocat"], type: "bug" });
+  });
+});
+
 describe("a change to the body of a mirrored issue whose text lost its attribution line", () => {
   const LINE = "Posted by Claude via [Trust My Bot](https://trustmy.bot)";
   const HUMAN_LINE = "Powered by [Trust My Bot](https://trustmy.bot)";

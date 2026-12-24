@@ -55,6 +55,7 @@ import {
   labelsInForce,
   loginsOf,
   readSettings,
+  syncOf,
   resolveRepo,
   withGraphAreas,
   withTriageMark,
@@ -71,8 +72,16 @@ const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
 export const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
-/** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
-const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
+/** The field tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's is not changed. */
+const LOCAL_ONLY_FIELDS = ["priority"] as const;
+/** The fields of a mirrored issue tmb writes to its remote only under `sync.issues.direction = "bidirectional"` (trustmybot/tmb#948). */
+const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees"] as const;
+
+/** Whether two lists of names say the same, whatever their order and letter case, as GitHub reads a label's name and a login. */
+function sameNames(one: readonly string[], other: readonly string[]): boolean {
+  const key = (names: readonly string[]) => JSON.stringify([...new Set(names.map((name) => name.toLowerCase()))].sort());
+  return key(one) === key(other);
+}
 const ISSUE_ORDERS = ["id", "priority"] as const;
 /** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
 const CLOSE_BLOCKING_TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED] as const;
@@ -589,8 +598,9 @@ export class IssueService {
    * Records only the fields that differ; a request that changes nothing records nothing. The
    * fields and the links of one call are written together or not at all. A mirrored issue's links
    * are the record's alone; an agent changes nothing else of it. The Human's change to it is written
-   * to its remote first and recorded only once the remote took it; its priority, type, labels and
-   * assignees cannot be written there yet, so a change to them is refused.
+   * to its remote first and recorded only once the remote took it; its type, labels and assignees
+   * go there only under `sync.issues.direction = "bidirectional"`, and its priority cannot be
+   * written there yet, so a change to it is refused.
    */
   private async applyUpdate(input: unknown): Promise<IssueUpdateResult> {
     const named = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
@@ -625,9 +635,9 @@ export class IssueService {
       if (after.status !== null && after.status !== current.status) changes.status = after.status;
     }
     // Only a changed list is checked, so labels that predate a narrower list can be sent back as they
-    // are; a mirrored issue's changed labels get the mirrored refusal below instead.
+    // are; a mirrored issue's changed labels are checked below, once the change is known to be allowed.
     if (mirrored === null && changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, []);
-    // The triage mark goes with a local issue's own change; a mirrored issue's labels cannot be written to its remote (#70).
+    // The triage mark goes with a local issue's own change; a mirrored issue's labels are the remote's, so tmb adds none.
     // Only a change to what the mark is computed from recomputes it: the record keeps no fact that a
     // required form field was left empty, so any other edit leaves the labels as they are.
     if (mirrored === null && (changes.type !== undefined || changes.priority !== undefined || changes.labels !== undefined)) {
@@ -681,6 +691,15 @@ export class IssueService {
         `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: tmb cannot write its ${localOnly.join(", ")} to the remote yet; change them on the remote. The record is unchanged.`,
       );
     }
+    const remoteOnly = BIDIRECTIONAL_FIELDS.filter((field) => changes[field] !== undefined);
+    if (remoteOnly.length > 0 && syncOf(readSettings(this.store)).issues.direction !== "bidirectional") {
+      throw new HandlerError(
+        "refused",
+        `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: under sync.issues.direction = "pull" tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or set sync.issues.direction = "bidirectional" to change them from here. The record is unchanged.`,
+      );
+    }
+    // The labels the remote already gave the issue stay; a label this change adds is checked against the list in force, before anything is sent.
+    if (changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, current.labels);
     // The remote's readers cannot open a record id; a local issue's text stays on this machine.
     const bareIds = findBareIds([changes.title, changes.body].filter((text) => text !== undefined).join("\n"));
     if (bareIds.length > 0) {
@@ -698,7 +717,7 @@ export class IssueService {
           if (!(error instanceof TrialRollback)) throw error;
         }
       });
-      await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status);
+      await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status, linksChanged);
       // The record may have changed during the remote write, so the links can still be refused here.
       try {
         recordWrite(() => this.store.transaction(writeLinks));
@@ -865,9 +884,10 @@ export class IssueService {
   /**
    * The remote is the truth for a mirrored issue: the change goes to the remote first, and the
    * record then takes what the remote holds after it, so the next poll finds nothing new. A change
-   * the remote did not take is refused and leaves the record as it was.
+   * the remote did not take is refused and leaves the record as it was. `linksPending` says the
+   * caller writes links after this, so a refusal raised once the remote took the write can say they were not written.
    */
-  private async updateMirrored(row: MirroredRow, changes: IssueChanges, wantedStatus?: IssueStatus): Promise<void> {
+  private async updateMirrored(row: MirroredRow, changes: IssueChanges, wantedStatus?: IssueStatus, linksPending = false): Promise<void> {
     const id = row.id;
     const remote = String(row.remote);
     const url = String(row.remote_url ?? "");
@@ -882,6 +902,9 @@ export class IssueService {
     const line = account ? attributionOf(row) : null;
     const body = changes.body === undefined || line === null || readAttribution(changes.body) !== null ? changes.body : writeAttribution(changes.body, line);
     const edit: RemoteIssueEdit = { title: changes.title, body, state: changes.state, status: wantedStatus };
+    if (changes.labels !== undefined) edit.labels = changes.labels;
+    if (changes.assignees !== undefined) edit.assignees = changes.assignees;
+    if (changes.type !== undefined) edit.type = changes.type;
     if (changes.milestone === null) edit.milestone = null;
     else if (changes.milestone !== undefined) {
       const milestone = this.store.mirror.milestoneTitled(remote, changes.milestone);
@@ -902,9 +925,15 @@ export class IssueService {
     if (changes.milestone !== undefined) {
       after.milestone_id = held.milestoneRemoteId === null ? null : (this.store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);
     }
+    // Labels, type and assignees are stored as the syncer's fold stores them: the remote's own lists and name.
+    if (changes.labels !== undefined && held.labels !== undefined) after.labels = held.labels;
+    if (changes.assignees !== undefined && held.assignees !== undefined) after.assignees = held.assignees;
+    if (changes.type !== undefined && held.type !== undefined) after.type = held.type;
     // Read again after the wait: a poll may have brought the same change in meanwhile.
     const now = this.store.mirror.rowOf("issue", id) ?? row;
-    const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => (now[column] ?? null) !== value));
+    // A list is stored as JSON text, so it is compared by what it says.
+    const same = (stored: unknown, value: unknown) => (Array.isArray(value) ? typeof stored === "string" && stored === JSON.stringify(value) : (stored ?? null) === value);
+    const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => !same(now[column], value)));
     // A status always goes with its category, in one event.
     if (data.status !== undefined) data.status_category = after.status_category;
     if (Object.keys(data).length > 0) this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, remote_updated_at: held.remoteUpdatedAt });
@@ -912,6 +941,30 @@ export class IssueService {
       throw new HandlerError(
         "refused",
         `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, which is recorded. Statuses may be unavailable in that repository, or need triage access.`,
+      );
+    }
+    // GitHub drops a change to these three without an error when the account has no push access, so the answer is compared with what was asked.
+    // `differing` are the fields the remote holds otherwise, which the record took; `unnamed` those its answer left out, of which nothing was recorded.
+    const differing: { field: string; names: readonly string[] }[] = [];
+    const unnamed: string[] = [];
+    const compare = (field: string, asked: readonly string[], answered: readonly string[] | undefined) => {
+      if (sameNames(answered ?? [], asked)) return;
+      if (answered === undefined) unnamed.push(field);
+      else differing.push({ field, names: answered });
+    };
+    if (changes.labels !== undefined) compare("labels", changes.labels, held.labels);
+    if (changes.assignees !== undefined) compare("assignees", changes.assignees, held.assignees);
+    if (changes.type !== undefined) compare("type", changes.type === null ? [] : [changes.type], held.type === undefined ? undefined : held.type === null ? [] : [held.type]);
+    if (differing.length > 0 || unnamed.length > 0) {
+      const dropped = [
+        ...differing.map(({ field, names }) => `${field} (it holds ${names.join(", ") || "none"})`),
+        ...unnamed.map((field) => `${field} (its answer leaves ${field === "type" ? "it" : "them"} out, so the record keeps what it held)`),
+      ];
+      const recorded = differing.length === 0 ? [] : [unnamed.length === 0 ? "what it holds is recorded" : `what it holds of the ${differing.map(({ field }) => field).join(", ")} is recorded`];
+      const outcome = [...recorded, ...(linksPending ? ["its links were not written"] : [])].map((clause) => `; ${clause}`).join("");
+      throw new HandlerError(
+        "refused",
+        `issue ${id} is mirrored from ${remote}, and the remote did not take the change to its ${dropped.join(", ")}${outcome}. GitHub drops such a change when your account has no push access to the repository, and refuses an assignee who cannot be assigned.`,
       );
     }
   }

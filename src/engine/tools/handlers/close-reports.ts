@@ -247,8 +247,11 @@ export const CALLERS_READ_BOUND_MS = 30_000;
 /** The callers report's why when the read outlasts its bound. */
 export const CALLERS_READ_TOO_LONG = "the graph took too long";
 
-/** The bound on the callers read, and the opener of each graph view, which a test may replace. */
-export type CallersReadOptions = { boundMs?: number; open?: typeof openView };
+/**
+ * The bound on the callers read, the opener of each graph view and the monotonic clock in
+ * milliseconds (`performance.now` when left out), each of which a test may replace.
+ */
+export type CallersReadOptions = { boundMs?: number; open?: typeof openView; now?: () => number };
 
 /**
  * `work`'s result, or `onTimeout()`'s once `ms` pass first. The timer is cleared when `work`
@@ -270,21 +273,32 @@ export function withBound<T>(work: Promise<T>, ms: number, onTimeout: () => T): 
  * span the diff touches. Removed: one the file had at the base, on the task's feature branch or else
  * the base branch, that the file at the commit has no longer, by kind and qualified name. Never
  * throws: a graph that cannot answer, or does not within the bound, gives null callers and why.
+ *
+ * Two things hold the bound. The timer ends the wait while the read pauses. The deadline covers
+ * what the timer cannot: an opener that works past the bound without a pause resolves before the
+ * timer's callback runs, so the read checks the clock itself. The limit stays cooperative: a parse
+ * already running is not interrupted.
  */
 export async function downstreamCallers(store: Store, task: Task, base: string, head: string, projectDir: string, options: CallersReadOptions = {}): Promise<CallersReport> {
   if (task.kind !== "code") return { callers: [], why: null, unread: [] };
+  const boundMs = options.boundMs ?? CALLERS_READ_BOUND_MS;
+  const now = options.now ?? (() => performance.now());
+  const deadline = now() + boundMs;
   const read = { abandoned: false };
-  return withBound(readCallers(store, task, base, head, projectDir, options.open ?? openView, read), options.boundMs ?? CALLERS_READ_BOUND_MS, () => {
+  const tooLate = () => read.abandoned || now() >= deadline;
+  return withBound(readCallers(store, task, base, head, projectDir, options.open ?? openView, tooLate), boundMs, () => {
     read.abandoned = true;
     return { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   });
 }
 
 /**
- * downstreamCallers' read. Once `read.abandoned`, a view that opens late is closed by the finally
- * blocks without being read, and what it returns is dropped by withBound.
+ * downstreamCallers' read. It asks `tooLate` before the first open, after each layer opens, between
+ * files and before it accepts its result. Once too late, it opens no further view, a view that
+ * opened late is closed by the finally blocks without being read, and the report is that the graph
+ * took too long.
  */
-async function readCallers(store: Store, task: Task, base: string, head: string, projectDir: string, open: typeof openView, read: { abandoned: boolean }): Promise<CallersReport> {
+async function readCallers(store: Store, task: Task, base: string, head: string, projectDir: string, open: typeof openView, tooLate: () => boolean): Promise<CallersReport> {
   const abandoned: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   try {
     const repo = repoOfRow(store, projectDir, task);
@@ -294,21 +308,28 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
     const changed = changedPaths(worktree, base, head);
     const touched = touchedLines(worktree, base, head);
     const outside = new Set(changed);
+    // Preparing the diff may already have used the budget.
+    if (tooLate()) return abandoned;
     const atHead = await open(projectDir, store, { taskId: task.id });
     try {
-      if (read.abandoned) return abandoned;
+      if (tooLate()) return abandoned;
       // A layer left to a newer reader may be of another commit, whose spans the task's lines would not match.
       if (atHead.freshness.newerReader !== null && atHead.freshness.task?.commit !== head) return { callers: null, why: atHead.freshness.newerReader, unread: [] };
       const feature = baseSide(store, task);
       const atBase = feature === null ? null : await open(projectDir, store, feature);
       try {
-        if (read.abandoned) return abandoned;
+        if (tooLate()) return abandoned;
         const baseDb = atBase?.db ?? atHead.db;
         const baseLayer = atBase?.layer ?? BASE_LAYER;
         const found: SymbolCallers[] = [];
         const unread: string[] = [];
+        let stopped = false;
         const readAll = () => {
           for (const file of changed) {
+            if (tooLate()) {
+              stopped = true;
+              return;
+            }
             const unreadFile = notReadNote(atHead.db, atHead.layer, file).unreadFile;
             if (unreadFile !== undefined) {
               unread.push(`${file} (${unreadFile.language})`);
@@ -325,6 +346,7 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
         // One transaction per graph file connection, so each read sees one build of each layer.
         if (atBase === null) atHead.db.transaction(readAll).deferred();
         else atBase.db.transaction(() => atHead.db.transaction(readAll).deferred()).deferred();
+        if (stopped || tooLate()) return abandoned;
         if (found.length === 0 && unread.length > 0) return { callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread };
         return { callers: found, why: null, unread };
       } finally {

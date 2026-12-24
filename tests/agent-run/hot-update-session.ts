@@ -133,13 +133,14 @@ export class Session {
   private readonly listeners = new Set<(message: StreamMessage) => void>();
   private stderr = "";
 
-  constructor(at: World) {
+  /** `env` holds variables for claude beside the world's own. */
+  constructor(at: World, env: Readonly<Record<string, string>> = {}) {
     const args = ["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--model", "haiku", "--no-session-persistence"];
-    args.push("--setting-sources", "project,local", "--mcp-config", at.mcpConfig, "--strict-mcp-config", "--allowedTools", "mcp__tmb__*,Agent");
+    args.push("--setting-sources", "project,local", "--mcp-config", at.mcpConfig, "--strict-mcp-config", "--allowedTools", "mcp__tmb__*,Agent,ToolSearch");
     this.child = Bun.spawn([path.join(at.root, "bin", "claude"), ...args], {
       cwd: at.project,
       // The key is no key: the scripted model reads none, and a value keeps claude from looking for a login.
-      env: { ...at.env, ANTHROPIC_BASE_URL: this.model.url, ANTHROPIC_API_KEY: "not-a-key", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+      env: { ...at.env, ANTHROPIC_BASE_URL: this.model.url, ANTHROPIC_API_KEY: "not-a-key", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ...env },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -221,9 +222,18 @@ export class Session {
   }
 
   /** Has the session call one of tmb's tools and end its turn; returns the call's answer. */
-  async call(tool: string, input: Record<string, unknown>): Promise<Answer> {
-    const made = this.made(`mcp__tmb__${tool}`, false);
-    await this.turn([[{ name: `mcp__tmb__${tool}`, input }]]);
+  call(tool: string, input: Record<string, unknown>): Promise<Answer> {
+    return this.callByName(`mcp__tmb__${tool}`, input);
+  }
+
+  /** Has the session load the full definition of one of tmb's tools through the host's tool search; returns the search's answer. */
+  loadTool(tool: string): Promise<Answer> {
+    return this.callByName("ToolSearch", { query: `select:mcp__tmb__${tool}`, max_results: 1 });
+  }
+
+  private async callByName(name: string, input: Record<string, unknown>): Promise<Answer> {
+    const made = this.made(name, false);
+    await this.turn([[{ name, input }]]);
     return (await made).answer;
   }
 

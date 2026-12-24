@@ -189,9 +189,16 @@ flowchart LR
   - **What it writes.** One `accounts_named` event for each issue or pull request with a match. It changes no stored event, count of changes or item, and a login named for the first time gets its row of [`accounts`](#accounts).
   - **Its cost.** One request for each 100 items, which leaves out what the timeline does not need.
   - **What it cannot name.** A change older than the item's 30 newest timeline items, and one whose timeline the remote does not give.
-- **Pull requests off.** While the `sync` setting takes no pull requests, no backfill touches one: `pull-request-links` says so, changes nothing and exits 1, and `github-fields` and `change-accounts` read the issues alone and say so.
+- **`list-fields`.** It reads what a list gives, for each issue and pull request held from before the record kept it (version 52), and fills only the columns the row holds nothing in. A poll reads a list down to the last change it kept, so an item that never changes again, as a merged pull request, would never get them. The items are listed once, before the first poll that knew this kind.
+  - **What it fills.** Of a pull request: `title`, `body` with its attribution, `base_branch`, `head_branch`, `author_association`, `requested_reviewers`, `requested_teams`, `auto_merge`, `remote_created_at`, `remote_closed_at`, `remote_merged_at`, `merge_commit`, `locked` and `lock_reason`. Of an issue: `remote_author`, `author_association`, `remote_created_at`, `remote_closed_at`, `locked`, `lock_reason`, `reactions` and `sub_issues`. It never changes a held value, the state or `remote_updated_at`, so the next poll still takes an item changed since as changed.
+  - **Which rows.** A pull request with no `locked`; an issue with neither `author_association` nor `locked`, or with no `remote_created_at`: every fold since writes these. A pull request's `title`, `base_branch` and `head_branch` do not mark it: the version 52 step started them as its events left them, and its `remote_created_at` was kept before. An issue from before names no author in its row, so its author is the account its `created` event names.
+  - **What it leaves.** A pull request's `labels`, `assignees` and milestone, which a poll asks for once by its own rule; an issue's `status`, `fields` and `pinned_comment`, which only the REST list gives; and a review request to an app.
+  - **Its cost.** One request for each 100 items, which leaves out every field group a poll's ask reads.
+  - **Example.** The record holds 531 pull requests from before version 52, each with its title and branches and no `locked`. The run sends 6 requests, and each row gets its description and keeps its title.
+  - **Edge case.** A pull request's description is empty on GitHub. Its `body` stays NULL and its `locked` is filled, so it is no longer such a row. One a fold stored since has a `locked` already, and is never listed.
+- **Pull requests off.** While the `sync` setting takes no pull requests, no backfill touches one: `pull-request-links` says so, changes nothing and exits 1, and `github-fields`, `change-accounts` and `list-fields` read the issues alone and say so.
 - **`--dry-run`.** It says what a run would do, sends nothing and writes nothing to the record.
-- **Once.** An item `github-fields` or `change-accounts` got an answer for is never owed again for the same data, also when the remote no longer has it, gave no value or lacks the field. What it fills is not told to the planner.
+- **Once.** An item `github-fields`, `change-accounts` or `list-fields` got an answer for is never owed again for the same data, also when the remote no longer has it, gave no value or lacks the field. What it fills is not told to the planner.
 - **Example.** The record holds 230 pull requests and issues by the user and 40 by others. The session start names 230 items and 3 requests. The Human says yes, and the run reads 230 and leaves 40.
 - **Edge case 1.** The remote refuses the second request, as at a rate limit. The run stops, keeps the 100 it read, says 130 are still owed and exits 1. The same command goes on from there. The wait it asked for is kept in the `wait_until` of the `backfill_github_fields` row, and a run before that time sends nothing and says when it may run. The polls of the lists do not wait on it.
 - **Edge case 2.** The Human says no at 230. The count falls to 200 as items change on the remote, and nothing is said. Were it to grow to 201, the next session start names it again.
@@ -363,7 +370,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 
 ### A change to a mirrored issue goes to the remote first
 
-**The Human's change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It comes from the dashboard or the command line, and the event names the Human. An agent's change to these is refused ([ISSUES.md](ISSUES.md#an-agent-writes-nothing-to-the-remote)). A change the remote did not take is refused with the reason, and the record is unchanged.
+**The Human's change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It comes from the dashboard or the command line, and the event names the Human. An agent's change to these is refused ([ISSUES.md](ISSUES.md#an-agent-writes-nothing-to-the-remote)). A change the remote did not take is refused with the reason, and the record is unchanged. With `sync.issues.direction = "bidirectional"` ([CONFIG.md](CONFIG.md#sync)) the Human's change to its labels, type or assignees goes the same way; under `pull`, the default, it is refused and the refusal names that value. Its priority is never written to the remote.
 
 ```mermaid
 flowchart LR
@@ -381,6 +388,8 @@ flowchart LR
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
 - **Edge case 4.** tmb itself moves an issue's status as a task starts or a pull request opens. The same path runs in the background, and a move the remote did not take is left out: it never holds up the work.
+- **Edge case 5.** Under `bidirectional`, GitHub answers a change to labels, type or assignees without an error but drops it, as it does for an account with no push access. The record takes what the remote answered, and the call says the remote did not take the change and what it holds. Links the same call carried are not written, and the call says so. Of a field the answer leaves out nothing is recorded, and the call says the record keeps what it held.
+- **Edge case 6.** Under `bidirectional`, the Human changes the labels or assignees of an issue whose row holds no `remote_updated_at`. GitHub takes each list whole, so with no time to compare, the write could remove what was added there since the last sync. It is refused before anything is sent, the record is unchanged, and the refusal says to run `tmb sync` and make the change again. A change to any other field is written as before.
 - **Not sent.** A note or a decision stays local on every issue. To comment on a mirrored issue, comment on the remote; the syncer brings the comment into the record.
 
 ### Every kind of repo
@@ -460,7 +469,7 @@ flowchart TD
 
 | Work | In the record | On the remote |
 |---|---|---|
-| A remote issue | Issue and tasks | Read into the record. A change to its title, body, milestone or state is written to the remote first |
+| A remote issue | Issue and tasks | Read into the record. A change to its title, body, milestone, state or status is written to the remote first; one to its labels, type or assignees too under `sync.issues.direction = "bidirectional"` |
 | A local issue | Issue and tasks | Nothing |
 | Ad hoc work in the chat | Nothing | Nothing |
 

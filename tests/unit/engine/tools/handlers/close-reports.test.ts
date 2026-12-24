@@ -62,6 +62,18 @@ async function changedTask(extra: Record<string, string> = {}): Promise<{ task: 
   return { task: store.getTask(started.id)!, head: git(started.worktree, "rev-parse", "HEAD").trim() };
 }
 
+/** `view`, with its db's close recorded in `opened`. */
+function recorded(view: Awaited<ReturnType<typeof openView>>, opened: { closed: boolean }[]) {
+  const entry = { closed: false };
+  const close = view.db.close.bind(view.db);
+  view.db.close = (...closeArgs: Parameters<typeof close>) => {
+    entry.closed = true;
+    close(...closeArgs);
+  };
+  opened.push(entry);
+  return view;
+}
+
 /** An opener that waits `delayMs`, then opens the real view and records it, or fails when `fail` is set. */
 function slowOpener(delayMs: number, fail = false) {
   const opened: { closed: boolean }[] = [];
@@ -70,18 +82,31 @@ function slowOpener(delayMs: number, fail = false) {
     calls++;
     await sleep(delayMs);
     if (fail) throw new Error("a late failure");
-    const view = await openView(...args);
-    const entry = { closed: false };
-    const close = view.db.close.bind(view.db);
-    view.db.close = (...closeArgs: Parameters<typeof close>) => {
-      entry.closed = true;
-      close(...closeArgs);
-    };
-    opened.push(entry);
+    return recorded(await openView(...args), opened);
+  };
+  return { open, opened, calls: () => calls };
+}
+
+/**
+ * An opener that opens the real view and records it, then runs `afterOpen` with no pause before it
+ * resolves: the read's continuation runs before any timer's callback, as after a parse that never yields.
+ * `afterOpen` gets the view and which call this is.
+ */
+function openerThen(afterOpen: (view: Awaited<ReturnType<typeof openView>>, call: number) => void) {
+  const opened: { closed: boolean }[] = [];
+  let calls = 0;
+  const open: typeof openView = async (...args) => {
+    const call = ++calls;
+    const view = recorded(await openView(...args), opened);
+    afterOpen(view, call);
     return view;
   };
   return { open, opened, calls: () => calls };
 }
+
+const TOO_LONG: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
+/** A clock that never moves, so only the timer can end a read. */
+const stopped = () => 0;
 
 describe("withBound", () => {
   test("returns the work's result and clears its timer when the work settles first", async () => {
@@ -130,7 +155,7 @@ describe("downstreamCallers bounds its graph read", () => {
   test("a read past its bound reports that the graph took too long, and the notes say the close could not tell", async () => {
     const { task, head } = await changedTask();
     const slow = slowOpener(200);
-    const report = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 20, open: slow.open });
+    const report = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 20, open: slow.open, now: stopped });
     expect(report).toEqual({ callers: null, why: CALLERS_READ_TOO_LONG, unread: [] });
     expect(callersNotes(report)).toEqual(["The close could not tell which files outside the commit call the symbols it changed or removed: the graph took too long."]);
   });
@@ -138,7 +163,7 @@ describe("downstreamCallers bounds its graph read", () => {
   test("a read that finishes after its bound still closes the graph db it opened and raises nothing", async () => {
     const { task, head } = await changedTask();
     const slow = slowOpener(100);
-    const report: CallersReport = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 10, open: slow.open });
+    const report: CallersReport = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 10, open: slow.open, now: stopped });
     expect(report.why).toBe(CALLERS_READ_TOO_LONG);
     // The task's view opens late; the abandoned read closes it and opens no feature view after it.
     await sleep(1_000);
@@ -150,10 +175,72 @@ describe("downstreamCallers bounds its graph read", () => {
   test("a read that fails after its bound raises no unhandled rejection", async () => {
     const { task, head } = await changedTask();
     const failing = slowOpener(100, true);
-    const report = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 10, open: failing.open });
+    const report = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 10, open: failing.open, now: stopped });
     expect(report.why).toBe(CALLERS_READ_TOO_LONG);
     await sleep(300);
     expect(failing.calls()).toBe(1);
     expect(unhandled).toEqual([]);
+  });
+});
+
+describe("downstreamCallers checks a deadline beside its timer (trustmybot/tmb#439)", () => {
+  test("an opener that outlasts the bound without a pause is followed by no second open", async () => {
+    const { task, head } = await changedTask();
+    // The read's clock passes the deadline as the first open returns, with no pause: the 30 s timer,
+    // far longer than the test, cannot have run, so only the deadline can stop the second open.
+    let time = 0;
+    const outlasting = openerThen((_view, call) => {
+      if (call === 1) time = 60_000;
+    });
+    const report = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 30_000, open: outlasting.open, now: () => time });
+    expect(report).toEqual(TOO_LONG);
+    expect(outlasting.calls()).toBe(1);
+    expect(outlasting.opened).toEqual([{ closed: true }]);
+    expect(unhandled).toEqual([]);
+  });
+
+  test("no view is opened when preparing the diff has used the whole budget", async () => {
+    const { task, head } = await changedTask();
+    // The first reading sets the deadline; every later one is past it.
+    let readings = 0;
+    const now = () => (readings++ === 0 ? 0 : 60_000);
+    const never = slowOpener(0);
+    expect(await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 30_000, open: never.open, now })).toEqual(TOO_LONG);
+    expect(never.calls()).toBe(0);
+  });
+
+  test("a deadline that passes while the second layer opens ends the read, with both views closed", async () => {
+    const { task, head } = await changedTask();
+    let time = 0;
+    const second = openerThen((_view, call) => {
+      if (call === 2) time = 60_000;
+    });
+    expect(await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 30_000, open: second.open, now: () => time })).toEqual(TOO_LONG);
+    expect(second.opened).toEqual([{ closed: true }, { closed: true }]);
+  });
+
+  test("a deadline that passes while the layers are read gives no result, with both views closed", async () => {
+    const { task, head } = await changedTask();
+    let time = 0;
+    // The clock jumps when the read's transaction on the task's view starts, after both layers opened in time.
+    const reading = openerThen((view, call) => {
+      if (call !== 1) return;
+      const transaction = view.db.transaction.bind(view.db);
+      view.db.transaction = ((...args: Parameters<typeof transaction>) => {
+        time = 60_000;
+        return transaction(...args);
+      }) as typeof view.db.transaction;
+    });
+    expect(await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 30_000, open: reading.open, now: () => time })).toEqual(TOO_LONG);
+    expect(reading.opened).toEqual([{ closed: true }, { closed: true }]);
+  });
+
+  test("a clock just inside the deadline gives the usual report", async () => {
+    const { task, head } = await changedTask();
+    const usual = await downstreamCallers(store, task, task.baseCommit!, head, project);
+    let readings = 0;
+    const now = () => (readings++ === 0 ? 0 : 29_999);
+    expect(await downstreamCallers(store, task, task.baseCommit!, head, project, { now })).toEqual(usual);
+    expect(usual.callers).not.toBeNull();
   });
 });
