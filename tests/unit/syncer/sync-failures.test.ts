@@ -263,7 +263,7 @@ describe("in a poll", () => {
   const remote = (logs: (job: string) => Answer | Promise<Answer>, runs = [failedRun(1), failedRun(2)]) => {
     const details = graphqlStandIn({ P2: pullRequestNode({ checks: "FAILURE" }) });
     const answers = recordedAsk([
-      ["graphql", (request) => (typeof request.graphql?.variables.id !== "string" || asksAnnotations(request) ? details(request) : request.graphql.query.includes("SUCCESS") ? failedChecksAnswer([]) : failures(...runs))],
+      ["graphql", (request) => (typeof request.graphql?.variables.id !== "string" || asksAnnotations(request) ? details(request) : request.graphql.query.includes("checkName:") ? failedChecksAnswer([]) : failures(...runs))],
       ["/pulls/2", graphql(pull)],
       ["/pulls?", graphql([pull])],
       ["repos/", graphql([])],

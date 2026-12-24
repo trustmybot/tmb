@@ -2,8 +2,8 @@
 // transport, the user's `gh`, which here is the GitHub stand-in on PATH. The project's origin has
 // a GitHub address that git rewrites to a bare repository, so no network is ever reached.
 import { afterAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { openProjectStore, type Store } from "../../../src/engine/index.ts";
-import { LISTS, syncProject } from "../../../src/syncer/index.ts";
+import { openProjectStore, readSettings, type Store } from "../../../src/engine/index.ts";
+import { LISTS, listsSynced, syncProject } from "../../../src/syncer/index.ts";
 import { githubStandIn, REMOTE, REMOTE_ACCOUNT } from "../../lib/github-stand-in.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 import { usingStore } from "../../lib/record.ts";
@@ -61,9 +61,11 @@ describe("the syncer against a local remote", () => {
       for (const issue of issues) expect(store.history(issue.id).map((event) => event.actor)).toEqual([{ kind: "tmb", source: "syncer", remote: REMOTE_ACCOUNT }]);
       const held = issues.find((issue) => issue.title === "Mirror the remote")!;
       expect(store.listComments(held.id).map((comment) => comment.body)).toEqual(["first words"]);
-      // Every list keeps its tag; the batched ask's own row keeps none.
+      // Every list the settings switch on keeps its tag; the batched ask's own row keeps none.
       const lists = store.mirror.syncRows(REMOTE).filter((row) => (LISTS as readonly string[]).includes(row.list));
-      expect(lists).toHaveLength(LISTS.length);
+      expect(lists.map((row) => row.list).sort()).toEqual(listsSynced(readSettings(store), LISTS).sort());
+      // `sync.releases` is off by default, so neither of its lists is read.
+      expect(lists.filter((row) => ["releases", "tags"].includes(row.list))).toEqual([]);
       expect(lists.every((row) => row.syncedAt !== null && row.lastError === null && row.tag !== null)).toBe(true);
     });
 
