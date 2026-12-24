@@ -260,7 +260,7 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 | End | `stop_reason`, `subtype`, `is_error`, service tier | `turn.completed` or `turn.failed` | `status` |
 
 - **The reader is tolerant.** An event or a field it does not know is kept in `host_report` and is never an error. A line that is no event goes to stderr. Output that ends early still ends the run, with the exit code.
-- **The cost a host reports is not tmb's amount.** It is stored as `vendorReportedCost` in `host_report`; the run's `amount` stays tmb's own estimate at list prices.
+- **The cost a host reports is not tmb's amount.** It is stored as `vendorReportedCost` in `host_report` and read back with the source `vendor_reported`. The run's `amount` stays tmb's own figure at list prices, `computed` or `estimate`; neither replaces the other ([TRAJECTORY.md](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill)). It says whose figure it is, not that it was charged.
 - **Codex's output names no model**, so its tokens go to the model its rollout names. With no rollout read, they stay in `host_report` alone.
 - **Codex's nested calls of a tool server are added to the run's count.** The rollout counts a script as one call of `exec`; the output also names the tools of a tool server the script called, and those are added. A command the script ran is in the output as a `command_execution` item inside the `exec` item: that is the `exec` call seen again, as a file change or a web search there is, so it is not counted. A run whose rollout holds four calls of `exec`, the last of which ran one command, has 4 tool calls.
 

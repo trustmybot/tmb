@@ -1,11 +1,21 @@
 // What a host that tmb started itself reported of its run on its own output (trustmybot/tmb#802).
 import type { ModelUsage, ToolUse } from "./usage.ts";
+import type { AmountSource } from "./values.ts";
 
 /** One kind of event of the host's output: how many came, and those kept as read, with long texts cut. */
 export type HostEvents = { count: number; kept: unknown[] };
 
-/** The cost the host itself names for the run; never tmb's own estimate, which is the run's `amount`. */
+/** The cost the host itself names for the run; never tmb's own figure, which is the run's `amount`. */
 export type VendorReportedCost = { amount: number; currency: string };
+
+/** That cost as a run gives it, naming its source. */
+export type SourcedVendorCost = { source: Extract<AmountSource, "vendor_reported"> } & VendorReportedCost;
+
+/** The cost a stored `host_report` names; null when there is no report or it names none. */
+export function vendorReportedCostOf(hostReport: string | null): SourcedVendorCost | null {
+  const cost = hostReport === null ? null : (JSON.parse(hostReport) as Partial<HostReport>).vendorReportedCost;
+  return cost ? { source: "vendor_reported", amount: cost.amount, currency: cost.currency } : null;
+}
 
 /** The host's report as `runs.host_report` holds it. A field the host does not name is null. */
 export type HostReport = {

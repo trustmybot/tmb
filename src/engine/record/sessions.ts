@@ -3,7 +3,7 @@
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
-import { type Amount, storedAmountOf } from "./amounts.ts";
+import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
@@ -36,8 +36,10 @@ export type Session = {
   cost: ModelUsage[] | null;
   /** The labels of the areas the Human gave the session; empty when it owns none. */
   areas: string[];
-  /** What `cost` comes to at the vendors' list prices, an estimate that leaves out the session's runs; null until usage is read, or when not priced yet. */
+  /** What `cost` comes to at the vendors' list prices, without the session's runs; null until usage is read, or when not priced yet. */
   amount: Amount | null;
+  /** `computed` when the session was billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
+  amountSource: ListPriceSource | null;
   tmbVersion: string;
   /** The folder it was launched in, relative to the project root with forward slashes, `.` for the root; null when not known or outside the project. */
   launchFolder: string | null;
@@ -71,6 +73,7 @@ type SessionRow = {
 };
 
 function toSession(row: SessionRow): Session {
+  const amount = storedAmountOf(row.amount);
   return {
     id: row.id,
     host: row.host,
@@ -81,7 +84,8 @@ function toSession(row: SessionRow): Session {
     endedAt: row.ended_at,
     cost: runCostOf(row.cost),
     areas: row.areas === null ? [] : (JSON.parse(row.areas) as string[]),
-    amount: storedAmountOf(row.amount),
+    amount,
+    amountSource: amountSourceOf(amount, row.billing),
     tmbVersion: row.tmb_version,
     launchFolder: row.launch_folder,
     billing: row.billing,

@@ -390,7 +390,7 @@ export class Store {
 
   // --- what runs and sessions cost ------------------------------------------------------
 
-  /** Every priced line and every gap of the period: a sum over lines is only whole when no gap falls in it (cost-amounts.ts). */
+  /** Every priced line and every gap of the period: a sum over lines is only whole when no gap falls in it, and mixes sources unless they are kept apart (cost-amounts.ts). */
   costAmounts(filter: CostPeriod = {}): CostAmounts { return costAmounts(this.log, this.prices, filter); }
   exchangeRatesOn(day: string): ExchangeDay | null { return this.prices.exchangeRatesOn(day); }
 

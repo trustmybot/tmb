@@ -435,6 +435,16 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: the Human gave no answer, or answered `unknown` in the setting [`host_billing`](../architecture/CONFIG.md#host_billing); so is a row from before version 65 (trustmybot/tmb#838).
 
+### An amount's source — whose figure an amount of money is
+
+| Value | Meaning |
+|---|---|
+| `computed` | tmb's: tokens at list prices, for use billed by the token (`billing` is `api`) |
+| `estimate` | tmb's: tokens at list prices, for use on a subscription, or not known to be billed by the token |
+| `vendor_reported` | The host's own, as it reported it |
+
+Owned by the code (`src/engine/record/values.ts`). It is worked out when an amount is read and never stored; what each means for the bill is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill) (trustmybot/tmb#949).
+
 ### `runs.effort_source` — where a run's effort came from
 
 | Value | Meaning |

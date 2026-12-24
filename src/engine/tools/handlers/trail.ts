@@ -1,6 +1,6 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, ModelUsage, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import type { Actor, AmountLine, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, MissingAmount, ModelUsage, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
@@ -46,6 +46,12 @@ export type RunView = {
   outcome: string | null;
   /** Each model's totals and times, without the parts they split into, which would only lengthen the answer. */
   cost: Omit<ModelUsage, "parts">[] | null;
+  /** What `cost` comes to at list prices, per model and UTC day, without the ids of the price rows, and the tokens with no price; null when not measured or not priced yet. */
+  amount: { lines: Omit<AmountLine, "prices">[]; missing: MissingAmount[] } | null;
+  /** `computed` when billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
+  amountSource: Run["amountSource"];
+  /** The cost its host reported itself, never part of `amount`; null when it reported none. */
+  vendorReportedCost: Run["vendorReportedCost"];
   /** The effort its host's transcript says it ran at; until that is known, the one its start asked for (trustmybot/tmb#256). */
   effort: string | null;
   /** Where `effort` came from, such as `backfilled` for one tmb filled in later; null when `effort` is. */
@@ -104,6 +110,9 @@ function runView(run: Run): RunView {
     endedAt: run.endedAt,
     outcome: run.outcome,
     cost: cost?.map(({ parts: _parts, ...totals }) => totals) ?? null,
+    amount: run.amount === null ? null : { lines: run.amount.lines.map(({ prices: _prices, ...line }) => line), missing: run.amount.missing },
+    amountSource: run.amountSource,
+    vendorReportedCost: run.vendorReportedCost,
     effort: run.effort,
     effortSource: run.effortSource,
     resumedFrom: run.resumedFrom,

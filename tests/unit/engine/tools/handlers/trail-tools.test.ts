@@ -175,8 +175,34 @@ describe("run_list", () => {
     store.endRun(WORKER, id, { outcome: "finished", cost: [{ ...totals, parts }] });
     expect(store.pageRuns({ limit: 1, offset: 0 }).runs[0]!.cost).toEqual([{ ...totals, parts }]);
     expect(runList(store, PLANNER, {}).runs[0]!.cost).toStrictEqual([totals]);
-    expect(store.getRun(id)!.amount).not.toBeNull();
-    expect(runList(store, PLANNER, {}).runs[0]).not.toHaveProperty("amount");
+  });
+
+  test("gives each run's amount with its source, and the vendor's own figure apart from it (trustmybot/tmb#949)", () => {
+    const DAY = "2026-12-21T10:00:00.000Z";
+    const tokens = { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const cost = ["model-x", "model-y"].map((model) => ({ model, ...tokens, parts: [{ firstUsedAt: DAY, tier: "standard", region: null, promptOver: null, promptUpTo: null, ...tokens }] }));
+    const ended = (billing: "api" | "subscription" | null, used: typeof cost | null) => {
+      const id = store.appendRun(WORKER, { role: "worker", billing });
+      store.endRun(WORKER, id, { outcome: "finished", cost: used });
+      return id;
+    };
+    const runs = [ended("api", cost), ended("subscription", cost), ended(null, cost), ended("api", null)];
+    store.prices.addPrices({
+      prices: [{ vendor: "v", model: "model-x", kind: "input", cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: 3, currency: "USD", validFrom: "2026-12-01T00:00:00Z", validFromBasis: "published", fetchedAt: DAY, source: "https://example.test/prices" }],
+      days: [],
+    });
+    const report = { hostSessionId: null, models: [], tokens: [], vendorReportedCost: { amount: 0.5, currency: "USD" }, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} };
+    for (const id of [runs[1]!, runs[3]!]) store.setHostReport(HUMAN, id, { report, answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 });
+
+    const amount = { lines: [{ model: "model-x", day: "2026-12-21", currency: "USD", low: 3, high: 3 }], missing: [{ model: "model-y", day: "2026-12-21", why: "no_price" as const }] };
+    const vendorReportedCost = { source: "vendor_reported" as const, amount: 0.5, currency: "USD" };
+    const views = new Map(runList(store, PLANNER, {}).runs.map((run) => [run.id, { amount: run.amount, amountSource: run.amountSource, vendorReportedCost: run.vendorReportedCost }]));
+    expect(runs.map((id) => views.get(id))).toStrictEqual([
+      { amount, amountSource: "computed", vendorReportedCost: null },
+      { amount, amountSource: "estimate", vendorReportedCost },
+      { amount, amountSource: "estimate", vendorReportedCost: null },
+      { amount: null, amountSource: null, vendorReportedCost },
+    ]);
   });
 
   test("pages like issue_list", () => {

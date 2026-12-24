@@ -1,5 +1,5 @@
 export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRoleName, isShippedRole, MAIN_AGENT, ROLES, type Role, type RoleName, SHIPPED_ROLES, type ShippedRole, TMB_SOURCES, type TmbSource, UNNAMED_AGENT } from "./actor.ts";
-export { ABANDONED, APPROVED, type Billing, BILLINGS, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, FAILED_CHECK_ENDINGS, type FailedCheckEnding, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, MILESTONE_STATES, OPEN, RENAMED_STATES, REWORK_CAUSES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, EFFORT_SOURCES, type EffortSource, isDay, ValueError } from "./values.ts";
+export { ABANDONED, APPROVED, type Billing, BILLINGS, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, FAILED_CHECK_ENDINGS, type FailedCheckEnding, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, MILESTONE_STATES, OPEN, RENAMED_STATES, REWORK_CAUSES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, AMOUNT_SOURCES, type AmountSource, EFFORT_SOURCES, type EffortSource, isDay, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, unwritableRecord } from "./open.ts";
 export { type Attribution, attributionColumns, CODE_FENCE, attributionLines, attributionOf, authorName, DECIDED_BY, type DecidedBy, readAttribution, readOwnAttribution, writeAttribution } from "./attribution.ts";
 export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts";
@@ -125,7 +125,7 @@ export { isPinKind, isPinList, type Pin, PIN_KINDS, PIN_LISTS, type PinKind, typ
 export { isConsultant } from "./extensions.ts";
 export { DURATION_WINDOW_DAYS, type UsualDuration, windowStart } from "./run-durations.ts";
 export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
-export { type Amount, type AmountLine, amountOf, type MissingAmount, type PriceRow, storedAmountOf } from "./amounts.ts";
+export { type Amount, type AmountLine, amountOf, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf } from "./amounts.ts";
 export { issueWorkDone, tasksMergedAt } from "./issue-work.ts";
 export { type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";

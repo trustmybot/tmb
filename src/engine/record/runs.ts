@@ -1,12 +1,12 @@
 // Agent runs and check runs: what ran, when, and how it ended.
-import { type Amount, storedAmountOf } from "./amounts.ts";
+import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
 import { type Actor, PLANNER_ROLE, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
 import { version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
 import { installedAgentOf } from "./extensions.ts";
-import type { HostProcess, HostReport, HostRunReading, HostToolCounts } from "./host-report.ts";
+import { type HostProcess, type HostReport, type HostRunReading, type HostToolCounts, type SourcedVendorCost, vendorReportedCostOf } from "./host-report.ts";
 import { mainModelOf, type ModelUsage, runCostOf, type ToolUse } from "./usage.ts";
 import { type Billing, type EffortSource, type StopCause, type UsageSource, ValueError } from "./values.ts";
 
@@ -46,8 +46,12 @@ export type Run = {
   outcome: string | null;
   /** One entry per model, or null when the host gave none. */
   cost: ModelUsage[] | null;
-  /** What `cost` comes to at the vendors' list prices, an estimate; null when not measured, or not priced yet. */
+  /** What `cost` comes to at the vendors' list prices; null when not measured, or not priced yet. */
   amount: Amount | null;
+  /** `computed` when the run was billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
+  amountSource: ListPriceSource | null;
+  /** The cost its host reported itself, apart from `amount`; null when it reported none. */
+  vendorReportedCost: SourcedVendorCost | null;
   /** The host the run ran on; null on a run older than schema v25 (trustmybot/tmb#256). */
   host: string | null;
   /** The effort its host's transcript says it ran at; until that is known, the one its start asked for. */
@@ -181,6 +185,7 @@ type RunRow = {
   extension_id: string | null;
   billing: Billing | null;
   provider: string | null;
+  host_report: string | null;
   tmb_version: string | null;
   created_by: string;
 };
@@ -196,6 +201,7 @@ type CheckRunRow = {
 };
 
 function toRun(row: RunRow): Run {
+  const amount = storedAmountOf(row.amount);
   return {
     id: row.id,
     sessionId: row.session_id,
@@ -206,7 +212,9 @@ function toRun(row: RunRow): Run {
     endedAt: row.ended_at,
     outcome: row.outcome,
     cost: row.cost === null ? null : (runCostOf(row.cost) as ModelUsage[]),
-    amount: storedAmountOf(row.amount),
+    amount,
+    amountSource: amountSourceOf(amount, row.billing),
+    vendorReportedCost: vendorReportedCostOf(row.host_report),
     host: row.host,
     effort: row.effort,
     effortSource: row.effort_source,
