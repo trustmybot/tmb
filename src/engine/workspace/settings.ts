@@ -166,6 +166,7 @@ export function syncOf(settings: Settings): SyncInForce {
     pull_requests: { ...SYNC_DEFAULTS.pull_requests, ...sync?.pull_requests },
     labels: { ...SYNC_DEFAULTS.labels, ...sync?.labels },
     milestones: { ...SYNC_DEFAULTS.milestones, ...sync?.milestones },
+    releases: { ...SYNC_DEFAULTS.releases, ...sync?.releases },
   };
 }
 

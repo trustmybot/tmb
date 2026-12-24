@@ -95,6 +95,13 @@ describe("lacks on the issue tools", () => {
     expect(issueGet(store, PLANNER, { id: mirrored(2, { fields: {} }) }).lacks).toEqual(["Priority", "relationship"]);
   });
 
+  test("a value of a GitHub Project is no issue field", () => {
+    require({ fields: ["Priority"] });
+    expect(issueGet(store, PLANNER, { id: mirrored(3, { fields: { projects: { Roadmap: { Priority: "P0" } } } }) }).lacks).toEqual(["Priority"]);
+    require({ fields: true });
+    expect(issueGet(store, PLANNER, { id: mirrored(4, { fields: { projects: { Roadmap: { Priority: "P0" } } } }) }).lacks).toEqual(["field"]);
+  });
+
   test("an issue closed as done lacks development until a finished task or a pull request closes it", async () => {
     require({ development: true });
     const local = issueCreate(store, PLANNER, { title: "Goal" }).id;

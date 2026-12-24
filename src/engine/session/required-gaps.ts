@@ -12,6 +12,8 @@ export const MISSING_REQUIRED_HEADING = "Missing what the project requires:";
 export const MISSING_REQUIRED_MAX = 10;
 
 const list = (column: string | number | null | undefined): string[] | null => (typeof column === "string" ? (JSON.parse(column) as string[]) : null);
+/** The issue fields a row's `fields` holds, without the values of its Projects, which are an object under `projects`. */
+const issueFieldsIn = (column: string): Record<string, string> => Object.fromEntries(Object.entries(JSON.parse(column) as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
 const ISSUE_NUMBER = /\/issues\/(\d+)$/;
 
 /** The row's labels as its repo's list counts them; null while they are not read. */
@@ -29,7 +31,7 @@ function issueFacts(store: Store, row: MirroredRow, counted: CountedLabels): Req
     assignees: list(row.assignees),
     labels: labelsOf(row, counted),
     type: typeof row.type === "string" && row.type.trim() !== "",
-    fields: mirrored && typeof row.fields === "string" ? (JSON.parse(row.fields) as Record<string, string>) : null,
+    fields: mirrored && typeof row.fields === "string" ? issueFieldsIn(row.fields) : null,
     milestone: row.milestone_id !== null,
     relationships: linked ? true : mirrored && store.detailsPending(String(row.remote_id)) ? null : false,
     development: done ? store.hasDevelopment(row.id, String(row.repo_id), number === undefined ? null : Number(number)) : null,

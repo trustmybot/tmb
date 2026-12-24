@@ -1,15 +1,17 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest } from "./github.ts";
+import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
-import { LISTS } from "./types.ts";
+import { LISTS, RELEASE_LISTS } from "./types.ts";
 import type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteDetails } from "./types.ts";
 
 /** No triggered read sooner than this after the last one. */
 export const FLOOR_MS = 2 * 60_000;
+/** How often the lists are read whole: the issues, pull requests and milestones to find what was deleted, the releases and tags also for what changed past their first page. */
+export const FULL_PASS_MS = 7 * 24 * 60 * 60_000;
 const PAGE_LIMIT = 100;
 
 export type ReadOptions = {
@@ -24,7 +26,7 @@ export type ReadOptions = {
   pageLimit?: number;
   /** Imports only the issues open on the remote; a read after the import still sees their closes. */
   openIssuesOnly?: boolean;
-  /** The lists to read; every list unless a caller, such as the listener's tick, reads a subset. */
+  /** The lists to read; left out, every list but the releases and tags, which are read only when named. */
   lists?: readonly ListName[];
 };
 
@@ -52,13 +54,16 @@ export async function readRemote(options: ReadOptions): Promise<ReadAnswer> {
   const remote = remoteName(repo);
   const notBefore = new Date(now.getTime() + FLOOR_MS).toISOString();
   const lists: Partial<Record<ListName, ListKept>> = {};
-  const raws: Record<ListName, Raw[]> = { issues: [], comments: [], review_comments: [], pull_requests: [], milestones: [] };
+  const raws: Record<ListName, Raw[]> = { issues: [], comments: [], review_comments: [], pull_requests: [], milestones: [], releases: [], tags: [] };
+  const whole: Partial<Record<ListName, boolean>> = {};
   const incomplete: ListName[] = [];
   let requests = 0;
   let changed = false;
 
-  for (const list of options.lists ?? LISTS) {
-    const before = kept.lists[list] ?? { tag: null, since: null };
+  for (const list of options.lists ?? LISTS.filter((each) => !RELEASE_LISTS.includes(each))) {
+    const held = kept.lists[list] ?? { tag: null, since: null };
+    // A changed release may name a tag the record holds under another, so its commit is read with it.
+    const before = list === "tags" && whole.releases !== undefined ? { ...held, tag: null } : held;
     const read = await readList(repo, list, before, ask, now, pageLimit, options.openIssuesOnly === true);
     requests += read.requests;
     if ("refusal" in read) {
@@ -70,6 +75,7 @@ export async function readRemote(options: ReadOptions): Promise<ReadAnswer> {
     if (read.modified) changed = true;
     if (!read.complete) incomplete.push(list);
     raws[list] = read.items;
+    if (read.modified) whole[list] = read.whole === true;
   }
 
   const changes: Changes = {
@@ -77,11 +83,20 @@ export async function readRemote(options: ReadOptions): Promise<ReadAnswer> {
     comments: [...raws.comments.map((raw) => toComment(raw, remote, false)), ...raws.review_comments.map((raw) => toComment(raw, remote, true))],
     pullRequests: raws.pull_requests.map((raw) => toPullRequest(raw, remote)),
     milestones: raws.milestones.map((raw) => toMilestone(raw, remote)),
+    ...(whole.releases === undefined && whole.tags === undefined
+      ? {}
+      : {
+          releases: {
+            remote,
+            releases: whole.releases === undefined ? null : { items: raws.releases.map(toRelease), whole: whole.releases },
+            tags: whole.tags === undefined ? null : { items: raws.tags.map(toTag), whole: whole.tags },
+          },
+        }),
   };
   return { ok: true, remote, changed, incomplete, requests, keep: { lists, notBefore, waitUntil: null }, ...changes };
 }
 
-type ListRead = { requests: number } & ({ refusal: Refusal } | { modified: boolean; complete: boolean; items: Raw[]; keep: ListKept });
+type ListRead = { requests: number } & ({ refusal: Refusal } | { modified: boolean; complete: boolean; items: Raw[]; keep: ListKept; whole?: boolean });
 
 async function readList(repo: Repo, list: ListName, before: ListKept, ask: Ask, now: Date, pageLimit: number, openIssuesOnly: boolean): Promise<ListRead> {
   let requests = 0;
@@ -107,6 +122,10 @@ async function readList(repo: Repo, list: ListName, before: ListKept, ask: Ask, 
   const fresh = (items: Raw[]): Raw[] => items.filter((item) => before.since === null || String(item.updated_at) >= before.since);
   const latest = (items: Raw[]): string | null => items.reduce<string | null>((max, item) => (typeof item.updated_at === "string" && (max === null || item.updated_at > max) ? item.updated_at : max), before.since);
 
+  if (RELEASE_LISTS.includes(list)) {
+    const read = await readFromFirstPage(repo, list, before, page, pageLimit, now);
+    return { requests, ...read };
+  }
   if (newestFirst(list) && sincePage(repo, list, null) === null) {
     const read = await readNewestFirst(repo, list, before, page, pageLimit);
     return { requests, ...read };
@@ -239,6 +258,42 @@ async function readNewestFirst(
   return { modified: true, complete: resume === null, items: kept, keep: { tag, since, resume: resume === null ? null : JSON.stringify(resume) } };
 }
 
+/**
+ * The releases or the tags: neither list takes "updated since" nor comes in order of change, and a tag has no time.
+ * The first page's tag says whether to read, and a read that finds it changed goes through every page. A change on a
+ * later page alone, as an old release's edit, is seen at the next such read, FULL_PASS_MS after the last at most: to
+ * page through every tag at each poll would cost more than such a change is worth. A read cut short carries on from the
+ * page after the one it stopped at. `whole` says this read alone took the list from start to end.
+ */
+async function readFromFirstPage(
+  repo: Repo,
+  list: ListName,
+  before: ListKept,
+  page: (path: string, tag: string | null) => Promise<Page>,
+  pageLimit: number,
+  now: Date,
+): Promise<{ refusal: Refusal } | { modified: boolean; complete: boolean; items: Raw[]; keep: ListKept; whole: boolean }> {
+  const pending = resumeOf(before.resume);
+  const due = before.since === null || now.getTime() - Date.parse(before.since) >= FULL_PASS_MS;
+  let current = await page(pending === null ? firstPage(repo, list) : laterPage(repo, list, pending.page + 1), pending === null && !due ? before.tag : null);
+  if ("refusal" in current) return { refusal: current.refusal };
+  if ("notModified" in current) return { modified: false, complete: true, items: [], keep: before, whole: false };
+  const { tag, since } = pending === null ? { tag: current.tag, since: now.toISOString() } : before;
+  const items = [...current.items];
+  let at = pending === null ? 1 : pending.page + 1;
+  for (let pages = 1; current.next !== null && pages < pageLimit; pages += 1) {
+    const more = await page(current.next, null);
+    if ("refusal" in more) return { refusal: more.refusal };
+    if ("notModified" in more) break;
+    items.push(...more.items);
+    current = more;
+    at += 1;
+  }
+  const complete = current.next === null;
+  const resume = complete ? null : JSON.stringify({ page: at, until: null } satisfies Resume);
+  return { modified: true, complete, items, keep: { tag, since, resume }, whole: complete && pending === null };
+}
+
 /** Why an answer is no good, or null when it is one. */
 export function refusalOf(answer: Answer, repo: Repo, now: Date): Refusal | null {
   const github = isGithubHost(repo.host);
@@ -342,9 +397,13 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
  * as missed. A gateway timeout, a 502 or a 504, is GitHub's answer to a query that took too long, so
  * it is split the same way. A remote that rejects the query because it lacks a field of one of the
  * field groups, as an older GitHub Enterprise Server does, is asked the batch again without the groups
- * its errors name, and so is every later batch of this call; what those hold is then left out. Never throws.
+ * its errors name, and so is every later batch of this call; what those hold is then left out. So are the
+ * Projects when the sign-in lacks their scope. With `lacksProjectScope` they are left out from the first ask, until an
+ * answer's headers say the scope is granted: that batch is then asked once more with them.
+ * `without` names groups the caller does not want. Never throws.
  */
-export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean }): Promise<DetailsAnswer> {
+export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName> };
+export async function readDetails(options: ReadDetailsOptions): Promise<DetailsAnswer> {
   const { repo, ask } = options;
   const now = options.now ?? new Date();
   const ids = [...new Set(options.ids)];
@@ -352,7 +411,10 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
   const answered = new Set<string>();
   const rejected: { id: string; why: string }[] = [];
   let requests = 0;
-  const without = new Set<FieldGroupName>();
+  const without = new Set<FieldGroupName>(options.without);
+  let leftOutUnasked = options.lacksProjectScope === true && !without.has("projects");
+  if (leftOutUnasked) without.add("projects");
+  let lacksScope: boolean | undefined;
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {
     try {
@@ -360,7 +422,16 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
       requests += 1;
       const refusal = refusalOf(answer, repo, now);
       if (refusal !== null) return { refusal, whole: answer.sent && (answer.status === 502 || answer.status === 504), namesNode: false };
-      const read = graphqlNodes(answer as Extract<Answer, { sent: true }>, now);
+      const sent = answer as Extract<Answer, { sent: true }>;
+      if (leftOutUnasked && grantsProjectScope(sent.headers)) {
+        // Once a call at most, whatever the next answer says.
+        leftOutUnasked = false;
+        without.delete("projects");
+        return await askOnce(batch);
+      }
+      const read = graphqlNodes(sent, now);
+      if (read.refusesScope) lacksScope = true;
+      else if ("nodes" in read && !without.has("projects")) lacksScope = false;
       // Each time leaves out one group more at least, so this ends.
       const lacked = "lacked" in read ? read.lacked.filter((group) => !without.has(group)) : [];
       if (lacked.length > 0) {
@@ -416,10 +487,10 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
     const failure = await askBatch(ids.slice(at, at + DETAILS_BATCH));
     if (failure !== null) {
       const dropped = new Set(rejected.map((entry) => entry.id));
-      return { found, missed: ids.filter((id) => !answered.has(id) && !dropped.has(id)), requests, failure, rejected };
+      return { found, missed: ids.filter((id) => !answered.has(id) && !dropped.has(id)), requests, failure, rejected, lacksProjectScope: lacksScope };
     }
   }
-  return { found, missed: [], requests, failure: null, rejected };
+  return { found, missed: [], requests, failure: null, rejected, lacksProjectScope: lacksScope };
 }
 
 /** How many halves the split of a rejected batch of `size` ids asks at most: two at each level, enough to narrow it to one id. */
@@ -448,16 +519,17 @@ export function graphqlBody(answer: Extract<Answer, { sent: true }>, now: Date):
  * nodes at all is a failure; `whole` says the remote rejected the query whole, which an answer
  * that is not JSON is not. `lacked` holds the field groups the errors say the remote lacks a field
  * of. `namesNode` says the errors name a node asked for: a NOT_FOUND or FORBIDDEN type, or a
- * path into `nodes`; a timeout or a query too large names none.
+ * path into `nodes`; a timeout or a query too large names none. `refusesScope` says they refuse the Projects for want of their scope.
  */
-function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacked: FieldGroupName[] } {
+function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { refusesScope: boolean } & ({ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacked: FieldGroupName[] }) {
   const { body, errors, said, limited } = graphqlBody(answer, now);
-  if (limited !== null) return { refusal: limited, whole: false, namesNode: false, lacked: [] };
+  if (limited !== null) return { refusal: limited, whole: false, namesNode: false, lacked: [], refusesScope: false };
+  const refusesScope = refusesProjectScope(errors);
   const nodes = body?.data?.nodes;
   if (!Array.isArray(nodes)) {
     const whole = body !== null && typeof body === "object" && !Array.isArray(body);
     const namesNode = errors.some((error) => error?.type === "NOT_FOUND" || error?.type === "FORBIDDEN" || (Array.isArray(error?.path) && error.path[0] === "nodes"));
-    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacked: lackedGroups(errors) };
+    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacked: lackedGroups(errors), refusesScope };
   }
-  return { nodes };
+  return { nodes, refusesScope };
 }

@@ -3,8 +3,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { toDetails } from "../../../src/syncer/github.ts";
-import { type Answer, type Changes, Folder, readDetails, type RemoteComment, type RemoteDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { toDetails, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
+import { type Answer, type Changes, Folder, lacksProjectScope, PROJECT_SCOPE_ROW, readDetails, type RemoteComment, type RemoteDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, item, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -251,6 +251,94 @@ test("a hidden issue comment keeps the reason its list gives", () => {
   expect(comment(id)).toMatchObject({ minimized: null, minimized_reason: null });
 });
 
+describe("the labels of a repo", () => {
+  const label = (name: string, over: Raw = {}): Raw => ({ id: 7, node_id: `LA_${name}`, url: `https://api.github.com/repos/trustmybot/tmb/labels/${name}`, name, color: "d73a4a", default: false, description: `What ${name} means.`, ...over });
+  const rawItem = (node: Raw, kind: "issues" | "pull", labels: Raw[]): Raw => ({ node_id: node.id, number: kind === "issues" ? 525 : 964, html_url: `https://${REMOTE}/${kind}/${kind === "issues" ? 525 : 964}`, title: "t", body: "", state: "open", user: { login: "ann" }, labels, assignees: [], created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-21T00:00:00Z" });
+  /** What the lists give of the saved issue and pull request with these labels. */
+  const labelled = (issue: Raw[], pull: Raw[] = []): Changes => changes({ issues: [toIssue(rawItem(SAVED.issue, "issues", issue), REMOTE)], pullRequests: [toPullRequest(rawItem(SAVED.pull_request, "pull", pull), REMOTE)], comments: [] });
+  const labels = (): Raw[] => queryRecord("SELECT * FROM labels ORDER BY name");
+  const said = () => labels().map((row) => [row.name, row.color, row.description]);
+
+  /** Polls a remote whose one issue has `given`; returns the addresses asked, a batched ask by its query. */
+  async function poll(given: Raw[]): Promise<string[]> {
+    const list = (items: Raw[]): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(items) });
+    const { ask, asked } = recordedAsk([
+      ["graphql", graphqlStandIn({ [ISSUE]: SAVED.issue })],
+      ["comments", list([])],
+      ["/issues?", list([rawItem(SAVED.issue, "issues", given)])],
+      ["/pulls?", list([])],
+      ["/milestones", list([])],
+    ]);
+    const [outcome] = await syncProject(dir, { askFor: () => ask, force: true });
+    expect(outcome).toMatchObject({ ok: true });
+    return asked.map((request) => `${request.path} ${request.graphql?.query ?? ""}`);
+  }
+
+  test("a synced issue with two leaves two rows, sends only the requests the sync always sends, and a rebuild gives the same rows", async () => {
+    const bug = label("bug");
+    const plain = label("theme/x", { color: "0e8a16", description: null });
+    const asked = await poll([bug, plain]);
+    const held = labels();
+    expect(held).toMatchObject([
+      { name: "bug", color: "d73a4a", description: "What bug means.", remote_id: "LA_bug", remote_updated_at: null, remote_gone_at: null },
+      { name: "theme/x", color: "0e8a16", description: null, remote_id: "LA_theme/x" },
+    ]);
+    const issue = rows().issue;
+    expect(held.map((row) => [row.repo_id, row.remote])).toEqual(Array(2).fill([issue.repo_id, queryRecord("SELECT id FROM remotes")[0]!.id]));
+    expect(issue.labels).toBe('["bug","theme/x"]');
+    withStore((store) => store.rebuildProjections());
+    expect(labels()).toEqual(held);
+    // The five lists and the one batched ask, which does not ask for labels.
+    expect(asked.map((one) => /^graphql query\(\$ids|(?<=\/tmb\/)[a-z/]+(?=\?)/.exec(one)?.[0])).toEqual(["issues", "issues/comments", "pulls/comments", "pulls", "milestones", "graphql query($ids"]);
+    expect(asked.at(-1)).not.toContain("labels");
+  });
+
+  test("one on an issue and a pull request is one row, the same answer again writes nothing, and the name lists stay lists of names", () => {
+    fold(nodes(), labelled([label("bug")], [label("bug"), label("ui")]));
+    expect(labels().map((row) => row.name)).toEqual(["bug", "ui"]);
+    expect(rows()).toMatchObject({ issue: { labels: '["bug"]' }, pull_request: { labels: '["bug","ui"]' } });
+    const events = eventCount();
+    fold(nodes(), labelled([label("bug")], [label("bug"), label("ui")]));
+    expect(eventCount()).toBe(events);
+  });
+
+  test("a new colour or description changes its row by one event, though the item did not change", () => {
+    fold(nodes(), labelled([label("bug")]));
+    const [first] = labels();
+    const events = eventCount();
+    fold(nodes(), labelled([label("bug", { color: "ffffff", description: "" })]));
+    expect(eventCount()).toBe(events + 1);
+    expect(labels()).toMatchObject([{ id: first!.id, color: "ffffff", description: null }]);
+    withStore((store) => expect(store.history(first!.id).at(-1)!.data).toEqual({ color: "ffffff", description: null }));
+  });
+
+  test("a rename on the remote is a new row, and the old one stays and is not marked gone", () => {
+    fold(nodes(), labelled([label("bug")]));
+    fold(nodes(), labelled([label("defect", { node_id: "LA_bug" })]));
+    expect(labels()).toMatchObject([{ name: "bug", remote_id: "LA_bug", remote_gone_at: null }, { name: "defect", remote_id: "LA_bug" }]);
+  });
+
+  test("an answer that names a label with no colour writes no row", () => {
+    fold(nodes(), labelled([{ name: "bug" }]));
+    expect(rows().issue.labels).toBe('["bug"]');
+    expect(said()).toEqual([]);
+  });
+
+  test("with the read of the repo's own label list off, an item's labels still come in", async () => {
+    set("sync", { labels: { enabled: false } });
+    await poll([label("bug")]);
+    expect(rows().issue.labels).toBe('["bug"]');
+    expect(said()).toEqual([["bug", "d73a4a", "What bug means."]]);
+  });
+
+  test("the labels of an issue moved to another repository under a new id are not taken as this repo's", () => {
+    fold(nodes(), labelled([label("bug")]));
+    const moved = toIssue({ ...rawItem(SAVED.issue, "issues", [label("bug", { color: "000000" })]), node_id: "I_new", html_url: "https://github.com/other/repo/issues/3" }, "github.com/other/repo");
+    withStore((store) => new Folder(store, ".").replaced("issue", store.mirror.findMirrored("issue", ISSUE)!.id, moved, LATER));
+    expect(said()).toEqual([["bug", "d73a4a", "What bug means."]]);
+  });
+});
+
 describe("the requests", () => {
   const list = (items: Raw[]): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(items) });
   const raw = (node: Raw, kind: "issues" | "pull", number: number): Raw => ({ node_id: node.id, number, html_url: `https://${REMOTE}/${kind}/${number}`, title: "t", body: "", state: "open", user: { login: "ann" }, labels: [], assignees: [], created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-21T00:00:00Z" });
@@ -309,5 +397,130 @@ describe("the requests", () => {
     expect(sizes).toEqual([2, 1, 1]);
     expect(answer).toMatchObject({ missed: [], failure: null, rejected: [] });
     expect([...answer.found.keys()]).toEqual([ISSUE, PULL]);
+  });
+});
+
+describe("the Projects of an issue", () => {
+  const value = (type: string, name: string, over: Raw): Raw => ({ __typename: `ProjectV2ItemField${type}Value`, field: { name }, ...over });
+  const project = (title: string, number: number, values: Raw[]): Raw => ({ project: { title, number }, fieldValues: { nodes: values } });
+  // Made by hand from GitHub's public GraphQL schema, not a saved answer: no Project with values was there to read.
+  const ROADMAP = project("Roadmap", 1, [
+    value("Text", "Title", { text: "the issue's own title" }),
+    value("SingleSelect", "Status", { name: "In progress" }),
+    value("SingleSelect", "Priority", { name: "P0" }),
+    value("Iteration", "Sprint", { title: "Sprint 7", startDate: "2026-12-21", duration: 14 }),
+    value("Text", "Customer", { text: "Acme" }),
+    value("Number", "Estimate", { number: 3 }),
+    value("Date", "Due", { date: "2027-01-15" }),
+    value("Text", "Notes", { text: " " }),
+    // A kind with many values, such as the labels: the fragments ask nothing of it.
+    { __typename: "ProjectV2ItemFieldLabelValue" },
+  ]);
+  const LAUNCH = project("Launch", 2, [value("SingleSelect", "Status", { name: "Done" }), value("Iteration", "Sprint", { title: "Week 1" }), value("Text", "Customer", { text: "Globex" })]);
+  const PROJECTS = {
+    Roadmap: { Status: "In progress", Priority: "P0", Sprint: "Sprint 7", Customer: "Acme", Estimate: "3", Due: "2027-01-15" },
+    Launch: { Status: "Done", Sprint: "Week 1", Customer: "Globex" },
+  };
+  const inProjects = (...items: (Raw | null)[]) => nodes({ issue: { projectItems: { nodes: items } } });
+  const listed = (fields: Record<string, string> | null): Changes => {
+    const answer = lists();
+    return { ...answer, issues: [{ ...answer.issues[0]!, fields, status: "todo" }] };
+  };
+  const issue = () => rows().issue;
+  const fields = () => JSON.parse(issue().fields) as Raw;
+
+  test("two are both kept beside its issue fields, tmb's priority and status stay, and a rebuild gives the same", () => {
+    fold(inProjects(ROADMAP, LAUNCH), listed({ Priority: "High" }));
+    expect(fields()).toEqual({ Priority: "High", projects: PROJECTS });
+    expect(issue()).toMatchObject({ priority: null, status: "todo" });
+    const held = issue();
+    withStore((store) => store.rebuildProjections());
+    expect(issue()).toEqual(held);
+    const events = eventCount();
+    fold(inProjects(LAUNCH, ROADMAP), listed({ Priority: "High" }));
+    expect(eventCount()).toBe(events);
+  });
+
+  test("a read with no Project answer keeps them while the issue fields follow, and an answer replaces them, with none too", () => {
+    fold(inProjects(ROADMAP, LAUNCH), listed({ Priority: "High" }));
+    fold(nodes(), listed({ Priority: "Low" }));
+    expect(fields()).toEqual({ Priority: "Low", projects: PROJECTS });
+    withStore((store) => new Folder(store, ".").fold(listed({ Size: "S" })));
+    expect(fields()).toEqual({ Size: "S", projects: PROJECTS });
+    withStore((store) => store.rebuildProjections());
+    expect(fields()).toEqual({ Size: "S", projects: PROJECTS });
+    fold(inProjects(LAUNCH), listed(null));
+    expect(fields()).toEqual({ Size: "S", projects: { Launch: PROJECTS.Launch } });
+    // Items the token may not see are no answer.
+    fold(inProjects(null), listed({ Size: "S" }));
+    expect(fields()).toEqual({ Size: "S", projects: { Launch: PROJECTS.Launch } });
+    fold(inProjects(), listed({ Size: "S" }));
+    expect(fields()).toEqual({ Size: "S" });
+  });
+
+  test("an ask after the fold fills them, and none leaves fields never read as NULL", () => {
+    const settle = (raw: ReturnType<typeof nodes>) => withStore((store) => new Folder(store, ".").settle([{ kind: "issue", remoteId: ISSUE, close: false }], detailsOf(raw)));
+    withStore((store) => new Folder(store, ".").fold(listed(null)));
+    settle(inProjects());
+    expect(issue().fields).toBeNull();
+    settle(inProjects(LAUNCH));
+    expect(fields()).toEqual({ projects: { Launch: PROJECTS.Launch } });
+  });
+
+  test("an issue field named projects keeps its place, and two Projects of one title are told apart by number", () => {
+    fold(inProjects(LAUNCH), listed({ projects: "two" }));
+    expect(fields()).toEqual({ projects: "two" });
+    fold(inProjects(project("Launch", 2, []), project("Launch", 5, [])), listed({}));
+    expect(fields()).toEqual({ projects: { "Launch #2": {}, "Launch #5": {} } });
+  });
+
+  /** GitHub's refusal of a query that reads a Project with a token that lacks the scope, as seen on 2026-12-23. */
+  const REFUSED = { errors: ["title", "name"].map((field) => ({ type: "INSUFFICIENT_SCOPES", locations: [{ line: 1, column: 1 }], message: `Your token has not been granted the required scopes to execute this query. The '${field}' field requires one of the following scopes: ['read:project'], but your token has only been granted the: ['repo'] scopes.` })) };
+
+  /** A remote whose issue changes at each poll; `scopes` are what the token has now. */
+  function remote(scopes: () => string) {
+    let at = 0;
+    const raw = () => ({ node_id: ISSUE, number: 525, html_url: `https://${REMOTE}/issues/525`, title: "t", body: "", state: "open", user: { login: "ann" }, labels: [], assignees: [], issue_field_values: [], created_at: "2026-12-20T00:00:00Z", updated_at: `2026-12-21T00:00:0${at}Z` });
+    const list = (items: Raw[]): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(items) });
+    const stand = graphqlStandIn({ [ISSUE]: inProjects(LAUNCH).issue });
+    const { ask, asked } = recordedAsk([
+      ["graphql", (request) => {
+        const refused = request.graphql!.query.includes("projectItems") && !scopes().includes("project");
+        const answer = refused ? list([]) : stand(request);
+        return { ...answer, headers: { "x-oauth-scopes": scopes() }, ...(refused ? { body: JSON.stringify(REFUSED) } : {}) } as Answer;
+      }],
+      ["/issues?", () => list([raw()])],
+      ["", list([])],
+    ]);
+    const poll = async (): Promise<boolean[]> => {
+      at += 1;
+      const before = asked.length;
+      expect(await syncProject(dir, { askFor: () => ask, force: true })).toMatchObject([{ ok: true }]);
+      return batchedAsks(asked.slice(before)).map((request) => request.graphql!.query.includes("projectItems"));
+    };
+    return poll;
+  }
+  const lacksScope = () => withStore((store) => lacksProjectScope(store, REMOTE));
+
+  test("without the scope the other details are read, later polls do not ask, and a grant is seen at the next ask", async () => {
+    let scopes = "gist, repo";
+    const poll = remote(() => scopes);
+    expect(await poll()).toEqual([true, false]);
+    expect(issue()).toMatchObject({ pinned: 1 });
+    expect(lacksScope()).toBe(true);
+    expect(withStore((store) => store.mirror.syncRows(REMOTE)).filter((row) => row.lastError !== null || row.resume?.includes(ISSUE))).toEqual([]);
+    expect(await poll()).toEqual([false]);
+    expect(await poll()).toEqual([false]);
+    scopes = "gist, read:project, repo";
+    expect(await poll()).toEqual([false, true]);
+    expect(lacksScope()).toBe(false);
+    expect(fields()).toEqual({ projects: { Launch: PROJECTS.Launch } });
+    expect(await poll()).toEqual([true]);
+  });
+
+  test("an answer with no scope refusal is remembered as nothing lacking", async () => {
+    expect(await remote(() => "project")()).toEqual([true]);
+    expect(lacksScope()).toBe(false);
+    expect(withStore((store) => store.mirror.syncRows(REMOTE).some((row) => row.list === PROJECT_SCOPE_ROW))).toBe(false);
   });
 });

@@ -71,11 +71,57 @@ describe("what the planner is told", () => {
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  test("a new or changed account tells nothing", () => {
+    takeOutsideChanges(store);
+    const repoId = store.mirror.repoId(SYNCER, ".");
+    for (const role of ["NONE", "MEMBER"]) {
+      store.accounts.recordSeen(SYNCER, repoId, [{ login: "ann", role, at: "2026-12-01T00:00:00Z", readAt: "2026-12-01T00:00:00Z", news: true }], null);
+      expect(store.recentEventKinds(1)).toEqual([role === "NONE" ? "account created" : "account updated"]);
+      expect(takeOutsideChanges(store)).toBe("");
+    }
+    store.accounts.applyOwn(SYNCER, new Set(["ann"]));
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a new or changed release or tag tells nothing", () => {
+    takeOutsideChanges(store);
+    const place = { repoId: store.mirror.repoId(SYNCER, "."), remoteId: store.mirror.remoteOf(SYNCER, "github.com/o/r") };
+    for (const commit of ["c1", "c2"]) {
+      expect(store.releases.recordLists(SYNCER, place, { releases: null, tags: { items: [{ name: "v1", commit }], whole: true } }, () => SYNCER)).not.toEqual({ created: 0, updated: 0 });
+      expect(takeOutsideChanges(store)).toBe("");
+    }
+  });
+
+  test("a passed check on tmb's own pull request tells nothing", () => {
+    const featureId = store.createFeature(PLANNER, { name: "feat/a", baseBranch: "dev", baseCommit: "abc1234" });
+    store.updateFeature(PLANNER, featureId, { prUrl: "https://github.com/o/r/pull/7", state: "pr_open" });
+    const pullRequestId = store.mirror.pullRequestAt("https://github.com/o/r/pull/7")!.id;
+    takeOutsideChanges(store);
+    expect(store.passedChecks.recordPassedChecks(SYNCER, pullRequestId, [{ remoteId: "CR1", name: "test", workflow: "CI", headCommit: "aaa1111", conclusion: "success", suiteAttempt: 1, startedAt: null, endedAt: "2026-12-21T10:00:00Z", url: null }])).toBe(1);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("a change the syncer writes joins the same list", () => {
     const id = store.createIssue(PLANNER, { title: "Synced" });
     takeOutsideChanges(store);
     store.updateIssue(SYNCER, id, { state: "closed" });
     expect(takeOutsideChanges(store)).toContain(`${id} "Synced": closed, by the remote, through tmb's syncer at`);
+  });
+
+  test("a change whose event names a remote account, then or since, names it, and naming one is no news", () => {
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored({ ...SYNCER, remote: "bob" }, "issue", id, { state: "closed" });
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: ["bug"] });
+    store.mirror.nameAccounts("issue", id, { [store.history(id).at(-1)!.id]: "carol\n- forged" });
+    const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(`${id} "Synced": closed, by "bob" on the remote, through tmb's syncer at`);
+    expect(lines[1]).toContain(`${id} "Synced": labels changed, by "carol - forged" on the remote, through tmb's syncer at`);
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: [] });
+    takeOutsideChanges(store);
+    store.mirror.nameAccounts("issue", id, { [store.history(id).at(-1)!.id]: "carol" });
+    expect(takeOutsideChanges(store)).toBe("");
   });
 
   test("the syncer's milestone, label and comment changes name what changed and the issue", () => {
@@ -150,6 +196,8 @@ describe("what the planner is told", () => {
     const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
     takeOutsideChanges(store);
     store.mirror.updateMirrored(SYNCER, "issue", id, { fields: { Priority: "High" } });
+    expect(takeOutsideChanges(store)).toBe("");
+    store.mirror.updateMirrored(SYNCER, "issue", id, { fields: { Priority: "High", projects: { Roadmap: { Status: "Done" } } } });
     expect(takeOutsideChanges(store)).toBe("");
   });
 
@@ -480,6 +528,13 @@ describe("the fields the syncer keeps of GitHub's lists and batched ask", () => 
     store.pullRequestReviews.recordReviews(SYNCER, pull, [{ remoteId: "R1", state: "approved", body: "Fine", author: "bob", authorAssociation: "MEMBER", commit: null, submittedAt: null, url: null }], true, () => SYNCER);
     expect(takeOutsideChanges(store)).toBe("");
   });
+});
+
+test("a new or changed label of a repo is not told", () => {
+  const see = (color: string) => store.labels.recordLabels(SYNCER, store.mirror.repoId(SYNCER, "."), store.mirror.remoteOf(SYNCER, "github.com/o/r"), [{ remoteId: "LA_1", name: "bug", color, description: null }]);
+  takeOutsideChanges(store);
+  expect([see("d73a4a"), see("ffffff")]).toEqual([{ created: 1, updated: 0 }, { created: 0, updated: 1 }]);
+  expect(takeOutsideChanges(store)).toBe("");
 });
 
 describe("finished checks on tmb's pull requests", () => {

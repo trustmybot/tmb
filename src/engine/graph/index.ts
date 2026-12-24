@@ -15,7 +15,7 @@ import path from "node:path";
 import type * as CodeGraph from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { isCompiledEntry, PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
-import { codeGraphInUse, loadCodeGraphInUse, loadedCodeGraph } from "./copy.ts";
+import { codeGraphInUse, type CodeGraphInUse, loadCodeGraphInUse, loadedCodeGraph } from "./copy.ts";
 import { withBuiltinRuntime } from "./typescript-runtime.ts";
 
 export { checkCodeGraph, makeCodeGraphSample } from "./check-copy.ts";
@@ -158,17 +158,24 @@ export function openOldGraphDb(projectDir: string, repo: string | null): Databas
   }
 }
 export const newerGraphRefusal = (file: string, version: number): string => cg.newerGraphRefusal(file, version, runningName());
-/** Whether the code-graph this process loaded is the one in use and was chosen by name. A process that loaded another one before the choice is not to act on it. */
-export function runsChosenCodeGraph(): boolean {
+/** The code-graph in use when this process loaded that very one, else null: a process that loaded another is not to act on how that one came into use. */
+function codeGraphInUseHere(): CodeGraphInUse | null {
   const inUse = codeGraphInUse();
-  return inUse?.newestWhenChosen !== undefined && inUse.version === loadedCodeGraph();
+  return inUse !== null && inUse.version === loadedCodeGraph() ? inUse : null;
+}
+/** Whether the code-graph this process loaded is the one in use and was chosen by name. */
+export const runsChosenCodeGraph = (): boolean => codeGraphInUseHere()?.newestWhenChosen !== undefined;
+/** Whether it rebuilds what a newer reader wrote: it is the one in use, and was chosen by name or took the place of a newer one. */
+function replacesNewerReader(): boolean {
+  const inUse = codeGraphInUseHere();
+  return inUse?.newestWhenChosen !== undefined || inUse?.replacedNewer !== undefined;
 }
 /**
  * Whether a layer is left as it is, stale or not, because a newer reader than this build's wrote it: two builds
- * would else rebuild it in turns. Not when the code-graph loaded was chosen by name: the Human went back to its
- * answers. code-graph only raises the number, so comparing it is enough.
+ * would else rebuild it in turns. Not when the code-graph loaded was chosen by name or took the place of a newer one: this
+ * program then has no newer one that would bring the layer up to date. code-graph only raises the number, so comparing it is enough.
  */
-export const isLeftToNewerReader = (layer: Pick<CodeGraph.LayerRow, "extractor">): boolean => layer.extractor > EXTRACTOR_VERSION && !runsChosenCodeGraph();
+export const isLeftToNewerReader = (layer: Pick<CodeGraph.LayerRow, "extractor">): boolean => layer.extractor > EXTRACTOR_VERSION && !replacesNewerReader();
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: CodeGraph.BuildOptions = {}): Promise<CodeGraph.BuildStats> {
   return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: withBuiltinRuntime(options.places ?? machinePlaces()) });
 }

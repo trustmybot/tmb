@@ -1,0 +1,222 @@
+// Each change the syncer folds names the login that made it, from the item's timeline in the batched ask: at the fold,
+// and for the events held from before by the change-accounts backfill, which runs only when asked. No network.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { StoredEvent } from "../../../src/engine/index.ts";
+import { accountOfChange } from "../../../src/syncer/change-accounts.ts";
+import { ALL_BUT_TIMELINE, detailsQuery, toDetails, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
+import { type Answer, type BackfillOptions, type Changes, Folder, listBackfills, readDetails, type RemoteDetails, runBackfill, syncProject } from "../../../src/syncer/index.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
+import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+type Raw = Record<string, any>;
+const KIND = "change-accounts";
+const at = (hour: number): string => `2026-12-20T${String(hour).padStart(2, "0")}:00:00Z`;
+/** A timeline item as GitHub's GraphQL gives it. */
+const did = (__typename: string, login: string | null, hour: number): Raw => ({ __typename, createdAt: at(hour), actor: login === null ? null : { login } });
+
+const issue = (hour: number, over: Raw = {}): Raw => ({ node_id: "I1", number: 1, html_url: `https://${REMOTE}/issues/1`, title: "t", body: "", state: "open", user: { login: "ann" }, labels: [], assignees: [], locked: false, created_at: at(0), updated_at: at(hour), ...over });
+const pull = (hour: number, over: Raw = {}): Raw => ({ ...issue(hour), node_id: "P2", number: 2, html_url: `https://${REMOTE}/pull/2`, draft: false, head: { sha: "abc1234", ref: "f" }, base: { ref: "dev" }, requested_reviewers: [], requested_teams: [], ...over });
+const lists = (issues: Raw[], pulls: Raw[] = []): Changes => changes({ milestones: [], comments: [], issues: issues.map((raw) => toIssue(raw, REMOTE)), pullRequests: pulls.map((raw) => toPullRequest(raw, REMOTE)) });
+const issueWith = (timeline: Raw[], closer: string | null = null): Raw => ({ ...issueNode(closer), timeline: { nodes: timeline } });
+const pullWith = (timeline: Raw[]): Raw => ({ ...pullRequestNode(), timeline: { nodes: timeline } });
+const detailsOf = (nodes: Record<string, Raw>): Map<string, RemoteDetails> => new Map(Object.entries(nodes).map(([id, node]) => [id, toDetails({ id, ...node })!]));
+
+const fold = (answer: Changes, nodes: Record<string, Raw> = {}) => withStore((store) => new Folder(store, ".").fold(answer, detailsOf(nodes)));
+const history = (kind: "issue" | "pull_request", remoteId: string): StoredEvent[] => withStore((store) => store.history(store.mirror.findMirrored(kind, remoteId)!.id));
+const accounts = (kind: "issue" | "pull_request" = "issue", remoteId = "I1"): (string | null)[] => history(kind, remoteId).map(({ actor }) => (actor.kind === "tmb" ? (actor.remote ?? null) : "not tmb"));
+
+describe("a fold", () => {
+  test("names on a created item its author, and on each change the login of the matching timeline item", () => {
+    fold(lists([issue(1)]));
+    fold(lists([issue(3, { labels: [{ name: "bug" }] })]), { I1: issueWith([did("LabeledEvent", "bob", 3)]) });
+    fold(lists([issue(5, { labels: [{ name: "bug" }], state: "closed" })]), { I1: issueWith([did("LabeledEvent", "bob", 3), did("ClosedEvent", "carol", 5)], "carol") });
+    expect(accounts()).toEqual(["ann", "bob", "carol"]);
+  });
+
+  test("names on one event that closes and relabels the login of the newest matching item", () => {
+    fold(lists([issue(1)]));
+    fold(lists([issue(5, { labels: [{ name: "bug" }], state: "closed" })]), { I1: issueWith([did("ClosedEvent", "carol", 4), did("LabeledEvent", "bob", 5), did("RenamedTitleEvent", "dan", 5)], "carol") });
+    expect(accounts()).toEqual(["ann", "bob"]);
+  });
+
+  test("names none on a change with no matching item since the time held, whoever wrote the item or made an older or a later change", () => {
+    fold(lists([issue(2)]));
+    fold(lists([issue(4, { title: "new" })]), { I1: issueWith([did("RenamedTitleEvent", "old", 2), did("LabeledEvent", "bob", 4), did("RenamedTitleEvent", "late", 5)]) });
+    expect(accounts()).toEqual(["ann", null]);
+  });
+
+  test("names none when the newest match names no login", () => {
+    fold(lists([issue(1)]));
+    fold(lists([issue(4, { title: "new" })]), { I1: issueWith([did("RenamedTitleEvent", "bob", 3), did("RenamedTitleEvent", null, 4)]) });
+    expect(accounts()).toEqual(["ann", null]);
+  });
+
+  test("still names who closed an issue when the answer has no timeline", () => {
+    fold(lists([issue(1)]));
+    fold(lists([issue(4, { state: "closed" })]), { I1: issueNode("carol") });
+    expect(accounts()).toEqual(["ann", "carol"]);
+  });
+
+  test("names who changed a pull request's draft and reviewers, and who merged it", () => {
+    fold(lists([], [pull(1)]));
+    fold(lists([], [pull(2, { draft: true })]), { P2: pullWith([did("ConvertToDraftEvent", "bob", 2)]) });
+    fold(lists([], [pull(3, { draft: true, requested_reviewers: [{ login: "x" }] })]), { P2: pullWith([did("ReviewRequestedEvent", "carol", 3)]) });
+    fold(lists([], [pull(4, { requested_reviewers: [{ login: "x" }], state: "closed", merged_at: at(4) })]), { P2: { ...pullRequestNode({ state: "MERGED", mergedBy: "dan" }), timeline: { nodes: [did("ReadyForReviewEvent", "bob", 3), did("MergedEvent", "dan", 4), did("ClosedEvent", "dan", 4)] } } });
+    expect(accounts("pull_request", "P2")).toEqual(["ann", "bob", "carol", "dan"]);
+  });
+
+  test("names who pinned an issue read for the first time", () => {
+    withStore((store) => {
+      const folder = new Folder(store, ".");
+      folder.fold(lists([issue(5)]));
+      folder.settle([{ kind: "issue", remoteId: "I1", close: false }], detailsOf({ I1: { ...issueWith([did("PinnedEvent", "bob", 3)]), isPinned: true } }));
+    });
+    expect(accounts()).toEqual(["ann", "bob"]);
+  });
+});
+
+test.each([
+  ["state", "open", "reopened"],
+  ["state", "merged", "merged"],
+  ["labels", [], "unlabeled"],
+  ["assignees", ["x"], "assigned"],
+  ["assignees", [], "unassigned"],
+  ["milestone_id", "M", "milestoned"],
+  ["milestone_id", null, "demilestoned"],
+  ["requested_teams", [], "review_request_removed"],
+  ["locked", true, "locked"],
+  ["locked", false, "unlocked"],
+  ["pinned", false, "unpinned"],
+])("%s set to %p is named by a %s item, and no other column is", (column, value, kind) => {
+  const timeline = [{ kind, account: "bob", at: at(2) }];
+  expect(accountOfChange({ [column]: value }, timeline, at(1), at(3))).toBe("bob");
+  expect(accountOfChange({ body: "x" }, timeline, at(1), at(3))).toBeNull();
+  expect(accountOfChange({ [column]: value }, [{ ...timeline[0]!, kind: "renamed_title" }], at(1), at(3))).toBeNull();
+});
+
+describe("the timeline group", () => {
+  const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
+
+  test("asks for the last 30 items of the kinds the fold keeps", () => {
+    const query = detailsQuery();
+    expect(query.match(/timeline: timelineItems\(itemTypes: \[[A-Z_, ]+\], last: 30\)/g)).toHaveLength(2);
+    for (const type of ["RENAMED_TITLE_EVENT", "PINNED_EVENT", "CONVERT_TO_DRAFT_EVENT", "READY_FOR_REVIEW_EVENT", "REVIEW_REQUEST_REMOVED_EVENT", "MERGED_EVENT"]) expect(query).toContain(type);
+    expect(detailsQuery(false, ALL_BUT_TIMELINE)).not.toContain("reviewThreads");
+  });
+
+  test.each([
+    ["a type", { message: "No such type ConvertToDraftEvent, so it can't be a fragment condition", extensions: { code: "undefinedType", typeName: "ConvertToDraftEvent" } }],
+    ["a type, by its message alone", { message: "No such type ConvertToDraftEvent, so it can't be a fragment condition" }],
+    ["a kind", { message: "Argument 'itemTypes' on Field 'timelineItems' has an invalid value ([PINNED_EVENT]). Expected type '[IssueTimelineItemsItemType!]'.", extensions: { code: "argumentLiteralsIncompatible", typeName: "Field", argumentName: "itemTypes" } }],
+    ["a kind, by its message alone", { message: "Argument 'itemTypes' on Field 'timelineItems' has an invalid value ([PINNED_EVENT])." }],
+  ])("is left out for a remote that lacks %s of it, and every other detail is read", async (_what, error) => {
+    const node = { ...pullRequestNode({ state: "CLOSED", closer: "carol", closes: [1], checks: "SUCCESS" }), additions: 3, deletions: 2, changedFiles: 1 };
+    const lacks = (query: string): boolean => (JSON.stringify(error).includes("itemTypes") ? query.includes("timeline: ") : query.includes("ConvertToDraftEvent"));
+    const asks = recordedAsk([["graphql", (request) => (lacks(request.graphql!.query) ? ({ sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [error] }) } satisfies Answer) : graphqlStandIn({ P2: node })(request))]]);
+    const answer = await readDetails({ repo: REPO, ask: asks.ask, ids: ["P2"] });
+    expect(answer).toMatchObject({ missed: [], failure: null });
+    expect(answer.found.get("P2")).toMatchObject({ closedBy: "carol", closes: [1], checks: "success", additions: 3 });
+    expect(answer.found.get("P2")!.timeline).toBeUndefined();
+    expect(asks.asked).toHaveLength(2);
+    expect(asks.asked[1]!.graphql!.query).toContain("reviewThreads");
+  });
+});
+
+describe("the backfill", () => {
+  /** Holds an issue relabelled by bob, retitled by nobody the timeline names, and closed by carol, as an older tmb folded it: with no timeline. */
+  const holdOld = (): void => {
+    set("sync", { issues: { state: "all" } });
+    set("account", "ann");
+    fold(lists([issue(1)]));
+    fold(lists([issue(3, { labels: [{ name: "bug" }] })]));
+    fold(lists([issue(5, { labels: [{ name: "bug" }], title: "new" })]));
+    fold(lists([CLOSED]));
+  };
+  const CLOSED = issue(7, { labels: [{ name: "bug" }], title: "new", state: "closed" });
+  const TIMELINE = [did("LabeledEvent", "bob", 3), did("UnlabeledEvent", "eve", 4), did("RenamedTitleEvent", "eve", 6), did("ClosedEvent", "carol", 7)];
+  const remote = (graphql: Answer | ReturnType<typeof graphqlStandIn> = graphqlStandIn({ I1: issueWith(TIMELINE, "carol") })) => {
+    const list = (items: Raw[]): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(items) });
+    return recordedAsk([["graphql", graphql], ["comments", list([])], ["/issues?", list([CLOSED])], ["/pulls?", list([])], ["/milestones", list([])]]);
+  };
+  const run = (asks: ReturnType<typeof remote>, options: BackfillOptions = {}) => runBackfill(dir, dir, KIND, { askFor: () => asks.ask, ...options });
+  const owed = async () => ((await listBackfills(dir, dir)) as { kind: string; owed: number; requests: number }[]).find((each) => each.kind === KIND);
+  const rows = () => ["issues", "comments", "pull_requests", "search"].map((table) => queryRecord(`SELECT * FROM ${table}`));
+
+  test("is only counted by a poll, which reads and names nothing of it", async () => {
+    holdOld();
+    const asks = remote();
+    expect(await syncProject(dir, { askFor: () => asks.ask, force: true })).toMatchObject([{ ok: true }]);
+    expect(batchedAsks(asks.asked)).toEqual([]);
+    expect(accounts()).toEqual(["ann", null, null, null]);
+    expect(await owed()).toMatchObject({ owed: 1, requests: 1 });
+  });
+
+  test("names the old changes the timeline matches in kind and time, changes no row or stored event, and is owed once", async () => {
+    holdOld();
+    const before = { rows: rows(), events: queryRecord("SELECT * FROM events ORDER BY id") };
+    const asks = remote();
+    expect(await run(asks)).toMatchObject({ read: 1, requests: 1, left: 0, owed: 0, stopped: null });
+    expect(accounts()).toEqual(["ann", "bob", null, "carol"]);
+    expect(rows()).toEqual(before.rows);
+    const events = queryRecord("SELECT * FROM events ORDER BY id");
+    expect(events.slice(0, before.events.length)).toEqual(before.events);
+    // The names, and a row of `accounts` for each login named for the first time.
+    expect(events.slice(before.events.length).map((event) => [event.type, event.record_kind])).toEqual([["accounts_named", "issue"], ["created", "account"], ["created", "account"]]);
+    withStore((store) => store.rebuildProjections());
+    expect(rows()).toEqual(before.rows);
+    expect(accounts()).toEqual(["ann", "bob", null, "carol"]);
+    expect(await run(asks)).toMatchObject({ read: 0, requests: 0 });
+    expect(eventCount()).toBe(events.length);
+  });
+
+  test("asks for no more than the timeline", async () => {
+    holdOld();
+    const asks = remote();
+    await run(asks);
+    const [asked] = batchedAsks(asks.asked);
+    expect(asked!.graphql!.query).toContain("timeline: ");
+    expect(asked!.graphql!.query).not.toContain("reviewThreads");
+  });
+
+  test("a dry run sends and writes nothing, another account's item is left, and sync off refuses", async () => {
+    holdOld();
+    const asks = remote();
+    const events = eventCount();
+    expect(await run(asks, { dryRun: true })).toMatchObject({ owed: 1, requests: 1, read: 0 });
+    set("account", "zoe");
+    expect(await run(asks)).toMatchObject({ read: 0, left: 1 });
+    set("sync", SYNC_OFF);
+    expect(await run(asks)).toEqual({ refused: "sync is off" });
+    expect(asks.asked).toEqual([]);
+    expect(accounts()).toEqual(["ann", null, null, null]);
+    expect(eventCount()).toBeGreaterThanOrEqual(events);
+  });
+
+  test("a refusal keeps the item owed", async () => {
+    holdOld();
+    expect(await run(remote({ sent: true, status: 500, headers: {}, body: "{}" }))).toMatchObject({ read: 0, owed: 1, stopped: expect.stringContaining("500") });
+    expect(accounts()).toEqual(["ann", null, null, null]);
+  });
+
+  test("an item whose changes all have a login, or change nothing a timeline names, owes nothing", async () => {
+    set("account", "ann");
+    fold(lists([issue(1)]));
+    fold(lists([issue(2, { body: "more" })]));
+    fold(lists([issue(3, { body: "more", title: "new" })]), { I1: issueWith([did("RenamedTitleEvent", "bob", 3)]) });
+    expect(await owed()).toMatchObject({ owed: 0 });
+  });
+});
+
+test("only an event the syncer wrote with no account on that record can be named", () => {
+  fold(lists([issue(1)]));
+  withStore((store) => {
+    const { id } = store.mirror.findMirrored("issue", "I1")!;
+    const [created] = store.history(id);
+    expect(() => store.mirror.nameAccounts("issue", id, { [created!.id]: "bob" })).toThrow("wrote with no account");
+    expect(store.history(id)).toHaveLength(1);
+  });
+});

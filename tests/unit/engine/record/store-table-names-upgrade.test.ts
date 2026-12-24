@@ -60,6 +60,8 @@ describe("an upgrade from v31 to the adopted table names", () => {
     const current = openTestStore();
     const written = writeRecord(current);
     const expected = peek(snapshot);
+    // The step to version 58 makes a row of the login the comment from the remote names.
+    const withAccount = { ...expected, accounts: [expect.objectContaining({ login: "octocat", role: null, own: 0 })] };
     current.close();
     downgradeToV31();
 
@@ -108,7 +110,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
       expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(
         (v31.guards as { decision: string }[]).map((guard) => (guard.decision === "asked" ? { ...guard, decision: "pending" } : guard)),
       );
-      expect(snapshot(db)).toEqual(expected);
+      expect(snapshot(db)).toEqual(withAccount);
       expect(db.query(EVENTS_SQL).all()).toEqual(v31.events);
     });
 
@@ -128,7 +130,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
     expect(s.search("widget").map((hit) => [hit.issueId, hit.more])).toEqual([[written.issueId, 2]]);
 
     s.rebuildProjections();
-    expect(peek(snapshot)).toEqual(expected);
+    expect(peek(snapshot)).toEqual(withAccount);
   });
 });
 

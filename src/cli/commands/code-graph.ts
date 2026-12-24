@@ -28,7 +28,8 @@ export class CodeGraphCommand extends ParsedCommand<CodeGraphOptions> {
                             Install the code-graph release <version>, such as
                             0.1.0-dev.32.gh104, older or newer than the one in use; a
                             running session moves to it at its next tool call. It stays
-                            until a release newer than all that are out now. With no
+                            until a release newer than all that are out now, also when
+                            you name the one in use, which downloads nothing. With no
                             version, install the newest: tmb-dev takes any, the others
                             the newest inside their range`;
   }
