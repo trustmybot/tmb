@@ -499,7 +499,7 @@ function syncSettings(value: unknown): SyncSettings {
     }
     // Under pull, or with the direction left out, a push that names something would be read as sent and never is.
     if (Array.isArray(table.push) && table.push.length > 0 && table.direction !== "bidirectional") {
-      throw new SettingError(`sync.${kind}.push needs sync.${kind}.direction = "bidirectional" in the same table: set the direction, or leave push empty`, ["sync", kind, "push"]);
+      throw new SettingError(`sync.${kind}.push needs sync.${kind}.direction = "bidirectional": set the direction, or leave push empty`, ["sync", kind, "push"]);
     }
     sync[kind] = table;
   }

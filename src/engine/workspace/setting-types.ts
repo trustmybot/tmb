@@ -40,7 +40,7 @@ export const DEFAULT_SYNC_PRESET: SyncPreset = "all-activity";
 /** Whose mention of the account brings an item in: anyone's, or only one by the account, an owner, a member or a collaborator. */
 export const MENTIONS_FROM = ["anyone", "members"] as const;
 export type MentionsFrom = (typeof MENTIONS_FROM)[number];
-/** The `[sync]` table's own keys, beside the kinds' tables, with the values each takes. */
+/** The `sync` setting's own keys, beside the kinds' tables, with the values each takes. */
 export const SYNC_OWN_VALUES = { preset: SYNC_PRESETS, mentions_from: MENTIONS_FROM } as const;
 
 export type SyncState = (typeof SYNC_STATES)[number];

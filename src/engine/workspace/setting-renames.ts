@@ -19,7 +19,7 @@ export const resolutionRenamed = (value: unknown): unknown => (typeof value === 
 export const LEGACY_HOST_KEY = "host";
 
 /**
- * The setting `[sync]` replaced, which said which issues to copy in. A config file or record that
+ * The setting `sync` replaced, which said which issues to copy in. A config file or record that
  * still holds it, and no `sync`, reads it as the matching `sync` tables, and the next write of the
  * file stores those. `on`, from before it took three values, reads as all.
  */

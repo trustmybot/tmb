@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
 import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { isSyncList, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { emitToml } from "../../../lib/toml.ts";
@@ -119,14 +120,13 @@ describe("writes go through tmb", () => {
         "# Workflow",
         'checks = ["bun test"]',
         "",
+        "# Remote",
+        "# open | closed | all",
+        'sync.issues.state = "all"',
+        "",
         "# Hosts",
         "# each host: planner | reviewer",
         'host_roles.claude-code = "planner"',
-        "",
-        "# Sync: what comes in from the remote, one table per kind",
-        "[sync.issues]",
-        "# open | closed | all",
-        'state = "all"',
         "",
       ].join("\n"),
     );
@@ -137,7 +137,7 @@ describe("writes go through tmb", () => {
     const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", sync: { issues: { state: "open" } }, account: "octo", host_roles: { codex: "reviewer" }, role_models: { codex: { worker: { model: "gpt-6-luna", effort: "high" } }, "claude-code": { reviewer: { model: "claude-opus-5-5" } } }, labels: { groups: { area: { labels: {} } } }, graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
     const text = configFileContents(settings);
     const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every"));
-    expect(headings).toEqual(["# Workflow", "# Issues", "# Hosts", "# Sync: what comes in from the remote, one table per kind", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
+    expect(headings).toEqual(["# Workflow", "# Remote", "# Hosts", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
     expect(text.indexOf("labels.groups")).toBeGreaterThan(text.indexOf("[repo_defaults]"));
     // One table per host, in id order, each role an inline table, after every scalar key of the file's groups.
     expect(text).toContain('[role_models.claude-code]\nreviewer = { model = "claude-opus-5-5" }\n\n[role_models.codex]\nworker = { model = "gpt-6-luna", effort = "high" }\n');
@@ -147,6 +147,105 @@ describe("writes go through tmb", () => {
     expect(text).toContain("# human | planner\npr_merger");
     expect(text).toContain("# name-based | type-based\ngraph_resolution");
     expect(text).not.toContain("repos.web.");
+  });
+
+  // Every key the sync setting takes, in the file's order.
+  const EVERY_SYNC_KEY: SyncSettings = {
+    preset: "custom",
+    mentions_from: "members",
+    issues: { enabled: true, direction: "bidirectional", push: ["fields"], state: "open", filter: ["assigned", "mentioned"] },
+    pull_requests: { enabled: false, direction: "pull", state: "closed", filter: ["review-requested"] },
+    labels: { enabled: true, direction: "pull" },
+    milestones: { enabled: false, direction: "pull" },
+    releases: { enabled: true, direction: "pull" },
+  };
+
+  test("account, attribution and every sync key stand under # Remote as dotted keys, and the keys under # Hosts stay top-level", () => {
+    const settings = { ...defaultSettings(), account: "octo", attribution: false, sync: EVERY_SYNC_KEY, tmb_files: "private", host_roles: { codex: "planner" } } as Settings;
+    const text = configFileContents(settings);
+    const remote = text.slice(text.indexOf("# Remote\n"), text.indexOf("\n\n# Hosts\n"));
+    expect(remote.split("\n").filter((line) => !line.startsWith("#"))).toEqual([
+      'account = "octo"',
+      "attribution = false",
+      'sync.preset = "custom"',
+      'sync.mentions_from = "members"',
+      "sync.issues.enabled = true",
+      'sync.issues.direction = "bidirectional"',
+      'sync.issues.push = ["fields"]',
+      'sync.issues.state = "open"',
+      'sync.issues.filter = ["assigned", "mentioned"]',
+      "sync.pull_requests.enabled = false",
+      'sync.pull_requests.direction = "pull"',
+      'sync.pull_requests.state = "closed"',
+      'sync.pull_requests.filter = ["review-requested"]',
+      "sync.labels.enabled = true",
+      'sync.labels.direction = "pull"',
+      "sync.milestones.enabled = false",
+      'sync.milestones.direction = "pull"',
+      "sync.releases.enabled = true",
+      'sync.releases.direction = "pull"',
+    ]);
+    expect(remote).toContain('# all-activity | participating | custom | ignore\nsync.preset = "custom"\n# anyone | members\nsync.mentions_from = "members"\n# true | false\nsync.issues.enabled = true\n');
+    expect(text).not.toMatch(/^\[/m);
+    expect(Bun.TOML.parse(text)).toMatchObject({ tmb_files: "private", host_roles: { codex: "planner" } });
+    mkdirSync(tmbDir, { recursive: true });
+    writeFileSync(configFilePath(tmbDir), text);
+    expect(readSettings(store)).toEqual(settings);
+  });
+
+  test("every sync value reads back equal after a write, an empty setting and an empty kind included", () => {
+    const kinds = Object.keys(SYNC_VALUES) as (keyof typeof SYNC_VALUES)[];
+    const values: SyncSettings[] = [
+      {},
+      EVERY_SYNC_KEY,
+      Object.fromEntries(kinds.map((kind) => [kind, {}])),
+      { preset: "participating", labels: {} },
+      { labels: {}, releases: { enabled: true } },
+      ...SYNC_PRESETS.map((preset) => ({ preset })),
+      ...MENTIONS_FROM.map((mentions_from) => ({ mentions_from })),
+      ...kinds.flatMap((kind) => [
+        { [kind]: {} },
+        { [kind]: { enabled: true } },
+        { [kind]: { enabled: false } },
+        ...Object.entries(SYNC_VALUES[kind] as Record<string, readonly string[]>).flatMap(([key, allowed]) => {
+          const direction = key === "push" ? { direction: "bidirectional" } : {};
+          return isSyncList(key) ? [[], [...allowed], ...allowed.map((one) => [one])].map((list) => ({ [kind]: { ...direction, [key]: list } })) : allowed.map((one) => ({ [kind]: { [key]: one } }));
+        }),
+      ]),
+    ];
+    mkdirSync(tmbDir, { recursive: true });
+    for (const sync of values) {
+      const settings = { ...defaultSettings(), account: "octo", sync, tmb_files: "private" } as Settings;
+      writeFileSync(configFilePath(tmbDir), configFileContents(settings));
+      expect(readSettings(store)).toEqual(settings);
+    }
+  });
+
+  test("a file with [sync] tables reads as its dotted twin does, and the next write turns the tables into dotted keys and keeps every value and ignored key", () => {
+    const top = ['review_mode = "strict"', 'account = "octo"', 'tmb_files = "private"'];
+    const rest = ["[repo_defaults]", 'issue_remote = "upstream"', 'branching_strategy = "trunk"', "[repos.web]", 'base_branch = "main"', 'review_mode = "agile"'];
+    const tables = ["[sync.issues]", 'state = "all"', 'filter = ["authored"]', "[sync.labels]", "[sync]", 'preset = "custom"', 'mentions_from = "members"'];
+    const dotted = ['sync.issues.state = "all"', 'sync.issues.filter = ["authored"]', "sync.labels = {}", 'sync.preset = "custom"', 'sync.mentions_from = "members"'];
+    mkdirSync(tmbDir, { recursive: true });
+    const read = (...lines: string[]): Settings => {
+      writeFileSync(configFilePath(tmbDir), `${lines.join("\n")}\n`);
+      return readSettings(store);
+    };
+    const written: string[] = [];
+    for (const file of [[...top, ...tables, ...rest], [...top, ...dotted, ...rest]]) {
+      const before = read(...file);
+      expect(before.sync).toEqual({ preset: "custom", mentions_from: "members", issues: { state: "all", filter: ["authored"] }, labels: {} });
+      writeSetting(store, HUMAN, "pr_merger", "planner");
+      expect(readSettings(store)).toEqual({ ...before, pr_merger: "planner" });
+      written.push(configText());
+    }
+    expect(written[0]).toBe(written[1]!);
+    expect(written[0]).not.toContain("[sync");
+    expect(written[0]).toContain('sync.issues.filter = ["authored"]\nsync.labels = {}\n');
+    const parsed = Bun.TOML.parse(written[0]!) as Record<string, any>;
+    expect(parsed.review_mode).toBe("strict");
+    expect(parsed.repo_defaults.branching_strategy).toBe("trunk");
+    expect(parsed.repos.web.review_mode).toBe("agile");
   });
 
   test("the dashboard's Theme settings are one table after the hosts' tables, each key under its options, and read back", () => {
@@ -313,6 +412,27 @@ describe("a hand edit a write would refuse", () => {
   test("a value of the wrong type is refused", () => {
     handEdit('base_branch = "main"', 'checks = "bun test"');
     expect(refusal().message).toBe(`${file()}:3: checks must be a list of commands, got "bun test"`);
+  });
+
+  test("a bad dotted sync key is refused at its own line, as a key in a table is", () => {
+    handEdit('account = "octo"', 'sync.issues.state = "all"', 'sync.issues.filter = ["nobody"]');
+    expect(refusal().message).toBe(`${file()}:4: sync.issues.filter takes a list of assigned, authored and mentioned, got "nobody"`);
+    handEdit('sync.issues.state = "all"', 'sync.issues.filter = ["assigned"]');
+    expect(refusal().message).toStartWith(`${file()}:3: sync.issues.filter needs the account setting`);
+    handEdit('sync.preset = "ignore"', "sync.issues.colour = 1");
+    expect(refusal().message).toStartWith(`${file()}:3: sync.issues takes enabled, direction, push, state and filter, not colour`);
+    handEdit('sync.preset = "ignore"', "sync.wikis.enabled = true");
+    expect(refusal().message).toMatch(/config\.toml:3: sync takes .*, not wikis$/);
+  });
+
+  test("a table added by hand under the dotted keys tmb wrote is refused, naming the table's line", () => {
+    for (const [sync, table] of [[{ issues: { state: "all" } }, "[sync.issues]"], [{ preset: "ignore" }, "[sync]"], [{ labels: {} }, "[sync.labels]"], [{}, "[sync.issues]"]] as const) {
+      const text = configFileContents({ ...defaultSettings(), sync, tmb_files: "private" } as Settings);
+      mkdirSync(tmbDir, { recursive: true });
+      writeFileSync(configFilePath(tmbDir), `${text}\n${table}\nenabled = true\n`);
+      const line = text.split("\n").length + 1;
+      expect(refusal().message).toStartWith(`${file()} does not parse as TOML at line ${line}: Cannot `);
+    }
   });
 
   test("a blank text is refused", () => {

@@ -610,7 +610,7 @@ describe("sync", () => {
       writeSetting(store, HUMAN, "base_branch", "dev");
       const text = readFileSync(configFilePath(dir), "utf8");
       expect(text).not.toContain("issue_sync");
-      expect(text).toContain("[sync.issues]");
+      expect(text).toContain("\nsync.issues.");
       expect(readSettings(store).sync).toEqual(sync as never);
     });
   }
@@ -626,11 +626,11 @@ describe("sync", () => {
     expect(readSettings(store).sync).toEqual({ issues: { state: "all" } });
   });
 
-  test("the file holds one table per kind set, each key under its values", () => {
+  test("the file holds dotted keys, kind by kind, each under its values", () => {
     account();
     writeSetting(store, HUMAN, "sync", { issues: { enabled: true, filter: ["assigned"] }, labels: { direction: "pull" } });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-      ["[sync.issues]", "# true | false", "enabled = true", "# a list of assigned | authored | mentioned", 'filter = ["assigned"]', "", "[sync.labels]", "# pull", 'direction = "pull"'].join("\n"),
+      ["# true | false", "sync.issues.enabled = true", "# a list of assigned | authored | mentioned", 'sync.issues.filter = ["assigned"]', "# pull", 'sync.labels.direction = "pull"'].join("\n"),
     );
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});
@@ -639,16 +639,16 @@ describe("sync", () => {
   test("issues take the direction bidirectional: it is in force once set, and the file is written with both values and read back", () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional" } });
     expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "bidirectional", push: [], state: "open", filter: [] });
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain(["[sync.issues]", "# pull | bidirectional", 'direction = "bidirectional"'].join("\n"));
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain(["# pull | bidirectional", 'sync.issues.direction = "bidirectional"'].join("\n"));
     writeFileSync(configFilePath(dir), readFileSync(configFilePath(dir), "utf8").replace('direction = "bidirectional"', 'direction = "pull"'));
     expect(syncOf(readSettings(store)).issues.direction).toBe("pull");
     writeFileSync(configFilePath(dir), readFileSync(configFilePath(dir), "utf8").replace('direction = "pull"', 'direction = "bidirectional"'));
     expect(syncOf(readSettings(store)).issues.direction).toBe("bidirectional");
   });
 
-  const PUSH_NEEDS = 'sync.issues.push needs sync.issues.direction = "bidirectional" in the same table: set the direction, or leave push empty';
+  const PUSH_NEEDS = 'sync.issues.push needs sync.issues.direction = "bidirectional": set the direction, or leave push empty';
 
-  test("a push that is not empty needs the same table's direction to be bidirectional, on a write and in the file", () => {
+  test("a push that is not empty needs the issues' direction to be bidirectional, on a write and in the file", () => {
     for (const issues of [{ push: ["fields"] }, { direction: "pull", push: ["fields"] }]) {
       expect(() => writeSetting(store, HUMAN, "sync", { issues })).toThrow(PUSH_NEEDS);
     }
@@ -675,7 +675,7 @@ describe("sync", () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields", "fields"] } });
     const { sync } = readSettings(store);
     expect(sync).toEqual({ issues: { direction: "bidirectional", push: ["fields"] } });
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain(["# pull | bidirectional", 'direction = "bidirectional"', "# a list of fields", 'push = ["fields"]'].join("\n"));
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain(["# pull | bidirectional", 'sync.issues.direction = "bidirectional"', "# a list of fields", 'sync.issues.push = ["fields"]'].join("\n"));
     expect(settingLines(readSettings(store))).toContain("sync: issues open (push: fields), pull requests all, labels on, milestones on, releases off");
     writeSetting(store, HUMAN, "sync", changedSync(sync, { preset: "all-activity" }));
     expect(syncOf(readSettings(store)).issues).toMatchObject({ enabled: true, direction: "bidirectional", push: ["fields"] });
@@ -777,7 +777,7 @@ describe("sync", () => {
       expect(settingLines(read).find((one) => one.startsWith("sync:"))).toStartWith("sync: preset custom, mentions from members, issues all (authored, assigned), pull requests all (assigned, authored, mentioned, review-requested)");
       expect(readFileSync(configFilePath(dir), "utf8")).toContain('preset = "participating"');
       writeSetting(store, HUMAN, "base_branch", "dev");
-      expect(readFileSync(configFilePath(dir), "utf8")).toContain('[sync]\n# all-activity | participating | custom | ignore\npreset = "custom"');
+      expect(readFileSync(configFilePath(dir), "utf8")).toContain('# all-activity | participating | custom | ignore\nsync.preset = "custom"');
       expect(readSettings(store).sync).toEqual(custom as never);
     });
 
@@ -796,12 +796,12 @@ describe("sync", () => {
       expect(syncerRuns(read)).toBe(true);
     });
 
-    test("the file holds both keys in [sync], under their values, before the kinds' tables, and reads back", () => {
+    test("the file holds both keys under their values, before the kinds' keys, and reads back", () => {
       account();
       const sync = { issues: { state: "all" }, mentions_from: "members", preset: "participating" } as const;
       writeSetting(store, HUMAN, "sync", sync);
       expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-        ["[sync]", "# all-activity | participating | custom | ignore", 'preset = "participating"', "# anyone | members", 'mentions_from = "members"', "", "[sync.issues]", "# open | closed | all", 'state = "all"'].join("\n"),
+        ["# all-activity | participating | custom | ignore", 'sync.preset = "participating"', "# anyone | members", 'sync.mentions_from = "members"', "# open | closed | all", 'sync.issues.state = "all"'].join("\n"),
       );
       expect(readSettings(store).sync).toEqual(sync);
     });
@@ -843,7 +843,7 @@ describe("sync", () => {
     const on = { releases: { enabled: true } };
     expect(releases(changedSync(on, { preset: "all-activity" }))).toBe(true);
     writeSetting(store, HUMAN, "sync", on);
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain("[sync.releases]\n# true | false\nenabled = true");
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain("# true | false\nsync.releases.enabled = true");
     expect(readSettings(store).sync).toEqual(on);
   });
 

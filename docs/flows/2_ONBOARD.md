@@ -105,7 +105,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Participating needs the account.** With no [`account`](../architecture/CONFIG.md#account) set, the answer is refused, naming what to set, and nothing is stored. So `settings_questions` tells the planner to settle the login first: it offers the one `gh` is signed in as, which `settings_get` gives under `detected`, sets `account` on the Human's word, then stores the answer.
 - **What counts as answered.** A preset, or the `issues` table, which the card before the presets wrote. A project that answered that card is not asked again.
 - **Example 1.** The Human picks participating, and `ann` as the login. The planner sets `account`, then stores the answer; `settings_answer` says to call `settings_questions` again, for [whose mentions count](#whose-mentions-count-is-a-second-question).
-- **Example 2.** The Human writes `[sync]` with `preset = "ignore"` in `.tmb/config.toml`. No session start names issue sync after that.
+- **Example 2.** The Human writes `sync.preset = "ignore"` in `.tmb/config.toml`. No session start names issue sync after that.
 - **Edge case 1.** An unattended run leaves it unset, and all activity is in force. Each session start names it in one line, with the presets, until the Human answers.
 - **Edge case 2.** The Human changes all activity to participating. Nothing already in the record is removed.
 
