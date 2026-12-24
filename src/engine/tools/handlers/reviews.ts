@@ -19,8 +19,8 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
-import { lastRunOf, notFresh, panelItemsOf, type PanelRequest, panelNote, panelRoleOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, requireFresh, settlePanel } from "./panel-review.ts";
-import { judgedRangeOf, numbered, reviewItemsOf, undoneFindings, wholeRangeOf } from "./review-checklist.ts";
+import { lastRunOf, notFresh, ordinaryItemsOf, panelItemsOf, type PanelRequest, panelNote, panelRoleOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, requireFresh, settlePanel } from "./panel-review.ts";
+import { checklistFindings, judgedRangeOf, numbered, wholeRangeOf } from "./review-checklist.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -65,7 +65,7 @@ export class FeatureReviewService {
     if (blockedBy !== undefined) {
       const dir = featureDir(store, this.context.projectDir, found);
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
-      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(reviewItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
+      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
     if (panel !== null) return this.panelBrief(found, brief, panel);
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand);
@@ -82,7 +82,7 @@ export class FeatureReviewService {
       hostStart === null
         ? spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }
         : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, asked.review ?? brief.review.value) };
-    return { ...brief, ...checksOf(store, found, brief.tip), ...start, reviewRange, ...docs, checklist: numbered(reviewItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+    return { ...brief, ...checksOf(store, found, brief.tip), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 
   /**
@@ -173,12 +173,12 @@ export class FeatureReviewService {
           `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
         );
       }
-      const items = state === null || part === null ? reviewItemsOf(store, dir, feature, tip) : panelItemsOf(state, part);
+      const items = state === null || part === null ? ordinaryItemsOf(store, dir, feature, tip) : panelItemsOf(state, part);
       const range = state === null ? judgedRangeOf(store, dir, feature, tip) : wholeRangeOf(store, dir, feature, tip);
       // A report settles nothing, so what it left undone refuses no pass of it, as with a fail.
-      const undone = undoneFindings(feature.name, part === "report" ? "fail" : given.verdict, items, given.checklist ?? [], range);
-      if (state !== null && part === "last") undone.push(panelNote(state));
-      return { feature, dir, tip, base, run, undone, part };
+      const marked = checklistFindings(feature.name, part === "report" ? "fail" : given.verdict, items, given.checklist ?? [], range);
+      if (state !== null && part === "last") marked.push(panelNote(state));
+      return { feature, dir, tip, base, run, marked, part };
     };
     let state = checked();
     if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
@@ -188,10 +188,10 @@ export class FeatureReviewService {
         throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base!)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
       }
     }
-    const { feature, dir, tip, run, undone, part } = state;
+    const { feature, dir, tip, run, marked, part } = state;
     const isReport = part === "report";
 
-    const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false })), ...undone];
+    const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false })), ...marked];
     const id = store.transaction(() => {
       const written = store.appendReview(actor, { verdict: isReport ? PANEL_REPORT : given.verdict, findings, featureId: feature.id, commitSha: tip, runId: run.id });
       if (run.featureId === null && run.taskId === null) store.setRunFeature(actor, run.id, feature.id);

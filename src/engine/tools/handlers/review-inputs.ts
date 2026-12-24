@@ -16,8 +16,14 @@ export { PANEL_REPORT };
 /** The state of a feature branch once its pull request is linked. */
 export { PR_OPEN };
 
-/** One finding of a verdict; `undone` marks one made from a checklist item a fail left undone, which the next round's checklist carries. */
-export type Finding = { text: string; blocking: boolean; undone?: true };
+/** A blocking finding of a panel's report: `by`, the host and the model that found it, and its text. */
+export type ReportedFinding = { by: string; text: string };
+
+/**
+ * One finding of a verdict; `undone` marks one made from a checklist item a fail left undone, which the next round's checklist
+ * carries, and `reported` is the panel's finding such an item could show neither to hold nor not to hold.
+ */
+export type Finding = { text: string; blocking: boolean; undone?: true; reported?: ReportedFinding };
 
 export type ReviewSummary = {
   id: string;
@@ -217,12 +223,12 @@ export const reviewRecordSchema: InputSchema = {
     },
     notes: {
       type: "array",
-      description: "Each finding that does not block or was on the base already.",
+      description: "Each finding that does not block or was on the base already. tmb adds one for each finding a panel reported, from its checklist note.",
       items: FINDING_ITEM,
     },
     checklist: {
       type: "array",
-      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why. A pass needs every item done.",
+      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why, and for a finding a panel reported: what you ran. One shown neither to hold nor not to hold is not done. A pass needs every item done.",
       items: {
         type: "object",
         properties: { item: { type: "integer", minimum: 1 }, done: { type: "boolean" }, note: { type: "string", pattern: NOT_BLANK } },

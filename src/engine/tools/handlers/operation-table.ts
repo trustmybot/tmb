@@ -205,7 +205,7 @@ const DEFINITIONS = {
     title: "Review a feature branch",
     permission: "review.record",
     description:
-      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding, each item of the brief's checklist marked. It counts only for that commit; in a panel review, tmb keeps it as your report unless your part is the last. Use it when you finish reviewing a feature branch; for the reviewer.",
+      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding, each item of the brief's checklist marked. It counts only for that commit; in a panel review, tmb keeps it as your report unless your part is the last. A finding a panel reported blocks when shown to hold, is a note when shown not to hold, and is not done when neither. Use it when you finish reviewing a feature branch; for the reviewer.",
     inputSchema: reviewInputs.reviewRecordSchema,
     run: review.reviewRecord,
     annotations: { readOnlyHint: false, openWorldHint: true },

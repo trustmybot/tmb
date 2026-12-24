@@ -255,10 +255,11 @@ describe("a panel reviewer's report", () => {
   });
 });
 
+/** The checklist item a panel's blocking finding becomes. */
+const found = (host: string, text: string) =>
+  `Shown to hold, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold; the note says what you ran (found by ${host}, ${host}-model): ${text}`;
+
 describe("the last reviewer", () => {
-  const found = (host: string, text: string) => `Reproduced by a scenario that ran, or shown not to happen (found by ${host}, ${host}-model): ${text}`;
-
-
   test("reads every report, with one checklist item per blocking finding, and its verdict is refused while one is unmarked", async () => {
     await opened();
     await report(A, { blocking: ["one", "two"], notes: ["a nit"] });
@@ -272,7 +273,12 @@ describe("the last reviewer", () => {
     expect((await asyncRefusal(() => hand(A, { verdict: "pass", checklist: doneMarks(brief.checklist!).slice(1) }))).message).toContain(found(A, "one"));
     const result = await hand(A);
     expect(result).toMatchObject({ covered: true, review: { verdict: "pass" } });
-    expect(result.review.findings).toEqual([{ text: expect.stringMatching(/reports from host-a \(host-a-model\), host-b \(host-b-model\); every host reported/u), blocking: false }]);
+    expect(result.review.findings).toEqual([
+      { text: "Found by host-a, host-a-model: one. What this review ran: a test proves it", blocking: false },
+      { text: "Found by host-a, host-a-model: two. What this review ran: a test proves it", blocking: false },
+      { text: "Found by host-b, host-b-model: three. What this review ran: a test proves it", blocking: false },
+      { text: expect.stringMatching(/reports from host-a \(host-a-model, 2 blocking\), host-b \(host-b-model, 1 blocking\); every host reported/u), blocking: false },
+    ]);
     expect(coveredCommits(store)).toEqual([tip()]);
     expect(reviewWorktreesOf(project, feature())).toEqual([]);
   });
@@ -492,5 +498,84 @@ describe("a panel reviewer's run left open for good", () => {
     writeSetting(store, HUMAN, "role_hosts", { reviewer: B });
     beginHostStart(store, project, { role: "reviewer", prompt: LINE });
     for (const run of [done, ordinary]) expect(store.getRun(run)!.endedAt).toBeNull();
+  });
+});
+
+describe("a finding a panel reported", () => {
+  const items = (brief: { checklist?: string[] }) => brief.checklist!.filter((item) => item.includes("found by")).map((item) => item.replace(/^\d+\. /u, ""));
+
+  test("of an earlier panel at the tip is no report of the one opened again, whose reporters never see it, and its last reviewer does", async () => {
+    await opened();
+    await report(A, { blocking: ["old one"] });
+    planner({ feature: FEATURE, review: "deep" });
+    planner(ASK);
+    expect(status()).toMatchObject({ reports: [], missing: [{ host: A }, { host: B }] });
+    start(A);
+    expect(JSON.stringify(read(A))).not.toContain("old one");
+    stop(A, store.openRuns("reviewer")[0]!.id);
+    await report(A);
+    await report(B, { blocking: ["new one"] });
+    start(A);
+    expect(items(read(A))).toEqual([found(A, "old one"), found(B, "new one")]);
+  });
+
+  test("stays for the next ordinary verdict at a later tip, which says what became of it, and then is gone", async () => {
+    await opened();
+    await report(B, { blocking: ["drops a row"], notes: ["a nit"] });
+    await land("b.txt");
+    start(A);
+    expect(items(read(A))).toEqual([found(B, "drops a row")]);
+    expect(items(planner())).toEqual([found(B, "drops a row")]);
+    const { review } = await hand(A);
+    expect(review.findings).toEqual([{ text: "Found by host-b, host-b-model: drops a row. What this review ran: a test proves it", blocking: false }]);
+    await land("c.txt");
+    expect(items(planner())).toEqual([]);
+  });
+
+  test("stays for the last reviewer of a panel at a later tip, and no reporter there sees it, nor what an earlier verdict said of one", async () => {
+    await opened();
+    await report(A, { blocking: ["settled one"] });
+    await report(B);
+    await report(A);
+    await land("b.txt");
+    planner(ASK);
+    await report(B, { blocking: ["drops a row"] });
+    await land("c.txt");
+    planner(ASK);
+    start(A);
+    expect(JSON.stringify(read(A))).not.toMatch(/drops a row|settled one/u);
+    stop(A, store.openRuns("reviewer")[0]!.id);
+    await report(A);
+    await report(B);
+    start(A);
+    expect(items(read(A))).toEqual([found(B, "drops a row")]);
+  });
+
+  test("needs a note on a done mark, in a pass and a fail, and refuses a pass when it was shown neither way", async () => {
+    await opened();
+    await report(A, { blocking: ["one"] });
+    await report(B);
+    start(A);
+    const marks = doneMarks(read(A).checklist!);
+    const first = (mark: { done: boolean; note?: string }) => [{ item: 1, ...mark }, ...marks.slice(1)];
+    for (const given of [{ verdict: "pass" as const }, { blocking: ["y"] }]) {
+      const { message } = await asyncRefusal(() => hand(A, { ...given, checklist: first({ done: true }) }));
+      expect(message).toContain(`done, with no note saying what you ran to show that the finding holds or does not:\n  1. ${found(A, "one")}`);
+    }
+    expect((await asyncRefusal(() => hand(A, { verdict: "pass", checklist: first({ done: false, note: "needs a network" }) }))).message).toContain("not done: needs a network");
+    expect(store.listFeatureReviews(feature().id)).toEqual([]);
+  });
+
+  test("that a fail could show neither way is kept on it, and comes back as the same item", async () => {
+    await opened();
+    await report(A, { blocking: ["one"] });
+    await report(B);
+    start(A);
+    const checklist = doneMarks(read(A).checklist!).map((mark) => (mark.item === 1 ? { item: 1, done: false, note: "needs a network" } : mark));
+    const { review } = await hand(A, { blocking: ["y"], checklist });
+    expect(review.findings[1]).toEqual({ text: "Found by host-a, host-a-model: one. Shown neither to hold nor not to hold: needs a network", blocking: false, undone: true, reported: { by: "host-a, host-a-model", text: "one" } });
+    await land("b.txt");
+    expect(items(planner())).toEqual([found(A, "one")]);
+    expect(planner().checklist!.filter((item) => item.includes("one") && item.includes("Left undone"))).toEqual([]);
   });
 });

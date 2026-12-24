@@ -4,11 +4,14 @@
 import type { Feature, Review, Store } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { lastReviewBefore, mergeBaseOf } from "./review-brief.ts";
-import { type Finding, findingsOf, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
+import { type Finding, findingsOf, type ReportedFinding, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
 import { type CriterionMark, inItemOrder, markProblems } from "./task-checklist.ts";
 
-/** One item of a review's checklist; `carried` is the text of the finding it carries from the last verdict, absent for an item of this round's own. */
-export type ReviewItem = { text: string; carried?: string };
+/**
+ * One item of a review's checklist; `carried` is the text of the finding it carries from the last verdict, absent for an
+ * item of this round's own, and `reported` the finding of a panel's report it settles.
+ */
+export type ReviewItem = { text: string; carried?: string; reported?: ReportedFinding };
 
 /** The items of a review with no earlier round behind it. */
 export function firstReviewItems(): ReviewItem[] {
@@ -26,7 +29,7 @@ export function reviewItemsOf(store: Store, dir: string, feature: Feature, tip: 
 /** The items of a review whose last earlier round is `last`; with none, a first review's. */
 function itemsAfter(last: Review | undefined): ReviewItem[] {
   const own = (...texts: string[]): ReviewItem[] => texts.map((text) => ({ text }));
-  const leftUndone = last === undefined ? [] : findingsOf(last).filter((finding) => finding.undone === true);
+  const leftUndone = last === undefined ? [] : findingsOf(last).filter((finding) => finding.undone === true && finding.reported === undefined);
   return [
     ...own("Every task's spec and every file of the range read"),
     ...(last === undefined ? [] : own("Each blocking finding of the last fail checked as fixed")),
@@ -62,31 +65,40 @@ export function numbered(items: readonly ReviewItem[]): string[] {
 
 /**
  * Holds a verdict to its checklist: refuses a list that does not mark each item once, or gives no
- * reason for one not done, and a pass with an item not done. Returns what a fail left undone, each
- * as a finding that does not block, with why and `range`, the commits this round judged; an item
- * carried from an earlier round keeps its finding's text and range, and adds why again. Writes nothing.
+ * reason for one not done or no word of what settled a panel's finding, and a pass with an item not done.
+ * Returns what the marks leave on the verdict, each as a finding that does not block: what became of every
+ * finding a panel reported, and what a fail left undone, with why and `range`, the commits this round judged;
+ * an item carried from an earlier round keeps its finding's text and range, and adds why again. Writes nothing.
  */
-export function undoneFindings(name: string, verdict: Verdict, checklist: readonly ReviewItem[], given: readonly ReviewItemMark[], range: string): Finding[] {
+export function checklistFindings(name: string, verdict: Verdict, checklist: readonly ReviewItem[], given: readonly ReviewItemMark[], range: string): Finding[] {
   const items = checklist.map((item) => item.text);
   const marks: CriterionMark[] = given.map((mark) => ({ ...mark, note: mark.note ?? "" }));
   const problems = markProblems(items, marks, `the review's checklist, which ends at ${items.length}`);
   const noReason = marks.filter((mark) => !mark.done && mark.note === "" && mark.item <= items.length);
   if (noReason.length > 0) problems.push("not done, with no note saying why:", ...noReason.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}`));
+  const noProof = marks.filter((mark) => mark.done && mark.note === "" && checklist[mark.item - 1]?.reported !== undefined);
+  if (noProof.length > 0) problems.push("done, with no note saying what you ran to show that the finding holds or does not:", ...noProof.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}`));
   if (problems.length > 0) {
     throw new HandlerError(
       "refused",
-      `a verdict on ${name} is recorded only when each item of its checklist is marked once, so no test ran and nothing was recorded:\n${problems.join("\n")}\nPass checklist with one entry per item of feature_brief's checklist: item (its number, from 1), done (true, also for an item that does not apply, or false) and note (one line, required when not done: why), then record the verdict again.`,
+      `a verdict on ${name} is recorded only when each item of its checklist is marked once, so no test ran and nothing was recorded:\n${problems.join("\n")}\nPass checklist with one entry per item of feature_brief's checklist: item (its number, from 1), done (true, also for an item that does not apply, or false) and note (one line, required when not done: why; and for a finding a panel reported: what you ran), then record the verdict again.`,
     );
   }
-  const undone = inItemOrder(marks).filter((mark) => !mark.done);
+  const ordered = inItemOrder(marks);
+  const undone = ordered.filter((mark) => !mark.done);
   if (verdict === "pass" && undone.length > 0) {
     throw new HandlerError(
       "refused",
       `a pass on ${name} needs every item of its checklist done, so no test ran and nothing was recorded:\n${undone.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}\n     not done: ${mark.note}`).join("\n")}\nFinish each and record the verdict again, or report what is left to the planner with no verdict.`,
     );
   }
-  return undone.map((mark) => {
-    const { text, carried } = checklist[mark.item - 1]!;
-    return { text: carried === undefined ? `Checklist item not done: ${text}. Why: ${mark.note}. Range: ${range}` : `${carried}. Again in ${range}: ${mark.note}`, blocking: false, undone: true };
+  return ordered.flatMap((mark): Finding[] => {
+    const { text, carried, reported } = checklist[mark.item - 1]!;
+    if (reported !== undefined) {
+      const found = `Found by ${reported.by}: ${reported.text}`;
+      return [mark.done ? { text: `${found}. What this review ran: ${mark.note}`, blocking: false } : { text: `${found}. Shown neither to hold nor not to hold: ${mark.note}`, blocking: false, undone: true, reported }];
+    }
+    if (mark.done) return [];
+    return [{ text: carried === undefined ? `Checklist item not done: ${text}. Why: ${mark.note}. Range: ${range}` : `${carried}. Again in ${range}: ${mark.note}`, blocking: false, undone: true }];
   });
 }

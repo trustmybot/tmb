@@ -1,6 +1,7 @@
 // A panel review of a feature branch: one reviewer on each host set up judges the whole branch at one tip
 // without seeing the others' reports, then a last reviewer, a fresh run, reproduces what they found and gives
 // the verdict that alone counts. Which part a reviewer has follows from the record, never from its word or its prompt.
+// A blocking finding of a report outlives its panel: the next verdict on the branch, a panel's or not, says what became of it.
 import { existsSync } from "node:fs";
 import type { Actor, Feature, Panel, Review, Run, Store } from "../../record/index.ts";
 import { PANEL_REPORT, panelAt, PLANNER_ROLE, REVIEWER } from "../../record/index.ts";
@@ -10,8 +11,8 @@ import { HandlerError } from "../errors.ts";
 import { type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
 import { openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
-import { firstReviewItems, type ReviewItem } from "./review-checklist.ts";
-import { type Finding, findingsOf, type MissingReport, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus } from "./review-inputs.ts";
+import { firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
+import { type Finding, findingsOf, type MissingReport, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus, type ReportedFinding } from "./review-inputs.ts";
 import { hostStartOf, startOnOf } from "./start-on.ts";
 
 /** The fewest hosts a panel needs, set up at its opening and reported before its last reviewer. */
@@ -20,7 +21,7 @@ const MIN_HOSTS = 2;
 const REPORT_MEANS =
   "You are one of several reviewers, each on its own host, who judge this same commit apart. Review the whole branch and hand in your findings with feature_review; they are a report, not the branch's verdict. The brief leaves out the branch's earlier reviews, and nothing here shows another reviewer's work: do not look for it.";
 const LAST_MEANS =
-  "The panel's reports are in, and your verdict alone counts. Run a scenario for each blocking finding in the checklist: only one you reproduce blocks. Read each report's notes for one that should block. In your verdict, name with each blocking finding the hosts that found it, or yourself.";
+  "The panel's reports are in, and your verdict alone counts. Settle each blocking finding in the checklist by a scenario you run or, for a contradiction in text, by the lines you quote. One shown to hold blocks. One shown not to hold is a note. Mark either done, with a note that says what you ran. One you can show neither way is not done, so the branch does not pass. Read each report's notes for one that should block. In your verdict, name with each blocking finding the hosts that found it, or yourself.";
 
 /** One report with the host and model of the run that wrote it. */
 type HostReport = { host: string; model: string | null; review: Review; run: Run | null };
@@ -30,9 +31,9 @@ type RunningHost = { host: string; runs: Run[] };
 
 /**
  * A panel at its tip, as the record stands: who reported, who did not, and which of those still runs. `settled` is its
- * last verdict, null until one is recorded.
+ * last verdict, null until one is recorded; `findings` are the blocking findings that verdict has to settle.
  */
-type PanelState = { feature: Feature; panel: Panel; settled: Review | null; reports: HostReport[]; reported: string[]; missing: MissingReport[]; running: RunningHost[] };
+type PanelState = { feature: Feature; panel: Panel; settled: Review | null; reports: HostReport[]; reported: string[]; missing: MissingReport[]; running: RunningHost[]; findings: ReportedFinding[] };
 
 const refused = (why: string): HandlerError => new HandlerError("refused", why);
 
@@ -66,6 +67,33 @@ function writerOf(store: Store, review: Review): { host: string | null; model: s
   return { host, model: run?.model ?? run?.requestedModel ?? null, run };
 }
 
+/**
+ * The blocking findings the next verdict on the branch has to settle, at whatever tip: those of every report recorded
+ * since the last pass or fail, and those that one could show neither way.
+ */
+function findingsToSettle(store: Store, feature: Feature): ReportedFinding[] {
+  const last = store.listFeatureReviews(feature.id).at(-1);
+  const left = last === undefined ? [] : findingsOf(last).flatMap(({ reported }) => reported ?? []);
+  const since = store.listPanelReports(feature.id).filter((report) => last === undefined || report.id > last.id);
+  return [
+    ...left,
+    ...since.flatMap((report) => {
+      const { host, model } = writerOf(store, report);
+      return findingsOf(report).filter((finding) => finding.blocking).map(({ text }) => ({ by: `${host ?? "a host not known"}, ${modelName(model)}`, text }));
+    }),
+  ];
+}
+
+const settleItem = (reported: ReportedFinding): ReviewItem => ({
+  text: `Shown to hold, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold; the note says what you ran (found by ${reported.by}): ${reported.text}`,
+  reported,
+});
+
+/** The checklist of an ordinary verdict on `feature` at `tip`: first what a panel's reports found and no verdict settled. */
+export function ordinaryItemsOf(store: Store, dir: string, feature: Feature, tip: string): ReviewItem[] {
+  return [...findingsToSettle(store, feature).map(settleItem), ...reviewItemsOf(store, dir, feature, tip)];
+}
+
 export function panelStateOf(store: Store, feature: Feature, panel: Panel): PanelState {
   // A panel opened again at one tip starts over: what an earlier one there was handed is not its own.
   const reports = store.listPanelReports(feature.id).flatMap((review): HostReport[] => {
@@ -84,7 +112,7 @@ export function panelStateOf(store: Store, feature: Feature, panel: Panel): Pane
     .filter(({ runs }) => runs.length > 0);
   const whyOf = (host: string): string =>
     holdsPanel(startable, host) ? whyMissing(all.filter((run) => hostOfRun(run) === host), running.find((each) => each.host === host)?.runs.at(-1), panel) : "it is no longer set up in the project";
-  return { feature, panel, settled: lastVerdictOf(store, feature, panel), reports, reported, missing: missing.map((host) => ({ host, why: whyOf(host) })), running };
+  return { feature, panel, settled: lastVerdictOf(store, feature, panel), reports, reported, missing: missing.map((host) => ({ host, why: whyOf(host) })), running, findings: findingsToSettle(store, feature) };
 }
 
 /** Why a host has no report, from its newest run at work, `open`, else its reviewer `runs` on the branch, oldest first; one that started before the panel opened says nothing of it. */
@@ -146,20 +174,15 @@ export function requireFresh(store: Store, actor: Actor & { kind: "agent" }, sta
   if (mayBeIts && lastRunOf(store, state, actor.host) === undefined) throw notFresh(state);
 }
 
-/** The checklist of one part: a first review's for a report, which carries nothing of an earlier round, and the reports' own for the last. */
+/** The checklist of one part: a first review's for a report, which carries nothing of an earlier round, and for the last what the reports found. */
 export function panelItemsOf(state: PanelState, part: PanelPart): ReviewItem[] {
   if (part === "report") return firstReviewItems();
-  const blocking = state.reports.flatMap(({ host, model, review }) =>
-    findingsOf(review)
-      .filter((finding) => finding.blocking)
-      .map((finding) => `Reproduced by a scenario that ran, or shown not to happen (found by ${host}, ${modelName(model)}): ${finding.text}`),
-  );
-  return [
-    ...blocking,
+  const own = [
     "Each report's findings that do not block read for one that should block",
     "Findings that say the same merged into one that names every host that found it",
     "Each blocking finding of the verdict names the hosts that found it, or this reviewer",
-  ].map((text) => ({ text }));
+  ];
+  return [...state.findings.map(settleItem), ...own.map((text) => ({ text }))];
 }
 
 const modelName = (model: string | null): string => model ?? "model not known";
@@ -173,9 +196,9 @@ export function panelRoleOf(state: PanelState, part: PanelPart): PanelRole {
   return { part, means: LAST_MEANS, reports, missing: state.missing };
 }
 
-/** The note tmb adds to the last verdict: which hosts reported with which model, and which did not and why. */
+/** The note tmb adds to the last verdict: which hosts reported, with which model and how many blocking findings, and which did not and why. */
 export function panelNote({ panel, reports, missing }: PanelState): Finding {
-  const names = [...new Set(reports.map(({ host, model }) => `${host} (${modelName(model)})`))].join(", ");
+  const names = reports.map(countOf).map(({ host, model, blocking }) => `${host} (${modelName(model)}, ${blocking} blocking)`).join(", ");
   const without = missing.length === 0 ? "every host reported" : missing.map(({ host, why }) => `no report from ${host}: ${why}`).join("; ");
   return { text: `Panel review at ${panel.commit.slice(0, 12)}: reports from ${names}; ${without}.`, blocking: false };
 }
