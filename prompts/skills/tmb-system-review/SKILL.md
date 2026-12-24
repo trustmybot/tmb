@@ -58,7 +58,7 @@ CRITICAL: a review is independent only when it ran in a fresh, separate context 
 Call MCP tool: `issue_get`
 Parameters: id (the issue the design serves)
 Wait for: its text, the notes and the decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the Human.
-Write down the goal, and the cost and quality criteria the Human agreed. A criterion nobody stated is an open question, not an assumption.
+Write down the goal, each item of the issue's checklist, and the cost and quality criteria the Human agreed. A criterion nobody stated is an open question, not an assumption.
 
 #### Step 4: Map the design as built
 Call MCP tool: `code_graph_scope`

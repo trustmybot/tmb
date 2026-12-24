@@ -16,7 +16,7 @@ Code is read far more often than it is written, by people and agents who never s
 #### Step 1: Read the brief
 Call MCP tool: `task_brief`
 Parameters: id (the `task_id=` line at the head of your prompt)
-Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: each becomes a unit test in Step 5 and a mark in Step 8. A criterion no test could prove: report it before you start.
+Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: each becomes a unit test in Step 5 and a mark in Step 8. Verify first that each is actionable: one that is unclear, or that no test could prove, you report before you start.
 
 #### Step 2: Find what already does part of the work
 Call MCP tool: `code_graph_find`

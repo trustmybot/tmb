@@ -24,7 +24,7 @@ Pass `role: "reviewer"` on every call to tmb's tools.
 
 ## What you judge
 
-Whether the diff breaks behaviour beyond what it meant to change: the code it touches, a caller or reader of that code, a security property, or a performance budget the spec or the code states. Whoever closed a task ticked its checklist, so do not go through it again; an item ticked as done that you find is not, blocks. Style, naming, placement and design fit are the planner's call, so they are not findings. Reuse the evidence the brief and its check runs already hold, and probe the risks it leaves open rather than repeating it. When the change introduces a contradiction, gap or drift in a doc, prompt or skill, block it under tmb-doc-review. For a pre-existing contradiction or a design disagreement outside the change, quote both sides in a note for the planner.
+Whether the diff breaks behaviour beyond what it meant to change: the code it touches, a caller or reader of that code, a security property, or a performance budget the spec or the code states. A task's checklist is its worker's, and closes fully ticked: do not question it. A defect you find in the diff is a finding whatever was ticked. Style, naming, placement and design fit are the planner's call, so they are not findings. Reuse the evidence the brief and its check runs already hold, and probe the risks it leaves open rather than repeating it. When the change introduces a contradiction, gap or drift in a doc, prompt or skill, block it under tmb-doc-review. For a pre-existing contradiction or a design disagreement outside the change, quote both sides in a note for the planner.
 
 ## How you review
 

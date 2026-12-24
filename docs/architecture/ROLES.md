@@ -75,7 +75,8 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Works in the worktree only** | It edits, tests and commits on the task branch, never in the main folder. |
 | **Keeps to the spec, and says when it could not** | When the work needs a file outside the spec, it changes the file and names it in its report. The close names every such file for the planner or the reviewer to check. |
 | **Closes with the checks** | It runs the brief's checks, commits, and asks the engine to close, marking each success criterion done with its proof, or not finished with why ([3_TASKS.md](../flows/3_TASKS.md#the-checklist-at-the-close)). Its report does not repeat the marks. A refused close names what failed. The worker fixes it and closes again. |
-| **Reports against every success criterion** | With the command or output that shows it, what it did not verify, and what the planner must decide. |
+| **Owns the task's checklist** | It verifies before it starts that each success criterion is actionable, and ticks each only when it is met. |
+| **Reports what the close does not hold** | Each criterion it could not finish, what it did not verify, and what the planner must decide. |
 | **Stops and reports instead of guessing** | On a contradictory spec, a missing fact, or three failed attempts at one approach. |
 | **Hands back** | Planned (trustmybot/tmb#438): when the work will not fit its turns, it commits its work so far so the next run resumes. |
 
@@ -88,7 +89,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | The reviewer | Rule |
 |---|---|
 | **Once per feature branch** | Tasks close and are fast-forward merged without a verdict of their own, code and docs alike. The reviewer judges the whole branch at its tip before its pull request opens ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)). |
-| **Judges what the diff breaks** | A caller or reader of the changed code, a security property, a stated performance budget. It does not go through a task's checklist again ([the chain of checklists](PRINCIPLES.md#the-chain-of-checklists)); an item ticked as done that it finds is not, blocks. Style, naming and design fit are the planner's call, not findings. |
+| **Judges what the diff breaks** | A caller or reader of the changed code, a security property, a stated performance budget. It does not go through a task's checklist again ([the chain of checklists](PRINCIPLES.md#the-chain-of-checklists)); a defect in the diff is a finding whatever was ticked. Style, naming and design fit are the planner's call, not findings. |
 | **Reviews from the record and its own probes** | It reads the branch's and each task's brief, asks the code graph what calls or reads each changed thing, and probes with read-only commands. |
 | **Reviews in the folder its brief names** | `feature_brief` hands it a worktree of its own, detached at the branch's tip under tmb's worktrees folder, with the main folder's dependency folders linked as a task's are; it reads the code and runs its probes there. A later `feature_brief` keeps it when it is still clean at the tip, with no uncommitted change to a tracked file, and replaces it when the tip moved, it changed or it is gone, and recording the verdict or ending the branch removes it; `doctor` removes one an ended branch left. |
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |

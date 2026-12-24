@@ -79,7 +79,7 @@ flowchart LR
 |---|---|
 | A worker starts with no task, or on a closed one | Its start: denied |
 | A worker writes outside its worktree | Its host keeps a worker's edits in a folder of its own, where the host can. The close names anything that changed in the main folder since the task started, with the command that puts it back. tmb puts nothing back: the list can hold the Human's own edits. |
-| A task changes files outside its spec | The close names each file. It refuses only on its checks. |
+| A task changes files outside its spec | The close names each file, and does not refuse for it. |
 | A docs task changes code | The close refuses, and names the file |
 | A task's commit writes a doc line with a mechanical defect, such as a retired name or a missing path | The close refuses, and names each finding with its page and line ([3_TASKS.md](../flows/3_TASKS.md#31-task)) |
 | The reviewer edits what it judges | Its role has no editing tool ([ROLES.md](ROLES.md#reviewer)) |

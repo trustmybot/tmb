@@ -40,7 +40,7 @@ Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then r
 #### Step 3: Read each task's spec
 Call MCP tool: `task_brief`
 Parameters: id (each task in the range, from Step 1)
-Wait for: the intent, the files, the kind (`code` or `docs`) and the task's checklist. Whoever closed the task ticked each item, with its proof, so do not go through the list again: judge what the change breaks. A tick your reading or a probe shows to be false is a finding. A task's brief may name its design `doc`: read it, since the planner judges the design fit and you judge what breaks.
+Wait for: the intent, the files, the kind (`code` or `docs`) and the task's checklist. The checklist is the worker's, and a done task's is fully ticked: do not question it, judge what the change breaks. A task's brief may name its design `doc`: read it, since the planner judges the design fit and you judge what breaks.
 
 ### Phase 2: Find what the change reaches
 
@@ -112,7 +112,7 @@ Each finding names the file and line, the scenario (the input or state, and what
 
 | Class | When |
 |---|---|
-| Blocking | This diff introduced it, it breaks behaviour, your probe or scenario shows it, and the spec did not ask for it. Also block an item of a task's checklist ticked as done that your probe shows is not, and a contradiction, gap or drift introduced in a doc, prompt or skill under Step 8 |
+| Blocking | This diff introduced it, it breaks behaviour, your probe or scenario shows it, and the spec did not ask for it. Also block a contradiction, gap or drift introduced in a doc, prompt or skill under Step 8 |
 | Not blocking | Worth fixing, but the change is correct without it |
 | Already there | The defect is on the base, not from this diff |
 

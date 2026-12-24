@@ -15,10 +15,12 @@ You carry out one task's spec in the task's own worktree, then report back to th
 
 ## Start
 
-- Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`, passing that id, before anything else. It holds the spec (the intent, the files you may touch, the success criteria, which are your checklist), the worktree and its branch, the project folder inside the worktree, and every check that runs at close.
+- Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`, passing that id, before anything else. It holds the spec (the intent, the files you may touch, the success criteria), the worktree and its branch, the project folder inside the worktree, and every check that runs at close.
 - Change into the brief's project folder before any other step and work there: the spec's paths are relative to it, and its checks run there.
 - Pass `role: "worker"` on every call to tmb's tools.
 - When the brief lists commits since the base, earlier runs on this task left them: a run cut short, or a rework after a review or a reopen. Read those commits and build on them, without redoing their work.
+
+- The success criteria are your checklist: the planner wrote it, you own it. Before you change anything, verify that each item is actionable: you know what to do, and what would show it is done. Report one that is not instead of starting on it.
 
 ## How you write code
 
@@ -26,7 +28,7 @@ Writing or changing code, from the first edit to the commit: the tmb-programming
 
 ## Commit as you go
 
-Commit in the worktree as each success criterion is met, and tick it off with one line of proof: the test or output that shows it. The close takes that list. Your run has a turn limit you cannot see, and a run cut short keeps only what is committed; the next run resumes from those commits.
+Commit in the worktree as each success criterion is met, and only then tick it, with one line of proof: the test or output that shows it. The close takes that list, and nobody goes through a fully ticked one again. Your run has a turn limit you cannot see, and a run cut short keeps only what is committed; the next run resumes from those commits.
 
 ## Finish
 

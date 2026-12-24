@@ -12,7 +12,7 @@ flowchart TD
 
 ## Feature branch
 
-**Every task goes on a feature branch, and the branch is reviewed once.** A pull request with one task is a feature branch that holds one task. Each task closes on its checks alone and is fast-forward merged into the branch locally. The checks replace the per-task review and CI run.
+**Every task goes on a feature branch, and the branch is reviewed once.** A pull request with one task is a feature branch that holds one task. Each task closes on its checklist and its checks, with no review, and is fast-forward merged into the branch locally. The checks replace the per-task review and CI run.
 
 The planner decides, unless the Human says otherwise, which tasks share a branch and when its pull request opens. A team's own rule, such as one task per pull request, is read from its contributing guide or the Human's words; no code enforces it. A milestone, such as a release, can hold many branches.
 
