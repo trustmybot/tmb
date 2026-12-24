@@ -46,6 +46,8 @@ flowchart TD
 - **Example 4. Dev channel or rc?** The dev channel serves each merged pull request as soon as it lands. Its only checks are that pull request's own; the dev run tests nothing itself. Cut an rc when you have a candidate to ship.
 - **Edge case.** A commit subject names no pull request. The build omits `gh<PR>`.
 
+**Each build takes the tool calls of the build before it, as an open session keeps the old input schemas after a hot update.** [tool-input-compatibility.test.ts](../../tests/unit/engine/tools/tool-input-compatibility.test.ts) compares every tool's input schema with [tool-inputs.json](../../tests/unit/engine/tools/tool-inputs.json). After a compatible change, rewrite the file with `bun run write:tool-inputs`. Never run it to clear a break: keep taking the old form, or list the break in the test with its reason. Once a build with the break is out, rewrite the file and remove the entry.
+
 ## 3. A tag run tests what it publishes; a dev run only publishes
 
 **The tag run (`.github/workflows/release.yml`) names the version, tests, builds, publishes, then tests what it published. The dev run does the same without the tests, so a dev build is out minutes after its merge.**
