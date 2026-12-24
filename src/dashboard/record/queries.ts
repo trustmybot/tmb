@@ -1007,12 +1007,19 @@ const REVIEW_IN_REPO = `COALESCE(vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 /** What a Needs attention entry is about: the page that work has. */
 export type AttentionWorkKind = "task" | "feature" | "issue";
 
-/** One exception the engine's needs-attention derivation holds, as the Overview shows it. */
+/** The label of an issue where the planner decided on the Human's behalf and the Human has not reviewed it; an integration test holds it to the engine's default label list. */
+export const NEEDS_HUMAN_LABEL = "decision/needs-human";
+
+/** Why an open issue with NEEDS_HUMAN_LABEL is in Needs attention; no exception of the engine's. */
+export const DECISION_WAITS = "decision_waits";
+
+/** One entry of the Overview's Needs attention: an exception the engine's derivation holds, or an open issue whose decision waits for the Human. */
 export type AttentionEntry = {
   work_id: string;
   work_name: string;
   work_kind: AttentionWorkKind;
-  cause: ExceptionCause;
+  cause: ExceptionCause | typeof DECISION_WAITS;
+  /** The commit or event an exception rests on; the label a waiting decision rests on. */
   revision: string;
   resolved_by: string;
   /** When its condition arose: the time of the event it rests on, else when its work last changed. */
@@ -3072,12 +3079,40 @@ export class RecordQueries {
     return this.allIn(repo, "SELECT g.* FROM gate_decisions g", GATE_IN_REPO, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(r));
   }
 
+  /** The Overview's Needs attention: the engine's exceptions, then the open issues whose decision waits for the Human. */
+  needsAttention(projectDir: string, repo?: string, account: string | null = null): AttentionEntry[] {
+    return [...this.pendingExceptions(projectDir, repo), ...this.waitingDecisions(repo, account)];
+  }
+
+  /** The open issues labelled NEEDS_HUMAN_LABEL, newest first; with `account`, those assigned to it, as the Issues list starts on them. */
+  private waitingDecisions(repo: string | undefined, account: string | null): AttentionEntry[] {
+    const labelled = "i.state = 'open' AND EXISTS (SELECT 1 FROM json_each(i.labels) l WHERE l.value = ?)";
+    const assigned = "EXISTS (SELECT 1 FROM json_each(i.assignees) a WHERE lower(a.value) = lower(?))";
+    const rows = this.allIn(
+      repo,
+      "SELECT i.id, i.title, i.updated_at FROM issues i",
+      ISSUE_IN_REPO,
+      account === null ? [labelled] : [labelled, assigned],
+      "ORDER BY COALESCE(i.remote_created_at, i.created_at) DESC, i.id DESC",
+      ...(account === null ? [NEEDS_HUMAN_LABEL] : [NEEDS_HUMAN_LABEL, account]),
+    );
+    return rows.map((issue) => ({
+      work_id: String(issue.id),
+      work_name: String(issue.title),
+      work_kind: "issue",
+      cause: DECISION_WAITS,
+      revision: NEEDS_HUMAN_LABEL,
+      resolved_by: "the Human's decision",
+      at: (issue.updated_at as string | null) ?? null,
+    }));
+  }
+
   /**
    * The exceptions the planner must see, exactly as the engine's needs-attention derivation returns
    * them, in its order; each feature branch's tip read from git in the project at `projectDir`.
    * Narrowed to a repo, those whose work is in it.
    */
-  needsAttention(projectDir: string, repo?: string): AttentionEntry[] {
+  private pendingExceptions(projectDir: string, repo?: string): AttentionEntry[] {
     const tips = memoisedTipOf(this.store, this.cachedTipOf(projectDir));
     const inRepo = (kind: AttentionWorkKind, id: string) => repo === undefined || this.db.query(WORK_IN_REPO[kind]).get(repo, id) !== null;
     return pendingExceptions(this.store, tips).flatMap((entry) => {

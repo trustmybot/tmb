@@ -18,13 +18,13 @@ export interface Summary {
 /** The work a Needs attention entry is on, which names the page it links to. */
 export type AttentionWorkKind = 'task' | 'feature' | 'issue';
 
-/** GET /api/needs-attention: one exception the engine's needs-attention derivation holds, in its order. */
+/** GET /api/needs-attention: the exceptions the engine's needs-attention derivation holds, in its order, then the open issues whose decision waits for the Human, newest first. */
 export interface AttentionEntry {
   work_id: string;
   work_name: string;
   work_kind: AttentionWorkKind;
-  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed';
-  /** The commit sha or event id the condition rests on. */
+  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'decision_waits';
+  /** The commit sha or event id the condition rests on; the label, for a decision that waits. */
   revision: string;
   /** What resolves it: a tool, or an edit of the work. */
   resolved_by: string;

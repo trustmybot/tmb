@@ -151,7 +151,7 @@ export class DashboardRoutes {
       "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-list": this.read((req) => q.runList({ filters: runFiltersOf(req), sort: parseRunSort(new URL(req.url).searchParams), offset: offsetOf(req) }, this.repoOf(req))),
       "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),
-      "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
+      "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req), projectIdentity(this.store, this.machine, param(req, "account")).account)),
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
       "/api/live": this.read((req) => {
         const { projectDir, activity } = this.context;
