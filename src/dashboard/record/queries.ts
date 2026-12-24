@@ -1420,7 +1420,7 @@ export class RecordQueries {
   /**
    * The values each filter offers: those the period's runs in the repo and its main sessions hold,
    * with how many of each hold them under the other filters, and every chosen value even when none
-   * holds it. A choice of vendor, family or model narrows what the filters after it offer, and a
+   * holds it. A session that used no tokens has a role and no model. A choice of vendor, family or model narrows what the filters after it offer, and a
    * chosen value it excludes is not offered: an effort only when the period's runs under that choice
    * hold others instead, as none at all exclude nothing. A session has no effort, so it offers none.
    */
@@ -1447,6 +1447,7 @@ export class RecordQueries {
       for (const run of runs) if (offered(run)) optionOf(run[dimension]).runs += passesFilters(run, scope.filters, dimension) ? 1 : 0;
       if (dimension !== "effort") {
         for (const { session, held } of sessions) {
+          if (dimension !== "role" && session.models.length === 0) continue;
           const values = new Set(held.filter(offered).map((of) => of[dimension]));
           for (const value of values) {
             const models = held.filter((of) => of[dimension] === value).flatMap((of) => of.model ?? []);

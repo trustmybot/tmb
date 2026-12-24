@@ -577,9 +577,10 @@ export type SessionValues = { role: string; models: readonly string[] };
 /** A session's filter values, one set per model its cost names, or one that names none. */
 export const sessionDimensionValues = ({ role, models }: SessionValues): DimensionValues[] => (models.length === 0 ? [null] : models).map((model) => dimensionValuesOf({ role, model, effort: null }));
 
-/** Whether the filters, but `except`'s, keep a session: by its role and any one of its models; an effort filter keeps no session. */
+/** Whether the filters, but `except`'s, keep a session: by its role and any one of its models; an effort filter keeps no session, and a choice of model, or of none recorded, keeps none that used no tokens. */
 export function sessionPassesFilters(session: SessionValues, filters: InsightFilters, except?: InsightDimension): boolean {
   if (except !== "effort" && filters.effort.length > 0) return false;
+  if (session.models.length === 0 && MODEL_DIMENSIONS.some((d) => d !== except && filters[d].length > 0)) return false;
   return sessionDimensionValues(session).some((values) => passesFilters(values, { ...filters, effort: [] }, except));
 }
 

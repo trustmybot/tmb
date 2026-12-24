@@ -167,7 +167,6 @@ describe("the filters", () => {
     ]);
     expect(options.model).toEqual([
       { value: "opus", runs: 3, sessions: 3 },
-      { value: null, runs: 0, sessions: 3 },
       { value: "haiku", runs: 0, sessions: 1 },
     ]);
     expect(options.effort).toEqual([{ value: "high", runs: 3, sessions: 0 }]);
@@ -185,6 +184,12 @@ describe("the filters", () => {
   test("a model keeps the sessions that used it, with that model's tokens alone", async () => {
     expect(totals(await read<InsightTokens>("tokens?days=7&model=haiku"))).toEqual({ input: 1, output: 7, cacheRead: 0, cacheWrite: 0 });
     expect(await read<InsightTokens>("tokens?days=7&model=haiku")).toMatchObject({ runs: 0, sessions: 1, sessionsNotMeasured: 0 });
+  });
+
+  test("no model recorded counts no session that used no tokens, though with no filter they are not measured", async () => {
+    expect(await read<InsightTokens>("tokens?days=7")).toMatchObject({ sessionsNotMeasured: 3 });
+    expect(await read<InsightTokens>("tokens?days=7&model=~none")).toMatchObject({ runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0 });
+    expect((await read<InsightFilterOptions>("filters?days=7&model=~none")).model.find((o) => o.value === null)).toEqual({ value: null, runs: 0, sessions: 0 });
   });
 
   test("an effort leaves sessions out and says so, none recorded included", async () => {
@@ -278,7 +283,7 @@ describe("Runs & Gates under the same filters", () => {
       { hash: "#/runs?model=haiku", texts: ["No runs match these filters", "Model: haiku"], selectors: ["[data-filter-chip]"] },
       { hash: "#/runs?vendor=OpenAI&model=haiku", texts: ["No sessions match these filters"] },
     ]);
-    expect(opened!.found['[data-setting="model"] .tmb-settings-menu-item']).toEqual(["All models", "haiku 1", "opus 6", "No model recorded 3"]);
+    expect(opened!.found['[data-setting="model"] .tmb-settings-menu-item']).toEqual(["All models", "haiku 1", "opus 6"]);
     expect(old!.found["[data-filter-chip]"]).toEqual(["Model: haiku"]);
     for (const route of ["run-list?sort=started_at&order=desc&model=haiku", "run-measures/sessions?limit=1000&model=haiku"]) expect(old!.reads.some((read) => read.includes(route))).toBe(true);
     expect(excluded!.hash).toBe("#/runs?vendor=OpenAI");

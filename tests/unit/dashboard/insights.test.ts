@@ -252,14 +252,15 @@ describe("the filters", () => {
     expect(passesFilters(dimensionValuesOf({ role: "worker", model: null, effort: null }), chosen({ vendor: ["unknown"] }))).toBe(true);
   });
 
-  test("a session passes by its role and any of its models, one with no measured model as naming none, and never under an effort filter", () => {
+  test("a session passes by its role and any of its models, one that used no tokens under no choice of model, and never under an effort filter", () => {
     const session = { role: "planner", models: ["a", "b"] };
     expect(sessionPassesFilters(session, chosen({}))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ role: ["planner"], model: ["b", "c"] }))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ role: ["worker"] }))).toBe(false);
     expect(sessionPassesFilters(session, chosen({ role: ["worker"] }), "role")).toBe(true);
     expect(sessionPassesFilters(session, chosen({ model: [null] }))).toBe(false);
-    expect(sessionPassesFilters({ role: "planner", models: [] }, chosen({ model: [null] }))).toBe(true);
+    expect(sessionPassesFilters({ role: "planner", models: [] }, chosen({ role: ["planner"] }))).toBe(true);
+    for (const none of [{ model: [null] }, { vendor: ["unknown"] }, { family: ["unknown"] }]) expect(sessionPassesFilters({ role: "planner", models: [] }, chosen(none))).toBe(false);
     for (const effort of [["high"], [null]]) expect(sessionPassesFilters(session, chosen({ effort }))).toBe(false);
   });
 
