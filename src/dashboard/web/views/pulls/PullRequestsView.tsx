@@ -1,6 +1,6 @@
-import { GitBranchIcon, GitPullRequestIcon, IssueOpenedIcon, LinkIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
+import { GitBranchIcon, GitPullRequestIcon, IssueOpenedIcon, LinkIcon, PersonIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { Row } from '../../api/index.ts';
+import { type Row, useIdentity } from '../../api/index.ts';
 import {
   applyFilters,
   Avatar,
@@ -19,6 +19,7 @@ import {
   Loading,
   matchesSearch,
   MUTED_DASH,
+  NO_VALUE,
   pullRequestStatus,
   RemoteLink,
   statusLook,
@@ -40,14 +41,21 @@ const LINKED_ORDER = Object.keys(LINKED_NAME);
 
 export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
-const pullRequestFilters = (rows: readonly Row[]): readonly FilterField[] => [
+/** The authors the list starts on when the project names an account: that login as the rows spell it, since logins ignore case, and no author. */
+const startingAuthors = (rows: readonly Row[], account: string): readonly string[] => [
+  rows.flatMap(textValues('author')).find((author) => author.toLowerCase() === account.toLowerCase()) ?? account,
+  NO_VALUE,
+];
+
+const pullRequestFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
   { key: 'state', label: 'State', icon: GitPullRequestIcon, values: (r) => [stateWord(r)], name: capitalized, order: STATE_ORDER },
+  { key: 'author', label: 'Author', icon: PersonIcon, multi: 'any', values: textValues('author'), noneLabel: 'No author', defaults: account === null ? [] : startingAuthors(rows, account) },
   { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'] },
   { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: textValues('linked_to'), name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
   intentField(intentsIn(rows)),
 ];
 
-export const PULL_REQUEST_FILTERS = pullRequestFilters([]);
+export const PULL_REQUEST_FILTERS = pullRequestFilters([], null);
 
 const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
 
@@ -126,8 +134,8 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
 
 const matches = (r: Row, needle: string) => matchesSearch(needle, [r['id'], titleOf(r), r['author'], r['task_title'], r['feature_name'], ...listValues('labels')(r)]);
 
-export function PullRequestList({ rows }: { rows: Row[] }) {
-  const fields = useMemo(() => pullRequestFilters(rows), [rows]);
+export function PullRequestList({ rows, account = null }: { rows: Row[]; account?: string | null }) {
+  const fields = useMemo(() => pullRequestFilters(rows, account), [rows, account]);
   const query = useListQuery(fields, PULL_REQUEST_DEFAULT_SORT);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, fields, query.choice);
@@ -154,5 +162,6 @@ export function PullRequestList({ rows }: { rows: Row[] }) {
 
 export function PullRequestsView() {
   const q = useRepoRead<Row[]>('pull-requests');
-  return <Loading q={q}>{(rows) => <PullRequestList rows={rows} />}</Loading>;
+  const identity = useIdentity();
+  return <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <PullRequestList rows={rows} account={identity.data?.account} />}</Loading>;
 }

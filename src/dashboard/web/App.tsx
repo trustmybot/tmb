@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, GitPullRequestIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { HELP, helpKey, IssuesArea, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
+import { HELP, helpKey, IssuesArea, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, MilestonesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
 
@@ -58,7 +58,7 @@ export function App() {
     <>
       <Backdrop />
       <div className="tmb-column">
-        <AppHeader home={pageHref('overview')} help={<PageHelp key={help} steps={HELP[help]} />} filter={<RepoFilter />} />
+        <AppHeader home={pageHref('overview')} help={<PageHelp key={help} steps={HELP[help]} />} filter={<RepoFilter />} identity={<ProjectIdentity />} />
         <main ref={main} className="tmb-pane min-w-0 space-y-4">
           {tab === 'issues' && id ? (
             <IssueView id={id} />

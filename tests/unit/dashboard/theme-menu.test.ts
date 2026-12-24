@@ -66,7 +66,7 @@ describe("the Theme menu", () => {
   });
 
   test("Tab from a tile reaches its own choices before the next tile", () => {
-    expect(step("focus Appearance").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Appearance: System (light)", "Light", "Dark", "System", "Docks: Automatically hide"]);
+    expect(step("focus Appearance").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Appearance: System (light)", "Light", "Dark", "System", "Docks: Automatically hide", "Account and machine: Shown"]);
     expect(step("point at Background").tabOrder.slice(0, 2)).toEqual(["Background: Digital rain", "Static"]);
   });
 
@@ -361,14 +361,20 @@ describe("the background and font settings", () => {
     expect(report.settings.docks).toEqual({ unknown: "hide", missing: "hide", kept: "shown", storedAfterSet: "hide", attributeAfterSet: "hide" });
   });
 
+  test("an unknown or missing stored account and machine choice falls back to shown, a known one is kept, a choice is stored and applied", () => {
+    expect(report.settings.identity).toEqual({ unknown: "shown", missing: "shown", kept: "hidden", storedAfterSet: "shown", attributeAfterSet: "shown" });
+  });
+
   test("the menu offers every setting's values, by name", async () => {
-    const { BACKGROUND_CHOICES, FONT_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES } = await import(path.join(WEB, "ui", "index.ts"));
-    const { BACKGROUND, FONT, COLOR_MODE, DOCKS } = await import(path.join(WEB, "theme", "index.ts"));
+    const { BACKGROUND_CHOICES, FONT_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, IDENTITY_CHOICES } = await import(path.join(WEB, "ui", "index.ts"));
+    const { BACKGROUND, FONT, COLOR_MODE, DOCKS, IDENTITY } = await import(path.join(WEB, "theme", "index.ts"));
     const values = (choices: { value: string }[]) => choices.map((c) => c.value).sort();
     expect(values(BACKGROUND_CHOICES)).toEqual([...BACKGROUND.values].sort());
     expect(values(FONT_CHOICES)).toEqual([...FONT.values].sort());
     expect(values(COLOR_MODE_CHOICES)).toEqual([...COLOR_MODE.values].sort());
     expect(values(DOCKS_CHOICES)).toEqual([...DOCKS.values].sort());
+    expect(values(IDENTITY_CHOICES)).toEqual([...IDENTITY.values].sort());
+    expect(IDENTITY_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Shown", "Hidden"]);
     expect(DOCKS_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Automatically hide", "Always shown"]);
     expect(COLOR_MODE_CHOICES.map((c: { value: string; label: string }) => [c.value, c.label])).toEqual([["light", "Light"], ["dark", "Dark"], ["auto", "System"]]);
     expect(BACKGROUND_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Static", "Digital rain", "Aurora", "Starry night"]);
@@ -389,10 +395,10 @@ describe("index.html's first-paint script", () => {
   }
 
   test("applies the project's values the page was served with, whatever the browser stored", () => {
-    const project = { color_mode: "dark", background: "rain", font: "geist", docks: "shown" };
-    const applied = { "data-color-mode": "dark", "data-background": "rain", "data-font": "geist", "data-docks": "shown" };
+    const project = { color_mode: "dark", background: "rain", font: "geist", docks: "shown", identity: "hidden" };
+    const applied = { "data-color-mode": "dark", "data-background": "rain", "data-font": "geist", "data-docks": "shown", "data-identity": "hidden" };
     expect(firstPaint({}, project)).toEqual(applied);
-    expect(firstPaint({ "tmb-color-mode": "light", "tmb-background": "aurora", "tmb-font": "system", "tmb-docks": "hide" }, project)).toEqual(applied);
+    expect(firstPaint({ "tmb-color-mode": "light", "tmb-background": "aurora", "tmb-font": "system", "tmb-docks": "hide", "tmb-identity": "shown" }, project)).toEqual(applied);
   });
 
   test("falls back to the stored choice for each value the page was served without, or with one it does not know", () => {
@@ -413,8 +419,8 @@ describe("index.html's first-paint script", () => {
   });
 
   test("accepts exactly the values the settings accept", async () => {
-    const { BACKGROUND, FONT, COLOR_MODE, DOCKS } = await import(path.join(WEB, "theme", "index.ts"));
-    for (const setting of [BACKGROUND, FONT, COLOR_MODE, DOCKS]) {
+    const { BACKGROUND, FONT, COLOR_MODE, DOCKS, IDENTITY } = await import(path.join(WEB, "theme", "index.ts"));
+    for (const setting of [BACKGROUND, FONT, COLOR_MODE, DOCKS, IDENTITY]) {
       for (const value of setting.values) {
         const attribute = setting.key.replace(/^tmb-/, "");
         expect(firstPaint({ [setting.key]: value })).toEqual({ [`data-${attribute}`]: value });

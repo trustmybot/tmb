@@ -8,6 +8,8 @@ export const THEME_SETTINGS = {
   font: { values: ["jetbrains-mono", "geist", "system"], fallback: "jetbrains-mono" },
   /** Whether the floating docks hide while not in use, or stay shown. */
   docks: { values: ["hide", "shown"], fallback: "hide" },
+  /** Whether the header shows the project's remote account and the machine's name. */
+  identity: { values: ["shown", "hidden"], fallback: "shown" },
 } as const;
 
 export type ThemeSettingName = keyof typeof THEME_SETTINGS;

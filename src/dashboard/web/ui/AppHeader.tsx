@@ -34,8 +34,8 @@ function Clock() {
   );
 }
 
-/** The header; `home` is the Overview address the logo and title link to, `help`, when given, stands before the Theme button, and `filter` after it. */
-export function AppHeader({ home, help, filter }: { home: string; help?: ReactNode; filter?: ReactNode }) {
+/** The header; `home` is the Overview address the logo and title link to, `help`, when given, stands before the Theme button, and `filter` after it, followed by `identity`. */
+export function AppHeader({ home, help, filter, identity }: { home: string; help?: ReactNode; filter?: ReactNode; identity?: ReactNode }) {
   return (
     <header className="tmb-glass-bar relative z-[5] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card px-3.5 py-2">
       <a href={home} aria-label="TMB Dashboard home" className="flex items-center gap-2.5 rounded-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-outline-color) text-[0.95rem] font-semibold whitespace-nowrap text-fg">
@@ -46,6 +46,7 @@ export function AppHeader({ home, help, filter }: { home: string; help?: ReactNo
         {help}
         <ThemeMenu />
         {filter}
+        {identity}
         <span data-live="" className={`${CONTROL} gap-2 px-3 whitespace-nowrap text-fg-muted`}>
           <PulseIcon size={14} aria-hidden="true" className="tmb-live-pulse" />
           Live

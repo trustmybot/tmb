@@ -33,7 +33,7 @@ export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
 export { DEFAULT_HOVER_HIGHLIGHT_TONE, HOVER_HIGHLIGHT_HOST, HOVER_HIGHLIGHT_ROW, HOVER_HIGHLIGHT_TONE, HoverHighlight, highlightItem, highlightTone, STATUS_TONE } from './HoverHighlight.tsx';
 export { TextShimmerWave } from './TextShimmerWave.tsx';
-export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
+export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, IDENTITY_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
 export { TmbMark } from './TmbMark.tsx';
 export { BarList, changeWords, type BarListItem, type BarListProps } from './charts/BarList.tsx';
 export { BoxPlot, type BoxPlotProps, type BoxPlotRow, logTicks } from './charts/BoxPlot.tsx';

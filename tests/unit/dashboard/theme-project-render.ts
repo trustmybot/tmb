@@ -16,7 +16,7 @@ type Dom = {
 };
 type Request = { what: string; answer(values?: Record<string, string>): void; refuse(reason: string): void };
 
-const DEFAULTS = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide" };
+const DEFAULTS = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide", identity: "shown" };
 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });

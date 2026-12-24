@@ -13,12 +13,12 @@ import path from "node:path";
 import { inlineScript } from "../../unit/dashboard/html-text.ts";
 
 export type ThemeAction = { pick: string; choice: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { open: true } | { unreachable: true } | { restart: string } | { wrongToken: true };
-export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null };
+export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null; /** What the header says of the account and the machine, each after its label. */ identity: string[] };
 
 type El = { textContent: string | null; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void; id: string };
-type Dom = { document: { documentElement: El; head: El & { innerHTML: string }; body: El; querySelector(selector: string): El | null; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
+type Dom = { document: { documentElement: El; head: El & { innerHTML: string }; body: El; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
 
-const NAMES = ["color-mode", "background", "font", "docks"];
+const NAMES = ["color-mode", "background", "font", "docks", "identity"];
 
 async function main(): Promise<void> {
   const [base, storedJson, actionsJson] = process.argv.slice(2);
@@ -36,6 +36,7 @@ async function main(): Promise<void> {
     attributes: Object.fromEntries(NAMES.map((name) => [name, html.getAttribute(`data-${name}`)])),
     stored: Object.fromEntries(NAMES.map((name) => [name, localStorage.getItem(`tmb-${name}`)])),
     alert: document.querySelector('.tmb-settings-menu-panel [role="alert"]')?.textContent ?? null,
+    identity: Array.from(document.querySelectorAll("[data-project-identity] > span"), (el) => `${el.querySelector("svg")?.getAttribute("aria-label")}: ${el.textContent}`),
   });
   const served = await (await fetch(base)).text();
   document.head.innerHTML = /<head>([\s\S]*?)<\/head>/.exec(served)![1]!.replace(/<(?:link|script)\b[^>]*\b(?:href|src)=[^>]*>/g, "");

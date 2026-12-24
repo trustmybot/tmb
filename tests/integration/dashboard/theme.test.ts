@@ -2,7 +2,7 @@
 // browser on every port, and changed in the Theme menu through a route that writes that table alone.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, SETTING_NAMES, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { settingsGet } from "../../../src/engine/tools/handlers/index.ts";
@@ -16,7 +16,7 @@ import { usingStore } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
-const DEFAULTS = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide" };
+const DEFAULTS = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide", identity: "shown" };
 
 const folders: string[] = [];
 let dir: string;
@@ -88,7 +88,7 @@ describe("the route", () => {
     for (const key of [...SETTING_NAMES, "repo_defaults", "__proto__", "constructor"]) {
       const refused = await post(url, { key, value: "dark" });
       expect(refused.status).toBe(400);
-      expect(refused.body.message).toBe(`dashboard takes color_mode, background, font and docks, not ${key}`);
+      expect(refused.body.message).toBe(`dashboard takes color_mode, background, font, docks and identity, not ${key}`);
     }
     expect((await post(url, { key: "font", value: "comic" })).body.message).toBe('dashboard\'s font must be jetbrains-mono, geist or system, got "comic"');
     for (const body of [{}, { key: "font" }, { value: "geist" }, { key: "font", value: "geist", base_branch: "x" }, { setting: "base_branch", key: "font", value: "geist" }]) expect((await post(url, body)).status).toBe(400);
@@ -107,12 +107,12 @@ describe("the page", () => {
       { pick: "docks", choice: "Always shown" },
       { pick: "font", choice: "Geist" },
       { wait: { "color-mode": "dark", docks: "shown", font: "geist" } },
-      { saved: { color_mode: "dark", background: "rain", font: "geist", docks: "shown" } },
+      { saved: { color_mode: "dark", background: "rain", font: "geist", docks: "shown", identity: "shown" } },
     ]);
-    const project = { "color-mode": "dark", background: "rain", font: "geist", docks: "shown" };
+    const project = { "color-mode": "dark", background: "rain", font: "geist", docks: "shown", identity: "shown" };
     const views = await browser(second, [{ wait: project }], { "tmb-background": "aurora", "tmb-color-mode": "light" });
     expect(views[0]!.attributes).toEqual(project);
-    expect(views[1]!).toEqual({ attributes: project, stored: project, alert: null });
+    expect(views[1]!).toEqual({ attributes: project, stored: project, alert: null, identity: expect.any(Array) });
   });
 
   test("the served HTML carries the values in force at each load, so a browser with empty storage first paints them", async () => {
@@ -124,7 +124,7 @@ describe("the page", () => {
     };
     expect(await block()).toEqual(DEFAULTS);
     writeFileSync(configFile(), `${configText()}\n[dashboard]\ncolor_mode = "dark"\nbackground = "rain"\nfont = "geist"\n`);
-    expect(await block()).toEqual({ color_mode: "dark", background: "rain", font: "geist", docks: "hide" });
+    expect(await block()).toEqual({ ...DEFAULTS, color_mode: "dark", background: "rain", font: "geist" });
     const [first] = await browser(url, []);
     expect(first).toMatchObject({ attributes: { "color-mode": "dark", background: "rain", font: "geist", docks: "hide" }, stored: { background: null } });
   });
@@ -143,6 +143,25 @@ describe("the page", () => {
     expect(Bun.TOML.parse(configText())).toMatchObject({ dashboard: { color_mode: "light", docks: "hide" } });
     expect(await browser(url, [{ pick: "colorMode", choice: "System" }, { saved: { ...DEFAULTS, docks: "hide" } }])).toHaveLength(3);
     expect(Bun.TOML.parse(configText())).toMatchObject({ dashboard: { color_mode: "auto", docks: "hide" } });
+  });
+
+  test("the header names the project's account and this machine, and Hidden removes both, kept in config.toml across a restart", async () => {
+    const machine = hostname().replace(/\.local$/i, "");
+    const first = await launch();
+    expect(await (await fetch(new URL("api/identity", first))).json()).toEqual({ account: null, machine });
+    expect((await browser(first, [{ waitText: "No account set" }])).at(-1)!.identity).toEqual(["Remote account: No account set", `Machine: ${machine}`]);
+
+    inStore((store) => writeSetting(store, HUMAN, "account", "octo-cat"));
+    const views = await browser(first, [{ waitText: "octo-cat" }, { pick: "identity", choice: "Hidden" }, { saved: { ...DEFAULTS, identity: "hidden" } }]);
+    expect(views[1]!.identity).toEqual(["Remote account: octo-cat", `Machine: ${machine}`]);
+    expect(views.at(-1)!.identity).toEqual([]);
+    expect(Bun.TOML.parse(configText())).toMatchObject({ dashboard: { identity: "hidden" } });
+
+    const restarted = await launch();
+    const again = await browser(restarted, [{ open: true }, { pick: "identity", choice: "Shown" }, { waitText: "octo-cat" }]);
+    expect(again[0]!.attributes["identity"]).toBe("hidden");
+    expect(again[1]!.identity).toEqual([]);
+    expect(again.at(-1)!.identity).toEqual(["Remote account: octo-cat", `Machine: ${machine}`]);
   });
 
   test("a save of the Appearance that is refused names it so", async () => {

@@ -306,10 +306,37 @@ describe("the Pull Requests page", () => {
     const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue only" }]);
     expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Author", "Checks", "Linked to", "Opened"]);
     expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
-    expect(Object.keys(loaded!.menus)).toEqual(["state", "failed_check", "linked_to", "intent"]);
+    expect(Object.keys(loaded!.menus)).toEqual(["state", "author", "failed_check", "linked_to", "intent"]);
     expect([failed!.hash, cell(failed!, "Title")]).toEqual(["#/pulls?failed_check=yes", ["o/r#3"]]);
     expect(cleared!.rows).toEqual(loaded!.rows);
     expect([linked!.hash, cell(linked!, "Title")]).toEqual(["#/pulls?linked_to=issue", ["o/r#1"]]);
+  });
+
+  describe("with the project's account set", () => {
+    const AUTHORED = [pull(1, { author: "Octo-Cat" }), pull(2, { author: "ann" }), pull(3, { author: null })];
+    const list = (hash: string, steps: ListStep[] = [], account = "octo-cat") => render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: AUTHORED, account }, hash, steps);
+
+    test("starts on that account's pull requests, in any case of letters, and those with no author, each a chip, and clearing lists all and keeps that in the address", async () => {
+      const [loaded, cleared] = await list("#/pulls", [{ clear: true }]);
+      expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#1"]);
+      expect(loaded!.chips).toEqual(["Author: Octo-Cat|Remove filter Author: Octo-Cat", "Author: No author|Remove filter Author: No author"]);
+      expect([cleared!.hash, cleared!.chips, cell(cleared!, "Title")]).toEqual(["#/pulls?author=%7Eany", [], ["o/r#3", "o/r#2", "o/r#1"]]);
+      const [reloaded] = await list(cleared!.hash);
+      expect(cell(reloaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+    });
+
+    test("each chip can be removed, and an author the address names wins", async () => {
+      const [, own, all] = await list("#/pulls", [{ removeChip: 1 }, { removeChip: 0 }]);
+      expect([cell(own!, "Title"), cell(all!, "Title")]).toEqual([["o/r#1"], ["o/r#3", "o/r#2", "o/r#1"]]);
+      const [named] = await list("#/pulls?author=ann");
+      expect(cell(named!, "Title")).toEqual(["o/r#2"]);
+    });
+
+    test("an account that opened none still names itself in a chip", async () => {
+      const [loaded] = await list("#/pulls", [], "bob");
+      expect(loaded!.chips[0]).toStartWith("Author: bob|");
+      expect(cell(loaded!, "Title")).toEqual(["o/r#3"]);
+    });
   });
 });
 

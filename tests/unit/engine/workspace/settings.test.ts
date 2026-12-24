@@ -353,18 +353,19 @@ describe("dashboard", () => {
       background: ["static", "rain", "aurora", "stars"],
       font: ["jetbrains-mono", "geist", "system"],
       docks: ["hide", "shown"],
+      identity: ["shown", "hidden"],
     };
     for (const [name, values] of Object.entries(allowed)) {
       for (const value of values) expect(validateSetting("dashboard", { [name]: value })).toEqual({ [name]: value });
       expect(() => validateSetting("dashboard", { [name]: "other" })).toThrow(`dashboard's ${name} must be`);
     }
-    for (const bad of [null, "dark", ["dark"]]) expect(() => validateSetting("dashboard", bad)).toThrow("dashboard must be a table of color_mode, background, font and docks");
-    expect(() => validateSetting("dashboard", { toString: "x" })).toThrow("dashboard takes color_mode, background, font and docks, not toString");
+    for (const bad of [null, "dark", ["dark"]]) expect(() => validateSetting("dashboard", bad)).toThrow("dashboard must be a table of color_mode, background, font, docks and identity");
+    expect(() => validateSetting("dashboard", { toString: "x" })).toThrow("dashboard takes color_mode, background, font, docks and identity, not toString");
     expect(() => validateSetting("dashboard", { docks: 1 })).toThrow("dashboard's docks must be hide or shown, got 1");
   });
 
   test("a key left out reads as its default, and the line shows those set", () => {
-    const defaults = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide" } as const;
+    const defaults = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide", identity: "shown" } as const;
     expect(themeOf(readSettings(store))).toEqual(defaults);
     expect(settingLines(readSettings(store))).toContain("dashboard: each Theme setting on its default (not set)");
     writeSetting(store, HUMAN, "dashboard", { font: "system", color_mode: "dark" });

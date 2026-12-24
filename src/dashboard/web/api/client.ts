@@ -1422,3 +1422,6 @@ export async function saveTheme(key: ThemeSettingName, value: string): Promise<v
     throw error instanceof ApiError ? error : new Error('the dashboard server did not answer');
   }
 }
+
+/** GET /api/identity: the project's `account` setting, null when none is set, and the name of the machine the dashboard runs on. */
+export const useIdentity = () => useApi<{ account: string | null; machine: string }>('identity');
