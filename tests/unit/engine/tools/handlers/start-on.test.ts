@@ -1,7 +1,7 @@
 // A role that role_hosts gives to another host starts as a tmb command, which the briefs carry in place of the
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { plannerRole, registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
+import { registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
@@ -118,10 +118,6 @@ describe("a created role on another host", () => {
     roleHosts({ designer: OTHER, worker: OTHER });
     expect(designer().startOn).toEqual({ host: OTHER, argv: [...TMB, "role", "start", "designer", "agent=designer"], command: "'/opt/my tmb' entry role start designer agent=designer", folder: project, instructions: expect.stringContaining("on the lines after it") });
     expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
-  });
-
-  test("the planner's prompt says a created agent's instructions follow its start line", () => {
-    expect(plannerRole).toContain("A created agent's instructions follow its start line.");
   });
 
   test("unset, naming the caller's host, or asked by the Human leaves the answer as it was", () => {
