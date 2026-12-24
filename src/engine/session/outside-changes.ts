@@ -80,8 +80,11 @@ function quoted(text: unknown, max: number = TEXT_MAX): string {
   return JSON.stringify(chars.length <= max ? flat : `${chars.slice(0, max - 1).join("")}…`);
 }
 
+/** Who made a change: for one the syncer read, the remote account its event names, when it names one. */
 function who(actor: Actor): string {
-  return actor.kind === "human" ? "the Human" : "the remote, through tmb's syncer";
+  if (actor.kind === "human") return "the Human";
+  const account = actor.kind === "tmb" ? (actor.remote ?? null) : null;
+  return account === null ? "the remote, through tmb's syncer" : `${quoted(account)} on the remote, through tmb's syncer`;
 }
 
 /**

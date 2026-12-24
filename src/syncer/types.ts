@@ -203,6 +203,9 @@ export type ReviewThread = {
   comments: { remoteId: string; minimized: boolean | null; minimizedReason: string | null }[];
 };
 
+/** One change on an item's timeline: what it did, in the remote's words such as closed or renamed_title, the login that did it, null when the remote names none, and when. */
+export type TimelineItem = { kind: string; account: string | null; at: string };
+
 /**
  * What a list leaves out of an issue or a pull request, asked for in one batched ask for the items
  * a list showed as changed. A field left out was not asked for; null is the remote naming none.
@@ -211,6 +214,8 @@ export type RemoteDetails = {
   remoteId: string;
   /** The account that closed it, or merged a pull request; null while open or when the remote names none. */
   closedBy: string | null;
+  /** Its newest changes on the remote, oldest first; left out when the remote gives no such list. */
+  timeline?: TimelineItem[];
   /** A pull request's: the numbers of the issues it closes. */
   closes?: number[];
   /** A pull request's review decision, in the remote's words, such as approved. */

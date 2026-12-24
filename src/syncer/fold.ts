@@ -8,6 +8,7 @@
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountOfChange } from "./change-accounts.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
@@ -372,7 +373,9 @@ export class Folder {
         if (entry.kind === "issue") this.links(entry.remoteId, found);
         else this.reviewsAndThreads(entry.remoteId, found);
         const changed = differences(held, { ...detailColumns(found), ...(entry.kind === "issue" ? fieldsColumn(held, null, found.projects) : {}) });
-        const account = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
+        const closer = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
+        // A pin never read before is this item's first read of it.
+        const account = closer ?? accountOfChange(changed, found.timeline, held.pinned === null ? null : held.remote_updated_at, held.remote_updated_at);
         if (Object.keys(changed).length === 0 && account === null) continue;
         const data = Object.keys(changed).length > 0 ? changed : { remote_updated_at: held.remote_updated_at };
         this.store.mirror.updateMirrored(syncerActor(account), entry.kind, held.id, data);
@@ -511,7 +514,7 @@ export class Folder {
 
   /**
    * Creates the row, or writes only the columns the remote changed; one event either way, or none, and returns whether it did either.
-   * `closedBy` is the account an update that closes or merges the item names; `held` is the row
+   * `details` say which account an update names; `held` is the row
    * already found, when the caller looked it up some other way than by remote id.
    */
   private put(
@@ -519,7 +522,7 @@ export class Folder {
     item: RemoteItem,
     next: Record<string, unknown>,
     firstOnly: Record<string, unknown> = {},
-    closedBy: string | null = null,
+    details: RemoteDetails | undefined = undefined,
     held: MirroredRow | null = this.store.mirror.findMirrored(kind, item.remoteId),
   ): boolean {
     if (held === null) {
@@ -536,13 +539,13 @@ export class Folder {
       if (held.remote_updated_at !== item.remoteUpdatedAt) this.store.mirror.keepRemoteTime(syncerActor(null), kind, held.id, item.remoteUpdatedAt);
       return false;
     }
-    // A list does not say who changed an item, only who wrote it, so an update names no account,
-    // unless it closes or merges the item and the batched ask said who did. A comment has no updated_at of its own, so a comment's edit carries the remote's time.
+    // A list does not say who changed an item, only who wrote it, so an update names the account of the newest
+    // matching change on the item's timeline since it was last held, else the one the batched ask says closed or merged it, else none. A comment has no updated_at of its own, so a comment's edit carries the remote's time.
     const edited = kind === "comment" && "body" in changed ? { updated_at: item.remoteUpdatedAt } : {};
     const closing = "state" in changed && changed.state !== "open";
-    const account = closing ? closedBy : null;
+    const account = accountOfChange(changed, details?.timeline, held.remote_updated_at, item.remoteUpdatedAt) ?? (closing ? (details?.closedBy ?? null) : null);
     this.store.mirror.updateMirrored(syncerActor(account), kind, held.id, { ...changed, ...edited, remote_updated_at: item.remoteUpdatedAt });
-    if (account !== null) this.named.add(item.remoteId);
+    if (closing && account !== null) this.named.add(item.remoteId);
     this.count.updated += 1;
     return true;
   }
@@ -583,7 +586,7 @@ export class Folder {
       closed_issues: milestone.closedIssues ?? null,
       remote_closed_at: milestone.closedAt ?? null,
     };
-    this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...numbers, ...openedOnRemote(milestone), ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
+    this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...numbers, ...openedOnRemote(milestone), ...remoteColumns(milestone) }, { repo_id: this.repo() }, undefined, held);
   }
 
   /**
@@ -682,7 +685,7 @@ export class Folder {
       ...(details === undefined ? {} : detailColumns(details)),
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
-    }, { repo_id: this.repo() }, details?.closedBy ?? null);
+    }, { repo_id: this.repo() }, details);
     if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
@@ -724,7 +727,7 @@ export class Folder {
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    this.put("comment", comment, { ...post, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, null, held);
+    this.put("comment", comment, { ...post, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
@@ -791,7 +794,7 @@ export class Folder {
         // Kept in the event only: its address holds it too.
         number: pullRequest.number,
       },
-      details?.closedBy ?? null,
+      details,
       held,
     );
     if (held === null) this.taken.push({ kind: "pull_request", remoteId: pullRequest.remoteId, number: pullRequest.number, createdAt: pullRequest.createdAt });

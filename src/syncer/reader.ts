@@ -399,9 +399,10 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
  * field groups, as an older GitHub Enterprise Server does, is asked the batch again without the groups
  * its errors name, and so is every later batch of this call; what those hold is then left out. So are the
  * Projects when the sign-in lacks their scope. With `lacksProjectScope` they are left out from the first ask, until an
- * answer's headers say the scope is granted: that batch is then asked once more with them. Never throws.
+ * answer's headers say the scope is granted: that batch is then asked once more with them.
+ * `without` names groups the caller does not want. Never throws.
  */
-export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean };
+export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName> };
 export async function readDetails(options: ReadDetailsOptions): Promise<DetailsAnswer> {
   const { repo, ask } = options;
   const now = options.now ?? new Date();
@@ -410,8 +411,9 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
   const answered = new Set<string>();
   const rejected: { id: string; why: string }[] = [];
   let requests = 0;
-  const without = new Set<FieldGroupName>(options.lacksProjectScope === true ? ["projects"] : []);
-  let leftOutUnasked = options.lacksProjectScope === true;
+  const without = new Set<FieldGroupName>(options.without);
+  let leftOutUnasked = options.lacksProjectScope === true && !without.has("projects");
+  if (leftOutUnasked) without.add("projects");
   let lacksScope: boolean | undefined;
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {

@@ -2,7 +2,7 @@
 // file and in the paths below; nothing past it names the vendor.
 import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type RemoteRelease, type RemoteReview, type RemoteTag } from "../engine/index.ts";
 import { RELEASE_LISTS } from "./types.ts";
-import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread } from "./types.ts";
+import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread, TimelineItem } from "./types.ts";
 
 type Json = Record<string, any>;
 
@@ -320,12 +320,23 @@ export const PROJECT_SCOPE = "read:project";
 const PROJECT_VALUES = { SingleSelect: "name", Text: "text", Number: "number", Date: "date", Iteration: "title" };
 const projectValue = ([kind, value]: [string, string]): string => `... on ProjectV2ItemField${kind}Value { ${value} field { ... on ProjectV2FieldCommon { name } } }`;
 
+/** How many of an item's newest timeline items one batched ask reads: who made each of its last changes. */
+export const TIMELINE_PAGE = 30;
+/** The timeline events that change a field the fold keeps, by their GraphQL type; a pull request has some of its own, and its pin is not kept. */
+const SHARED_EVENTS = ["ClosedEvent", "ReopenedEvent", "LabeledEvent", "UnlabeledEvent", "AssignedEvent", "UnassignedEvent", "MilestonedEvent", "DemilestonedEvent", "RenamedTitleEvent", "LockedEvent", "UnlockedEvent"];
+const ISSUE_EVENTS = [...SHARED_EVENTS, "PinnedEvent", "UnpinnedEvent"];
+const PULL_REQUEST_EVENTS = [...SHARED_EVENTS, "MergedEvent", "ConvertToDraftEvent", "ReadyForReviewEvent", "ReviewRequestedEvent", "ReviewRequestRemovedEvent"];
+/** An event type as `itemTypes` names it: `RenamedTitleEvent` is RENAMED_TITLE_EVENT. */
+const itemType = (type: string): string => type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toUpperCase();
+const askTimeline = (types: readonly string[]): string =>
+  `timeline: timelineItems(itemTypes: [${types.map(itemType).join(", ")}], last: ${TIMELINE_PAGE}) { nodes { __typename ${types.map((type) => `... on ${type} { createdAt actor { login } }`).join(" ")} } }`;
+
 /**
  * The fields a GitHub Enterprise Server may not have, in groups: a group is asked for or left out whole. A server
  * that lacks one field rejects the whole query, so its group is left out and the others are still read. `fields`
- * are the group's own on `on`, and `types` the types only it reads.
+ * are the group's own on `on`, `types` the types only it reads, and `argument` the one a server refuses when it lacks a value the group gives it.
  */
-type FieldGroup = { on: "Issue" | "PullRequest"; fields: readonly string[]; types?: readonly string[]; ask: (linked: string) => string };
+type FieldGroup = { on: "Issue" | "PullRequest"; fields: readonly string[]; types?: readonly string[]; argument?: string; ask: (linked: string) => string };
 const FIELD_GROUPS = {
   // An issue's parent and its first 50 blocked-by issues, with whether the list goes on past them.
   links: { on: "Issue", fields: ["parent", "blockedBy"], ask: (linked) => `parent ${linked}\n      blockedBy(first: 50) { nodes ${linked} pageInfo { hasNextPage } }` },
@@ -338,6 +349,8 @@ const FIELD_GROUPS = {
     types: ["ProjectV2", "ProjectV2Item", "ProjectV2FieldCommon"],
     ask: () => `projectItems(first: ${PROJECTS_PAGE}) { nodes { project { title number } fieldValues(first: ${PROJECT_VALUES_PAGE}) { nodes { __typename ${Object.entries(PROJECT_VALUES).map(projectValue).join(" ")} } } } }`,
   },
+  issueTimeline: { on: "Issue", fields: [], types: ISSUE_EVENTS, argument: "itemTypes", ask: () => askTimeline(ISSUE_EVENTS) },
+  pullRequestTimeline: { on: "PullRequest", fields: [], types: PULL_REQUEST_EVENTS, argument: "itemTypes", ask: () => askTimeline(PULL_REQUEST_EVENTS) },
   size: { on: "PullRequest", fields: ["additions", "deletions", "changedFiles"], ask: () => "additions deletions changedFiles" },
   merge: { on: "PullRequest", fields: ["mergeable", "mergeStateStatus"], ask: () => "mergeable mergeStateStatus" },
   queue: { on: "PullRequest", fields: ["isInMergeQueue", "mergeQueueEntry"], types: ["MergeQueueEntry"], ask: () => "isInMergeQueue mergeQueueEntry { position }" },
@@ -357,6 +370,8 @@ const FIELD_GROUPS = {
 } satisfies Record<string, FieldGroup>;
 export type FieldGroupName = keyof typeof FIELD_GROUPS;
 const GROUPS = Object.entries(FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
+/** Every group but the timelines, for an ask that wants only who made each change. */
+export const ALL_BUT_TIMELINE: ReadonlySet<FieldGroupName> = new Set(GROUPS.map(([name]) => name).filter((name) => name !== "issueTimeline" && name !== "pullRequestTimeline"));
 
 /**
  * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an issue or merged
@@ -403,15 +418,20 @@ export const grantsProjectScope = (headers: Readonly<Record<string, string>>): b
  * without it answers: by each error's `extensions`, or by its message. The Projects too, when the sign-in lacks their scope.
  */
 export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
-  const lacked = errors.flatMap((error): { type: string; field: string }[] => {
+  const lacked = errors.flatMap((error): { type?: string; field?: string; argument?: string }[] => {
     if (error === null || typeof error !== "object") return [];
     const { extensions, message } = error as Json;
+    // A type or a value of an enum it does not know, as an older server lacks a newer timeline event.
+    const unknownType = extensions?.code === "undefinedType" ? text(extensions.typeName) : /^No such type (\w+)/.exec(text(message))?.[1];
+    if (unknownType !== undefined) return [{ type: unknownType }];
+    const argument = extensions?.code === "argumentLiteralsIncompatible" ? text(extensions.argumentName) : /^Argument '(\w+)' on Field '\w+' has an invalid value/.exec(text(message))?.[1];
+    if (argument !== undefined) return [{ argument }];
     if (extensions?.code === "undefinedField") return [{ type: text(extensions.typeName), field: text(extensions.fieldName) }];
     const said = /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(text(message));
     return said === null ? [] : [{ type: said[2]!, field: said[1]! }];
   });
   const outOfScope = refusesProjectScope(errors);
-  return GROUPS.filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type, field }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true)).map(([name]) => name);
+  return GROUPS.filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type = "", field = "", argument }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument))).map(([name]) => name);
 }
 
 /** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
@@ -479,6 +499,14 @@ function projectsOf(raw: Json): Record<string, Record<string, string>> | null {
   return Object.fromEntries(named.sort(byName));
 }
 
+/** An item's timeline, each event's type as the record words GitHub's: `RenamedTitleEvent` is renamed_title. */
+function timelineOf(raw: Json): Pick<RemoteDetails, "timeline"> {
+  const nodes = raw.timeline?.nodes;
+  if (!Array.isArray(nodes)) return {};
+  const items = (nodes as (Json | null)[]).map((one): TimelineItem => ({ kind: itemType(text(one?.__typename)).toLowerCase().replace(/_event$/, ""), account: login(one?.actor), at: text(one?.createdAt) }));
+  return { timeline: items.filter(({ kind, at }) => kind !== "" && at !== "") };
+}
+
 /** GraphQL's name for a reaction as the REST lists give it, which the record keeps: `+1` for THUMBS_UP, `heart` for HEART. */
 const reactionName = (content: string): string => (content === "THUMBS_UP" ? "+1" : content === "THUMBS_DOWN" ? "-1" : content.toLowerCase());
 
@@ -537,7 +565,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
   const remoteId = text(raw.id);
   if (remoteId === "") return null;
   if (raw.reviewDecision === undefined && raw.closingIssuesReferences === undefined) {
-    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...issueLinks(raw), ...issueMarks(raw), ...given("projects", projectsOf(raw)) };
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...timelineOf(raw), ...issueLinks(raw), ...issueMarks(raw), ...given("projects", projectsOf(raw)) };
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;
@@ -549,6 +577,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
   return {
     remoteId,
     closedBy,
+    ...timelineOf(raw),
     ...(unread ? {} : { closes: numbers }),
     reviewDecision: word(raw.reviewDecision),
     checks: word(head?.commit?.statusCheckRollup?.state),

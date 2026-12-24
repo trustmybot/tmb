@@ -25,13 +25,15 @@ import {
   syncerRuns,
   syncOf,
 } from "../engine/index.ts";
+import { NAMED_COLUMNS, nameHeldChanges } from "./change-accounts.ts";
 import { type DetailsWanted, Folder, syncerActor } from "./fold.ts";
-import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
+import { ALL_BUT_TIMELINE, DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { missedOf } from "./late.ts";
 import { keepJudged, linkByEvidence, linksListed, linkTasks, notJudged, PULL_REQUEST_LINKS_ROW, tasksByEvidence } from "./pull-request-links.ts";
 import { readDetailsInScope } from "./project-scope.ts";
-import { refusalOf } from "./reader.ts";
+import { type ReadDetailsOptions, refusalOf } from "./reader.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
+import type { DetailsAnswer } from "./types.ts";
 
 /** One repo's record, as a backfill works on it; `path` is the repo's path in the project, `.` for the project folder. */
 export type BackfillScope = { store: Store; settings: Settings; path: string; remote: string };
@@ -62,77 +64,91 @@ type BackfillKind = {
   run: (scope: BackfillScope, authors: Authors, repo: Repo, ask: Ask, clock: () => Date) => Promise<Ran>;
 };
 
-/**
- * The sync_state row of `github-fields`: `fullPassAt` is when the items held with their batched fields unread were
- * listed, once, and `resume` holds those not answered yet. A row apart from the details row, whose items the polls ask for.
- * Its `waitUntil` is the wait the remote asked a backfill for.
- */
+/** The sync_state row of `github-fields`. A row apart from the details row, whose items the polls ask for. */
 export const GITHUB_FIELDS_ROW = "backfill_github_fields";
+/** The sync_state row of `change-accounts`. */
+export const CHANGE_ACCOUNTS_ROW = "backfill_change_accounts";
 
-const fieldsRow = ({ store, remote }: BackfillScope): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === GITHUB_FIELDS_ROW);
-/** The items of the scope's repo whose fields were never read; none when the record holds no such repo. */
-function detailsUnread({ store, path }: BackfillScope): ReturnType<Store["mirror"]["detailsUnread"]> {
+type HeldItem = ReturnType<Store["mirror"]["detailsUnread"]>[number];
+
+/**
+ * A kind that asks the remote for each held item once, in batches. Its sync_state row's `fullPassAt` is when the items
+ * that lacked the data were listed, once, and `resume` holds those not answered yet; `waitUntil` is the wait the
+ * remote asked a backfill for.
+ */
+type ReadKind = {
+  name: string;
+  what: string;
+  row: string;
+  /** The items of the repo that lack the data now. */
+  lacking: (store: Store, repoId: string) => HeldItem[];
+  /** The field groups its ask leaves out. */
+  without?: ReadDetailsOptions["without"];
+  /** Keeps what a batch's answer found, in the batch's transaction. */
+  keep: (scope: BackfillScope, batch: readonly DetailsWanted[], found: DetailsAnswer["found"]) => void;
+};
+
+const rowNamed = ({ store, remote }: BackfillScope, list: string): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === list);
+/** The items of the scope's repo the kind lacks data of; none when the record holds no such repo. */
+function lackingIn({ store, path }: BackfillScope, kind: ReadKind): HeldItem[] {
   const repoId = store.findRepo(path);
-  return repoId === null ? [] : store.mirror.detailsUnread(repoId);
+  return repoId === null ? [] : kind.lacking(store, repoId);
 }
 
 const toRead = (items: readonly { kind: DetailsWanted["kind"]; remoteId: string }[]): DetailsWanted[] => items.map(({ kind, remoteId }) => ({ kind, remoteId, close: false }));
 
 /** The items still owed of the kinds the `sync` setting takes, those `authors` wrote and the rest. One read or marked gone since is owed no more. */
-function fieldsOwed(scope: BackfillScope, authors: Authors): { mine: DetailsWanted[]; others: DetailsWanted[] } {
-  const row = fieldsRow(scope);
+function itemsOwed(scope: BackfillScope, kind: ReadKind, authors: Authors): { mine: DetailsWanted[]; others: DetailsWanted[] } {
+  const row = rowNamed(scope, kind.row);
   const isListed = row !== undefined && row.fullPassAt !== null;
   if (isListed && row.resume === null) return { mine: [], others: [] };
   const { issues, pull_requests } = syncOf(scope.settings);
-  const unread = new Map(detailsUnread(scope).map((item) => [item.remoteId, item]));
+  const lacking = new Map(lackingIn(scope, kind).map((item) => [item.remoteId, item]));
   // Not listed yet, as in a dry run before the first poll: what a listing would hold now.
-  const listed = isListed ? missedOf(row) : toRead([...unread.values()]);
-  const owed = listed.filter((entry) => unread.has(entry.remoteId) && (entry.kind === "issue" ? issues : pull_requests).enabled);
+  const listed = isListed ? missedOf(row) : toRead([...lacking.values()]);
+  const owed = listed.filter((entry) => lacking.has(entry.remoteId) && (entry.kind === "issue" ? issues : pull_requests).enabled);
   const covered = ({ remoteId }: DetailsWanted): boolean => {
-    const { author, ours } = unread.get(remoteId)!;
+    const { author, ours } = lacking.get(remoteId)!;
     return authors === null || ours || (author !== null && authors.has(author.toLowerCase()));
   };
   return { mine: owed.filter(covered), others: owed.filter((entry) => !covered(entry)) };
 }
 
 /** Keeps the wait the remote asked a backfill for, null for none, so no run asks before it. Without `lastError`, which says that a poll failed. */
-const keepWait = (scope: BackfillScope, waitUntil: string | null): void => scope.store.mirror.putSyncRow({ ...(fieldsRow(scope) ?? emptySyncRow(scope.remote, GITHUB_FIELDS_ROW)), waitUntil });
+const keepWait = (scope: BackfillScope, list: string, waitUntil: string | null): void => scope.store.mirror.putSyncRow({ ...(rowNamed(scope, list) ?? emptySyncRow(scope.remote, list)), waitUntil });
 
 /** Takes the answered items off the row for good, whatever the answers held, and puts the missed ones behind the others. */
-function keepAnswered(scope: BackfillScope, asked: ReadonlySet<string>, missed: ReadonlySet<string>): void {
-  const row = fieldsRow(scope)!;
+function keepAnswered(scope: BackfillScope, list: string, asked: ReadonlySet<string>, missed: ReadonlySet<string>): void {
+  const row = rowNamed(scope, list)!;
   const held = missedOf(row);
   const left = [...held.filter((entry) => !asked.has(entry.remoteId)), ...held.filter((entry) => asked.has(entry.remoteId) && missed.has(entry.remoteId))];
   scope.store.mirror.putSyncRow({ ...row, resume: left.length === 0 ? null : JSON.stringify(left) });
 }
 
-const GITHUB_FIELDS: BackfillKind = {
-  name: "github-fields",
-  what: "the commit ids, size, merge state, reactions, reviews and resolved review threads of held pull requests, and the pin, linked branches and duplicate of held issues",
+const readBackfill = (kind: ReadKind): BackfillKind => ({
+  name: kind.name,
+  what: kind.what,
   beforeFold(scope, now) {
-    const row = fieldsRow(scope);
+    const row = rowNamed(scope, kind.row);
     if (row !== undefined && row.fullPassAt !== null) return;
-    const owed = toRead(detailsUnread(scope));
-    scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, GITHUB_FIELDS_ROW)), fullPassAt: now.toISOString(), resume: owed.length === 0 ? null : JSON.stringify(owed) });
+    const owed = toRead(lackingIn(scope, kind));
+    scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, kind.row)), fullPassAt: now.toISOString(), resume: owed.length === 0 ? null : JSON.stringify(owed) });
   },
   owed(scope, authors) {
-    const { mine, others } = fieldsOwed(scope, authors);
+    const { mine, others } = itemsOwed(scope, kind, authors);
     return { owed: mine.length, all: mine.length + others.length };
   },
   requests: (owed) => Math.ceil(owed / DETAILS_BATCH),
   async run(scope, authors, repo, ask, clock) {
-    const { mine } = fieldsOwed(scope, authors);
-    const folder = new Folder(scope.store, scope.path, false, scope.settings);
+    const { mine } = itemsOwed(scope, kind, authors);
     const ran: Ran = { read: 0, requests: 0, stopped: null };
     for (let at = 0; at < mine.length && ran.stopped === null; at += DETAILS_BATCH) {
       const batch = mine.slice(at, at + DETAILS_BATCH);
-      const answer = await readDetailsInScope(scope.store, { repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock() });
-      // A finished run of checks is news, told where a poll reads it, so a pull request's checks are left as they are.
-      const found = new Map([...answer.found].map(([remoteId, details]) => [remoteId, { ...details, checks: undefined }]));
+      const answer = await readDetailsInScope(scope.store, { repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock(), without: kind.without });
       scope.store.transaction(() => {
-        folder.settle(batch, found);
-        keepAnswered(scope, new Set(batch.map((entry) => entry.remoteId)), new Set(answer.missed));
-        keepWait(scope, answer.failure?.waitUntil ?? null);
+        kind.keep(scope, batch, answer.found);
+        keepAnswered(scope, kind.row, new Set(batch.map((entry) => entry.remoteId)), new Set(answer.missed));
+        keepWait(scope, kind.row, answer.failure?.waitUntil ?? null);
       });
       ran.read += batch.length - answer.missed.length;
       ran.requests += answer.requests;
@@ -140,7 +156,34 @@ const GITHUB_FIELDS: BackfillKind = {
     }
     return ran;
   },
-};
+});
+
+const GITHUB_FIELDS = readBackfill({
+  name: "github-fields",
+  what: "the commit ids, size, merge state, reactions, reviews and resolved review threads of held pull requests, and the pin, linked branches and duplicate of held issues",
+  row: GITHUB_FIELDS_ROW,
+  lacking: (store, repoId) => store.mirror.detailsUnread(repoId),
+  keep({ store, path, settings }, batch, found) {
+    // A finished run of checks is news, told where a poll reads it, so a pull request's checks are left as they are.
+    const quiet = new Map([...found].map(([remoteId, details]) => [remoteId, { ...details, checks: undefined }]));
+    new Folder(store, path, false, settings).settle(batch, quiet);
+  },
+});
+
+const CHANGE_ACCOUNTS = readBackfill({
+  name: "change-accounts",
+  what: "the newest timeline items of held issues and pull requests, and names the login that made each change the record holds with none, where the kind and time match",
+  row: CHANGE_ACCOUNTS_ROW,
+  lacking: (store, repoId) => store.mirror.changesUnnamed(repoId, NAMED_COLUMNS),
+  without: ALL_BUT_TIMELINE,
+  keep({ store }, batch, found) {
+    for (const { kind, remoteId } of batch) {
+      const timeline = found.get(remoteId)?.timeline;
+      const held = timeline === undefined ? null : store.mirror.findMirrored(kind, remoteId);
+      if (held !== null) nameHeldChanges(store, kind, held.id, timeline!);
+    }
+  },
+});
 
 const isUnlinked = ({ feature_id, task_id }: HeldPullRequest): boolean => feature_id === null && task_id === null;
 
@@ -229,7 +272,7 @@ const PULL_REQUEST_LINKS: BackfillKind = {
 };
 
 /** Every kind; a new one is one entry. */
-const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS, PULL_REQUEST_LINKS];
+const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS, PULL_REQUEST_LINKS, CHANGE_ACCOUNTS];
 export const BACKFILL_KINDS: readonly string[] = BACKFILLS.map((kind) => kind.name);
 
 /** The user's own logins on the remote, in lower case: the `account` setting's, else the sign-in a poll or an earlier run read; null when neither is known. */
@@ -354,7 +397,7 @@ export function runBackfill(projectDir: string, folder: string, name: string, op
       if (account === null) {
         const signedIn = await signedInAs(repo, ask, clock());
         if ("refused" in signedIn) {
-          keepWait(scope, signedIn.waitUntil);
+          keepWait(scope, GITHUB_FIELDS_ROW, signedIn.waitUntil);
           return { refused: signedIn.refused };
         }
         account = loginsOf(signedIn.login);

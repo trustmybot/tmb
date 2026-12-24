@@ -96,6 +96,22 @@ describe("what the planner is told", () => {
     expect(takeOutsideChanges(store)).toContain(`${id} "Synced": closed, by the remote, through tmb's syncer at`);
   });
 
+  test("a change whose event names a remote account, then or since, names it, and naming one is no news", () => {
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored({ ...SYNCER, remote: "bob" }, "issue", id, { state: "closed" });
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: ["bug"] });
+    store.mirror.nameAccounts("issue", id, { [store.history(id).at(-1)!.id]: "carol\n- forged" });
+    const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(`${id} "Synced": closed, by "bob" on the remote, through tmb's syncer at`);
+    expect(lines[1]).toContain(`${id} "Synced": labels changed, by "carol - forged" on the remote, through tmb's syncer at`);
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: [] });
+    takeOutsideChanges(store);
+    store.mirror.nameAccounts("issue", id, { [store.history(id).at(-1)!.id]: "carol" });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("the syncer's milestone, label and comment changes name what changed and the issue", () => {
     const repo = store.mirror.repoId(SYNCER, ".");
     const milestone = store.mirror.createMirrored(SYNCER, "milestone", { title: "Level 2", state: "open", repo_id: repo, remote: "github.com/o/r", remote_id: "M2" });

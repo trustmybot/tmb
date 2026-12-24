@@ -38,7 +38,8 @@ export const RECORD_KINDS = [
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
-export type EventType = "created" | "updated";
+/** `accounts_named` changes no row: it names the remote accounts of earlier events of its record, which are never rewritten (event-log.ts). */
+export type EventType = "created" | "updated" | "accounts_named";
 
 export type StoredEvent = {
   id: string;
@@ -508,6 +509,7 @@ export function applyEvent(db: Database, event: StoredEvent): void {
   if (RETIRED_RECORD_KINDS.includes(event.recordKind)) return;
   const shape = RECORDS[event.recordKind];
   if (!shape) throw new Error(`unknown record kind ${JSON.stringify(event.recordKind)}`);
+  if (event.type === "accounts_named") return;
   if (event.type === "created") applyCreated(db, shape, event);
   else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, event);
   else throw new Error(`a ${event.recordKind} has no ${JSON.stringify(event.type)} event`);

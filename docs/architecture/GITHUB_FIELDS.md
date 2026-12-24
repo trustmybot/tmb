@@ -17,7 +17,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 
 | Words in the last cell | Mean |
 |---|---|
-| The event's account | `events.actor_remote`, on the event that made or closed the row |
+| The event's account | `events.actor_remote`, on the event that made or changed the row ([how it is matched](TRAJECTORY.md#events)) |
 | The kept lists | The last read of the repo's lists, `sync_state.resume` on the `remote_lists` row ([how they are read](TRAJECTORY.md#the-read-of-a-remotes-lists)) |
 | Derived | Other fields the record keeps already say it |
 | An API address | It says where to ask GitHub next, and is built from the number |
@@ -258,7 +258,8 @@ An item holds its labels by name. The record's [`labels`](TRAJECTORY.md#labels) 
 | Cross-references | Issues and pull requests that mention this one | Not kept. One request per item |
 | Reactions, who reacted | Each account and its reaction | Not kept. One request per item; the counts are kept |
 | Timeline, the close | Who closed it | The event's account |
-| Timeline, other events, such as `labeled`, `milestoned`, `issue_type_added`, assigned, renamed or force-pushed | Who changed what, and when | Not kept. One request per item. The record's own events say what changed, at the time the sync saw it, with no account |
+| Timeline: `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, renamed title, review requested or its request removed, `merged`, converted to draft, ready for review, `locked`, `unlocked`, and `pinned` and `unpinned` on an issue | Who made each change | The event's account, from the item's 30 newest. The time is not kept; `tmb sync backfill change-accounts` names older changes |
+| Timeline, other events, such as `issue_type_added`, a new base branch or force-pushed | Who changed what, and when | Not kept. One request per item. The record's own events say what changed, at the time the sync saw it, with no account |
 | Discussions | The repo's discussions and their comments | Not kept: they are another kind of item, with a list of their own, and the sync has no such kind |
 | Pinned issues of the repo | The repo's pinned issues | `issues.pinned` on each |
 
