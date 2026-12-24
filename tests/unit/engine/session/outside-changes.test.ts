@@ -168,7 +168,7 @@ describe("what the planner is told", () => {
     takeOutsideChanges(store);
     store.appendComment(HUMAN, { issueId: id, kind: "note", body: "a note" });
     const told = takeOutsideChanges(store);
-    expect(told).toContain("These issues, comments on pull requests and finished checks on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date. issue_get shows each issue in full.");
+    expect(told).toContain("These issues, pull requests, comments and finished checks on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date. issue_get shows each issue in full.");
     expect(told).not.toContain("before you act");
     expect(plannerRole).toContain("Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.");
   });
@@ -177,7 +177,7 @@ describe("what the planner is told", () => {
 describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2)", () => {
   const REMOTE = "github.com/o/r";
   /** A pull request the syncer holds, linked to what opened it. */
-  function pullRequest(number: number, link: { feature_id?: string; task_id?: string } = {}): string {
+  function pullRequest(number: number, link: { feature_id?: string; task_id?: string; link_source?: string } = {}): string {
     const repo = store.mirror.repoId(SYNCER, ".");
     return store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: repo, url: `https://${REMOTE}/pull/${number}`, state: "open", remote: REMOTE, remote_id: `P${number}`, ...link });
   }
@@ -187,7 +187,7 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
 
   test("a new comment on feat/x's pull request is listed once with the pull request, feat/x and the quoted body, never under a blank issue", () => {
     const feature = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
-    const id = pullRequest(7, { feature_id: feature });
+    const id = pullRequest(7, { feature_id: feature, link_source: "tmb" });
     takeOutsideChanges(store);
     const comment = mirroredComment({ pull_request_id: id }, "C7", "Please rename\nthis function.");
     const lines = listed(takeOutsideChanges(store));
@@ -203,7 +203,7 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
 
   test("an edit of a pull request comment names its pull request, read from the comment's row", () => {
     const feature = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
-    const id = pullRequest(8, { feature_id: feature });
+    const id = pullRequest(8, { feature_id: feature, link_source: "tmb" });
     const comment = mirroredComment({ pull_request_id: id }, "C8", "first");
     takeOutsideChanges(store);
     store.mirror.updateMirrored(SYNCER, "comment", comment, { body: "second thoughts" });
@@ -214,7 +214,7 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     const feature = store.createFeature(PLANNER, { name: "feat/y", baseBranch: "main", baseCommit: "abc1234" });
     const issue = store.createIssue(PLANNER, { title: "Work" });
     const task = store.appendTask(PLANNER, { issueId: issue, featureId: feature, title: "Do it", kind: "code" });
-    const id = pullRequest(9, { task_id: task });
+    const id = pullRequest(9, { task_id: task, link_source: "tmb" });
     takeOutsideChanges(store);
     mirroredComment({ pull_request_id: id }, "C9", "nit");
     expect(listed(takeOutsideChanges(store))[0]).toContain(`pull request #9 https://${REMOTE}/pull/9 (feature branch feat/y): comment added: "nit"`);
@@ -282,15 +282,203 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
   });
 });
 
+describe("the fields the syncer keeps of GitHub's lists and batched ask", () => {
+  const REMOTE = "github.com/o/r";
+  const listed = (told: string) => told.split("\n").filter((line) => line.startsWith("- "));
+  const told = () => listed(takeOutsideChanges(store));
+  const on = (id: string) => ({ remote: REMOTE, remote_id: id });
+  /** A row's new columns as the syncer reads them the first time. */
+  const READ = {
+    issue: { remote_author: "octocat", author_association: "NONE", locked: false, reactions: {}, sub_issues: { total: 0, completed: 0 }, pinned: false, linked_branches: [] },
+    pull_request: { title: "Two", body: "words", base_branch: "dev", head_branch: "feat/two", locked: false, requested_reviewers: [], requested_teams: [], commit_count: 1, additions: 2, deletions: 3, changed_files: 4, mergeable: "unknown", merge_state: "unknown", in_merge_queue: false, reactions: {}, reviews_cut: false, review_threads_cut: false, commits: ["abc1234"], commits_cut: false },
+    comment: { url: `https://${REMOTE}/issues/1#issuecomment-7`, review_comment: false, reactions: {} },
+    review_comment: { url: `https://${REMOTE}/pull/2#discussion_r8`, review_comment: true, path: "a.ts", line: 3, side: "RIGHT", commit_sha: "abc1234", diff_hunk: "@@", reactions: {}, minimized: false, thread_resolved: false, thread_outdated: false },
+  };
+  /** An issue, a pull request, a comment on the issue and a review comment, as an older record holds them, or read since. */
+  function rows(read: boolean) {
+    const first = (kind: keyof typeof READ) => (read ? READ[kind] : {});
+    const repo_id = store.mirror.repoId(SYNCER, ".");
+    const issue = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote_url: `https://${REMOTE}/issues/1`, ...on("I1"), ...first("issue") });
+    const pull = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id, url: `https://${REMOTE}/pull/2`, state: "open", ...on("P2"), ...first("pull_request") });
+    const comment = store.mirror.createMirrored(SYNCER, "comment", { issue_id: issue, kind: "comment", body: "on the issue", remote_author: "alice", ...on("C7"), ...first("comment") });
+    const review = store.mirror.createMirrored(SYNCER, "comment", { pull_request_id: pull, kind: "comment", body: "on a line", remote_author: "alice", ...on("C8"), ...first("review_comment") });
+    takeOutsideChanges(store);
+    return { issue, pull, comment, review };
+  }
+  type Kind = "issue" | "pull_request" | "comment" | "milestone";
+  const update = (kind: Kind, id: string, data: Record<string, unknown>) => store.mirror.updateMirrored(SYNCER, kind, id, { ...data, remote_updated_at: "2026-12-23T00:00:00Z" });
+
+  test("the fill of every new column on a row from before the upgrade is not told, whatever it reads", () => {
+    const { issue, pull, comment, review } = rows(false);
+    update("issue", issue, { ...READ.issue, locked: true, lock_reason: "spam", pinned: true, pinned_comment: true, linked_branches: ["feat/two"], remote_closed_at: "2026-12-01T00:00:00Z" });
+    update("pull_request", pull, { ...READ.pull_request, locked: true, requested_reviewers: ["bob"], requested_teams: ["core"] });
+    update("comment", comment, { ...READ.comment, pinned: true, minimized: true, minimized_reason: "spam" });
+    update("comment", review, { ...READ.review_comment, minimized: true, minimized_reason: "outdated", thread_resolved: true, thread_resolved_by: "bob", thread_outdated: true });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a mark the batched ask reads later than the lists is a fill too, and what changed beside a fill is still told", () => {
+    const { issue, review } = rows(false);
+    update("issue", issue, { locked: false, labels: ["bug"] });
+    update("comment", review, { url: READ.review_comment.url, review_comment: true });
+    const lines = told();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`${issue} "Synced": labels changed, by the remote`);
+    update("issue", issue, { pinned: true, linked_branches: ["x"] });
+    update("comment", review, { minimized: true, thread_resolved: true });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a column the syncer fills on a held row that had none is not told, whatever its name, and an edit beside it is told once", () => {
+    const { issue, comment, review } = rows(true);
+    update("comment", comment, { author_association: "OWNER" });
+    update("comment", review, { author_association: "NONE", remote_created_at: "2026-11-01T00:00:00Z", decided_by: "planner", agent_family: "Claude" });
+    update("issue", issue, { remote_created_at: "2026-11-01T00:00:00Z", decided_by: "human" });
+    expect(takeOutsideChanges(store)).toBe("");
+    const older = store.mirror.createMirrored(SYNCER, "comment", { issue_id: issue, kind: "comment", body: "first", remote_author: "alice", ...on("C9") });
+    takeOutsideChanges(store);
+    update("comment", older, { ...READ.comment, author_association: "OWNER", body: "edited" });
+    const lines = told();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('comment edited: "edited", by "alice" (OWNER) on the remote');
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a field whose NULL says the issue has none is told when the syncer sets it", () => {
+    const { issue } = rows(true);
+    update("issue", issue, { type: "Bug" });
+    update("issue", issue, { assignees: ["bob"] });
+    const lines = told();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(": changed, by the remote");
+    expect(lines[1]).toContain(": assignees changed, by the remote");
+  });
+
+  test("a pull request's title and branches that differ from its old events are a fill in the first fold after the upgrade, and a later retitle is told", () => {
+    const pull = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/6`, state: "open", title: "As opened", base_branch: "main", head_branch: "old", ...on("P6") });
+    takeOutsideChanges(store);
+    update("pull_request", pull, READ.pull_request);
+    expect(takeOutsideChanges(store)).toBe("");
+    update("pull_request", pull, { title: "Three", base_branch: "main" });
+    expect(told()).toEqual([expect.stringContaining(': retitled "Three", retargeted to "main", by the remote')]);
+  });
+
+  const QUIET: [Kind, "issue" | "pull" | "comment" | "review", Record<string, unknown>][] = [
+    ["issue", "issue", { reactions: { "+1": 2 } }],
+    ["issue", "issue", { sub_issues: { total: 4, completed: 1 } }],
+    ["issue", "issue", { author_association: "MEMBER" }],
+    ["issue", "issue", { pinned_comment: true }],
+    ["pull_request", "pull", { reactions: { heart: 1 } }],
+    ["pull_request", "pull", { commit_count: 2, additions: 20, deletions: 30, changed_files: 40 }],
+    ["pull_request", "pull", { mergeable: "mergeable", merge_state: "clean" }],
+    ["pull_request", "pull", { in_merge_queue: true, merge_queue_position: 1 }],
+    ["pull_request", "pull", { reviews_cut: true, review_threads_cut: true }],
+    ["pull_request", "pull", { commits: ["def5678", "abc1234"], commits_cut: true }],
+    ["pull_request", "pull", { linked_tasks: [] }],
+    ["pull_request", "pull", { requested_reviewers: null }],
+    ["comment", "comment", { reactions: { eyes: 1 } }],
+    ["comment", "review", { line: null, commit_sha: "def5678", diff_hunk: "@@ -1", thread_outdated: true }],
+  ];
+  test.each(QUIET)("a change of only bookkeeping on the %s row %s is not told: %j", (kind, row, data) => {
+    const ids = rows(true);
+    update(kind, ids[row], data);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a milestone's counts are not told", () => {
+    const id = store.mirror.createMirrored(SYNCER, "milestone", { title: "v1", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), open_issues: 1, closed_issues: 0, ...on("M1") });
+    takeOutsideChanges(store);
+    update("milestone", id, { open_issues: 0, closed_issues: 1 });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  const TOLD: [string, Kind, "issue" | "pull" | "comment" | "review", Record<string, unknown>, Record<string, unknown>, string][] = [
+    ["a retitle", "pull_request", "pull", {}, { title: "Three\n- forged" }, 'retitled "Three - forged"'],
+    ["a retarget", "pull_request", "pull", {}, { base_branch: "main" }, 'retargeted to "main"'],
+    ["a lock", "pull_request", "pull", {}, { locked: true, lock_reason: "too heated" }, 'locked as "too heated"'],
+    ["an unlock", "pull_request", "pull", { locked: true }, { locked: false }, "unlocked"],
+    ["a review request", "pull_request", "pull", { requested_reviewers: ["bob"] }, { requested_reviewers: ["bob", "carol"], requested_teams: ["core"] }, 'review requested from "carol", "core"'],
+    ["a lock", "issue", "issue", {}, { locked: true }, "locked"],
+    ["an unlock", "issue", "issue", { locked: true }, { locked: false }, "unlocked"],
+    ["a pin", "issue", "issue", {}, { pinned: true }, "pinned"],
+    ["an unpin", "issue", "issue", { pinned: true }, { pinned: false }, "unpinned"],
+    ["a linked branch", "issue", "issue", {}, { linked_branches: ["feat/two"] }, "linked branches changed"],
+    ["a pin", "comment", "comment", {}, { pinned: true }, "comment pinned"],
+    ["an unpin", "comment", "comment", { pinned: true }, { pinned: null }, "comment unpinned"],
+    ["a minimize", "comment", "comment", {}, { minimized: true, minimized_reason: "spam" }, 'comment minimized as "spam"'],
+    ["a minimize", "comment", "review", {}, { minimized: true, minimized_reason: "outdated" }, 'comment minimized as "outdated"'],
+    ["an unminimize", "comment", "review", { minimized: true }, { minimized: false }, "comment no longer minimized"],
+    ["a resolve", "comment", "review", {}, { thread_resolved: true, thread_resolved_by: "bob" }, 'review thread resolved by "bob"'],
+    ["an unresolve", "comment", "review", { thread_resolved: true }, { thread_resolved: false }, "review thread no longer resolved"],
+  ];
+  test.each(TOLD)("%s of the %s row %s is told once", (_what, kind, row, before, data, words) => {
+    const ids = rows(true);
+    if (Object.keys(before).length > 0) update(kind, ids[row], before);
+    takeOutsideChanges(store);
+    update(kind, ids[row], data);
+    const lines = told();
+    expect(lines).toHaveLength(1);
+    // Who wrote a comment is not who marked it, so a mark names the syncer alone.
+    expect(lines[0]).toContain(`: ${words}, by the remote, through tmb's syncer at`);
+    if (row === "pull" || row === "review") expect(lines[0]).toStartWith(`- pull request #2 https://${REMOTE}/pull/2 (no feature branch is open for it): `);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a thread resolved is told once, not once for each of its comments, and again only when it is undone", () => {
+    const { pull, review } = rows(true);
+    const reply = store.mirror.createMirrored(SYNCER, "comment", { pull_request_id: pull, kind: "comment", body: "a reply", ...on("C9"), ...READ.review_comment, url: `https://${REMOTE}/pull/2#discussion_r9`, reply_to: "8" });
+    const other = store.mirror.createMirrored(SYNCER, "comment", { pull_request_id: pull, kind: "comment", body: "elsewhere", ...on("C10"), ...READ.review_comment, url: `https://${REMOTE}/pull/2#discussion_r10` });
+    takeOutsideChanges(store);
+    for (const id of [review, reply, other]) update("comment", id, { thread_resolved: true });
+    expect(told()).toEqual([expect.stringContaining(`(comment ${review}; `), expect.stringContaining(`(comment ${other}; `)]);
+    update("comment", review, { thread_resolved: false });
+    update("comment", reply, { thread_resolved: false, minimized: true });
+    const lines = told();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("review thread no longer resolved");
+    expect(lines[1]).toContain(": comment minimized, by the remote");
+  });
+
+  test("a link made by evidence tells nothing, nor do the checks of a pull request linked so", () => {
+    const feature_id = store.createFeature(PLANNER, { name: "feat/both", baseBranch: "main", baseCommit: "abc1234" });
+    const id = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/5`, state: "open", head_commit: "aaa1111", ...on("P5"), ...READ.pull_request });
+    takeOutsideChanges(store);
+    update("pull_request", id, { feature_id, link_source: "commit" });
+    update("pull_request", id, { checks: "failure" });
+    store.recordFailedChecks(SYNCER, id, [{ remoteId: "CR1", name: "test", headCommit: "aaa1111", conclusion: "failure", endedAt: null, url: null }]);
+    expect(told()).toEqual([]);
+  });
+
+  test("a retitle beside finished checks is on their line, and one alone hides no new failed check", () => {
+    const feature_id = store.createFeature(PLANNER, { name: "feat/both", baseBranch: "main", baseCommit: "abc1234" });
+    const id = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/5`, state: "open", feature_id, link_source: "tmb", head_commit: "aaa1111", ...on("P5"), ...READ.pull_request });
+    takeOutsideChanges(store);
+    update("pull_request", id, { title: "New", checks: "success" });
+    expect(told()).toEqual([expect.stringContaining(`(feature branch feat/both): retitled "New", checks passed, read by tmb's syncer at`)]);
+    update("pull_request", id, { title: "Newer", checks: "pending" });
+    store.recordFailedChecks(SYNCER, id, [{ remoteId: "CR1", name: "test", headCommit: "aaa1111", conclusion: "failure", endedAt: null, url: null }]);
+    const lines = told();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(': retitled "Newer", by the remote');
+    expect(lines[1]).toContain(': failed check ');
+  });
+
+  test("a review of a pull request is not told", () => {
+    const { pull } = rows(true);
+    store.pullRequestReviews.recordReviews(SYNCER, pull, [{ remoteId: "R1", state: "approved", body: "Fine", author: "bob", authorAssociation: "MEMBER", commit: null, submittedAt: null, url: null }], true, () => SYNCER);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+});
+
 describe("finished checks on tmb's pull requests", () => {
   const REMOTE = "github.com/o/r";
   /** A pull request the syncer holds, linked to what opened it. */
-  function pullRequest(number: number, link: { feature_id?: string; task_id?: string } = {}): string {
+  function pullRequest(number: number, link: { feature_id?: string; task_id?: string; link_source?: string } = {}): string {
     const repo = store.mirror.repoId(SYNCER, ".");
     return store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: repo, url: `https://${REMOTE}/pull/${number}`, state: "open", checks: "pending", remote: REMOTE, remote_id: `P${number}`, ...link });
   }
   const listed = (told: string) => told.split("\n").filter((line) => line.startsWith("- "));
-  const featurePullRequest = (number: number, name = "feat/ci") => pullRequest(number, { feature_id: store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: "abc1234" }) });
+  const featurePullRequest = (number: number, name = "feat/ci") => pullRequest(number, { feature_id: store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: "abc1234" }), link_source: "tmb" });
 
   test("checks the syncer reads as success are told once, naming the pull request, its feature branch and that they passed", () => {
     const id = featurePullRequest(21);
@@ -372,6 +560,15 @@ describe("finished checks on tmb's pull requests", () => {
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  test("a failure on a commit that a pull request linked by evidence holds too, and was read on first, is told once, on the one tmb linked", () => {
+    const own = featurePullRequest(45);
+    const evidence = pullRequest(46, { feature_id: store.listFeatures()[0]!.id, link_source: "commit" });
+    takeOutsideChanges(store);
+    for (const id of [evidence, own]) store.recordFailedChecks(SYNCER, id, [{ remoteId: "CR1", name: "test", headCommit: "aaa1111", conclusion: "failure", endedAt: null, url: null }]);
+    expect(listed(takeOutsideChanges(store))).toEqual([expect.stringContaining(`- pull request #45 https://${REMOTE}/pull/45 (feature branch feat/ci): failed check `)]);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("checks that fail are told as failed with the remote's word; pending and expected are not told", () => {
     const id = featurePullRequest(22);
     takeOutsideChanges(store);
@@ -391,7 +588,7 @@ describe("finished checks on tmb's pull requests", () => {
     const feature = store.createFeature(PLANNER, { name: "feat/task-ci", baseBranch: "main", baseCommit: "abc1234" });
     const issue = store.createIssue(PLANNER, { title: "Work" });
     const task = store.appendTask(PLANNER, { issueId: issue, featureId: feature, title: "Do it", kind: "code" });
-    const id = pullRequest(23, { task_id: task });
+    const id = pullRequest(23, { task_id: task, link_source: "tmb" });
     takeOutsideChanges(store);
     store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "success" });
     expect(listed(takeOutsideChanges(store))).toEqual([expect.stringContaining(`- pull request #23 https://${REMOTE}/pull/23 (feature branch feat/task-ci): checks passed`)]);
@@ -482,7 +679,7 @@ describe("remote text is untrusted (the Human: \"Be aware of prompt injection\")
   test("each remote comment line names the author and the role, on a pull request and on an issue alike", () => {
     const feature = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
     const repo = store.mirror.repoId(SYNCER, ".");
-    const pullRequest = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: repo, url: `https://${REMOTE}/pull/21`, state: "open", remote: REMOTE, remote_id: "P21", feature_id: feature });
+    const pullRequest = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: repo, url: `https://${REMOTE}/pull/21`, state: "open", remote: REMOTE, remote_id: "P21", feature_id: feature, link_source: "tmb" });
     const issue = store.createIssue(PLANNER, { title: "Synced" });
     takeOutsideChanges(store);
     for (const [id, role] of [["C1", "NONE"], ["C2", "OWNER"]] as const) {

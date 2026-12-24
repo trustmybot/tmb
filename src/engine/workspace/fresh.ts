@@ -12,7 +12,7 @@ import { graphUnusable, type GraphUnusable, openUsableGraph, readFault } from ".
 import { copyOldGraph } from "./old-graph.ts";
 import { gapWarning, noteOfCounted } from "./tool-gaps.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
-import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, type LayerRow, layerRow, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, isLeftToNewerReader, layerNotRead, type LayerRow, layerRow, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {
@@ -46,7 +46,7 @@ export type Freshness = {
   /** Statements of the layer read from that its language's parser could not read, each of which gave no edge (CODE_GRAPH.md, "Data sources"). */
   statementsNotRead: number;
   /**
-   * Set when a layer the read answered from was written by a newer reader than this build's, so the read
+   * Set when a layer the read answered from was written by a newer reader than this build's and the read
    * left it as it is: the note saying so. `commit`, `feature.commit` and `task.commit` then name the
    * commit each such layer holds, which may be behind.
    */
@@ -96,20 +96,17 @@ function currentBaseCommit(projectDir: string, baseBranch: string): string {
  */
 const toolChangedSince = (row: LayerRow, repoDir: string): boolean => row.strategy === TYPE_BASED && !stillBuiltWith(repoDir, row.built_with);
 
-/**
- * `held` when a newer reader than this build's wrote it, else null. No path rebuilds or updates such a layer: two
- * builds would rebuild it in turns. code-graph only raises the number, so comparing it is enough.
- */
-const writtenByNewerReader = (held: LayerRow | null): LayerRow | null => (held !== null && held.extractor > EXTRACTOR_VERSION ? held : null);
+/** `held` when it is left to the newer reader that wrote it, else null. No path rebuilds or updates such a layer. */
+const leftToNewerReader = (held: LayerRow | null): LayerRow | null => (held !== null && isLeftToNewerReader(held) ? held : null);
 
-const newerReaderNote = (): string => `A newer ${runningName()} wrote this graph; this session moves to that build at its next tool call or after a restart.`;
+const newerReaderNote = (): string => `A newer ${runningName()} or code-graph wrote this graph; this session moves to it at its next tool call or after a restart.`;
 
 /**
- * Whether a read leaves `held` as it is: a newer reader wrote it, or the layer is at `commit`, built by this reader with `strategy`,
+ * Whether a read leaves `held` as it is: it is left to a newer reader, or the layer is at `commit`, built by this reader with `strategy`,
  * and with a checker and packages unchanged since. Anything else, a read rebuilds or brings forward.
  */
 function layerIsCurrent(held: LayerRow | null, repoDir: string, commit: string, strategy: ResolutionStrategy): boolean {
-  if (writtenByNewerReader(held)) return true;
+  if (leftToNewerReader(held)) return true;
   return held !== null && held.extractor === EXTRACTOR_VERSION && held.strategy === strategy && held.commit_sha === commit && !toolChangedSince(held, repoDir);
 }
 
@@ -140,7 +137,7 @@ export function baseLayerState(projectDir: string, store: Store, repo: Repo, com
 }
 
 /**
- * Brings one layer to `commit` unless it is there already or a newer reader wrote it; returns the commit it
+ * Brings one layer to `commit` unless it is there already or left to a newer reader; returns the commit it
  * held before, or null when current. `newer` is the layer left to its newer reader, at whatever commit it holds.
  */
 async function bringForward(
@@ -151,11 +148,11 @@ async function bringForward(
   strategy: ResolutionStrategy,
 ): Promise<{ from: string | null; readerChanged: boolean; toolChanged: boolean; stats: BuildStats | null; newer: LayerRow | null }> {
   const held = layerRow(db, layer);
-  if (layerIsCurrent(held, projectDir, commit, strategy)) return { from: null, readerChanged: false, toolChanged: false, stats: null, newer: writtenByNewerReader(held) };
+  if (layerIsCurrent(held, projectDir, commit, strategy)) return { from: null, readerChanged: false, toolChanged: false, stats: null, newer: leftToNewerReader(held) };
   const sameReader = held !== null && held.extractor === EXTRACTOR_VERSION && held.strategy === strategy;
   const toolChanged = sameReader && toolChangedSince(held, projectDir);
   const stats = await buildLayer(db, projectDir, commit, layer, { strategy });
-  // A graph at this commit already, built by an older reader, or by the strategy another setting asks, or
+  // A graph at this commit already, built by another reader, or by the strategy another setting asks, or
   // with a tool or packages that changed since, was rebuilt, not brought forward.
   if (held !== null && held.commit_sha === commit) return { from: null, readerChanged: !sameReader, toolChanged, stats, newer: null };
   return { from: held?.commit_sha ?? "none", readerChanged: held !== null && held.extractor !== EXTRACTOR_VERSION, toolChanged, stats, newer: null };
@@ -375,7 +372,7 @@ export class LeftToNewerReader extends HandlerError {
  * Indexes a repo's base branch now (the project folder's in a single-repo project); with `rebuild`, forgets every cached parse and rebuilds from scratch.
  * With `installTools`, the build installs the pinned tool of each detected language whose tool is missing (code-graph's `installTools`); a read never does.
  * `places` are where the build looks for tools; this machine's when not given.
- * A base layer a newer reader wrote is left as it is, `rebuild` or not: it throws LeftToNewerReader.
+ * A base layer left to a newer reader stays as it is, `rebuild` or not: it throws LeftToNewerReader.
  * A graph that cannot be opened or written throws GraphUnusable.
  */
 export async function indexProject(
@@ -388,7 +385,7 @@ export async function indexProject(
   const commit = currentBaseCommit(repo.dir, baseBranch);
   const db = openUsableGraph(projectDir, repo.name);
   try {
-    const newer = writtenByNewerReader(layerRow(db, BASE_LAYER));
+    const newer = leftToNewerReader(layerRow(db, BASE_LAYER));
     if (newer !== null) throw new LeftToNewerReader(repo.name, baseBranch, newer.commit_sha);
     if (options.rebuild) db.run("DELETE FROM parsed");
     const stats = await buildLayer(db, repo.dir, commit, BASE_LAYER, {

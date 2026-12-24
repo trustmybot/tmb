@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The eighteen keys"]
+        S["The nineteen keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,14 +20,14 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the eighteen [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the nineteen [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 - **A session's areas** are no key of the file: they live in the record, on the session's row ([`sessions`](TRAJECTORY.md#sessions)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 
-**The eighteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The nineteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -68,6 +68,11 @@ base_branch = "main"
 
 # Issues
 account = "octo"
+# Ends each issue, comment and pull request body posted to the remote
+# with a line saying whose decision it was. Valid values: true, false.
+# RISK when false: the Human and the planner share one remote account,
+# so a reader cannot tell which of them a post speaks for.
+attribution = true
 
 # Hosts
 # private | shared
@@ -86,7 +91,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 [sync.issues]
 # open | closed | all
 state = "all"
-# a list of assigned
+# a list of assigned | authored
 filter = ["assigned"]
 
 [sync.labels]
@@ -150,10 +155,21 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 ### `account`
 
-- **Type:** string: a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`
+- **Type:** string: a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`; or a list of at least one, for a person with several accounts
 - **Default:** unset: every issue is the user's
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. The planner assigns the issues it starts to this login and asks it to review the pull requests it opens ([ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review)).
+- **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Case is ignored. Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. Whom the planner assigns and asks for a review, and how a list counts: [ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review).
+- **The login the sync signs in as.** `settings_get` gives it as `detected.account`, null until a poll's batched ask or a backfill has read it. When `account` does not include it, `tmb doctor` warns and names both.
+- **Example.** `account = ["ann", "ann-work"]`: an issue assigned to either login is the user's.
+- **Edge case.** `account` is `ana` and `gh` is signed in as `ana-bot`, an agent's own login. The warning is right and nothing needs a change, so a session start does not count it.
+- **Older builds:** a tmb from before lists refuses a config file whose `account` is one, so update every tmb on the project first.
+
+### `attribution`
+
+- **Type:** boolean: `true` | `false`
+- **Default:** unset, read as `true`
+- **Set by:** the planner via `settings_set` on the Human's word, or the Human by hand in `config.toml`
+- **Effect:** Whether the planner's session start gives it the two lines a post on the remote ends with ([ISSUES.md](ISSUES.md#whose-decision-a-post-carries)). `false`: it gives none; a line on a post is still read and its author stored, and, while [`account`](#account) is set, an edit tmb writes keeps the line the post had, unless the new body ends with its own. The Human and the planner share one remote account, so with no line a reader there cannot tell which of them a post speaks for. A value that is not `true` or `false` is refused.
 
 ## Hosts
 
@@ -209,19 +225,20 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.issues.enabled` | `true`, `false` | `true` |
 | `sync.issues.direction` | `pull` | `pull` |
 | `sync.issues.state` | `open`, `closed`, `all` | `open` |
-| `sync.issues.filter` | a list of `assigned` | `[]` |
+| `sync.issues.filter` | a list of `assigned`, `authored` | `[]` |
 | `sync.pull_requests.enabled` | `true`, `false` | `true` |
 | `sync.pull_requests.direction` | `pull` | `pull` |
 | `sync.pull_requests.state` | `open`, `closed`, `all` | `all` |
-| `sync.pull_requests.filter` | a list of `assigned`, `review-requested` | `[]` |
+| `sync.pull_requests.filter` | a list of `assigned`, `authored`, `review-requested` | `[]` |
 | `sync.labels.enabled` | `true`, `false` | `true` |
 | `sync.labels.direction` | `pull` | `pull` |
 | `sync.milestones.enabled` | `true`, `false` | `true` |
 | `sync.milestones.direction` | `pull` | `pull` |
 
 - **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948), nor is the filter `mentioned` (trustmybot/tmb#952). A filter that is not empty says whose items come in, so it needs `account`.
+- **`authored`** matches an item one of the logins in `account` opened.
 - **`review-requested`** matches a review asked of the account itself, not of a team it is in.
-- **Set a filter before the first sync.** A filter set later removes nothing the record already holds.
+- **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
 - **Older builds:** a tmb from before `[sync]` refuses a config file that has it, so update every tmb on the project before setting it.
 - **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on all four kinds. The next write of the file stores `[sync]` and drops `issue_sync`.
 
@@ -410,5 +427,6 @@ An old `branching_strategy` line is ignored; a write keeps a string value. <!-- 
 | `TMB_STATE_DIR` | Names the program's machine-wide state folder. |
 | `TMB_TEST=1` | Marks a test run: the record is looked for only in the folder given, never in its parents. Only `1` counts. Set by the test preload. |
 | `TMB_RELEASES_URL`, `TMB_RELEASES_API` | Name another release repo for the installer and the updater. |
+| `TMB_CODE_GRAPH_RELEASES_URL` | Names another code-graph release repo to download code-graph from. |
 | `TMB_CHANNEL`, `TMB_INSTALL_VERSION` | Read by the installer: the channel to install, or one exact release. |
 | `TMB_NO_MODIFY_PATH` | Read by the installer: leave the shell's PATH setup alone. |

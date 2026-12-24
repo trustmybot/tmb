@@ -117,7 +117,7 @@ export function makeFixtureRepo(prefix: string): string {
   return dir;
 }
 
-export const TOOLS: ToolCatalog = { isToolName: (name) => name === "task_close", prefixes: ["task_"], inputFields: new Set(["task_id"]) };
+export const TOOLS: ToolCatalog = { isToolName: (name) => name === "task_close", prefixes: ["task_"], inputFields: new Set(["task_id"]), codeGraph: null };
 
 /** A record holding trustmybot/tmb#7, closed in 2020, with a decision from 2000 and one from 2999; its schema defines the kind task_link, its table task_links and the column task_owner_id. */
 export const RECORD: RulesRecord = {

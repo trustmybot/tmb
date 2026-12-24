@@ -1,4 +1,5 @@
 // Shared setup for the syncer tests: a fresh project per test, recorded `gh` answers and made-up remote changes. No network.
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -28,8 +29,21 @@ export const emptySyncRow = (remote: string, list: string): SyncRow => ({ remote
 /** Stores a setting of this test's record as the Human does. */
 export const set: TestRecord["set"] = (name, value) => record.set(name, value);
 
+/** Every setting of this test's record, as the engine reads it. */
+export const settings: TestRecord["settings"] = () => record.settings();
+
 /** The record's database file. */
 export const recordFile = (): string => record.path;
+
+/** The rows a query gives on the record's file, columns the store's own reads leave out included. */
+export function queryRecord(sql: string): Record<string, any>[] {
+  const db = new Database(recordFile(), { readonly: true });
+  try {
+    return db.query(sql).all() as Record<string, any>[];
+  } finally {
+    db.close();
+  }
+}
 
 export const eventCount = (): number => withStore((store) => store.recentEventKinds(10_000).length);
 

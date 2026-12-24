@@ -14,6 +14,7 @@ import { NODE_LABELS } from "../../src/engine/graph/index.ts";
 import { TMB_EVENT_TYPES } from "../../src/engine/hooks/decide.ts";
 import { CHANNELS } from "../../src/engine/platform/program.ts";
 import { ACTOR_KINDS, ROLES } from "../../src/engine/record/actor.ts";
+import { DECIDED_BY } from "../../src/engine/record/attribution.ts";
 import { RECORD_KINDS } from "../../src/engine/record/projections.ts";
 import {
   COMMENT_KINDS,
@@ -32,7 +33,9 @@ import {
   MARK_KINDS,
   MARK_STATES,
   MILESTONE_STATES,
+  PULL_REQUEST_LINK_SOURCES,
   PULL_REQUEST_STATES,
+  PULL_REQUEST_TASK_LINK_SOURCES,
   ROLE_CHANGE_KINDS,
   ROLE_STATES,
   STOP_CAUSES,
@@ -82,11 +85,17 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`issues.priority` — how pressing an issue is", source: ISSUE_PRIORITIES },
   { section: "`issues.status` — an issue's status, not a task's state", source: ISSUE_STATUSES },
   { section: "`issues.status_category` — the category of an issue's status", source: ISSUE_STATUS_CATEGORIES },
+  { section: "`issues.decided_by` — whose decision a post carries", source: DECIDED_BY },
   { section: "`issue_links.kind` — how one issue links to another", source: ISSUE_LINK_KINDS },
   { section: "`issue_links.stage` — what a blocked_by link blocks", source: ISSUE_LINK_STAGES },
   { section: "`comments.kind` — narrative kind in issue comments", source: COMMENT_KINDS },
   { section: "`milestones.state` — milestone lifecycle", source: MILESTONE_STATES },
   { section: "`pull_requests.state` — a pull request on the remote", source: PULL_REQUEST_STATES },
+  { section: "`pull_requests.link_source` — how a pull request was linked to its work", source: PULL_REQUEST_LINK_SOURCES },
+  { section: "`pull_request_tasks.link_source` — how a pull request was linked to a task", source: PULL_REQUEST_TASK_LINK_SOURCES },
+  { section: "`pull_requests.mergeable` — whether a pull request can merge", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
+  { section: "`pull_requests.merge_state` — how a pull request stands for its merge", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
+  { section: "`pull_request_reviews.state` — a review's verdict on the remote", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
   { section: "`failed_checks.conclusion` — how a failed check ended", source: FAILED_CONCLUSIONS },
   { section: "A failed check's ending", source: FAILED_CHECK_ENDINGS },
   // task_list's filter is the states and `all`, which the section says is not a state.

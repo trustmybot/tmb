@@ -7,4 +7,4 @@ export { FINDING_KINDS, type JudgedFinding, ITEMS_FILE, MERGE_SUMMARY_FILE, type
 export { parseVocabulary, type VocabularyTerm } from "./vocabulary.ts";
 export { type DocReviewInput, keepOnChangedLines, REVIEW_VOCABULARY, reviewChange } from "./review.ts";
 export { type CommitTree, readCommitTree, readFilesAt } from "./git-tree.ts";
-export { outFolderIn, repoFileIn } from "./out-folder.ts";
+export { outFolderIn } from "./out-folder.ts";

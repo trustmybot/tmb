@@ -22,11 +22,13 @@ export type FieldSchema =
   | TextSchema
   | { type: "integer"; description: string; minimum: number; maximum: number }
   | { type: "boolean"; description: string }
-  | { type: "array"; description: string; items: Omit<TextSchema, "description"> | ItemObjectSchema; minItems?: number }
+  | { type: "array"; description: string; items: Omit<TextSchema, "description"> | ItemObjectSchema; minItems?: number; maxItems?: number }
   /** A map the operation checks itself; here only its shape, an object, is checked. */
   | { type: "object"; description: string; additionalProperties: Record<string, unknown> }
   /** Such a map, or a word the operation checks. */
-  | { type: readonly ["object", "string"]; description: string; additionalProperties: Record<string, unknown> };
+  | { type: readonly ["object", "string"]; description: string; additionalProperties: Record<string, unknown> }
+  /** One text, or a list of them. */
+  | { type: readonly ["string", "array"]; description: string; pattern: string; items: Omit<TextSchema, "description">; minItems: number };
 
 export type InputSchema = {
   type: "object";
@@ -50,14 +52,19 @@ function describeItem(item: Omit<TextSchema, "description"> | ItemObjectSchema):
   return `an object with ${fields.join(" and ")}`;
 }
 
+type TextOrListSchema = Extract<FieldSchema, { type: readonly ["string", "array"] }>;
+const isTextOrList = (field: FieldSchema): field is TextOrListSchema => Array.isArray(field.type) && field.type.includes("array");
+
 function describeField(name: string, field: FieldSchema): string {
+  if (isTextOrList(field)) return `${name} must be ${describeText({ type: "string", pattern: field.pattern })}, or a list of at least ${field.minItems}, each item ${describeText(field.items)}`;
   if (field.type === "object") return `${name} must be an object`;
   if (Array.isArray(field.type)) return `${name} must be an object or a word`;
   if (field.type === "boolean") return `${name} must be true or false`;
   if (field.type === "integer") return `${name} must be an integer from ${field.minimum} to ${field.maximum}`;
   if (field.type === "array") {
     const least = field.minItems === undefined || field.minItems === 0 ? "" : ` of at least ${field.minItems}`;
-    return `${name} must be a list${least}, each item ${describeItem(field.items)}`;
+    const most = field.maxItems === undefined ? "" : ` and at most ${field.maxItems}`;
+    return `${name} must be a list${least}${most}, each item ${describeItem(field.items)}`;
   }
   return `${name} must be ${describeText(field as TextSchema)}`;
 }
@@ -76,12 +83,17 @@ function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw refuse();
     return value;
   }
+  if (isTextOrList(field)) {
+    const texts = Array.isArray(value) ? value : [value];
+    if (texts.length < field.minItems || !texts.every((text) => textMatches(field.items, text))) throw refuse();
+    return value;
+  }
   if (Array.isArray(field.type)) {
     if (typeof value !== "string" && (typeof value !== "object" || value === null || Array.isArray(value))) throw refuse();
     return value;
   }
   if (field.type === "array") {
-    if (!Array.isArray(value) || value.length < (field.minItems ?? 0)) throw refuse();
+    if (!Array.isArray(value) || value.length < (field.minItems ?? 0) || value.length > (field.maxItems ?? Infinity)) throw refuse();
     const items = field.items;
     return value.map((item) => {
       if (items.type === "string") {

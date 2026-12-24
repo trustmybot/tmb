@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type ExchangeDay, type PublishedPrice, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { openSplitSession, PRICED_AT, splitUsage } from "../../../lib/prices.ts";
-import { BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { atV52, NO_COMMITS, BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -127,11 +127,14 @@ test("a v43 record opens at the current version with every row and event kept, a
   if (!result.ok) throw result.error;
   const s = (store = result.store);
   const withAmount = (rows: unknown[]) => rows.map((row) => ({ ...(row as object), amount: null }));
-  // The steps after the prices' one add what an item carries, unread, and an empty table of failed checks.
+  // The steps after the prices' one add what an item carries, unread, and empty tables of failed checks and of reviews of pull requests.
   const upgraded = {
     ...before.rows,
     failed_checks: [],
-    issues: before.rows.issues!.map((row) => ({ ...(row as object), fields: null })),
+    pull_request_reviews: [], ...NO_COMMITS,
+    issues: atV52("issue", before.rows.issues!).map((row) => ({ ...row, fields: null, ...UNREAD_ATTRIBUTION })),
+    comments: atV52("comment", before.rows.comments!).map((row) => ({ ...row, ...UNREAD_ATTRIBUTION })),
+    pull_requests: atV52("pull_request", before.rows.pull_requests!).map((row) => ({ ...row, ...UNREAD_ATTRIBUTION })),
     // The step after that one fills the ended run's effort, by an event EVENTS_SQL leaves out.
     runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT, host_report: null })),
     sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null })),

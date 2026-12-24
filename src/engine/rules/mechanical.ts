@@ -28,7 +28,13 @@ export type MechanicalContext = {
 };
 
 /** tmb's tools as the unknown-tool check reads them. */
-export type ToolCatalog = { isToolName(name: string): boolean; prefixes: readonly string[]; inputFields: ReadonlySet<string> };
+export type ToolCatalog = {
+  isToolName(name: string): boolean;
+  prefixes: readonly string[];
+  inputFields: ReadonlySet<string>;
+  /** The version of the downloaded code-graph whose tools `isToolName` knows; null for a run from source, which loads the one its package.json names. */
+  codeGraph: string | null;
+};
 
 const LIST_ITEM = /^(\s*)(?:\d+[.)]|[-*+])\s+\S/;
 const HEADING = /^\s*#{1,6}\s/;

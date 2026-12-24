@@ -1,6 +1,7 @@
 // Install update test against the real release repo: an older tmb on the channel is
 // installed into a throwaway HOME and must update itself to the channel's newest release,
 // at once, and a running session moves to it at its next tool call. Never touches the real HOME.
+// code-graph comes from this checkout's packages, served locally; smoke.ts takes the real release.
 //   bun tests/install/update.ts <dev|rc|stable> [expected-version]
 // With an expected version, the channel's newest release must be it. A channel with no
 // release yet is skipped with a notice.
@@ -11,6 +12,7 @@ import { programName } from "../../src/engine/platform/program.ts";
 import { CHANNELS, type Channel } from "../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../src/cli/updates/updater-options.ts";
+import { CodeGraphReleases } from "../lib/code-graph-release.ts";
 import { buildTmb, cleanup, prepareInstall, updatesItself } from "./update-scenario.ts";
 
 /** A version on the channel older than any release on it. */
@@ -44,11 +46,12 @@ if (expectedArg && latest !== expectedArg) {
 
 const builds = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-update-build-")));
 const old = path.join(builds, process.platform === "win32" ? "tmb.exe" : "tmb");
+const codeGraph = CodeGraphReleases.installed();
 let failed = false;
 try {
   await buildTmb(OLD[channel], old);
   // Installed under the channel's own name, as the installer does.
-  const scenario = prepareInstall(old, {}, programName(channel));
+  const scenario = prepareInstall(old, codeGraph.env(), programName(channel));
   try {
     // A release older than trustmybot/tmb#159 cannot take a running session over; the session must say so.
     await updatesItself(scenario, latest, (line) => console.log(`PASS ${line}`), { moves: false });
@@ -60,6 +63,7 @@ try {
     await cleanup(scenario);
   }
 } finally {
+  codeGraph.stop();
   rmSync(builds, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

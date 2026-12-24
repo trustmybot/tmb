@@ -27,9 +27,9 @@ export type FailedCheckWork = {
   repeats: RepeatedFailure[];
   /** The remote account that opened its pull request; null when the record names none. */
   author: string | null;
-  /** False when its pull request has no feature branch or task: it is not tied to local work. */
+  /** False when its pull request has no feature branch or task and holds no task's commit: it is not tied to local work. */
   linked: boolean;
-  /** The tasks folded after `passedAt`, up to the failing commit, oldest fold first; a task's own pull request gives that task. */
+  /** The tasks folded after `passedAt`, up to the failing commit, oldest fold first; a task's own pull request gives that task, and one linked to no single work each task it holds a commit of. */
   mayComeFrom: CandidateTask[];
   /** The last tip up to the failing one on which this check is known to have passed, else the last before it on which all checks were; null when none is. */
   passedAt: string | null;
@@ -73,8 +73,9 @@ function tipMoves(store: Store, featureId: string): TipMove[] {
 }
 
 /**
- * What the record holds of a feature branch: its tips in order, the commits on which its pull requests' checks are
- * recorded as passed as a whole, and when its pull requests first showed each commit, as a head or with a failed check ended on it.
+ * What the record holds of a feature branch: its tips in order, the commits on which the checks of the pull requests
+ * tmb linked to it are recorded as passed as a whole, and when any pull request linked to it, by evidence too, first showed each
+ * commit, as a head or with a failed check ended on it.
  */
 type Branch = { moves: TipMove[]; passed: Set<string>; shown: Map<string, number> };
 
@@ -82,12 +83,12 @@ function readBranch(store: Store, featureId: string): Branch {
   const passed = new Set<string>();
   const shown = new Map<string, number>();
   const show = (commit: string, at: number) => shown.set(commit, Math.min(at, shown.get(commit) ?? at));
-  for (const pullRequestId of store.failedChecks.pullRequestsOfFeature(featureId)) {
+  for (const { id: pullRequestId, own } of store.failedChecks.pullRequestsOfFeature(featureId)) {
     let head: unknown = null;
     for (const { at, data } of store.history(pullRequestId)) {
       if (typeof data.head_commit === "string") show(data.head_commit, Date.parse(at));
       head = data.head_commit ?? head;
-      if (data.checks === CHECKS_PASSED && typeof head === "string") passed.add(head);
+      if (own && data.checks === CHECKS_PASSED && typeof head === "string") passed.add(head);
     }
     for (const check of store.listFailedChecks(pullRequestId)) show(check.headCommit, endOf(check));
   }
@@ -164,11 +165,12 @@ class WorkReader {
     const { store } = this;
     const pullRequest = store.mirror.rowOf("pull_request", check.pullRequestId)!;
     const { task_id: taskId, feature_id: featureId } = pullRequest;
-    const linked = typeof taskId === "string" || typeof featureId === "string";
     let tasks: Task[] = [];
     let passedAt: string | null = null;
     if (typeof taskId === "string") tasks = [store.getTask(taskId)!];
     else if (typeof featureId === "string") ({ tasks, passedAt } = this.candidates(featureId, check));
+    else tasks = store.pullRequestTasks.list(check.pullRequestId).map((link) => store.getTask(link.task)!);
+    const linked = typeof featureId === "string" || tasks.length > 0;
     return {
       check,
       pullRequestUrl: String(pullRequest.url),

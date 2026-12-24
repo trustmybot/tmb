@@ -1,6 +1,6 @@
 // What a poll owes after its fold, kept on the details row until the remote answered: the items the
-// batched ask missed, the comments of an item taken after they were written, and the open blockers
-// and parents the `sync` setting's state and filter leave out.
+// batched ask missed, the comments of an item taken after they were written, and the open blockers,
+// parents and duplicated issues the `sync` setting's state and filter leave out.
 import { emptySyncRow, type Store, type SyncRow } from "../engine/index.ts";
 import type { DetailsWanted, Folder } from "./fold.ts";
 import { type Repo, remoteName } from "./github.ts";
@@ -15,7 +15,7 @@ import type { DetailsAnswer, Kept, RemoteIssue } from "./types.ts";
 export const DETAILS_ROW = "details";
 /** How many items one poll asks the own comments of. */
 export const COMMENT_ASKS_MAX = 20;
-/** How many open blockers and parents left out by the setting one poll takes in. */
+/** How many open blockers, parents and duplicated issues left out by the setting one poll takes in. */
 export const LINKED_TAKES_MAX = 20;
 
 /** The items the batched ask missed last time, from its row; none when the row is missing or unreadable. */
@@ -124,7 +124,7 @@ export async function askOwedComments({ store, remote, repo, ask, folder, clock 
 }
 
 /**
- * Takes in the open parent and blocked-by issues of this remote that the record lacks, as a lookup
+ * Takes in the open parent, blocked-by and duplicated issues of this remote that the record lacks, as a lookup
  * by name does, so a blocked issue does not read as ready; a taken one's own are followed too,
  * LINKED_TAKES_MAX in all. An issue with one left over stays missed, so the next poll asks again.
  */

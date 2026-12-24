@@ -1,4 +1,5 @@
 // The entry point to the commands, one per file. Other cli folders import this folder only through this file.
+export { CodeGraphCommand } from "./code-graph.ts";
 export { ConfigCommand } from "./config.ts";
 export { DashboardCommand } from "./dashboard.ts";
 export { DoctorCommand } from "./doctor/index.ts";
@@ -12,7 +13,6 @@ export { HookCommand } from "./hook.ts";
 export { InitCommand } from "./init.ts";
 export { IssueCommand } from "./issue.ts";
 export { McpCommand } from "./mcp.ts";
-export { PAPER_CLEAN_EXIT, PAPER_FINDINGS_EXIT, PAPER_REFUSED_EXIT, PaperCommand } from "./paper.ts";
 export { PlaceCodeGraphCommand } from "./place-code-graph.ts";
 export { PrePushCommand } from "./pre-push.ts";
 export { PurgeCommand, RemoveCommand } from "./remove.ts";

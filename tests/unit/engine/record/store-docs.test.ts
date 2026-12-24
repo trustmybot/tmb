@@ -185,7 +185,7 @@ describe("search over docs (trustmybot/tmb#302)", () => {
   test("finds a doc by words in its title, purpose or body, and follows an update", () => {
     const { s, repoId } = withRepo();
     const id = s.addDoc(PLANNER, { repoId, location: "docs/ledger.md", title: "Ledger design", purpose: "Explains reconciliation", body: "Uses doubleentry bookkeeping" });
-    const hit = { kind: "doc" as const, id, issueId: null, title: "Ledger design", state: "current" as "current" | "retired", snippet: expect.any(String) as string };
+    const hit = { kind: "doc" as const, id, issueId: null, title: "Ledger design", state: "current" as "current" | "retired", snippet: expect.any(String) as string, more: 0 };
     expect(s.search("ledger")).toEqual([hit]);
     expect(s.search("reconciliation")).toEqual([hit]);
     expect(s.search("doubleentry")).toEqual([hit]);
@@ -203,19 +203,34 @@ describe("search over docs (trustmybot/tmb#302)", () => {
     const docId = s.addDoc(PLANNER, { repoId, location: "docs/widgets.md", title: "Widget design", purpose: "Widgets explained" });
     const hits = s.search("widget");
     expect(hits).toHaveLength(2);
-    expect(hits).toContainEqual({ kind: "issue", id: issueId, issueId, ref: null, title: "Widget issue", state: "open", snippet: expect.any(String) });
-    expect(hits).toContainEqual({ kind: "doc", id: docId, issueId: null, title: "Widget design", state: "current", snippet: expect.any(String) });
+    expect(hits).toContainEqual({ kind: "issue", id: issueId, issueId, ref: null, title: "Widget issue", state: "open", snippet: expect.any(String), more: 0 });
+    expect(hits).toContainEqual({ kind: "doc", id: docId, issueId: null, title: "Widget design", state: "current", snippet: expect.any(String), more: 0 });
+  });
+
+  test("docs have no issue, so each matching doc is its own hit with more 0", () => {
+    const { s, repoId } = withRepo();
+    const first = s.addDoc(PLANNER, { repoId, location: "docs/a.md", title: "Walrus one", purpose: "Walrus" });
+    const second = s.addDoc(PLANNER, { repoId, location: "docs/b.md", title: "Walrus two", purpose: "Walrus" });
+    const hits = s.search("walrus");
+    expect(hits.map((hit) => hit.id).toSorted()).toEqual([first, second].toSorted());
+    expect(hits.map((hit) => hit.more)).toEqual([0, 0]);
   });
 });
 
 describe("the MCP tools (trustmybot/tmb#302: tool inputs are frozen in this parallel session)", () => {
-  test("the issue_search tool keeps its name and input schema, and its output only gains doc hits", () => {
+  test("the issue_search tool takes query, queries and limit, and its output only gains doc hits", () => {
     expect(OPERATIONS.issue_search.inputSchema).toBe(searchSchema);
-    expect(Object.keys(searchSchema.properties ?? {})).toEqual(["query", "limit"]);
-    expect(searchSchema.required).toEqual(["query"]);
+    expect(Object.keys(searchSchema.properties ?? {})).toEqual(["query", "queries", "limit"]);
+    expect(searchSchema.required).toEqual([]);
     const { s, repoId } = withRepo();
     const docId = s.addDoc(PLANNER, { repoId, location: "docs/a.md", title: "Gadget", purpose: "Gadgets" });
-    expect(search(s, PLANNER, { query: "gadget" })).toEqual([{ kind: "doc", id: docId, issueId: null, title: "Gadget", state: "current", snippet: expect.any(String) }]);
+    const hit = { kind: "doc", id: docId, issueId: null, title: "Gadget", state: "current", snippet: expect.any(String), more: 0 } as const;
+    expect(search(s, PLANNER, { query: "gadget" })).toEqual([hit]);
+    expect(search(s, PLANNER, { queries: ["nothing", "gadgets"] })).toEqual([hit]);
+    expect(search(s, PLANNER, { query: "gadget", queries: ["gadgets"] })).toEqual([hit]);
+    expect(search(s, PLANNER, { query: "()" })).toEqual([]);
+    expect(() => search(s, PLANNER, {})).toThrow("needs query or queries");
+    for (const queries of [[], Array(9).fill("gadget"), [" "], "gadget"]) expect(() => search(s, PLANNER, { queries })).toThrow("queries must be a list");
   });
 });
 

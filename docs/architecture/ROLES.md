@@ -51,7 +51,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 | The planner | Rule |
 |---|---|
-| **Plans and routes** | Records the goal as an issue, scopes the work from the code graph, names the feature branch, writes the task spec, and asks the engine to start the task. |
+| **Plans and routes** | Agrees the goal's text with the Human and records it as an issue, scopes the work from the code graph, names the feature branch, writes the task spec, and asks the engine to start the task. |
 | **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. |
 | **Sees to the pull request** | Reads the verdict from the record, never from reply text, and gets the pull request open only once a pass or a waiver covers the work. |
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
@@ -151,7 +151,7 @@ A parallel session is one session with the work it took. The host starts session
 
 | tmb gives | Rule |
 |---|---|
-| **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue at once, and each decision on its issue, so every session sees them. |
+| **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue once the Human agrees its text, and each decision on its issue, so every session sees them. |
 | **The open work at session start** | Whichever session started it: open issues with their newest decision (shown for orientation; the decisions in force are read together with `issue_get`), tasks in progress with their issue, feature branch, worktree and the host session that started each, and pull requests that ended since the last session. |
 | **A check of the feature branches first** | The planner's prompt has it add to an open feature branch rather than cut a second one for the same work. Feature names are unique in the record. |
 | **Shared files named at task start** | When a file in the new task's spec is also in another open task's spec, the task still starts and the answer names those tasks. It is information, never a refusal. Only tasks in the same repo are compared. |

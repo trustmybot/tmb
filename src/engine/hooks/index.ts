@@ -6,6 +6,7 @@ export { recordHostRun, roleStartEnvironment, roleStartOf } from "./host-run.ts"
 export { type SpawnCandidate, startableSpawns } from "./spawn-candidates.ts";
 export { judgePush, NO_RECORD, parsePushRefs, type PushRef } from "./push-gate.ts";
 export {
+  ATTRIBUTION_HEADING,
   AWAITING_REVIEW_HEADING,
   CLOSED_ISSUE_TASKS_HEADING,
   DOCTOR_HEADING,

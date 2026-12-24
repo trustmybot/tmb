@@ -512,6 +512,7 @@ describe("TOML", () => {
         mapping: { "Bug Report": "status/triage", "needs/triage": "status/triage" },
       },
       account: "octo-cat",
+      attribution: false,
       issue_remote: "upstream",
       pr_merger: "planner",
       tmb_files: "shared",

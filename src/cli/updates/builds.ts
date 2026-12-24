@@ -10,8 +10,8 @@ export const BUILDS_DIR = "builds";
 /** Where a program keeps one entry per running session, named by its process id. */
 export const SESSIONS_DIR = "sessions";
 
-/** A session's entry: its process, its project, the build it runs, the version of its front and why it waits for another, when it says. */
-export type SessionEntry = { file: string; pid: number; project: string; startedAt: string | null; build: string | null; front: string | null; waitReason: string | null; moveError: string | null; frontError: string | null };
+/** A session's entry: its process, its project, the build it runs, the version of its front, the code-graph versions it loaded and why it waits for another, when it says. */
+export type SessionEntry = { file: string; pid: number; project: string; startedAt: string | null; build: string | null; front: string | null; codeGraph: string | null; codeGraphs: string[]; waitReason: string | null; moveError: string | null; frontError: string | null };
 
 /** A kept build: its version, its folder, its size and the running sessions that still use it. */
 export type KeptBuild = { version: string; dir: string; bytes: number; usedBy: SessionEntry[] };
@@ -50,6 +50,8 @@ export function sessionEntries(stateDir: string): SessionEntry[] {
         startedAt: typeof entry.startedAt === "string" ? entry.startedAt : null,
         build: typeof entry.build === "string" ? entry.build : null,
         front: typeof entry.front === "string" ? entry.front : null,
+        codeGraph: typeof entry.codeGraph === "string" ? entry.codeGraph : null,
+        codeGraphs: Array.isArray(entry.codeGraphs) ? entry.codeGraphs.filter((version) => typeof version === "string") : [],
         waitReason: typeof entry.waitReason === "string" ? entry.waitReason : null,
         moveError: typeof entry.moveError === "string" ? entry.moveError : null,
         frontError: typeof entry.frontError === "string" ? entry.frontError : null,

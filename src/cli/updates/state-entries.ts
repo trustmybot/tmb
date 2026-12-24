@@ -21,8 +21,8 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
   "tools", // code-graph's tools folder (@trustmybot/code-graph, TOOLS_FOLDER)
   "tools.json", // code-graph's tool path and install settings (@trustmybot/code-graph)
   "scratch", // where code-graph's type tools work (@trustmybot/code-graph, SCRATCH_FOLDER)
-  "code-graph", // the code-graph command, one folder per version (cli/code-graph-command, CODE_GRAPH_DIR)
-  "typescript-process", // code-graph's TypeScript process script, one folder per version (engine/graph/typescript-script.ts)
+  "code-graph", // the downloaded code-graph, one folder per version, and which is in use (cli/code-graph-command, engine/graph/copy.ts)
+  "typescript-process", // the runtime tmb gives code-graph's TypeScript process, one folder per version (engine/graph/typescript-runtime.ts)
 ];
 
 /**
@@ -31,12 +31,15 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
  */
 const TEMPORARY_FILE = /\.\d+\.tmp$/;
 
+/** What a crash in the middle of taking over the updater's lock leaves until the next takeover (update-state.ts takeLock). */
+const LEFT_TAKEOVER = /^update\.lock(?:\.takeover)+$/;
+
 /** Files the operating system's file browser leaves in any folder it shows. */
 const FILE_BROWSER_FILES: readonly string[] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 
 /** Whether `name`, at the top of a state folder, is one tmb writes there. */
 export function isStateFolderEntry(name: string): boolean {
-  return STATE_FOLDER_ENTRIES.includes(name) || TEMPORARY_FILE.test(name) || FILE_BROWSER_FILES.includes(name);
+  return STATE_FOLDER_ENTRIES.includes(name) || TEMPORARY_FILE.test(name) || LEFT_TAKEOVER.test(name) || FILE_BROWSER_FILES.includes(name);
 }
 
 /** The top-level entries of `stateDir` that tmb does not write there, sorted; none for a missing or empty folder. */

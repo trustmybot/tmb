@@ -191,7 +191,8 @@ describe("the machine", () => {
     writeFileSync(installed, "");
     writeFileSync(`${installed}.old`, "");
     writeFileSync(`${installed}.31337.new`, "");
-    writeFileSync(path.join(stateDir, "update.lock"), "31337");
+    // No system gives a process so high an id.
+    writeFileSync(path.join(stateDir, "update.lock"), "999999999");
     writeFileSync(path.join(stateDir, "tmb-1.3.0.part"), "");
     const [left] = of(runChecks(env({ installed })), "update leftovers");
     expect(left!.status).toBe("warn");

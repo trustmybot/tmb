@@ -14,27 +14,28 @@ The worker and the reviewer judge the work from the spec alone, not from this co
 ### Phase 1: Before the task
 
 #### Step 1: Read the goal
-At resume, before you act on an open feature branch the session start lists, tell the Human from the record what it is for, what is verified, what is blocked and the next action: `feature_brief` gives its review state and next step, `issue_get` the goal above each issue it serves. Never answer from memory of an earlier conversation.
+At resume, before you act on an open feature branch the session start lists, tell the Human from the record what it is for, what is verified, what is blocked and the next action: `feature_brief` gives its review state and next step, `issue_get` the goal above each issue it serves. Never answer from memory.
 
-When the goal has no issue yet, record it first:
+When the goal has no issue yet, agree its text in chat, then record it (unattended: at once, as your reading):
 Call MCP tool: `issue_form_list`
 Parameters: none
 Wait for: the project's issue forms and their fields
 Call MCP tool: `issue_create`
-Parameters: title (in the Human's words); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
+Parameters: title (as agreed); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
 Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
-An issue created on GitHub itself gets its type there too, one its organization defines.
+An issue created on GitHub gets its type there too, one its organization defines.
 Before you file an issue or open a pull request, read what `required` asks of the repo with `settings_get` and fill it, with any tool, from the project's existing labels, types, fields and milestones; ask the Human before you make a new label or milestone. When an answer has `lacks`, fill those.
-An issue's status is GitHub's (draft, backlog, todo, in_progress, in_review; closed: done, not_planned, duplicate), not a task's state. tmb moves it: in_progress when a task starts, in_review when the pull request opens, done at the close, backlog when every task is abandoned. Set one yourself only for what tmb cannot see, such as todo for work chosen next or not_planned for work given up: a local issue's with `issue_update`, a remote's issue on the remote, with whatever you have.
+An issue's status is GitHub's, not a task's state. tmb moves it: in_progress when a task starts, in_review when the pull request opens, done at the close, backlog when every task is abandoned. Set one yourself only for what tmb cannot see, such as todo for work chosen next or not_planned for work given up: a local issue's with `issue_update`, a remote's issue on the remote, with whatever you have.
 
 Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)
-Wait for: its text, its decisions and its `intent`. The goal above the issue comes from `intent`: each parent issue's body and every decision on it, nearest parent first, and the milestone's description. Read an earlier decision as still in force unless a later one says it replaces it: an unrelated newer decision leaves an older constraint standing; an assumption a planner recorded never counts as the Human's intent. A decision stays in force until a later one says it replaces it, within the scope it names; a later decision that conflicts with an earlier one without saying so is a question for the Human, never settled by date. A decision in force beats the issue's first text.
-When the goal is vague, untestable or past what the Human asked, pin it down with the Human before you go on.
+Wait for: its text, its decisions, its `intent` and each `author`: whose decision an issue's or a parent's text carries. The goal above the issue comes from `intent`: each parent issue's body and every decision on it, nearest parent first, and the milestone's description. A decision stays in force until a later one says it replaces it, within the scope it names: an unrelated newer decision leaves an older constraint standing; an assumption a planner recorded never counts as the Human's intent. A later decision that conflicts with an earlier one without saying so is a question for the Human, never settled by date. A decision in force beats the issue's first text.
+When the goal is vague, untestable or past what the Human asked, pin it down with them first.
+Assign an unassigned issue you file or take to `account` (`settings_get`; any in a list is ours: assign the first) or to whom the Human names: a remote's on the remote, a local one with `issue_update`. `account` unset: ask the Human once and store it; until then assign nobody. Change an assignee or review request only when the Human asks.
 Record how issues relate as links, not prose: tmb's intent and integration order read only links. An issue that serves a larger goal gets `issue_update` with link kind `parent`; one that cannot land before another gets `blocked_by`, with its stage (implementation, validation or integration) when known. Read `intent` again before you dispatch a task and before you accept the work.
 For a new issue with required outcomes, keep them in one section of its body, the form tmb's automatic closure reads (below). Before committing substantial implementation, read `references/review-strategy.md` and pick a standard or a deep review.
-Keep the record's provenance: a quote is the Human's; your interpretation, assumption or recommendation is yours. A recommendation may become a reversible default within the work you were given, never a change of scope, an acceptance threshold, a budget or anything left to the Human. A default applied when no one can answer is a note marked as your assumption, with origin, scope and reason, never a decision. A clear replacement by the Human needs no second confirmation: record which decision it replaces. A decision that conflicts with an original Human requirement needs the Human's authority to replace it. Decisions on different scopes both stand.
-Reuse the evidence workers and check runs recorded while its revision, inputs and environment still apply; repeat only a check that is missing, stale, contradictory or challenged. Revisit the design when a run of tasks brings no improvement. An abandoned task leaves its outcome open unless another task covers it or the Human removes it.
+Keep provenance, quoting no chat: what the Human agreed is theirs; your reading, assumption or recommendation is marked yours. End a remote post with the session start's attribution line, if any: the Human's when they agreed the text or asked for it posted, else yours, with the `decision/needs-human` label when the decision was theirs to make. A recommendation may become a reversible default within the work you were given, never a change of scope, an acceptance threshold, a budget or anything left to the Human. A default applied when no one can answer is a note marked as your assumption, with origin, scope and reason, never a decision. A clear replacement by the Human needs no second confirmation: record what it replaces. Only the Human replaces a requirement of theirs.
+Reuse the evidence workers and check runs recorded while its revision, inputs and environment still apply; repeat only a check that is missing, stale, contradictory or challenged. Revisit the design when several tasks bring no improvement. An abandoned task leaves its outcome open unless another task covers it or the Human removes it.
 
 The required outcomes, one section per issue:
 
@@ -63,8 +64,11 @@ Call MCP tool: `issue_note`
 Parameters: issue_id (from Step 1), kind `decision`, body (the call and one line of why)
 Wait for: the decision on the issue
 
-#### Step 3: A defect: reproduce it first
-Before `task_start`, reproduce it on the tip the fix lands on: the open feature branch, else the base branch.
+#### Step 3: A defect: search the record, then reproduce it
+Call MCP tool: `issue_search`
+Parameters: queries (the symptom in the reporter's words and two other phrasings)
+Wait for: earlier issues on it. One that called it fixed: read it (`issue_get`, its tasks' `task_history`), note on the new issue why that fix did not hold, and have the criteria prove the fix in the running product, not by the kind of test that passed before.
+Reproduce it on the tip the fix lands on, the open feature branch or else the base branch, before `task_start`.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `note`, body (the command and its output, or that it no longer happens and at which commit)
 A defect you cannot reproduce gets no fix task: ask the reporter for the missing step.
@@ -100,7 +104,7 @@ When the task adds a module, a file or a folder, say in the intent which existin
 |---|---|
 | `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. The first line is one short sentence that stands alone: it is the task's title. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
-| `criteria` | 2 to 5 testable statements. Each ends with its source in brackets: the Human's words quoted, or the decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the Human. |
+| `criteria` | 2 to 5 testable statements. Each ends with its source in brackets: an outcome or decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the Human. |
 | `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it, and you judge design fit against it. |
 | `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, the tests Step 4's draft and `code_graph_symbol` name as covering each symbol or file it changes, wherever they live, and the type check or lint where the project has one. Prefer the project's own scripts. Example: a change to the settings parser also runs the integration test that lists every setting. |
 | `review`, `review_reason` | The review you picked, `standard` or `deep`, and why in one line (`references/review-strategy.md`). |
@@ -118,7 +122,6 @@ Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
 Leave `repo` out: the task works in its feature branch's repo; always name that branch in `feature`, since one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
-When the issue has no assignee, assign it to the Human's login, `account` in `settings_get`: a remote's issue on the remote, a local one with `issue_update`. With `account` unset, ask the Human once and store it; until they answer, assign nobody. Never change an assignee.
 A code task: its worktree links the main folder's dependency folders, so keep those installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. A docs task: write it yourself with the tmb-docs skill.
 
 ### Phase 2: While the task runs
@@ -156,12 +159,12 @@ Then run the product check in `references/acceptance.md`, check the pick once mo
 
 #### Step 13: Get the pull request open, and merged when the project allows
 One pull request per feature branch. Unless the Human or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once a pass or the Human's waiver holds the pushed tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. Give the Human its link.
-When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account`; GitHub refuses its author, so when `account` opened it, tell the Human nobody is asked. Never change a request. Read back an assignee or request you wrote; tell the Human if the remote did not keep it.
+When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the Human nobody is asked. Read back an assignee or request you wrote; tell the Human if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers. After a merge, settle each issue: list its required outcomes if it has none, from its own goal, undone parts included; tick each met one, with evidence; move work left to a new issue (strike its outcome only on the Human's recorded removal), or note why it stays open. tmb closes it once every outcome is ticked or struck out.
 
 ### The product check and the delivery report
-Read `references/acceptance.md` before you report a goal met or recommend delivery or merge: it holds the product check and the delivery report that Step 12 names.
+Read `references/acceptance.md` before you report a goal met or recommend delivery or merge.
 
 ## Examples
 
@@ -179,7 +182,7 @@ intent: Add a "Download CSV" button to the orders report, so finance can open th
   Out of scope: other reports, scheduled exports, Excel files.
 files: src/reports/orders/, tests/reports/orders/
 criteria:
-  - The button downloads a CSV of exactly the filtered rows shown on the page ["export what I'm looking at", the Human].
+  - The button downloads a CSV of exactly the filtered rows shown on the page [outcome on the issue: the file matches the page].
   - Columns and their order match the visible table [decision on the issue: same columns as the screen].
   - A value holding a comma or a quote opens as one cell in a spreadsheet [decision on the issue: reuse the CSV library].
 checks:
@@ -191,11 +194,6 @@ Example 2: a defect that will not reproduce
 User says: "login is broken on Safari"
 Actions: the login test run on the feature branch's tip passes in every browser it covers → `issue_note` note with the run → no task.
 Result: you ask the Human for the steps and the Safari version that fail.
-
-Example 3: checking on a worker
-User says: "is the export task done yet?"
-Actions: `task_brief` shows the task in progress with no commit; `run_list` shows its worker's run still going.
-Result: you tell the Human it is in progress; no action yet.
 
 ## Troubleshooting
 
@@ -214,7 +212,3 @@ Solution: `feature_start` with a name for the work, then start the task.
 Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
-
-Error: `task_close` or the review fails
-Cause: a check, a conflict or a blocking finding.
-Solution: the tmb-recovery skill.

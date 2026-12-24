@@ -8,7 +8,7 @@ import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireTask } from "./task-brief.ts";
-import { readSettings } from "../../workspace/index.ts";
+import { loginsOf, readSettings } from "../../workspace/index.ts";
 
 // --- run_list -----------------------------------------------------------------------------
 
@@ -189,13 +189,13 @@ export type FailedCheckView = {
 
 export type FailedCheckList = { failedChecks: FailedCheckView[]; total: number; more?: string; nextOffset?: number };
 
-/** Whose a failure is: ours when its pull request is linked to a feature branch or a task, or its author is `account`; not known with no account set, or no author on the row. */
-function isOurs(linked: boolean, author: string | null, account: string | null): boolean | null {
+/** Whose a failure is: ours when its pull request is linked to a feature branch or a task, by evidence too, or its author is one of the `account` setting's `logins`; not known with no account set, or no author on the row. */
+function isOurs(linked: boolean, author: string | null, logins: ReadonlySet<string> | null): boolean | null {
   if (linked) return true;
-  return account === null || author === null ? null : author.toLowerCase() === account.toLowerCase();
+  return logins === null || author === null ? null : logins.has(author.toLowerCase());
 }
 
-function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, account: string | null): FailedCheckView {
+function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, logins: ReadonlySet<string> | null): FailedCheckView {
   const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
   const clipped = (title: string): string => {
     const chars = Array.from(title);
@@ -211,7 +211,7 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     endedAt: check.endedAt,
     url: check.url,
     failures: check.failures,
-    ours: isOurs(linked, author, account),
+    ours: isOurs(linked, author, logins),
     linked,
     mayComeFrom: mayComeFrom.map(taskRef),
     passedAt,
@@ -240,8 +240,8 @@ export function failedCheckList(store: Store, _actor: Actor, input: unknown): Fa
   const { pull_request, id, escaped_review, limit = FAILED_CHECKS_PAGE, offset = 0 } = validateInput<{ pull_request?: string; id?: string; escaped_review?: boolean; limit?: number; offset?: number }>("failed_check_list", failedCheckListSchema, input);
   if (id !== undefined && store.getFailedCheck(id) === null) throw new HandlerError("not_found", `no failed check ${id} in the record; failed_check_list with no id lists them`);
   const page = pageFailedCheckWork(store, { id, escapedReview: escaped_review, pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
-  const account = readSettings(store).account ?? null;
-  const failedChecks = page.checks.map((work) => failedCheckView(work, account));
+  const logins = loginsOf(readSettings(store).account);
+  const failedChecks = page.checks.map((work) => failedCheckView(work, logins));
   const next = offset + failedChecks.length;
   if (next >= page.total) return { failedChecks, total: page.total };
   return { failedChecks, total: page.total, more: `${page.total - next} more failed checks are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };

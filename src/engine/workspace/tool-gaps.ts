@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { runningName } from "../platform/index.ts";
-import { BASE_LAYER, type CopyPlaces, EXTRACTOR_VERSION, graphDbPath, languageNamed, hasJsRuntime, layerNoteParts, installsOff, layerRow, machinePlaces, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, type CopyPlaces, graphDbPath, isLeftToNewerReader, languageNamed, hasJsRuntime, layerNoteParts, installsOff, layerRow, machinePlaces, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
 import { graphProblem, readFault } from "./graph-unusable.ts";
 import type { Store } from "../record/index.ts";
 import { failureOf, isBuilding, RETRY_AFTER_MS } from "./graph-tools-state.ts";
@@ -36,7 +36,7 @@ export type LayerGaps = {
   counted: ToolGap[];
   /** Those of languages under TOOL_WARNING_SHARE: listed as information only. */
   small: ToolGap[];
-  /** A newer reader than this build's wrote the layer, so this build does not rebuild it. */
+  /** The layer is left to a newer reader, so this build does not rebuild it. */
   newer: boolean;
 };
 
@@ -122,7 +122,7 @@ export function otherNote(db: Database, layer: string, column: string | null): s
  */
 export function layerGaps(db: Database, layer: string, rows: readonly ToolRow[] = []): LayerGaps {
   const row = layerRow(db, layer);
-  const gaps: LayerGaps = { counted: [], small: [], newer: row !== null && row.extractor > EXTRACTOR_VERSION };
+  const gaps: LayerGaps = { counted: [], small: [], newer: row !== null && isLeftToNewerReader(row) };
   if (row === null) return gaps;
   const parts = [...new Set([...layerNoteParts(row.strategy_note), ...layerNoteParts(row.actionable_note)])].filter((part) => WITHOUT_TOOL.test(part));
   if (parts.length === 0 && rows.length === 0) return gaps;
@@ -172,7 +172,7 @@ export function installsTool(language: string): boolean {
 /** The step for a gap a lookup cannot tell is closed: the dashboard's button, which always builds. */
 export const reindexStep = (): string => `press Re-index on the Code Graph page (\`${runningName()} dashboard\`)`;
 
-/** The one way to close a gap. `newer`: a newer reader wrote the graph, so this build cannot rebuild it. */
+/** The one way to close a gap. `newer`: the graph is left to a newer reader, so this build does not rebuild it. */
 export function gapFix(gap: JoinedGap, newer: boolean): string {
   const program = runningName();
   if (newer) return `this ${program} is older than the graph's writer, so run \`${program} update\` or restart the session`;

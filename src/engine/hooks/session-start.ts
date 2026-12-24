@@ -8,11 +8,11 @@ import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings } from "../workspace/index.ts";
-import { type Actor, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
+import { attributionOn, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings } from "../workspace/index.ts";
+import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
@@ -23,6 +23,7 @@ export const CLOSED_ISSUE_TASKS_HEADING = "## Closed issues with tasks not finis
 export const MERGED_FEATURE_TASKS_HEADING = "## Merged feature branches with tasks not finished";
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
+export const ATTRIBUTION_HEADING = "## Attribution lines";
 // Written with `tmb doctor` in backticks, so namingProgram names the running program in it (trustmybot/tmb#268).
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
@@ -142,9 +143,11 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * without it the host takes the role apart, from `sessionRole`. `budget` is the most characters
  * the state's text may have, below the host's cap on one text: tmb shortens its own lists to fit,
  * so the host never cuts it. `hostNote` is the adapter's own line for the planner, which the
- * state's text opens with. The adapter names them; with no budget nothing is cut.
+ * state's text opens with. `hostFamily` is the model family the planner's attribution line names
+ * when `model`, the one the host names at this start, is absent or unknown; with no `hostFamily`
+ * the lines are not given. The adapter names them; with no budget nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string; writeMarkers?: readonly string[] };
+export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -152,6 +155,16 @@ export const HOST_NOTE_HEADING = "## On this host";
 /** The host's own line for the planner under its heading; empty when the adapter gives none. */
 function hostNoteSection(hostNote: string | undefined): string {
   return hostNote === undefined || hostNote.trim() === "" ? "" : `${HOST_NOTE_HEADING}\n\n${hostNote.trim()}`;
+}
+
+/**
+ * The two lines a post on the remote ends with, each under what it is for; empty when the
+ * `attribution` setting is off or the adapter names no family.
+ */
+function attributionSection(store: Store, projectDir: string, { hostFamily, model }: SessionStartTexts): string {
+  if (hostFamily === undefined || !attributionOn(readSettings(store))) return "";
+  const { human, planner } = attributionLines(model, hostFamily);
+  return `${ATTRIBUTION_HEADING}\n\nA body posted to the remote ends with one of these as its last line.\n\nThe Human agreed the text or asked for it to be posted:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
@@ -362,7 +375,7 @@ class SessionStart {
     // The head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
     const taken = [head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
     const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
-    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
+    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId), this.hostFilesSection()])], budget) : this.plannerState(budget, texts);
     return joined([head, role, state]);
   }
 
@@ -372,9 +385,10 @@ class SessionStart {
    * step with an effect runs once. Never throws: a missing record gives no state, a bad one a line
    * naming the problem.
    */
-  private plannerState(budget: number | undefined, hostNote: string | undefined): string {
+  private plannerState(budget: number | undefined, texts: SessionStartTexts): string {
+    const { hostNote } = texts;
     const { unattended, feedback } = this.options;
-    const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes());
+    const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes(), texts);
     const findings = [this.hostFilesSection(), this.doctorSection()];
     // Only the planner's attended session tells the Human about the feedback program, once per program on this machine.
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
@@ -418,7 +432,7 @@ class SessionStart {
   }
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
-  private recordStates(sizes: readonly ListSizes[]): string[] {
+  private recordStates(sizes: readonly ListSizes[], texts: SessionStartTexts): string[] {
     const { projectDir, host, hostSessionId, activity } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)];
@@ -437,6 +451,8 @@ class SessionStart {
       const newNames = newRemoteNames(opened.store, projectDir);
       this.markNewNames = newNames.text === "" ? null : newNames.mark;
       const fromRemote = newNames.text === "" ? "" : `\n\n${newNames.text}`;
+      const missingData = backfillsSection(opened.store, projectDir);
+      const backfills = missingData === "" ? "" : `\n\n${namingProgram(missingData)}`;
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);
       const told = outside === "" ? "" : `\n\n${outside}`;
@@ -444,14 +460,16 @@ class SessionStart {
       const frozen = frozenLine(opened.store);
       // Near the top too: the planner is to tell the Human before it works from the graph.
       const gaps = incompleteGraphSection(projectDir, opened.store);
-      const head = [frozen, gaps].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
+      // Near the top, so a cut at the budget never reaches the lines the planner's role refers to.
+      const attribution = attributionSection(opened.store, projectDir, texts);
+      const head = [frozen, attribution, gaps].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
       const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
       // By the host's session id, so a compaction, a resume and a restart keep the session's areas.
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${fromRemote}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${fromRemote}${backfills}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

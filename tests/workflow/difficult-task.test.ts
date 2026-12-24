@@ -42,7 +42,8 @@ describe("a difficult task: its questions, answers and decision are on the recor
         ["decision", PLANNER, "RS256 with key rotation, and a forced new login at cutover."],
       ]);
       expect(read.newestDecision).toEqual(decision);
-      expect(await callJson(client, "issue_search", { query: "rotation" })).toHaveLength(3);
+      // Three notes and decisions match, all on the one issue.
+      expect(await callJson(client, "issue_search", { query: "rotation" })).toMatchObject([{ issueId: issue.id, more: 2 }]);
 
       // Only now does the task start, on the issue that carries the decision.
       await callJson(client, "feature_start", { name: "feat/jwt-auth" });

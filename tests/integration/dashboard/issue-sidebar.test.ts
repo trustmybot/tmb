@@ -70,8 +70,8 @@ beforeAll(async () => {
     store.unlinkIssues(centre, "blocked_by", made["Unlinked again"]!, PLANNER);
     issue("Plain");
     issue("Target of a link");
-    pullRequest(store, 11, { feature_id: ids.featureId, checks: "failure" });
-    pullRequest(store, 12, { task_id: ids.taskId, draft: 1, checks: "pending" });
+    pullRequest(store, 11, { feature_id: ids.featureId, link_source: "tmb", checks: "failure" });
+    pullRequest(store, 12, { task_id: ids.taskId, link_source: "tmb", draft: 1, checks: "pending" });
     pullRequest(store, 13, { closes: [7], state: "merged", checks: "success" });
     // Closes issue 17, whose number only ends like the mirrored issue's.
     pullRequest(store, 14, { closes: [17], state: "closed" });

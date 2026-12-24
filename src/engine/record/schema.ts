@@ -5,6 +5,7 @@
 
 import type { Database } from "bun:sqlite";
 import { upgradeAbandonPermissions } from "./upgrade-abandon-permissions.ts";
+import { upgradeAttribution } from "./upgrade-attribution.ts";
 import { upgradeAudit } from "./upgrade-audit.ts";
 import { upgradeDocs } from "./upgrade-docs.ts";
 import { upgradeExtensions } from "./upgrade-extensions.ts";
@@ -16,6 +17,8 @@ import { upgradeIssueStatus } from "./upgrade-issue-status.ts";
 import { upgradeIssueStatusCategory } from "./upgrade-issue-status-category.ts";
 import { upgradeRequiredReads } from "./upgrade-required-reads.ts";
 import { upgradeIssueMilestone } from "./upgrade-issue-milestone.ts";
+import { upgradeGithubFields } from "./upgrade-github-fields.ts";
+import { upgradeLinkSource } from "./upgrade-link-source.ts";
 import { upgradeMilestoneDueOn } from "./upgrade-milestone-due-on.ts";
 import { upgradeIssueRepo } from "./upgrade-issue-repo.ts";
 import { upgradeIssueLinks } from "./upgrade-issue-links.ts";
@@ -23,6 +26,7 @@ import { upgradeAuthorAssociation } from "./upgrade-author-association.ts";
 import { upgradeIssueLinkStage } from "./upgrade-issue-link-stage.ts";
 import { upgradePrDiscussions } from "./upgrade-pr-discussions.ts";
 import { upgradePrices } from "./upgrade-prices.ts";
+import { upgradePullRequestCommits } from "./upgrade-pull-request-commits.ts";
 import { upgradePullRequests } from "./upgrade-pull-requests.ts";
 import { upgradeRemotes } from "./upgrade-remotes.ts";
 import { upgradeRepoId } from "./upgrade-repo-id.ts";
@@ -60,6 +64,9 @@ export const PROJECTION_TABLES = [
   "comments",
   "issue_links",
   "failed_checks",
+  "pull_request_reviews",
+  "pull_request_commits",
+  "pull_request_tasks",
   "pull_requests",
   "check_runs",
   "reviews",
@@ -146,16 +153,27 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // a mirrored one stays NULL until the next poll reads every issue again; upgrade-issue-status-category.ts.
 // Version 50: a milestone keeps its due date, a day, in `due_on`, NULL when it has none; the next poll reads every milestone
 // again; upgrade-milestone-due-on.ts.
-// Version 51: a session updated event may set `role`, when a main session claims a worker's or reviewer's run (trustmybot/tmb#802);
-// upgrade-session-role.ts.
-// Version 52: a run keeps what the host that tmb started for it reported on its own output in `host_report`, NULL on older
+// Version 51: a mirrored issue, comment and pull request keep whose decision their post's last line says it is in
+// `decided_by` and the planner's family in `agent_family`, NULL on older rows; upgrade-attribution.ts.
+// Version 52: a mirrored issue, pull request, comment and milestone keeps the rest of what the remote's lists and the batched
+// ask say of it, such as who wrote it, when it closed and a review comment's line and thread, each NULL until read; a
+// `pull_request_reviews` table holds each review of a pull request, empty on an upgraded record; a pull request's title and branches
+// start as its events left them; the next poll reads every list again; upgrade-github-fields.ts.
+// Version 53: a pull request linked to a feature branch or a task says how the link was made in `link_source`, `tmb` on
+// each row linked before, NULL with no link; upgrade-link-source.ts.
+// Version 54: a `pull_request_commits` table holds the ids of a pull request's commits in order, and `commits_cut` says whether
+// the remote has more, both empty until read; a `pull_request_tasks` table links a pull request to each task it delivers or holds
+// a commit of, empty until a fold or a backfill fills it; upgrade-pull-request-commits.ts.
+// Version 55: a session updated event may set `role`, when a main session claims a worker's or reviewer's run (trustmybot/tmb#802);
+// a record a build of that branch left at its own version 51 or 52 gets the steps it missed; upgrade-session-role.ts.
+// Version 56: a run keeps what the host that tmb started for it reported on its own output in `host_report`, NULL on older
 // runs and on every subagent's (trustmybot/tmb#802); upgrade-host-report.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);
 
 /** The step to each version, in order: the step at index i takes a database from version i to version i + 1. */
-export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea, upgradeIssueMilestone, upgradeIssueLinkStage, upgradeRepoRequired, upgradeRepoRoot, upgradeRequestedModel, upgradeAuthorAssociation, upgradeIssueStatus, upgradePrices, upgradeRequiredReads, upgradeRunEffortSource, upgradeFailedChecks, upgradeRunModels, upgradeIssueStatusCategory, upgradeMilestoneDueOn, upgradeSessionRole, upgradeHostReport];
+export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea, upgradeIssueMilestone, upgradeIssueLinkStage, upgradeRepoRequired, upgradeRepoRoot, upgradeRequestedModel, upgradeAuthorAssociation, upgradeIssueStatus, upgradePrices, upgradeRequiredReads, upgradeRunEffortSource, upgradeFailedChecks, upgradeRunModels, upgradeIssueStatusCategory, upgradeMilestoneDueOn, upgradeAttribution, upgradeGithubFields, upgradeLinkSource, upgradePullRequestCommits, upgradeSessionRole, upgradeHostReport];
 
 /** Runs one schema step on `db`. */
 export function runStep(db: Database, step: SchemaStep): void {

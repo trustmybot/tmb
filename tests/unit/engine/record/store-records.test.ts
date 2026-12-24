@@ -63,9 +63,78 @@ describe("small reads", () => {
     expect(s.search("gateway")).toMatchObject([{ kind: "comment", id: noteId, issueId, title: "Plan" }]);
     s.updateIssue(HUMAN, issueId, { body: "now about kumquats" });
     expect(s.search("kumquats").map((hit) => hit.id)).toEqual([issueId]);
-    expect(s.search('kumquats" OR NOT (')).toEqual([]);
+    expect(s.search('kumquats" OR NOT (').map((hit) => hit.id)).toEqual([issueId]);
     expect(s.search("   ")).toEqual([]);
     expect(() => s.search("x", 0)).toThrow(RangeError);
+  });
+
+  test("search matches any word, and ranks more words and a title match first", () => {
+    const s = open();
+    const oneInBody = s.createIssue(HUMAN, { title: "Alpha", body: "the walrus sleeps" });
+    const twoInBody = s.createIssue(HUMAN, { title: "Beta", body: "the walrus eats a mango" });
+    const inTitle = s.createIssue(HUMAN, { title: "Walrus", body: "nothing else here" });
+    for (let i = 0; i < 5; i++) s.createIssue(HUMAN, { title: `Other ${i}`, body: "unrelated text entirely" });
+    expect(s.search("walrus mango zeppelin").map((hit) => hit.id)).toContain(oneInBody);
+    const ranked = s.search("walrus mango").map((hit) => hit.id);
+    expect(ranked.indexOf(twoInBody)).toBeLessThan(ranked.indexOf(oneInBody));
+    expect(s.search("walrus").map((hit) => hit.id)[0]).toBe(inTitle);
+  });
+
+  test("search takes several phrasings as one ranked list, each entry once", () => {
+    const s = open();
+    const first = s.createIssue(HUMAN, { title: "Gateway refuses pushes" });
+    const second = s.createIssue(HUMAN, { title: "Kumquats" });
+    const both = s.search(["gateway pushes", "kumquats gateway"]).map((hit) => hit.id);
+    expect(both.toSorted()).toEqual([first, second].toSorted());
+    expect(s.search(["gateway", "kumquats"], 1)).toHaveLength(1);
+    expect(s.search([])).toEqual([]);
+    expect(s.search(["  ", "( ) * :"])).toEqual([]);
+  });
+
+  test("an issue is one hit, its best entry among its row, comments and tasks, with more counting the rest", () => {
+    const s = open();
+    const issueId = s.createIssue(HUMAN, { title: "Plan", body: "the walrus sleeps" });
+    const noteId = s.appendComment(PLANNER, { issueId, kind: "note", body: "walrus mango" });
+    const taskId = s.appendTask(PLANNER, { issueId, title: "Walrus mango kiwi", spec: "{}" });
+    for (let i = 0; i < 5; i++) s.createIssue(HUMAN, { title: `Other ${i}`, body: "unrelated text" });
+    expect(s.search("walrus mango kiwi")).toEqual([expect.objectContaining({ kind: "task", id: taskId, issueId, more: 2 })]);
+    expect(s.search("sleeps")).toEqual([expect.objectContaining({ kind: "issue", id: issueId, more: 0 })]);
+    expect(s.search("mango")).toEqual([expect.objectContaining({ id: taskId, more: 1 })]);
+    expect(s.search("walrus", 1)[0]).toMatchObject({ id: taskId, more: 2 });
+    expect(noteId).not.toBe(taskId);
+  });
+
+  test("the limit counts issues: it is filled with different issues, in the order of their best entries", () => {
+    const s = open();
+    const loud = s.createIssue(HUMAN, { title: "Walrus walrus", body: "walrus" });
+    for (let i = 0; i < 12; i++) s.appendComment(PLANNER, { issueId: loud, kind: "note", body: "walrus walrus walrus" });
+    const quiet = Array.from({ length: 4 }, (_, i) => s.createIssue(HUMAN, { title: `Quiet ${i}`, body: `one walrus among ${"other words ".repeat(20)}` }));
+    for (let i = 0; i < 40; i++) s.createIssue(HUMAN, { title: `Other ${i}`, body: "unrelated text" });
+    const hits = s.search("walrus", 3);
+    expect(hits).toHaveLength(3);
+    expect(new Set(hits.map((hit) => hit.issueId)).size).toBe(3);
+    expect(hits[0]).toMatchObject({ issueId: loud, more: 12 });
+    expect(s.search("walrus").map((hit) => hit.issueId).toSorted()).toEqual([loud, ...quiet].toSorted());
+  });
+
+  test("a word repeated across phrasings, in any case or punctuation, counts once", () => {
+    const s = open();
+    const rare = s.createIssue(HUMAN, { title: "A", body: "walrus mango" });
+    const repeated = s.createIssue(HUMAN, { title: "B", body: "kiwi kiwi" });
+    for (let i = 0; i < 5; i++) s.createIssue(HUMAN, { title: `Other ${i}`, body: "unrelated text" });
+    const once = s.search(["walrus mango kiwi"]).map((hit) => hit.id);
+    expect(once).toEqual([rare, repeated]);
+    expect(s.search(["walrus mango kiwi", "Kiwi, KIWI. kiwi!", "(kiwi)", "kiwi?", "kiwi;", "'kiwi'"]).map((hit) => hit.id)).toEqual(once);
+  });
+
+  test("FTS5 query syntax and a very long query never raise", () => {
+    const s = open();
+    const id = s.createIssue(HUMAN, { title: "Plan", body: "near the title column" });
+    for (const text of ['"', 'a "b', "NEAR(plan column, 2)", "title:plan", "{title body}: plan", "plan*", "^plan", "plan AND NOT (column OR", "- plan +"]) {
+      expect(s.search(text).every((hit) => hit.id === id)).toBe(true);
+    }
+    expect(s.search("title:zebra")).toEqual([]);
+    expect(s.search(`plan ${Array.from({ length: 2000 }, (_, i) => `w${i}`).join(" ")}`).map((hit) => hit.id)).toEqual([id]);
   });
 
   test("listIssues truncates the body to a snippet; getIssue returns it whole", () => {

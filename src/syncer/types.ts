@@ -1,6 +1,7 @@
 // What the syncer's reader hands back: the remote's issues, comments, pull requests and
 // milestones as plain values that name no vendor, and what the caller keeps for the next read.
 // The reader only reads. It writes nothing to the remote and nothing to the record.
+import type { RemoteReview } from "../engine/index.ts";
 
 /** What every mirrored item carries, matching the record's remote columns. */
 export type RemoteItem = {
@@ -25,7 +26,13 @@ export type RemoteItem = {
   createdAt: string;
 };
 
-export type RemoteIssue = RemoteItem & {
+/** The number of each reaction by the remote's name for it, those with none left out. */
+export type Reactions = Record<string, number>;
+
+/** Whether an item's conversation is locked, and why in the remote's words. As every optional field here, left out or null is the remote giving none. */
+type Lock = { locked?: boolean | null; lockReason?: string | null };
+
+export type RemoteIssue = RemoteItem & Lock & {
   number: number;
   title: string;
   body: string;
@@ -44,6 +51,12 @@ export type RemoteIssue = RemoteItem & {
   fields: Record<string, string> | null;
   /** The remote id of its milestone. */
   milestoneRemoteId: string | null;
+  closedAt?: string | null;
+  reactions?: Reactions | null;
+  /** How many sub-issues it has, and how many of them are completed. */
+  subIssues?: { total: number; completed: number } | null;
+  /** Whether a comment is pinned on it. */
+  pinnedComment?: boolean | null;
 };
 
 export type RemoteComment = RemoteItem & {
@@ -52,9 +65,36 @@ export type RemoteComment = RemoteItem & {
   on: { kind: "issue" | "pull_request"; number: number };
   /** A review comment is written on a line of a pull request's change. */
   review: boolean;
+  reactions?: Reactions | null;
+  /** Whether it is pinned on its issue, and whether it is hidden. */
+  pinned?: boolean | null;
+  minimized?: boolean | null;
+  /** Why it is hidden, in the remote's words in lowercase, such as spam. */
+  minimizedReason?: string | null;
+  /** A review comment's place in the change; left out for any other. */
+  place?: ReviewPlace;
 };
 
-export type RemotePullRequest = RemoteItem & {
+/** Where a review comment is written, in the remote's words. A line or a side is null where the remote names none, as on a whole file. */
+export type ReviewPlace = {
+  path: string | null;
+  line: number | null;
+  startLine: number | null;
+  side: string | null;
+  startSide: string | null;
+  /** The number the remote gives the comment it replies to, which ends that comment's address. */
+  replyTo: string | null;
+  /** The number of the review it belongs to. */
+  reviewId: string | null;
+  /** The commit it is on now, and the one it was written on. */
+  commit: string | null;
+  originalCommit: string | null;
+  diffHunk: string | null;
+  /** Whether it is on a line or on the whole file. */
+  subjectType: string | null;
+};
+
+export type RemotePullRequest = RemoteItem & Lock & {
   number: number;
   title: string;
   body: string;
@@ -69,8 +109,15 @@ export type RemotePullRequest = RemoteItem & {
   headBranch: string | null;
   labels: string[];
   assignees: string[];
-  /** The accounts asked to review it; left out reads as none. */
-  requestedReviewers?: string[];
+  /** The accounts and the teams asked to review it. */
+  requestedReviewers?: string[] | null;
+  requestedTeams?: string[] | null;
+  closedAt?: string | null;
+  mergedAt?: string | null;
+  /** The commit its merge made; null until it is merged. */
+  mergeCommit?: string | null;
+  /** How it merges by itself once it may, such as squash; null when that is not turned on. */
+  autoMerge?: string | null;
   milestoneRemoteId: string | null;
 };
 
@@ -81,6 +128,9 @@ export type RemoteMilestone = RemoteItem & {
   /** The day it is due, as YYYY-MM-DD; null for none. */
   dueOn: string | null;
   state: "open" | "closed";
+  openIssues?: number | null;
+  closedIssues?: number | null;
+  closedAt?: string | null;
 };
 
 /** The lists the reader asks for, each with its own tag and since-time. */
@@ -135,6 +185,15 @@ export type ItemAnswer =
   | { ok: true; gone: false; item: RemoteIssue | RemotePullRequest | RemoteMilestone | RemoteComment }
   | { ok: false; cannot: Cannot; why: string; waitUntil: string | null };
 
+/** The review comments of one thread: what holds for the thread, and each comment read with its own mark. */
+export type ReviewThread = {
+  resolved: boolean | null;
+  resolvedBy: string | null;
+  /** Whether the change moved on past it. */
+  outdated: boolean | null;
+  comments: { remoteId: string; minimized: boolean | null; minimizedReason: string | null }[];
+};
+
 /**
  * What a list leaves out of an issue or a pull request, asked for in one batched ask for the items
  * a list showed as changed. A field left out was not asked for; null is the remote naming none.
@@ -151,11 +210,31 @@ export type RemoteDetails = {
   checks?: string | null;
   /** How many commits a pull request holds, so the ask for its checks is no larger than it. */
   commitCount?: number;
+  /** The ids of a pull request's first commits, oldest first; `cut` when it has more than were read. */
+  commits?: { items: string[]; cut: boolean };
+  /** A pull request's size. */
+  additions?: number;
+  deletions?: number;
+  changedFiles?: number;
+  /** Whether a pull request can merge, and how it stands, as the remote last worked them out, in its words. */
+  mergeable?: string | null;
+  mergeState?: string | null;
+  /** Whether a pull request waits in the merge queue, and its place there. */
+  mergeQueue?: { queued: boolean; position: number | null };
+  reactions?: Reactions;
+  /** A pull request's newest reviews and review threads; `cut` when it has more than were read. */
+  reviews?: { items: RemoteReview[]; cut: boolean };
+  threads?: { items: ReviewThread[]; cut: boolean };
   /** An issue's: the remote id of its parent issue, or null when it has none. */
   parent?: string | null;
   /** An issue's: the remote ids of the issues it is blocked by. */
   blockedBy?: string[];
-  /** An issue's: its parent and blocked-by issues that are open, with what asking for one by itself needs. */
+  /** An issue's: the remote id of the issue it is a duplicate of, or null when it is none. */
+  duplicateOf?: string | null;
+  /** An issue's: whether it is pinned in its repository, and the names of the branches linked to it. */
+  pinned?: boolean;
+  linkedBranches?: string[];
+  /** An issue's: its parent, its blocked-by issues and the one it duplicates that are open, with what asking for one by itself needs. */
   openLinks?: { remoteId: string; number: number; repository: string }[];
 };
 

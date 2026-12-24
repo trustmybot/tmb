@@ -21,12 +21,14 @@
 // which shows the host under which id it was opened; with STALL_ENGINE_LISTENS=1, or `listens` as
 // argv[4], it keeps it open until its input closes, as tmb's engine does. With STALL_ENGINE_LINGERS it ends that many
 // milliseconds after its input closes, and the file STALL_ENGINE_CLOSING names gets its version at once.
-import { appendFileSync, existsSync } from "node:fs";
+// With STALL_ENGINE_CODE_GRAPH it names, as tmb's engine does, the code-graph that file held as it started.
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 // Written out, not imported: two builds share this name, so it may never change, and importing the
 // engine's source would make every stand-in slow to start.
 const RERUN_KEY = "trustmybot/rerun";
+const codeGraph = process.env.STALL_ENGINE_CODE_GRAPH ? { "trustmybot/code-graph": readFileSync(process.env.STALL_ENGINE_CODE_GRAPH, "utf8") } : {};
 
 const version = process.argv[2];
 if (version === undefined) throw new Error("usage: stall-engine.ts <version> [protocol version [listens]]");
@@ -75,11 +77,11 @@ lines.on("line", (line) => {
   if (message.method === undefined) {
     if (asking !== null && message.id === 1) say(asking, `${version} was told ${JSON.stringify(message.result)}`);
   } else if (message.method === "initialize") {
-    send({ id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "tmb", version } } });
+    send({ id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "tmb", version }, _meta: codeGraph } });
   } else if (protocol !== undefined && (message.method === "server/discover" || message.method === "subscriptions/listen") && ENVELOPE.some((key) => message.params?._meta?.[key] === undefined)) {
     send({ id: message.id, error: { code: -32602, message: "Invalid _meta envelope" } });
   } else if (message.method === "server/discover" && protocol !== undefined && !(String(message.params?._meta?.["io.modelcontextprotocol/protocolVersion"]) > protocol)) {
-    send({ id: message.id, result: { supportedVersions: [protocol], capabilities: { tools: {} }, _meta: serverInfo } });
+    send({ id: message.id, result: { supportedVersions: [protocol], capabilities: { tools: {} }, _meta: { ...serverInfo, ...codeGraph } } });
   } else if (message.method === "subscriptions/listen" && protocol !== undefined) {
     send({ method: "notifications/subscriptions/acknowledged", params: { notifications: {}, _meta: { "io.modelcontextprotocol/subscriptionId": message.id } } });
     if (listens) listening.push(message.id);

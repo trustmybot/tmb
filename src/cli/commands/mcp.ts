@@ -5,10 +5,10 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { bringGraphTools, type GraphToolsOptions, hasProject, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole } from "../../engine/index.ts";
-import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
+import { bringGraphTools, codeGraphInUse, type GraphToolsOptions, hasProject, loadedCodeGraph, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole, withoutHandOverVariables } from "../../engine/index.ts";
+import { type CodeGraphPorts, codeGraphState, isLookDue } from "../code-graph-command/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { applyUpdate, type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, startPlacing, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
+import { type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
@@ -36,15 +36,15 @@ export function checkAtSessionStart(updater: Updater, signal: AbortSignal): Prom
 
 /** The host's log line for a code-graph command that could not be put in place. */
 function codeGraphFailure(problem: string, program: string): string {
-  return `tmb: the code-graph command was not put in place: ${problem}. Run \`${program} doctor --fix\` to try again`;
+  return `tmb: the code-graph command was not put in place: ${problem}. Run \`${program} update\` to try again`;
 }
 
-/** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept, and one more when the code-graph command failed. */
+/** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept. The program just installed brings the newest code-graph it takes on its own time: a host waits a few seconds at most for its server to end. */
 export function applyAtSessionEnd(updater: Updater, env: NodeJS.ProcessEnv, err: (line: string) => void): void {
-  const applied = applyUpdate(updater, {}, env);
+  const applied = updater.apply();
   if (applied.outcome === "applied") {
     err(`tmb: updated to ${applied.version}; the next session runs it`);
-    if (applied.codeGraph.problem !== null) err(codeGraphFailure(applied.codeGraph.problem, updater.program.name));
+    startPlacingAlone(updater.options.target!, env, { newest: true });
   }
   // A kept build that stays kept says why, so a host's log shows what holds the update back.
   else if (applied.outcome === "waiting") err(`tmb: the update to ${applied.version} waits: ${applied.reason}`);
@@ -124,36 +124,67 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     if (options.engine) {
       // The engine behind a front: it serves the tools and nothing else.
       const from = this.runtime.env[MOVED_FROM_VARIABLE];
-      if (from) this.movedIn(options.projectDir, from);
+      if (from) {
+        this.movedIn(options.projectDir, from);
+        this.leaseForOlderFront();
+      }
       await this.serve(options);
       return 0;
     }
     const updater = this.runtime.updater();
     this.bringCodeGraph(updater);
     if (!updater.tracksSessions) {
-      await this.serve(options);
+      await this.serve(options, this.leaseCodeGraph(updater, options.projectDir));
       return 0;
     }
     return this.front(options, updater);
   }
 
   /**
-   * At a session start, has the installed program put its code-graph command in place when it is not, as
-   * after an update from a build that knew nothing of it. Only file sizes are read here; the unpacking
-   * runs in a process of its own, so neither the server's start nor its answers wait for it.
+   * At a session start, has the installed program put its code-graph in place when it is not, as after
+   * an update from a build that knew nothing of it; else has it look for a newer one when that is due.
+   * Only file sizes and small files are read here; the download runs in a process of its own, so
+   * neither the server's start nor its answers wait for it.
    */
   private bringCodeGraph(updater: Updater): void {
     const { runtime } = this;
     const failed = (problem: string) => runtime.err(codeGraphFailure(problem, updater.program.name));
+    const { target } = updater.options;
     try {
       const { state } = codeGraphState(updater.options, { ...runtime.codeGraphPorts(), ...this.codeGraph });
-      if (state === "missing" || state === "damaged") startPlacing(updater.options.target!, runtime.env, failed);
+      if (state === "missing" || state === "damaged" || state === "unusable") startPlacing(target!, runtime.env, (problem) => problem !== null && failed(problem));
+      else if (updater.active && isLookDue(updater.options)) startPlacingAlone(target!, runtime.env, { newest: true });
     } catch (error) {
       failed(error instanceof Error ? error.message : String(error));
     }
   }
 
-  private async serve({ host, projectDir }: McpOptions): Promise<void> {
+  /**
+   * For a server without a front, which never moves: an entry that names no build, so nothing waits for it
+   * to move, and the code-graph it loaded, so that copy is not deleted. Returns what removes the entry.
+   */
+  private leaseCodeGraph(updater: Updater, projectDir: string): () => void {
+    const codeGraph = loadedCodeGraph();
+    if (codeGraph === null) return () => {};
+    const { ports } = this.runtime;
+    updater.startSession(projectDir, ports.pid, { ancestors: this.runtime.ancestors(), codeGraphs: [codeGraph] });
+    updater.updateSession(ports.pid, { build: undefined, front: undefined });
+    const end = () => updater.endSession(ports.pid);
+    for (const signal of END_SIGNALS) ports.once(signal, () => (end(), ports.exit(0)));
+    return end;
+  }
+
+  /** For an engine an older build's front started, which leaves the code-graph out of the session's entry: names it there, so that copy is not deleted. */
+  private leaseForOlderFront(): void {
+    const codeGraph = loadedCodeGraph();
+    if (codeGraph === null) return;
+    const updater = this.runtime.updater();
+    const lease = updater.leases().find(({ pid }) => pid === this.runtime.ports.ppid);
+    if (lease !== undefined && lease.codeGraph === undefined) updater.updateSession(lease.pid, { codeGraphs: [...(lease.codeGraphs ?? []), codeGraph] });
+  }
+
+  /** Serves the tools until the host is gone, then calls `onEnd`. */
+  private async serve({ host, projectDir }: McpOptions, onEnd: () => void = () => {}): Promise<void> {
     const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
     // The report the planner's tools send names the host that runs them.
     const feedback = this.runtime.feedbackEnvironment(adapter === undefined ? [] : [adapter]);
@@ -177,7 +208,8 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const ended = new AbortController();
     const installing = bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ended: ended.signal, ...this.graphTools });
     // A check that starts tmb must not find the host's variables naming the real project.
-    await serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), activity: activityProbeOf(HOST_ADAPTERS), onTmbFiles });
+    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), activity: activityProbeOf(HOST_ADAPTERS), onTmbFiles });
+    onEnd();
     ended.abort();
     // A download or a build still running would keep the process alive, however long it takes.
     if (!(await endsWithin(installing, INSTALL_GRACE_MS))) this.runtime.ports.exit(0);
@@ -205,10 +237,13 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const { runtime } = this;
     const pid = runtime.ports.pid;
     const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
+    // This process loaded one too, whose files it holds until it ends or is replaced.
+    const loaded = loadedCodeGraph();
+    const codeGraphs = loaded === null ? [] : [loaded];
     if (takeOver === undefined) {
       if (updater.active) updater.tidy();
-      updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors() });
-    } else updater.updateSession(pid, { build: takeOver.engineVersion, front: runtime.version, moveError: null, waitReason: null, frontError: null });
+      updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), codeGraphs });
+    } else updater.updateSession(pid, { build: takeOver.engineVersion, front: runtime.version, codeGraph: null, codeGraphs, moveError: null, waitReason: null, frontError: null });
     const abort = new AbortController();
     const checking = takeOver === undefined ? checkAtSessionStart(updater, abort.signal) : Promise.resolve();
     let ended = false;
@@ -224,13 +259,20 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     for (const signal of END_SIGNALS) runtime.ports.once(signal, onSignal);
     const engineArgs = [this.name, ENGINE_FLAG, "--host", host, PROJECT_FLAG, projectDir];
     const installed = updater.options.target!;
+    // What this process set for itself, such as its own code-graph's addon, is no other build's.
+    const env = withoutHandOverVariables(runtime.env);
     try {
       // The engines know they are behind a front, so none hands the call over again.
       return await runFront({
         ownEngine: [...runtime.ownCommand(), ...engineArgs],
         installedEngine: [installed, ...engineArgs],
         installedVersion: () => installedVersionOf(installed),
-        env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
+        codeGraphInUse: (version) => {
+          const inUse = codeGraphInUse(updater.options.stateDir);
+          return inUse?.checkedBy === version ? inUse.version : null;
+        },
+        onCodeGraphs: (engine, all) => updater.updateSession(pid, { codeGraph: engine, codeGraphs: [...new Set([...codeGraphs, ...all])] }),
+        env: { ...env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
         onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
@@ -240,7 +282,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
         replacement: replacementBy({
           file: installed,
           args: [this.name, "--host", host, PROJECT_FLAG, projectDir],
-          env: runtime.env,
+          env,
           handOverFile: updater.handOverFile(pid),
           ready: checking,
           onStays: (reason) => updater.updateSession(pid, { frontError: reason }),

@@ -11,6 +11,7 @@ import {
   gitFailure,
   issueRemoteOf,
   issueRepoOf,
+  loginsOf,
   syncTakesMore,
   type SyncInForce,
   syncerRuns,
@@ -29,8 +30,10 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
+import { beforeBackfillFold, countBackfills } from "./backfill.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { askFailures } from "./failures.ts";
+import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked, takeOwing } from "./late.ts";
@@ -138,9 +141,9 @@ function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean, lis
 }
 
 /** The `sync` values and account the last poll kept; null when none were. */
-function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: string | null } | null {
+function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: Settings["account"] } | null {
   try {
-    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: string | null } | null;
+    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: Settings["account"] } | null;
     return kept?.sync == null ? null : { sync: syncOf({ ...settings, sync: kept.sync }), account: kept.account ?? null };
   } catch {
     return null;
@@ -164,9 +167,11 @@ function widening(store: Store, rows: readonly SyncRow[], settings: Settings): {
   const kept = keptSettingsOf(rows.find((row) => row.list === SETTINGS_ROW), settings);
   if (kept === null) return { items: allChosenSinceFullPass(store, rows, settings), milestones: false, labels: false };
   const sync = syncOf(settings);
+  const loginsBefore = loginsOf(kept.account);
+  const loginAdded = [...(loginsOf(settings.account) ?? [])].some((login) => !loginsBefore?.has(login));
   const filtered = sync.issues.filter.length > 0 || sync.pull_requests.filter.length > 0;
   return {
-    items: syncTakesMore(kept.sync, sync) || (filtered && kept.account?.toLowerCase() !== settings.account?.toLowerCase()),
+    items: syncTakesMore(kept.sync, sync) || (filtered && loginAdded),
     milestones: sync.milestones.enabled && !kept.sync.milestones.enabled,
     labels: sync.labels.enabled && !kept.sync.labels.enabled,
   };
@@ -332,7 +337,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // request per closed issue the widened pass brings in, and it carries on across polls by its since-time.
   const resetLists = subset ? [] : lists.filter((list) => (COMMENT_LISTS.includes(list) && wider.items && lastFullPass(rows) !== null) || (list === "milestones" && wider.milestones));
   for (const list of resetLists) delete kept.lists[list];
-  const ask = (options.askFor ?? askThroughGh)(dir);
+  const ask = keepingSignIn(store, remote, (options.askFor ?? askThroughGh)(dir));
   let answer: ReadAnswer;
   try {
     // The claim already kept the floor, so the reader is not asked to keep it again.
@@ -351,6 +356,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
 
   const folder = new Folder(store, path, openOnly, settings);
+  const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, or state closed, leaves an open issue out for good.
   const leavesOpenOut = sync.issues.enabled && (sync.issues.filter.length > 0 || sync.issues.state === "closed");
@@ -362,6 +368,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   let lookupRefused: Refusal | null = null;
   let merged = new Set<string>();
   try {
+    if (!subset) beforeBackfillFold(backfills, clock());
     // A held item's close or merge is asked for before the fold, so the event that writes it names
     // who did it. Its failure never holds the fold back: what it missed is kept and asked again.
     wanted = folder.wanted(answer);
@@ -384,6 +391,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
   if (!subset && !lookupHeld) keepSettings(store, remote, settings);
+  // Counted from the record alone: no poll runs a backfill.
+  if (!subset) countBackfills(backfills);
   if (subset) {
     for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
     return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
@@ -566,11 +575,11 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   const askFor = async (ids: readonly string[]): Promise<DetailsAnswer> => {
     const answer = await askDetails(ids);
     const details = answer.found.get(issue.remoteId);
-    if (details !== undefined) linked = [...(details.blockedBy ?? []), ...(typeof details.parent === "string" ? [details.parent] : [])];
+    if (details !== undefined) linked = [...(details.blockedBy ?? []), ...[details.parent, details.duplicateOf].filter((one) => typeof one === "string")];
     return answer;
   };
   await askAfterFold(store, remote, folder, { beforeFold: [], afterFold: [entry] }, notAsked([], null), [], detailsRow, askFor, clock);
-  // A parent or blocker the record lacks may come with the next poll, which then asks once more and links it.
+  // A parent, a blocker or a duplicated issue the record lacks may come with the next poll, which then asks once more and links it.
   if (linked.some((remoteId) => store.mirror.findMirrored("issue", remoteId) === null)) {
     const row = store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW) ?? emptySyncRow(remote, DETAILS_ROW);
     store.mirror.putSyncRow({ ...row, resume: JSON.stringify(mergeWanted([...missedOf(row), entry])) });

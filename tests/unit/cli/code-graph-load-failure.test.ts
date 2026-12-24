@@ -1,6 +1,6 @@
 // When code-graph cannot load (its native addon is missing, or could not be unpacked), a command, the
 // tool server and a hook each give one short message with the reason and the next step, not a stack
-// trace; `update`, `--version`, `--help`, `uninstall` and the removed `graph` and `index` still run. The failure is made with
+// trace, and a run from source brings none (a compiled one does: flow 1.2); `update`, `--version`, `--help`, `uninstall` and the removed `graph` and `index` still run. The failure is made with
 // CODE_GRAPH_ADDON naming a file that is not there, as code-graph's own loader reports it.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -19,7 +19,7 @@ afterAll(processes.cleanup);
 function expectOneShortMessage(stderr: string): void {
   expect(stderr).toStartWith("tmb: code-graph did not load: ");
   expect(stderr).toContain(addon);
-  expect(stderr).toContain("run `tmb update` to reinstall tmb");
+  expect(stderr).toContain("run `tmb update`");
   expect(stderr.trimEnd().split("\n")).toHaveLength(1);
   expect(stderr).not.toContain("    at ");
 }

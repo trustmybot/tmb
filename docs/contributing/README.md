@@ -90,6 +90,7 @@ flowchart LR
 | A pull request | `test` (typecheck, the component boundary lint, the link lint, the lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs)). It is the one required check. |
 | A push to `dev` | `test` without the unit tests. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
+| A push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | The tests that use code-graph, on its newest release ([RELEASE.md](RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)). |
 | Once a day | The price list's job. It does not touch `dev` or a pull request ([PRICE_LIST.md](PRICE_LIST.md)). |
 | A version tag | The whole `bun test` on macOS and Linux, and the jobs on containers and other systems. They do not block a pull request ([RELEASE.md](RELEASE.md)). |
 

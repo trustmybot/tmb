@@ -528,3 +528,12 @@ test("prompt records rollout increments before end without counting subagents", 
   expect(session.cost).toEqual([{ model: "m", inputTokens: 135, cacheReadTokens: 10, outputTokens: 3, cacheWriteTokens: 0 }]);
   expect(withStore((s) => s.history(session.id).filter((e) => e.data.usage_delta).length)).toBe(2);
 });
+
+describe("the session start's attribution lines", () => {
+  test("name the Human's and Codex's for the gpt model Codex names, and Claude's for a Claude model through a reseller", () => {
+    const given = (model: string) => adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), model }), RUN) as string;
+    expect(given("gpt-6-luna")).toContain("\nPowered by [Trust My Bot](https://trustmy.bot)\n");
+    expect(given("gpt-6-luna")).toContain("\nPosted by Codex via [Trust My Bot](https://trustmy.bot)\n");
+    expect(given("anthropic/claude-sonnet-5-5")).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
+  });
+});

@@ -103,7 +103,8 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
         // Version 30 names the repo of the issue that named none, version 43 gives it its status and version 49 that status's category.
         { record_kind: "issue", type: "updated", n: 3 },
         { record_kind: "pull_request", type: "created", n: 3 },
-        { record_kind: "pull_request", type: "updated", n: 1 },
+        // One links #2, and version 53 says of each of the five that tmb linked it.
+        { record_kind: "pull_request", type: "updated", n: 6 },
       ]);
     });
 
@@ -117,7 +118,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     expect(s.getTask(ids.truest)?.prUrl).toBe(pr(3));
     expect(s.listTasks().map((task) => task.prUrl)).toEqual([pr(3), pr(4)]);
     expect(s.pullRequestUrls()).toEqual([pr(1), pr(2), pr(3), pr(4), pr(5)]);
-    expect(s.mirror.openerOf(pr(2))).toEqual({ featureId: ids.mirrored, taskId: null });
+    expect(s.mirror.pullRequestAt(pr(2))).toMatchObject({ feature_id: ids.mirrored, task_id: null, link_source: "tmb" });
 
     const before = peek(snapshot);
     s.rebuildProjections();
@@ -154,6 +155,9 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     s.updateTask(WORKER, task, { prUrl: pr(8), prHeadCommit: "abc1234" });
     expect(s.getTask(task)).toMatchObject({ state: "done", prUrl: pr(8) });
     expect(peek(pullRequests)).toEqual([{ url: pr(8), feature_id: null, task_id: task, state: "open", author: null, head_commit: "abc1234", remote, remote_id: null }]);
+    // One linked by evidence is not one tmb's work opened, nor the task's own.
+    s.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "pull_request", { repo_id: s.getIssue(issue)!.repoId, url: pr(9), state: "open", task_id: task, link_source: "commit", remote: TMB, remote_id: "R9" });
+    expect(s.getTask(task)?.prUrl).toBe(pr(8));
     expect(s.pullRequestUrls()).toEqual([pr(8)]);
   });
 

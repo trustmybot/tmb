@@ -122,7 +122,7 @@ export class Runtime {
 
   /** What placing, checking or releasing the code-graph command reads of this process. */
   codeGraphPorts(): CodeGraphPorts {
-    return { env: this.ports.env, platform: this.ports.platform };
+    return { env: this.ports.env, platform: this.ports.platform, command: this.ownCommand() };
   }
 
   /** The program this build is, as its version line names it. */

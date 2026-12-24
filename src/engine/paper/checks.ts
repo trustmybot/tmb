@@ -1,8 +1,7 @@
 // The structural checks over the document graph and the registry: every citation resolves, every
-// reference is cited (unless norms.bibliography declares its uncited check, which reports it), every caption is referred to and every reference names a caption, every claim
+// reference is cited, every caption is referred to and every reference names a caption, every claim
 // tag names a registry claim and every registry claim is tagged, and every prose sentence holding a
-// claim marker carries a tag; for a LaTeX paper, every include is read and every construct has a rule.
-// Each defect names the claims it concerns.
+// claim marker carries a tag. Each defect names the claims it concerns.
 import type { DocumentGraph } from "./document.ts";
 import { compareText, Defects, type Defect } from "./findings.ts";
 import { claimMarkers } from "./markers.ts";
@@ -21,32 +20,20 @@ export function structuralDefects(document: DocumentGraph, validation: RegistryV
   const claimsOf = (sentence: number | null) => (sentence === null ? [] : (document.sentences[sentence]?.claims ?? []));
 
   const entries = new Set(document.references.map((reference) => reference.number));
-  const keys = new Set(document.references.flatMap((reference) => (reference.key === undefined ? [] : [reference.key])));
   const cited = new Set<number>();
   for (const citation of document.citations) {
-    if (!document.latex?.bibliographyMissing) {
-      for (const key of citation.keys ?? []) {
-        if (!keys.has(key)) defects.add("unresolved_citation", key, `the citation key ${key} names no entry of the bibliography`, [citation.line], claimsOf(citation.sentence));
-      }
-    }
     for (const number of citation.numbers) {
       cited.add(number);
       if (!entries.has(number)) defects.add("unresolved_citation", `[${number}]`, `the citation [${number}] names no entry of the reference list`, [citation.line], claimsOf(citation.sentence));
     }
   }
-  // One fault, one finding: a declared uncited check reports the entry as a norm (section 10.6).
-  const uncitedByNorm = validation.registry.norms.bibliography?.checks.includes("uncited_entry") ?? false;
-  for (const reference of uncitedByNorm ? [] : document.references) {
+  for (const reference of document.references) {
     if (!cited.has(reference.number)) defects.add("uncited_reference", `[${reference.number}]`, `the reference [${reference.number}] is never cited`, [reference.line]);
   }
 
   const captioned = new Set(document.captions.map((caption) => `${caption.kind} ${caption.number}`));
   const referred = new Set<string>();
   for (const reference of document.crossReferences) {
-    if (reference.kind === "label") {
-      defects.add("dangling_cross_reference", reference.target, `the text refers to the label ${reference.target}, which no \\label defines`, [reference.line], claimsOf(reference.sentence));
-      continue;
-    }
     if (!CAPTIONED_KINDS.includes(reference.kind as (typeof CAPTIONED_KINDS)[number])) continue;
     const label = `${reference.kind} ${reference.target}`;
     referred.add(label);
@@ -56,18 +43,6 @@ export function structuralDefects(document: DocumentGraph, validation: RegistryV
   for (const caption of document.captions) {
     const name = `${capitalized(caption.kind)} ${caption.number}`;
     if (!referred.has(`${caption.kind} ${caption.number}`)) defects.add("unused_caption", name, `${name} is captioned but never referred to in the text`, [caption.line]);
-  }
-
-  for (const include of document.latex?.includes ?? []) {
-    const detail =
-      include.problem === "missing"
-        ? `the paper reads ${include.file}, which is not a file at the commit: commit it or fix the path`
-        : `${include.file} includes itself through ${include.chain.join(" → ")}, so it is not read again`;
-    defects.add("latex_include", include.file, detail, [include.line]);
-  }
-  for (const unread of document.latex?.unread ?? []) {
-    const uses = unread.lines.length === 1 ? "once" : `${unread.lines.length} times`;
-    defects.add("latex_unread", unread.name, `the LaTeX reader has no rule for ${unread.name}, used ${uses}: its content is in no sentence`, unread.lines);
   }
 
   const registered = new Set(validation.claimIds);

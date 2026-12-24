@@ -7,7 +7,7 @@ import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, type SyncInForce } from "./setting-types.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, type SyncInForce } from "./setting-types.ts";
 import { roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
@@ -192,6 +192,16 @@ export function syncTakesMore(before: SyncInForce, after: SyncInForce): boolean 
     if (is.state !== was.state && was.state !== "all") return true;
     return was.filter.length > 0 && (is.filter.length === 0 || is.filter.some((value) => !was.filter.includes(value)));
   });
+}
+
+/** The logins the `account` setting names, in lower case, as GitHub's logins compare ignoring case; null when it is not set. */
+export function loginsOf(account: Account | null): ReadonlySet<string> | null {
+  return account === null ? null : new Set([account].flat().map((login) => login.toLowerCase()));
+}
+
+/** Whether posts on the remote end with an attribution line: the setting, else true. */
+export function attributionOn(settings: Settings): boolean {
+  return settings.attribution ?? DEFAULT_ATTRIBUTION;
 }
 
 /** The dashboard's Theme settings in force: each the project's value, else its default. */

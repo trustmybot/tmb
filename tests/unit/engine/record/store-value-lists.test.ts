@@ -78,7 +78,7 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
       // Before version 32 the comments table was `discussions` and the gate decisions table `guard_decisions`.
       const name = [table, OLD_TABLE_NAMES[table]].find((each) => each !== undefined && db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(each) !== null);
       if (name === undefined) continue;
-      tables[table] = db.query(`SELECT * FROM ${name} ORDER BY id`).all();
+      tables[table] = db.query(`SELECT * FROM ${name} ORDER BY 1, 2`).all();
     }
     // Version 32 names a discussion's search rows a comment.
     tables.search = (db.query("SELECT * FROM search ORDER BY record_id").all() as { record_kind: string }[]).map((row) => (row.record_kind === "discussion" ? { ...row, record_kind: "comment" } : row));

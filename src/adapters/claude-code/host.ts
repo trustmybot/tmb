@@ -8,6 +8,8 @@ export { SERVER_KEY };
 export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
 
 export const HOST_ID = "claude-code";
+/** The model family the planner's attribution line names when the session start names no model. */
+export const MODEL_FAMILY = "Claude";
 export const HOST_NAME = "Claude Code";
 /** The program the Human runs to start Claude Code. */
 export const HOST_COMMAND = "claude";

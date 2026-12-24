@@ -1,7 +1,7 @@
 // What the record does with a change to a mirrored issue, by what the remote writer answers: the
 // writer here is a stand-in, so no remote and no sync.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type RemoteIssueWriter, type Store, takeOutsideChanges } from "../../../../../src/engine/index.ts";
+import { type RemoteIssueWriter, type Store, takeOutsideChanges, writeSetting } from "../../../../../src/engine/index.ts";
 import type { RemoteIssueEdit, RemoteIssueState } from "../../../../../src/engine/tools/handlers/common.ts";
 import { HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
@@ -113,6 +113,90 @@ describe("a change to a mirrored issue", () => {
     expect(edits).toEqual([]);
     expect(store.listComments(id).map((one) => one.kind)).toEqual(["decision"]);
   });
+});
+
+describe("a change to the body of a mirrored issue whose text lost its attribution line", () => {
+  const LINE = "Posted by Claude via [Trust My Bot](https://trustmy.bot)";
+  const HUMAN_LINE = "Powered by [Trust My Bot](https://trustmy.bot)";
+  const ACCOUNT = "Some-Account";
+  // The account's login is matched whatever its case.
+  beforeEach(() => writeSetting(store, HUMAN, "account", "some-account"));
+  const own = () => taking({ author: ACCOUNT });
+  const signed = () => {
+    const id = mirrored();
+    store.mirror.updateMirrored(SYNCER, "issue", id, { body: "Goal", decided_by: "planner", agent_family: "Claude" });
+    return id;
+  };
+
+  test("sends the line again, and records the body without it", async () => {
+    const id = signed();
+    const { writer, edits } = own();
+    await run("issue_update", HUMAN, { id, body: "A new goal" }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${LINE}`);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "A new goal", decided_by: "planner", agent_family: "Claude" });
+  });
+
+  test("sends one line when the new body already ends with one", async () => {
+    const id = signed();
+    const { writer, edits } = own();
+    await run("issue_update", HUMAN, { id, body: `A new goal\n\n${LINE}` }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${LINE}`);
+    expect(store.getIssue(id)!.body).toBe("A new goal");
+  });
+
+  test("keeps the line the new body ends with, not the row's old one", async () => {
+    const id = signed();
+    const { writer, edits } = own();
+    await run("issue_update", HUMAN, { id, body: `A new goal\n\n${HUMAN_LINE}` }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${HUMAN_LINE}`);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "A new goal", decided_by: "human", agent_family: null });
+  });
+
+  test("records the line sent of a row that held none", async () => {
+    const id = mirrored();
+    const { writer, edits } = own();
+    await run("issue_update", HUMAN, { id, body: `A new goal\n\n${LINE}` }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${LINE}`);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "A new goal", decided_by: "planner", agent_family: "Claude" });
+  });
+
+  test("adds the row's line, as the account's own post takes it, to a body sent with none", async () => {
+    const id = mirrored();
+    store.mirror.updateMirrored(SYNCER, "issue", id, { body: "Goal", decided_by: "human" });
+    const { writer, edits } = own();
+    await run("issue_update", HUMAN, { id, body: "A new goal" }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${HUMAN_LINE}`);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "A new goal", decided_by: "human", agent_family: null });
+  });
+
+  test("of another user's issue that ends with a line stores it unchanged, with no author", async () => {
+    const id = mirrored();
+    const { writer, edits } = taking({ author: "someone-else" });
+    const body = `A new goal\n\n${HUMAN_LINE}`;
+    await run("issue_update", HUMAN, { id, body }, writer);
+    expect(edits[0]!.body).toBe(body);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body, decided_by: null, agent_family: null });
+  });
+
+  test("that changes only the title sends no body", async () => {
+    const id = signed();
+    const { writer, edits } = taking({ author: ACCOUNT, body: `Goal\n\n${LINE}` });
+    await run("issue_update", HUMAN, { id, title: "Renamed" }, writer);
+    expect(edits[0]!.body).toBeUndefined();
+    expect(store.getIssue(id)!.body).toBe("Goal");
+  });
+});
+
+test("with no account set, an edit of a mirrored issue reads no line, adds none and writes no author", async () => {
+  const line = "Powered by [Trust My Bot](https://trustmy.bot)";
+  const id = mirrored();
+  const { writer, edits } = taking({ author: "some-account" });
+  await run("issue_update", HUMAN, { id, body: `A new goal\n\n${line}` }, writer);
+  expect(edits[0]!.body).toBe(`A new goal\n\n${line}`);
+  expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: `A new goal\n\n${line}`, decided_by: null, agent_family: null });
+  store.mirror.updateMirrored(SYNCER, "issue", id, { decided_by: "human" });
+  await run("issue_update", HUMAN, { id, body: "Another goal" }, writer);
+  expect(edits[1]!.body).toBe("Another goal");
 });
 
 test("a change to a local issue is recorded only: nothing is sent", async () => {

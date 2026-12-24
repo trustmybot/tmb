@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
-import { readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import { keepBackfillAccount, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -85,6 +86,24 @@ describe("settings_set", () => {
 });
 
 describe("settings_set: account and issue_remote (trustmybot/tmb#411)", () => {
+  test("account takes a list of logins, and refuses an empty one or a bad login in it", () => {
+    expect(settingsSet(store, PLANNER, { account: ["octo", "ann"] }, context()).settings.account).toEqual(["octo", "ann"]);
+    for (const bad of [[], ["octo", "-ann"], [7], 7]) {
+      const refused = refusal(() => settingsSet(store, PLANNER, { account: bad }, context()));
+      expect(refused.message).toContain("or a list of at least 1, each item text matching");
+      expect(refused.message).toContain(JSON.stringify(bad));
+    }
+    expect(readSettings(store).account).toEqual(["octo", "ann"]);
+  });
+
+  test("settings_get names the login the sync signs in as under detected, null while none is known", () => {
+    git(project, "init", "-q");
+    git(project, "remote", "add", "origin", "https://github.com/octo/shop.git");
+    expect(settingsGet(store, PLANNER, {}, context()).detected.account).toBeNull();
+    keepBackfillAccount(store, "github.com/octo/shop", "Octo-Cat");
+    expect(settingsGet(store, PLANNER, {}, context()).detected.account).toBe("Octo-Cat");
+  });
+
   test("takes both, stores them, and settings_get shows them; unset they read as null", () => {
     expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject({ account: null, issue_remote: null });
     const set = settingsSet(store, PLANNER, { account: "octo-cat", issue_remote: "upstream" }, context());
@@ -297,5 +316,20 @@ describe("settings_set sync", () => {
   test("takes account and a filter in one call, and no longer takes issue_sync", () => {
     expect(settingsSet(store, PLANNER, { sync: { issues: { filter: ["assigned"] } }, account: "octo" }, context()).changed).toEqual(["account", "sync"]);
     expect(refusal(() => settingsSet(store, PLANNER, { issue_sync: "all" }, context())).code).toBe("invalid_input");
+  });
+});
+
+describe("settings_set: attribution (trustmybot/tmb#970)", () => {
+  test("unset, it reads as null and is on; settings_set turns it off and settings_get shows it", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.attribution).toBeNull();
+    expect(settingsSet(store, PLANNER, { attribution: false }, context()).changed).toEqual(["attribution"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.attribution).toBe(false);
+  });
+
+  test("refuses a value that is not true or false as invalid_input, naming them, writing nothing", () => {
+    const error = refusal(() => settingsSet(store, PLANNER, { attribution: "off" }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("attribution must be true or false");
+    expect(readSettings(store).attribution).toBeNull();
   });
 });

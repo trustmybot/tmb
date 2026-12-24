@@ -16,7 +16,7 @@ import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
 import * as graphConcepts from "./graph-concepts.ts";
 import * as graphDatabases from "./graph-databases.ts";
-import type { ToolGroup } from "../../graph/index.ts";
+import { loadedCodeGraph, type ToolGroup } from "../../graph/index.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
@@ -111,7 +111,7 @@ const DEFINITIONS = {
     title: "Read an issue",
     permission: "record.read",
     description:
-      "Read an issue with its notes and decisions, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it.",
+      "Read an issue with its notes and decisions, its pull requests with their reviews and comments, newest first, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it.",
     inputSchema: op.issueGetSchema,
     run: op.issueGet,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -140,7 +140,7 @@ const DEFINITIONS = {
     title: "Search issues",
     permission: "record.read",
     description:
-      "Search issues, notes, decisions, tasks and design docs by words, for ranked snippets. Use it to find earlier work or decisions before asking the Human.",
+      "Search issues, notes, decisions, tasks and design docs by words, for ranked snippets: an entry matches any word, and more words, rarer words and title matches rank higher. One hit per issue; `more` counts its other matches. Use it to find earlier work or decisions before asking the Human; pass several phrasings in queries when your first words may not be the ones the earlier work used.",
     inputSchema: op.searchSchema,
     run: op.search,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -349,29 +349,20 @@ const DEFINITIONS = {
   },
   paper_scan: {
     title: "Scan a paper's claims",
-    permission: "paper.review",
+    permission: "checks.dry-run",
     description:
-      "Scan a research paper's Markdown or LaTeX (.tex, with its includes and .bib files) and its claim registry at one commit, through git: the structural layer (references, captions, claim tags, untagged claim sentences, the argument graph), the norms over it, and missing paths, wrong counts and retired names. Use it to check a paper's structure. Writes argument-graph.json, findings.jsonl and summary.json to its out folder; no model is called. Returns the summary.",
+      "Scan a research paper's Markdown and its claim registry at one commit, through git: the structural layer (references, captions, claim tags, untagged claim sentences, the argument graph), the norms over it, and missing paths, wrong counts and retired names. Use it to check a paper's structure. Writes argument-graph.json, findings.jsonl and summary.json to its out folder; no model is called. Returns the summary.",
     inputSchema: paperReview.paperScanSchema,
     run: paperReview.paperScan,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   paper_evaluate: {
     title: "Evaluate a paper's claims",
-    permission: "paper.review",
+    permission: "checks.dry-run",
     description:
       "paper_scan's work, then each claim tested against the data files its registry's evidence queries name, verdicts propagated up the argument graph and the norms over verdicts. Use it to check a paper's claims against its data. Also writes verdicts.json and report.md, each claim with its final verdict, reason chain and per-claim fingerprint; since: an earlier out folder, to list the claims changed since. Returns the summary.",
     inputSchema: paperReview.paperEvaluateSchema,
     run: paperReview.paperEvaluate,
-    annotations: { readOnlyHint: false, openWorldHint: false },
-  },
-  paper_compare: {
-    title: "Compare a paper at two commits",
-    permission: "paper.review",
-    description:
-      "Compare one paper's review at two commits, both evaluated from git as paper_evaluate does: base, the commit to compare from (base_paper: its path there if renamed), and commit. Use it to see what a paper's edit changed. Writes comparison.json and comparison.md: the claims added, removed, changed and unchanged, each changed claim's differing parts before and after, the final verdicts and acceptance that flipped, the argument graph's nodes and edges added and removed, and the findings that appeared or went away. Returns the counts and the out folder.",
-    inputSchema: paperReview.paperCompareSchema,
-    run: paperReview.paperCompare,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   settings_answer: {
@@ -648,5 +639,5 @@ const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "
 /** tmb's tools as the rules scan's unknown-tool check reads them: every tool's name and input field. */
 export function toolCatalog(): ToolCatalog {
   const names = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
-  return { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)) };
+  return { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)), codeGraph: loadedCodeGraph() };
 }

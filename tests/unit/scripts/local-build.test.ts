@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import pkg from "../../../package.json" with { type: "json" };
-import { codeGraphExternals, LOCAL_OUTFILE, localVersion } from "../../../scripts/build.ts";
+import { LOCAL_OUTFILE, localVersion } from "../../../scripts/build.ts";
 import { defaultBinDir, installBuilt } from "../../../scripts/install-local.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -53,31 +53,6 @@ describe("the local build's version", () => {
   });
 });
 
-describe("a release target's compile", () => {
-  const ALL = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "win32-x64-msvc", "linux-x64-musl"].map((t) => `@trustmybot/code-graph-${t}`);
-  const OWN: Record<string, string> = {
-    "darwin-arm64": "darwin-arm64",
-    "darwin-x64": "darwin-x64",
-    "linux-x64": "linux-x64-gnu",
-    "linux-arm64": "linux-arm64-gnu",
-    "windows-x64": "win32-x64-msvc",
-  };
-
-  for (const [target, own] of Object.entries(OWN)) {
-    test(`${target} marks every code-graph platform package external but ${own}`, () => {
-      expect(codeGraphExternals(target).sort()).toEqual(ALL.filter((name) => name !== `@trustmybot/code-graph-${own}`).sort());
-    });
-  }
-
-  test("linux-x64-musl is always external", () => {
-    for (const target of Object.keys(OWN)) expect(codeGraphExternals(target)).toContain("@trustmybot/code-graph-linux-x64-musl");
-  });
-
-  test("an unknown target is refused", () => {
-    expect(() => codeGraphExternals("plan9-x64")).toThrow(/unknown target: plan9-x64/);
-  });
-});
-
 describe("install:local", () => {
   test("installs into ~/.local/bin by default, the installers' folder", () => {
     expect(defaultBinDir({ HOME: "/home/me" })).toBe(path.join("/home/me", ".local", "bin"));
@@ -107,6 +82,8 @@ describe("install:local", () => {
     const install = spawnSync("bun", ["run", "install:local", "--bin-dir", bin], { cwd: REPO_ROOT, encoding: "utf8", timeout: 170_000 });
     expect(install.status, `${install.stdout}${install.stderr}`).toBe(0);
     expect(readdirSync(bin)).toEqual([path.basename(file)]);
+    // The code-graph releases cannot be reached from a test (isolate-state.ts).
+    expect(install.stdout).toMatch(/the install is not complete: code-graph, which tmb-local needs, was not installed: could not read the versions .+\. Run `tmb-local update` to complete it\./);
     const state = path.join(scratch, "state");
     const run = spawnSync(file, ["--version"], { encoding: "utf8", timeout: 30_000, env: { ...process.env, TMB_STATE_DIR: state, TMB_NO_UPDATE: "1", TMB_NO_FEEDBACK: "1" } });
     expect(run.stdout).toMatch(new RegExp(`^tmb-local ${expected.replace(/\./g, "\\.")} \\(`));
@@ -114,7 +91,7 @@ describe("install:local", () => {
     expect(existsSync(path.join(REPO_ROOT, LOCAL_OUTFILE))).toBe(true);
   }, 180_000);
 
-  test("downloads and publishes nothing", () => {
+  test("the scripts themselves download and publish nothing", () => {
     for (const script of ["install-local.ts", "build.ts"]) {
       const source = readFileSync(path.join(REPO_ROOT, "scripts", script), "utf8");
       expect(source).not.toMatch(/\bfetch\(|\bcurl\b|\bwget\b|https?:\/\/|\bgh\s+release\b|\bnpm\s+publish\b|\bgit\s+push\b|"push"/);

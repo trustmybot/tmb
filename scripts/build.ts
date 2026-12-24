@@ -9,32 +9,13 @@ import tailwind from "bun-plugin-tailwind";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { codeGraphCommandPlugin } from "./code-graph-command-plugin.ts";
 import { withoutCompileLeftovers } from "./compile-leftovers.ts";
 import { settleDarwinSignature } from "./darwin-signature.ts";
-import { typescriptScriptPlugin } from "./typescript-script-plugin.ts";
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"];
-/** Each release target's code-graph platform package suffix. */
-export const CODE_GRAPH_TARGET: Record<string, string> = {
-  "darwin-arm64": "darwin-arm64",
-  "darwin-x64": "darwin-x64",
-  "linux-x64": "linux-x64-gnu",
-  "linux-arm64": "linux-arm64-gnu",
-  "windows-x64": "win32-x64-msvc",
-};
-/** Every code-graph platform build; linux-x64-musl is no release target's, so always external. */
-const CODE_GRAPH_PLATFORMS = [...Object.values(CODE_GRAPH_TARGET), "linux-x64-musl"];
+/** code-graph is no part of the program, which downloads it (src/cli/code-graph-command). A program that packed it would hide a load from the wrong place. */
+const NOT_PACKED = ["@trustmybot/code-graph", "@trustmybot/code-graph/*", "@trustmybot/code-graph-*"];
 
-/**
- * The code-graph platform packages a release target's compile marks external, so its binary
- * embeds only its own addon: every one but the target's own.
- */
-export function codeGraphExternals(target: string): string[] {
-  const own = CODE_GRAPH_TARGET[target];
-  if (!own) throw new Error(`unknown target: ${target}; known: ${TARGETS.join(", ")}`);
-  return CODE_GRAPH_PLATFORMS.filter((platform) => platform !== own).map((platform) => `@trustmybot/code-graph-${platform}`);
-}
 const root = path.resolve(import.meta.dir, "..");
 
 function gitSha(): string {
@@ -78,22 +59,19 @@ export type CompileSpec = {
 const NO_RUNTIME_CONFIG = { autoloadBunfig: false, autoloadDotenv: false, autoloadTsconfig: false, autoloadPackageJson: false };
 
 /**
- * The Bun.build options for every tmb executable: the CLI entry point, the dashboard's Tailwind styles,
- * the TypeScript compiler's process script, which the compiled tmb has no node_modules to find, and the
- * `code-graph` command it installs.
+ * The Bun.build options for every tmb executable: the CLI entry point and the dashboard's Tailwind styles, without code-graph.
  * Release builds, the CI chain and the update scenario all compile through these, so none can lack one.
  */
 export function compileOptions(spec: CompileSpec): Bun.BuildConfig {
   const define: Record<string, string> = { TMB_GIT_SHA: JSON.stringify(spec.gitSha) };
-  const platform = spec.target ? CODE_GRAPH_TARGET[spec.target] : undefined;
   if (spec.version) define.TMB_VERSION = JSON.stringify(spec.version);
   return {
     entrypoints: [path.join(root, "src", "cli", "index.ts")],
     compile: { outfile: spec.outfile, ...NO_RUNTIME_CONFIG, ...(spec.target ? { target: `bun-${spec.target}` as Bun.Build.CompileTarget } : {}) },
     minify: true,
     define,
-    ...(spec.target ? { external: codeGraphExternals(spec.target) } : {}),
-    plugins: [tailwind, typescriptScriptPlugin(platform), codeGraphCommandPlugin(platform)],
+    external: NOT_PACKED,
+    plugins: [tailwind],
     throw: false,
   };
 }

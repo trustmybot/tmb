@@ -229,12 +229,12 @@ describe("a graph that cannot be used", () => {
     expect(sessionStart(dir)).not.toContain("cannot be built");
   });
 
-  test("a newer tmb's graph: doctor and the session start give the refusal's line", () => {
+  test("a newer code-graph's graph: doctor and the session start give the refusal's line", () => {
     const dir = project();
     const db = new Database(path.join(dir, ".code-graph/graph.db"));
     db.run("PRAGMA user_version = 100000");
     db.close();
-    const line = `${PREFIX}the code graph at ${path.join(dir, ".code-graph/graph.db")} was made by a newer tmb`;
+    const line = `${PREFIX}its graph file ${path.join(dir, ".code-graph/graph.db")} (schema 100000) was written by a code-graph newer than the one in use. To fix it, run \`tmb code-graph install\``;
     expect(tmb(dir, "doctor").stdout).toContain(line);
     expect(sessionStart(dir)).toContain(line);
   });

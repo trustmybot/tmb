@@ -98,6 +98,21 @@ describe("the read", () => {
   });
 });
 
+test("a label's color and id, and a type's color, are read by the same one query and kept with them", async () => {
+  const label = { id: "LA_1", name: "area/api", description: null, color: "5319e7" };
+  const { got, asked } = await read(() =>
+    said({ data: { repository: repository([], { labels: { nodes: [label], pageInfo: { hasNextPage: false, endCursor: null } }, issueTypes: { nodes: [{ name: "Bug", description: "Broken.", color: "RED", isEnabled: true }] } }) } }),
+  );
+  if (!got.ok) throw new Error(got.why);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]!.graphql!.query).toMatch(/labels\(.*nodes \{ id name description color \}/);
+  expect(asked[0]!.graphql!.query).toMatch(/issueTypes\(.*nodes \{ name description color isEnabled \}/);
+  withStore((store) => {
+    keepRemoteLists(store, REMOTE, got.lists);
+    expect(keptRemoteLists(store, REMOTE)!.lists).toMatchObject({ labels: [label], types: [{ name: "Bug", description: "Broken.", color: "RED" }] });
+  });
+});
+
 describe("the kept row", () => {
   const lists = { labels: [{ name: "a", description: null }], types: null, fields: [], openMilestone: true };
 

@@ -90,8 +90,10 @@ The roles are in [ROLES.md](ROLES.md).
 | The work: issues, notes, decisions | Ranked word search over the record | [TRAJECTORY.md](TRAJECTORY.md#search) |
 | The code | The code graph: find by name, path or words, then follow callers and tests | [CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 
-- **Example.** No hit. The agent asks again with other words before it reads files by hand.
-- **Edge case.** Search by meaning is added only if measured misses show that words and the graph do not find what is there.
+- **Any word.** A record entry matches any word of the query, and the ones matching more come first. One call takes several phrasings of the question and returns one list.
+- **One hit per issue.** Measured on a copy of tmb's record (3 problems, 18 labelled issues, 10 questions of 3 phrasings each, top 10), the share of distinct labelled issues found rose from 0.50 with one hit per entry to 0.60 with one hit per issue, and the top 5 then found about what the top 10 found before.
+- **Example.** The first words may not be the ones the earlier work used, so the agent passes other phrasings too, before it reads files by hand.
+- **Edge case.** Search by meaning is added only if measured misses show that words and the graph do not find what is there. Measured on tmb's own record (one recurring problem, 9 labelled issues, 5 phrasings, top 10 of each, so 45 possible), the labelled issues found were: every-word search 10, any-word ranked search 20, any-word ranked search with two more phrasings from the agent 31 (an upper estimate: the phrasings were written knowing the answers), everything embedded with a small local model 22.
 
 ## Design test
 

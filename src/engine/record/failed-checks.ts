@@ -226,7 +226,10 @@ export class FailedCheckRepository {
     return [...newest.values()];
   }
 
-  /** How closely a pull request ties a commit to local work: 2 when tmb made the commit a tip of its feature branch or task, 1 when it only has one of them, 0 with neither. */
+  /**
+   * How closely a pull request ties a commit to local work: 0 with no feature branch or task; else 1, and 1 more when tmb
+   * made the commit a tip of that work; and 2 more when tmb linked it, so one linked by evidence never takes a row from it.
+   */
   private tieOf(pullRequestId: string, commit: string): number {
     const row = this.log.db
       .query(
@@ -235,21 +238,22 @@ export class FailedCheckRepository {
            WHEN EXISTS (SELECT 1 FROM tasks JOIN events ON events.record_id = tasks.id
                          WHERE (tasks.id = pr.task_id OR tasks.feature_id = pr.feature_id) AND json_extract(events.data, '$.commit_sha') = $commit)
              OR EXISTS (SELECT 1 FROM events WHERE events.record_id = pr.feature_id AND json_extract(events.data, '$.to') = $commit) THEN 2
-           ELSE 1 END AS tie
+           ELSE 1 END + CASE WHEN pr.link_source = 'tmb' THEN 2 ELSE 0 END AS tie
          FROM pull_requests pr WHERE pr.id = $id`,
       )
       .get({ $id: pullRequestId, $commit: commit }) as { tie: number } | null;
     return row?.tie ?? 0;
   }
 
-  /** The ids of the pull requests opened for a feature branch, oldest first. */
-  pullRequestsOfFeature(featureId: string): string[] {
-    return (this.log.db.query("SELECT id FROM pull_requests WHERE feature_id = ? ORDER BY id").all(featureId) as { id: string }[]).map((row) => row.id);
+  /** The pull requests linked to a feature branch, oldest first; `own` is false for one linked by evidence, which only traces. */
+  pullRequestsOfFeature(featureId: string): { id: string; own: boolean }[] {
+    const rows = this.log.db.query("SELECT id, link_source = 'tmb' AS own FROM pull_requests WHERE feature_id = ? ORDER BY id").all(featureId) as { id: string; own: number }[];
+    return rows.map(({ id, own }) => ({ id, own: own === 1 }));
   }
 
-  /** The ids of the pull requests opened for a task or for its feature branch, oldest first. */
+  /** The ids of the pull requests linked to a task or to its feature branch, by evidence too, or that hold a commit of the task, oldest first. */
   pullRequestsOfTask(taskId: string, featureId: string | null): string[] {
-    return (this.log.db.query("SELECT id FROM pull_requests WHERE task_id = ? OR feature_id = ? ORDER BY id").all(taskId, featureId) as { id: string }[]).map((row) => row.id);
+    return (this.log.db.query("SELECT id FROM pull_requests WHERE task_id = ? OR feature_id = ? OR id IN (SELECT pull_request_id FROM pull_request_tasks WHERE task_id = ?) ORDER BY id").all(taskId, featureId, taskId) as { id: string }[]).map((row) => row.id);
   }
 
   /** One page of the failed checks the filter matches, the newest failure first, and how many it matches in all. */
