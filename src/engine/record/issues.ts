@@ -2,6 +2,7 @@
 import { attributionOf, authorName } from "./attribution.ts";
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
+import { flagOf, type Given, given, jsonOf } from "./remote-fields.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { CATEGORY_OF_STATUS, CLOSED_ISSUE_STATUSES, type DocState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_STATES, ISSUE_STATUSES, type IssueStatus, type PullRequestState, ISSUE_PRIORITIES, OPEN, STARTED, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, ValueError, assertOneOf } from "./values.ts";
 
@@ -46,7 +47,25 @@ type IssueFacts = {
   blocked: boolean;
 };
 
-export type Issue = IssueFacts & {
+/** What the remote says of a mirrored issue beyond the record's own fields; each is left out when the remote gave none. */
+type IssueOnRemote = Given<{
+  /** The remote account that opened it, and that account's role there, as a comment's. */
+  remoteAuthor: string | null;
+  authorAssociation: string | null;
+  remoteClosedAt: string | null;
+  locked: boolean | null;
+  lockReason: string | null;
+  pinned: boolean | null;
+  /** Whether a comment is pinned on it. */
+  pinnedComment: boolean | null;
+  linkedBranches: string[] | null;
+  /** The count of each reaction by its name on the remote. */
+  reactions: Record<string, number> | null;
+  /** The remote's own count, sub-issues the record does not hold included. */
+  subIssues: { total: number; completed: number } | null;
+}>;
+
+export type Issue = IssueFacts & IssueOnRemote & {
   id: string;
   title: string;
   body: string;
@@ -76,8 +95,35 @@ export type IssueOrder = "id" | "priority";
 /** One page of a list of issues, newest first, and how many issues the whole list holds. */
 export type IssuePage = { issues: IssueSummary[]; total: number };
 
+/** What the remote says of a mirrored comment beside its text; each is left out when the remote gave none, and those from `path` on are a review comment's. */
+type CommentOnRemote = Given<{
+  url: string | null;
+  reactions: Record<string, number> | null;
+  pinned: boolean | null;
+  /** Whether it is hidden on the remote, and why. */
+  minimized: boolean | null;
+  minimizedReason: string | null;
+  path: string | null;
+  /** The line it is on; on several, the last, with the first in `startLine`. */
+  line: number | null;
+  startLine: number | null;
+  side: string | null;
+  startSide: string | null;
+  /** Whether it is on a line or on the whole file. */
+  subjectType: string | null;
+  /** The number that ends the `url` of the comment it replies to, and of the review it belongs to. */
+  replyTo: string | null;
+  reviewId: string | null;
+  /** The commit it is on now, and the one it was written on. */
+  commit: string | null;
+  originalCommit: string | null;
+  threadResolved: boolean | null;
+  threadResolvedBy: string | null;
+  threadOutdated: boolean | null;
+}>;
+
 /** A comment on an issue, or on a pull request in its place (trustmybot/tmb#411): exactly one of the two is set. */
-export type Comment = {
+export type Comment = CommentOnRemote & {
   id: string;
   /** The issue it is on; null for a pull request's. */
   issueId: string | null;
@@ -146,7 +192,7 @@ export type IssueChanges = IssueFields & { title?: string; body?: string; state?
 /** A note or a decision on an issue, or on a pull request in its place: exactly one of `issueId` and `pullRequestId` (trustmybot/tmb#411). */
 export type NewComment = { id?: string; issueId?: string; pullRequestId?: string; kind: Exclude<CommentKind, "comment">; body: string };
 
-type AttributionRow = { decided_by: string | null; agent_family: string | null };
+export type AttributionRow = { decided_by: string | null; agent_family: string | null };
 
 type IssueRow = AttributionRow & {
   id: string;
@@ -163,17 +209,46 @@ type IssueRow = AttributionRow & {
   repo_id: string;
   remote_url: string | null;
   remote_gone_at: string | null;
+  remote_author: string | null;
+  author_association: string | null;
+  remote_closed_at: string | null;
+  locked: number | null;
+  lock_reason: string | null;
+  pinned: number | null;
+  pinned_comment: number | null;
+  linked_branches: string | null;
+  reactions: string | null;
+  sub_issues: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
 };
 type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "status" | "status_category" | "labels" | "assignees" | "remote_url">;
 type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; stage: IssueLinkStage | null; created_by: string; created_at: string };
-type CommentRow = AttributionRow & { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; author_association: string | null; created_by: string; created_at: string };
+type CommentRow = AttributionRow & { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; author_association: string | null; created_by: string; created_at: string } & {
+  url: string | null;
+  reactions: string | null;
+  pinned: number | null;
+  minimized: number | null;
+  minimized_reason: string | null;
+  path: string | null;
+  line: number | null;
+  start_line: number | null;
+  side: string | null;
+  start_side: string | null;
+  subject_type: string | null;
+  reply_to: string | null;
+  remote_review_id: string | null;
+  commit_sha: string | null;
+  original_commit_sha: string | null;
+  thread_resolved: number | null;
+  thread_resolved_by: string | null;
+  thread_outdated: number | null;
+};
 
 /** An issue's milestone by name: the title of the `milestones` row its `milestone_id` points at. */
 const ISSUE_COLUMNS =
-  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.status, issues.status_category, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at, issues.decided_by, issues.agent_family";
+  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.status, issues.status_category, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.remote_author, issues.author_association, issues.remote_closed_at, issues.locked, issues.lock_reason, issues.pinned, issues.pinned_comment, issues.linked_branches, issues.reactions, issues.sub_issues, issues.created_by, issues.created_at, issues.updated_at, issues.decided_by, issues.agent_family";
 const SUMMARY_COLUMNS =
   "issues.id, issues.title, issues.state, milestones.title AS milestone, issues.body, issues.priority, issues.type, issues.status, issues.status_category, issues.labels, issues.assignees, issues.remote_url";
 const ISSUES_FROM = "issues LEFT JOIN milestones ON milestones.id = issues.milestone_id";
@@ -273,7 +348,7 @@ type Linked = { links: Map<string, IssueLink[]>; blocked: Set<string> };
 const isActive = (row: Pick<IssueRow, "state" | "status_category">): boolean => row.state === OPEN && row.status_category === STARTED;
 
 /** The `author` field of a row whose attribution line was read; nothing for one with none. */
-function authorField(row: AttributionRow): { author?: string } {
+export function authorField(row: AttributionRow): { author?: string } {
   const read = attributionOf(row);
   return read === null ? {} : { author: authorName(read) };
 }
@@ -298,6 +373,18 @@ function toIssue(row: IssueRow, linked: Linked): Issue {
     remoteUrl: row.remote_url,
     ref: issueRefOf(row.remote_url),
     remoteGoneAt: row.remote_gone_at,
+    ...given({
+      remoteAuthor: row.remote_author,
+      authorAssociation: row.author_association,
+      remoteClosedAt: row.remote_closed_at,
+      locked: flagOf(row.locked),
+      lockReason: row.lock_reason,
+      pinned: flagOf(row.pinned),
+      pinnedComment: flagOf(row.pinned_comment),
+      linkedBranches: jsonOf<string[]>(row.linked_branches),
+      reactions: jsonOf<Record<string, number>>(row.reactions),
+      subIssues: jsonOf<{ total: number; completed: number }>(row.sub_issues),
+    }),
     ...authorField(row),
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
@@ -344,6 +431,26 @@ function toComment(row: CommentRow): Comment {
     body: row.body,
     remoteAuthor: row.remote_author,
     authorAssociation: row.author_association,
+    ...given({
+      url: row.url,
+      reactions: jsonOf<Record<string, number>>(row.reactions),
+      pinned: flagOf(row.pinned),
+      minimized: flagOf(row.minimized),
+      minimizedReason: row.minimized_reason,
+      path: row.path,
+      line: row.line,
+      startLine: row.start_line,
+      side: row.side,
+      startSide: row.start_side,
+      subjectType: row.subject_type,
+      replyTo: row.reply_to,
+      reviewId: row.remote_review_id,
+      commit: row.commit_sha,
+      originalCommit: row.original_commit_sha,
+      threadResolved: flagOf(row.thread_resolved),
+      threadResolvedBy: row.thread_resolved_by,
+      threadOutdated: flagOf(row.thread_outdated),
+    }),
     ...authorField(row),
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,

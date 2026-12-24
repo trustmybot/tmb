@@ -88,6 +88,9 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`comments.kind` — narrative kind in issue comments", source: COMMENT_KINDS },
   { section: "`milestones.state` — milestone lifecycle", source: MILESTONE_STATES },
   { section: "`pull_requests.state` — a pull request on the remote", source: PULL_REQUEST_STATES },
+  { section: "`pull_requests.mergeable` — whether a pull request can merge", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
+  { section: "`pull_requests.merge_state` — how a pull request stands for its merge", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
+  { section: "`pull_request_reviews.state` — a review's verdict on the remote", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
   { section: "`failed_checks.conclusion` — how a failed check ended", source: FAILED_CONCLUSIONS },
   { section: "A failed check's ending", source: FAILED_CHECK_ENDINGS },
   // task_list's filter is the states and `all`, which the section says is not a state.

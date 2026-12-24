@@ -1,9 +1,9 @@
-// The syncer mirrors the links between issues, parent and blocked-by, from the remote's batched
+// The syncer mirrors the links between issues, parent, blocked-by and duplicate-of, from the remote's batched
 // GraphQL ask (trustmybot/tmb#70), as tmb's syncer; a link anyone else wrote stays. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { type Answer, type Changes, Folder, readDetails, type RemoteDetails, syncProject } from "../../../src/syncer/index.ts";
-import { DETAILS_QUERY } from "../../../src/syncer/github.ts";
+import { detailsQuery, toDetails } from "../../../src/syncer/github.ts";
 import { changes, dir, graphqlStandIn, issueNode, item, recordedAsk, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -45,8 +45,8 @@ function linksOf(store: Store, remoteId: string): { kind: string; target: string
 
 describe("the batched ask reads an issue's links", () => {
   test("the query asks an issue's parent and its first 50 blocked-by issues, with whether the list goes on", () => {
-    expect(DETAILS_QUERY).toContain("parent { id }");
-    expect(DETAILS_QUERY).toContain("blockedBy(first: 50) { nodes { id } pageInfo { hasNextPage } }");
+    expect(detailsQuery()).toContain("parent { id }");
+    expect(detailsQuery()).toContain("blockedBy(first: 50) { nodes { id } pageInfo { hasNextPage } }");
   });
 
   test("a blocked-by list the remote cut off leaves blockedBy out, and a complete one gives it", async () => {
@@ -156,6 +156,47 @@ describe("the fold writes an issue's links as the syncer", () => {
       store.linkIssues(idOf(store, "C"), "blocked_by", idOf(store, "B"), PLANNER);
       expect(() => new Folder(store, ".").settle([{ kind: "issue", remoteId: "B", close: false }], found({ B: { parent: "B", blockedBy: ["C", "A"] } }))).not.toThrow();
       expect(linksOf(store, "B")).toEqual([{ kind: "blocked_by", target: "A", by: SYNCER }]);
+    });
+  });
+});
+
+describe("the issue one duplicates", () => {
+  const fold = (store: Store, node: Record<string, unknown>) => new Folder(store, ".").settle([{ kind: "issue", remoteId: "B", close: false }], new Map([["B", toDetails({ id: "B", ...issueNode(null), ...node })!]]));
+
+  test("is a duplicate_of link by the syncer, written once, kept while the answer leaves it out and removed when GitHub drops it", () => {
+    withStore((store) => {
+      new Folder(store, ".").fold(issues("A", "B"));
+      fold(store, { duplicateOf: { id: "A" } });
+      expect(linksOf(store, "B")).toEqual([{ kind: "duplicate_of", target: "A", by: SYNCER }]);
+      const before = store.recentEventKinds(10_000).length;
+      fold(store, { duplicateOf: { id: "A" } });
+      fold(store, {});
+      expect(store.recentEventKinds(10_000)).toHaveLength(before);
+      fold(store, { duplicateOf: null });
+      expect(linksOf(store, "B")).toEqual([]);
+    });
+  });
+
+  test("one the record does not hold is left out, and a duplicate_of the planner wrote stays", () => {
+    withStore((store) => {
+      new Folder(store, ".").fold(issues("A", "B"));
+      store.linkIssues(idOf(store, "B"), "duplicate_of", idOf(store, "A"), PLANNER);
+      fold(store, { duplicateOf: { id: "NOT_HELD" } });
+      expect(linksOf(store, "B")).toEqual([{ kind: "duplicate_of", target: "A", by: PLANNER }]);
+    });
+  });
+
+  test("an open one is named as its links are, so a filtered sync can take it in", () => {
+    const linked = { id: "D", number: 4, state: "OPEN", repository: { nameWithOwner: "trustmybot/tmb" } };
+    expect(toDetails({ id: "B", ...issueNode(null), duplicateOf: linked })!.openLinks).toEqual([{ remoteId: "D", number: 4, repository: "trustmybot/tmb" }]);
+  });
+
+  test("the link from a transferred issue to its old row stays, though GitHub reports no duplicate", () => {
+    withStore((store) => {
+      new Folder(store, ".").fold(issues("A"));
+      new Folder(store, ".").replaced("issue", idOf(store, "A"), issues("B").issues[0]!, "2026-12-01T00:00:00Z");
+      fold(store, { duplicateOf: null });
+      expect(linksOf(store, "B")).toEqual([{ kind: "duplicate_of", target: "A", by: SYNCER }]);
     });
   });
 });

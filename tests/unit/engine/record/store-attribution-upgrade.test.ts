@@ -4,7 +4,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { HUMAN, UNREAD_ATTRIBUTION, dbPath, downgradeAttributionToV50, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { atV52, HUMAN, UNREAD_ATTRIBUTION, dbPath, downgradeAttributionToV50, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,7 +17,7 @@ useStoreFixture(() => {
 
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const REMOTE = "github.com/o/r";
-const TABLES = ["issues", "comments", "pull_requests"];
+const TABLES = [["issue", "issues"], ["comment", "comments"], ["pull_request", "pull_requests"]] as const;
 
 test("a record of the version before opens upgraded with its rows and events intact, each new column NULL, and a rebuild gives the same rows", () => {
   const current = openTestStore();
@@ -38,9 +38,9 @@ test("a record of the version before opens upgraded with its rows and events int
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
   const s = (store = result.store);
-  const unread = Object.fromEntries(TABLES.map((table) => [table, before.rows[table]!.map((row) => ({ ...(row as object), ...UNREAD_ATTRIBUTION }))]));
+  const unread = Object.fromEntries(TABLES.map(([kind, table]) => [table, atV52(kind, before.rows[table]!).map((row) => ({ ...row, ...UNREAD_ATTRIBUTION }))]));
   peek((now) => expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION }));
-  expect(peek(read)).toEqual({ rows: { ...before.rows, ...unread }, events: before.events });
+  expect(peek(read)).toEqual({ rows: { ...before.rows, pull_request_reviews: [], ...unread }, events: before.events });
   const upgraded = peek(snapshot);
   s.rebuildProjections();
   expect(peek(snapshot)).toEqual(upgraded);
