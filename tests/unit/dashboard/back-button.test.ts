@@ -1,4 +1,4 @@
-// The Back button: every link back to a parent page is the one glass control, an anchor holding a
+// The Back button: every link back to a parent page is the one control, an anchor holding a
 // chevron and the parent page's name, and no page writes a back link of its own.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -47,17 +47,27 @@ describe("the Back button", () => {
     expect(markup({ page: "milestones" })).toContain('href="#/milestones"');
   });
 
-  test("is a glass control of the header buttons' height and radius, in the default text colour with no underline", async () => {
+  test("is a control of the header buttons' fill, height and radius, in the default text colour with no underline", async () => {
     const classes = classesOf(markup({ page: "issues" }), "a");
-    expect(classes).toEqual(expect.arrayContaining(["tmb-control", "tmb-glass", "h-(--tmb-ctl-h)", "text-fg", "no-underline"]));
+    expect(classes).toEqual(expect.arrayContaining(["tmb-control", "h-(--tmb-ctl-h)", "text-fg", "no-underline"]));
+    expect(classes).not.toContain("tmb-glass");
     expect(classes).not.toContain("tmb-link");
     expect(classes.filter((name) => /^rounded/.test(name))).toEqual([]);
     expect(classes).toEqual(expect.arrayContaining(["hover:border-(--tmb-line-strong)", "hover:bg-(--tmb-surface-hover)", "active:translate-y-px", "focus-visible:outline-2", "focus-visible:outline-(--tmb-teal)"]));
     // The header's Theme button is the same control class, at the same height.
     const menu = readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8");
     expect(menu).toMatch(/className="tmb-settings-menu-trigger tmb-control\b/);
+    expect(menu).not.toMatch(/tmb-settings-menu-trigger[^"]*\btmb-glass\b/);
     const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
     expect(skin).toMatch(/\.tmb-settings-menu-trigger,[^{]*\{[^}]*height: var\(--tmb-ctl-h\)/);
+  });
+});
+
+describe("the Insights work mix card's Back control", () => {
+  test("is a button showing the Back button's chevron", () => {
+    const card = readFileSync(path.join(WEB, "views", "insights", "WorkMixCards.tsx"), "utf8");
+    expect(card).toMatch(/<Button\b[^<]*\bleadingVisual=\{ChevronLeftIcon\}/);
+    expect(card).not.toContain("ArrowLeftIcon");
   });
 });
 
