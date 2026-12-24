@@ -9,7 +9,7 @@ import { graphFault, type Repo, resolveRepo, repoOfRow, workingRepos } from "../
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, type ReviewPick, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, type ReviewPick, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST, type ReviewStrategy } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
@@ -28,7 +28,7 @@ import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, typ
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { type HostStart, hostStartOf } from "./start-on.ts";
 import { reworkMove } from "./rework-cause.ts";
-import { type AreaWarning, type TaskDropResult, type TaskFailResult, type ReviewStrategy, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
@@ -140,7 +140,7 @@ export class TaskService {
     requireNotFrozen(store, "task_start");
     const review = reviewPickOf(request);
     // Read before anything is written, so a worker's host that cannot be started refuses the start.
-    const hostStart = hostStartOf(store, actor, "worker");
+    const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand);
     if (request.reopen !== undefined) return this.reopen(request, request.reopen, hostStart);
     if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
     if (!isNewTaskRequest(request)) {
@@ -292,7 +292,7 @@ export class TaskService {
 
   brief(input: unknown): TaskBrief {
     const { id } = validateInput<{ id: string }>("task_brief", taskBriefSchema, input);
-    return withWorkerStart(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker"));
+    return withWorkerStart(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand));
   }
 
   list(input: unknown): TaskSummary[] {

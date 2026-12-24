@@ -1,6 +1,6 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { ModelUsage } from "./record/index.ts";
-import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
+import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 import type { ActivityProbe } from "./session/index.ts";
 
 /**
@@ -16,13 +16,14 @@ import type { ActivityProbe } from "./session/index.ts";
  * nothing and takes no change the planner is still to be told of.
  * `folder` is the one the session works in and `prompt` the main agent's prompt, given with its turn, or with
  * the session start by a host that has no event for it: a session's first prompt that opens with a start line
- * makes it a worker's or a reviewer's (trustmybot/tmb#802). `main-agent-stop` is the end of the main agent's
+ * makes it a worker's or a reviewer's (trustmybot/tmb#802). `start` is the role tmb itself started the host for, whose
+ * line wins over the prompt's. `main-agent-stop` is the end of the main agent's
  * turn, which ends that run; `read` is called only when there is one.
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; prompt?: string; requestedModel?: string }
-  | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string }
-  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; prompt?: string; requestedModel?: string; start?: RoleStart }
+  | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
+  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; start?: RoleStart }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null }
   | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string } & Partial<SessionReading>);
@@ -88,7 +89,7 @@ export { NO_VERDICT } from "./team/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
-export { type SessionReading } from "./hooks/index.ts";
+export { recordHostRun, type RoleStart, roleStartEnvironment, roleStartOf, type SessionReading, startsRole } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { linkedWorktreeOf, openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
@@ -129,6 +130,7 @@ export { HandlerError } from "./tools/index.ts";
 export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreePath, reviewWorktreeRemoval, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type WaiveResult } from "./tools/handlers/index.ts";
+export { type HostStartPlan, hostStartPlan, REVIEW_STRATEGIES, type RoleStartRequest } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
@@ -147,7 +149,7 @@ export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOfRow, type Scan, s
 export { type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type PrTests, type RepoPolicies, type RepoPolicy } from "./workspace/index.ts";
 export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
-export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type CheckPass, type FailedCheck, type FailedCheckEnding, type NewFailedCheck, type PassesAround, pageFailedCheckWork, tasksOfBranchReviews, type Feature, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type SplitReader, type EndedUsage, type Role, hasTokens, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, isDay, ValueError, type Amount, type AmountLine, type CostAmounts, type CostGap, type CostLine, type CostPeriod, type CostSource, type MissingAmount, storedAmountOf } from "./record/index.ts";
+export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type CheckPass, type FailedCheck, type FailedCheckEnding, type NewFailedCheck, type PassesAround, pageFailedCheckWork, tasksOfBranchReviews, type Feature, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type SplitReader, type EndedUsage, type HostEvents, type HostProcess, type HostReport, type HostRunReading, type Role, hasTokens, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, isDay, ValueError, type Amount, type AmountLine, type CostAmounts, type CostGap, type CostLine, type CostPeriod, type CostSource, type MissingAmount, storedAmountOf } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";

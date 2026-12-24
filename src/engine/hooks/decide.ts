@@ -71,6 +71,8 @@ export type TmbEvent = {
   started?: boolean;
   /** For a prompt of the main agent: the folder its session works in, which must be the task's worktree for it to be the task's worker. */
   folder?: string;
+  /** For a prompt of the main agent: the id of tmb's own start of the host, when its start line came from tmb and not from the prompt. */
+  startId?: string;
   /** For a worker naming its task: true when the call closes the task, which only that task's worker may do. */
   closing?: boolean;
   /**
@@ -255,6 +257,14 @@ function startLineOf(store: Store, prompt: string): { role: RoleName; line: stri
   return feature === null ? null : { role: REVIEWER, line: reviewLine(feature) };
 }
 
+/** Whether a start line names work this record holds: a task, a feature branch, or a role the project created. */
+export function startLineInRecord(store: Store, line: string): boolean {
+  const start = startLineOf(store, line);
+  if (start === null) return false;
+  if (start.role === WORKER) return store.getTask(taskIdInPrompt(start.line)!) !== null;
+  return start.role !== REVIEWER || store.findFeature(featureNameInPrompt(start.line)!) !== null;
+}
+
 /** Whether a main agent's prompt is its session's first: none was judged before it, and no model has answered in the session. */
 function isFirstPrompt(store: Store, event: TmbEvent): boolean {
   if (event.hostSessionId === undefined || event.hostSessionId.trim() === "" || (event.cost ?? []).length > 0) return false;
@@ -400,9 +410,9 @@ class EventRules {
     if (refused !== null) return none(refused);
     const started = this.claimedStart(session);
     if (started.decision === "deny" || this.run === null) return none(started.reason ?? NO_RULE_DENIES);
-    store.bindRunAgent(this.actor, this.run, event.hostSessionId!);
+    store.bindRunAgent(this.actor, this.run, event.hostSessionId!, event.startId);
     store.setSessionRole(this.actor, session, event.role);
-    return { ...started, reason: `${started.reason}, claimed by the session's first prompt`, claimed: true };
+    return { ...started, reason: `${started.reason}, claimed by ${event.startId === undefined ? "the session's first prompt" : "the start line tmb started its host with"}`, claimed: true };
   }
 
   /** The start of the role the session claims, by that role's own rules. */

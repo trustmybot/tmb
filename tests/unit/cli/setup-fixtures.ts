@@ -31,6 +31,7 @@ export function fakeHost(id: string, installed: boolean): HostAdapter {
     },
     remove: () => [],
     roleCommand: (role, startLine) => [id, role.name, startLine],
+    runReader: () => { throw new Error("this host runs no role in this test"); },
     answerHook: () => "",
   };
 }

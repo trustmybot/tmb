@@ -169,6 +169,7 @@ export class AntigravityHookTranslator {
       folder: agentFolderOf(input),
       prompt: stringField(input, "lastUserInput"),
       requestedModel: stringField(input, "modelName"),
+      start: run.start,
     });
     return answer.context === "" ? NOTHING : JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: answer.context } }] });
   }

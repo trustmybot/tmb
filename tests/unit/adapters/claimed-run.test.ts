@@ -7,9 +7,11 @@ import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import type { HostAdapter } from "../../../src/adapters/index.ts";
+import type { HookRun, HostAdapter } from "../../../src/adapters/index.ts";
+import { type HostRunReading, recordHostRun } from "../../../src/engine/index.ts";
 import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
 import { writeSettings } from "../../lib/config.ts";
+import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
@@ -135,7 +137,18 @@ function addPrices(store: Store, model: string): void {
   store.prices.addPrices({ prices: [row("input"), row("output")], days: [] });
 }
 
-const raise = (host: Host, hooks: readonly Hook[]) => hooks.map(([name, input]) => host.adapter.answerHook(name, JSON.stringify(input), ATTENDED));
+const raise = (host: Host, hooks: readonly Hook[], run: HookRun = ATTENDED) => hooks.map(([name, input]) => host.adapter.answerHook(name, JSON.stringify(input), run));
+
+const started = (line: string): HookRun => ({ ...ATTENDED, start: { line, id: "start-1" } });
+/** The hooks as raised in the main folder, by an agent that is not a worker's. */
+const inMainFolder = (hooks: readonly Hook[]) => JSON.parse(JSON.stringify(hooks).replaceAll(worktree(), project)) as Hook[];
+const asSession = (hooks: readonly Hook[], id: string) => JSON.parse(JSON.stringify(hooks).replaceAll(SESSION, id)) as Hook[];
+/** What the host's reader makes of its recorded run. */
+function recordedReading({ adapter }: Host): HostRunReading {
+  const reader = adapter.runReader();
+  for (const line of hostRunLines(adapter.id)) reader.read(line);
+  return reader.end();
+}
 
 /** The only run of the task, as its row holds it. */
 function rowOf(task: string): Record<string, unknown> {
@@ -229,6 +242,92 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const task = withStore((store) => appendOpenTask(store, project, PLANNER));
       raise(host, JSON.parse(JSON.stringify(host.claim(`task_id=${task}`, file)).replaceAll(worktree(), project)) as Hook[]);
       expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+    });
+  });
+
+  describe(`a session of ${host.adapter.name} that tmb started`, () => {
+    const REPORTED = { projectDir: "", host: host.adapter.id, startId: "start-1" };
+    const PROMPT = "Do the work.";
+
+    function transcript(): string {
+      const file = path.join(project, "transcript.jsonl");
+      writeFileSync(file, host.transcript.map((line) => JSON.stringify(line)).join("\n"));
+      return file;
+    }
+
+    test("claims its task at its session start from the environment, whatever its prompt says", () => {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      const [first, ...later] = host.claim(PROMPT, transcript());
+      const told = String(raise(host, [first!], started(`task_id=${task}`))[0]);
+      expect(told).toContain("You are a worker");
+      expect(rowOf(task)).toMatchObject({ role: "worker", runner: "worker", ended_at: null });
+      expect(raise(host, later, started(`task_id=${task}`)).join("")).toBe("");
+      expect(withStore((store) => store.runOfStart("start-1"))?.taskId).toBe(task);
+    });
+
+    test("is a created role's from the main folder, with none of the planner's session start", () => {
+      withStore((store) => {
+        store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+        appendOpenTask(store, project, PLANNER);
+      });
+      const told = raise(host, inMainFolder(host.claim(PROMPT, transcript())), started("agent=designer")).join("");
+      expect(told).toContain("You draw screens.");
+      for (const planners of ["You are bro", "Open work in the record"]) expect(told).not.toContain(planners);
+      expect(withStore((store) => store.sessionOf(host.adapter.id, SESSION))?.role).toBe("designer");
+    });
+
+    test("that could not claim its line is told so, and gets nothing of the planner's at its start or a later turn", () => {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      const run = started(`task_id=${task}`);
+      const hooks = inMainFolder(host.claim(PROMPT, transcript()));
+      const [first, ...later] = raise(host, hooks, run).map(String);
+      expect(first).toContain("neither that agent nor the planner");
+      expect(first).toContain("is not the worktree of a task");
+      expect(first).not.toContain("You are bro");
+      expect(later.join("")).toBe("");
+      expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+    });
+
+    test("leaves its start to no second session, and a start for work of another record to none", () => {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      const run = started(`task_id=${task}`);
+      raise(host, host.claim(PROMPT, transcript()), run);
+      const second = raise(host, asSession(inMainFolder(host.claim(PROMPT, transcript())), SUBAGENT), run).join("");
+      expect(second).toContain("You are bro");
+      expect(rowOf(task).ended_at).toBeNull();
+      const elsewhere = asSession(inMainFolder(host.claim(PROMPT, transcript())), SESSION.replace("07", "08"));
+      expect(raise(host, elsewhere, { ...ATTENDED, start: { line: "task_id=01MAB0000000000000000000AB", id: "start-2" } }).join("")).toContain("You are bro");
+    });
+
+    test("has every column a subagent's run fills, and the host's report, once its process ends", () => {
+      const file = transcript();
+      const [task, other] = withStore((store) => [appendOpenTask(store, project, PLANNER), appendOpenTask(store, project, PLANNER)]);
+      raise(host, host.subagent(other!, file));
+      withStore((store) => store.updateTask(PLANNER, other!, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "test" } }));
+      const claimed = `${SESSION.slice(0, -1)}f`;
+      raise(host, asSession(host.claim(PROMPT, file), claimed), started(`task_id=${task}`));
+      raise(host, asSession(host.stop(file), claimed));
+      const before = rowOf(task!);
+      const reading = recordedReading(host);
+      expect(recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 0, signal: null, wallMs: 5 })).toBe(before.id as string);
+
+      withStore((store) => addPrices(store, host.model));
+      const [row, subagentRow] = [rowOf(task!), rowOf(other!)];
+      expect(filled(subagentRow).filter((column) => row[column] === null)).toEqual([]);
+      // The transcript's own reading stands; only calls it does not count are added.
+      const nested = reading.nestedTools?.toolCalls ?? 0;
+      expect(row).toMatchObject({ model: before.model, cost: before.cost, usage_source: "transcript", tool_calls: (before.tool_calls as number) + nested });
+      expect(JSON.parse(row.host_report as string)).toEqual({ exitCode: 0, signal: null, wallMs: 5, ...reading.report });
+    });
+
+    test("whose host raised no stop and left no transcript has its run and session ended, with what the output says", () => {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      raise(host, host.claim(PROMPT, path.join(project, "none.jsonl")), started(`task_id=${task}`));
+      const reading = recordedReading(host);
+      recordHostRun({ ...REPORTED, projectDir: project }, reading, { exitCode: 2, signal: null, wallMs: 5 });
+      expect(rowOf(task)).toMatchObject({ ended_at: expect.any(String), outcome: "stopped", stop_cause: "failed", stop_detail: "the host exited with code 2", tool_calls: reading.tools!.toolCalls, tools: JSON.stringify(reading.tools!.tools) });
+      if (reading.model !== null) expect(rowOf(task)).toMatchObject({ model: reading.model, usage_source: "host_report" });
+      expect(withStore((store) => store.sessionOf(host.adapter.id, SESSION))?.endedAt).not.toBeNull();
     });
   });
 }

@@ -256,7 +256,7 @@ The planner's pick at `task_start`, inside the task's stored spec. In order of s
 | `standard` | The diff and its direct callers; a task that names no review counts as this |
 | `deep` | The whole branch, callers at any depth, with a system review |
 
-Owned by the code (`REVIEW_STRATEGIES` in `src/engine/tools/handlers/task-inputs.ts`). Absent on a task that names none.
+Owned by the code (`REVIEW_STRATEGIES` in `src/engine/tools/handlers/common.ts`). Absent on a task that names none.
 
 ### `tasks.review_mode` — the mode a task follows
 

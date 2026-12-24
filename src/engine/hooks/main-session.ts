@@ -6,11 +6,13 @@ import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, 
 import { plannerTurnContext } from "../session/index.ts";
 import { hostRole, openProjectStore } from "../workspace/index.ts";
 import { MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
-import { decide, decideClaimed } from "./decide.ts";
+import { decide, decideClaimed, startLineInRecord } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
-/** The main session an event came from: its host, the host's own id for it, and the folder it works in, each when known. */
-export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string };
+/** The start of a role by tmb: the line that names its work, and an id of this one start, which one session may claim. */
+export type RoleStart = { readonly line: string; readonly id: string };
+/** The main session an event came from: its host, the host's own id for it, the folder it works in, and the start its environment names, each when known. */
+export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart };
 /** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it. */
 export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null };
 /** What a main session's own transcript says of it so far. */
@@ -49,6 +51,23 @@ function startedIn(store: Store, { projectDir, host, hostSessionId, folder }: Ma
 
 const runOf = (store: Store, { host, hostSessionId }: MainSession): Run | null => (host === undefined || hostSessionId === undefined ? null : claimedRunOf(store, host, hostSessionId));
 
+/**
+ * The start tmb made this session for; null when its environment names none, one for work this record does not
+ * hold, or one another session claimed, as a host started inside a worker's own session inherits its variables.
+ */
+function ownStart(store: Store, session: MainSession): RoleStart | null {
+  const { start } = session;
+  if (start === undefined) return null;
+  const claimed = store.runOfStart(start.id);
+  const own = claimed === null ? runOf(store, session) === null && startLineInRecord(store, start.line) : claimed.id === runOf(store, session)?.id;
+  return own ? start : null;
+}
+
+/** Whether tmb started this session's host for a role, so its start is not a planner's. Reads only; never throws. */
+export function startsRole(session: MainSession): boolean {
+  return onRecord(session.projectDir, false, (store) => ownStart(store, session) !== null);
+}
+
 /** The role of a claimed run, with the skills a created one starts with; undefined for a created role deleted since. */
 function roleOfRun(store: Store, run: Run): { prompt: string; skills?: readonly string[] } | undefined {
   const created = store.listRoles().find((each) => each.name === run.role);
@@ -72,6 +91,11 @@ function claimedText(store: Store, run: Run): string {
   return `${line}\n\ntmb recorded this session as the ${run.role} of the line above, and not as the planner.${load}\n\n${role?.prompt ?? ""}`;
 }
 
+/** What a session tmb started is told when no run was opened for its start line. */
+function unclaimedText({ line }: RoleStart, why?: string): string {
+  return `tmb started this session with the line \`${line}\` and recorded no run for it, so this session is neither that agent nor the planner. Change nothing, and answer that the start failed${why === undefined ? "" : `: ${why}`}.`;
+}
+
 function worktreeText(store: Store, started: StartedIn): string {
   if ("startedInReview" in started) {
     const { name } = store.getFeature(started.startedInReview)!;
@@ -81,19 +105,24 @@ function worktreeText(store: Store, started: StartedIn): string {
   return `This folder is the worktree of tmb's task ${taskId}, so this session is not the planner's. To start as the task's worker, open the session's first prompt with the line \`${taskStartLine(taskId)}\`.`;
 }
 
-/** The text of a session that is not the planner's, or null for any other session. */
-function ownText(store: Store, session: MainSession): string | null {
+/** The text of a session that is not the planner's, or null for any other session; `why` is why its start line opened no run. */
+function ownText(store: Store, session: MainSession, why?: string): string | null {
   const run = runOf(store, session);
   if (run !== null) return claimedText(store, run);
+  const start = ownStart(store, session);
+  if (start !== null) return unclaimedText(start, why);
   const started = startedIn(store, session);
   return started === null ? null : worktreeText(store, started);
 }
 
-/** Judges the prompt; true when it made its session a worker's, a reviewer's or a created role's. */
-function claims({ projectDir, host, hostSessionId, folder }: MainSession, { prompt, requestedModel, runner, cost }: MainPrompt): boolean {
-  if (host === undefined || hostSessionId === undefined || prompt === undefined) return false;
-  const answer = decide({ type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action: prompt, folder, requestedModel, runner, cost });
-  return answer.decision === "allow" && answer.claimed === true;
+/** Judges the line tmb started the session with, else its prompt; `claimed` when it made the session a worker's, a reviewer's or a created role's. */
+function judged(session: MainSession, { prompt, requestedModel, runner, cost }: MainPrompt): { claimed: boolean; reason?: string } {
+  const { projectDir, host, hostSessionId, folder } = session;
+  const start = onRecord(projectDir, null, (store) => ownStart(store, session));
+  const action = start?.line ?? prompt;
+  if (host === undefined || hostSessionId === undefined || action === undefined) return { claimed: false };
+  const answer = decide({ type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action, folder, requestedModel, runner, cost, ...(start === null ? {} : { startId: start.id }) });
+  return { claimed: answer.decision === "allow" && answer.claimed === true, reason: answer.reason };
 }
 
 /**
@@ -108,8 +137,8 @@ export function ownSessionStart(session: MainSession, prompt: MainPrompt): strin
     if (host === undefined || hostSessionId === undefined || (started === null && runOf(store, session) === null)) return;
     store.openSession({ host, hostSessionId, role: hostRole(store, host), ...started });
   });
-  claims(session, prompt);
-  return onRecord(projectDir, null, (store) => ownText(store, session));
+  const { reason } = judged(session, prompt);
+  return onRecord(projectDir, null, (store) => ownText(store, session, reason));
 }
 
 /** The role's own text at a session start, for a host that takes it apart from the state, whose text tells the rest: null when the session starts as its host's role says. */
@@ -132,7 +161,7 @@ export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null 
  * told, which no session that claimed a run or started in a task's or a review's worktree gets.
  */
 export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string {
-  if (claims(session, prompt)) return onRecord(session.projectDir, "", (store) => ownText(store, session) ?? "");
+  if (judged(session, prompt).claimed) return onRecord(session.projectDir, "", (store) => ownText(store, session) ?? "");
   recordTurnUsage(session, prompt.cost);
   if (onRecord(session.projectDir, false, (store) => ownText(store, session) !== null)) return "";
   return plannerTurnContext(session.projectDir, session.host);

@@ -90,12 +90,12 @@ export type StopTranscriptReader = (transcriptFile: string | undefined) => Subag
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
   private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string>> = {
-    "session-start-role": (input) => this.sessionStartRole(input),
+    "session-start-role": (input, run) => this.sessionStartRole(input, run),
     "session-start": (input, run) => this.sessionStart(input, run),
     "pre-tool-use": (input) => this.preToolUse(input),
     "post-tool-use-failure": (input) => this.postToolUseFailure(input),
     "subagent-stop": (input) => this.subagentStop(input),
-    "user-prompt-submit": (input) => this.userPromptSubmit(input),
+    "user-prompt-submit": (input, run) => this.userPromptSubmit(input, run),
     stop: (input) => this.stop(input),
     "session-end": (input) => this.sessionEnd(input),
   };
@@ -115,13 +115,13 @@ export class HookTranslator {
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS };
-    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd") });
+    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start });
     return addedText(answer.context);
   }
 
   /** The role, its own text. Claude Code runs it beside the state's hook, so it only reads. */
-  private sessionStartRole(input: JsonObject): string {
-    return addedText(handleEvent({ type: "session-role", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd") }).context);
+  private sessionStartRole(input: JsonObject, run: HookRun): string {
+    return addedText(handleEvent({ type: "session-role", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start }).context);
   }
 
   /**
@@ -224,11 +224,11 @@ export class HookTranslator {
    * the Human's prompt, so the cached text before it stays the same. Nothing when nothing is new. A
    * session's first prompt that opens with a start line answers with the role it claimed.
    */
-  private userPromptSubmit(input: JsonObject): string {
+  private userPromptSubmit(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
     const session = hostSessionIdOf(input);
     const cost = session === undefined ? null : this.readUsage(stringField(input, "transcript_path"));
-    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type") };
+    const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start };
     return addedText(handleEvent({ type: "planner-turn", ...turn }).context, "UserPromptSubmit");
   }
 

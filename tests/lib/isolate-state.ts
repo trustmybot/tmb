@@ -51,6 +51,9 @@ delete process.env.CLAUDE_CODE_SESSION_ID;
 delete process.env.CLAUDE_PROJECT_DIR;
 delete process.env.TMB_HANDED_OVER;
 delete process.env.TMB_INSTALLED_FILE;
+// A worker that tmb started on another host runs these tests with its own start in the environment.
+delete process.env.TMB_START_LINE;
+delete process.env.TMB_START_ID;
 // No test reaches the developer's real gh, which holds their login: a gh that refuses every call is
 // first on PATH, and one call to it fails the run, also when the code under test took the refusal in
 // its stride. Registered last, so its error cannot stop another cleanup.

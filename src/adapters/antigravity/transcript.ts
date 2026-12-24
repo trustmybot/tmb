@@ -69,7 +69,7 @@ export function usageOfTranscript(transcript: string): ModelUsage[] | null {
 const RESULT_STEP = "GENERIC";
 
 /** A call's tool; one called through agy's MCP tool is named `mcp__<server>__<tool>`, as the other hosts name it. Null when the call names none. */
-function toolNameOf(call: unknown): string | null {
+export function toolNameOf(call: unknown): string | null {
   if (!isObject(call) || typeof call.name !== "string" || call.name.trim() === "") return null;
   const args = isObject(call.args) ? call.args : {};
   const [server, tool] = [args[MCP_FIELDS.server], args[MCP_FIELDS.tool]];

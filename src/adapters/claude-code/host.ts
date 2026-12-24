@@ -109,6 +109,7 @@ export const ROLE_RUN = {
   agent: "--agent",
   model: "--model",
   effort: "--effort",
+  output: ["--output-format", "stream-json", "--verbose"],
   permissions: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", `mcp__${SERVER_KEY}`],
 } as const;
 

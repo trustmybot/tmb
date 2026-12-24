@@ -238,6 +238,7 @@ function stubAdapter(sessionListener?: HostAdapter["sessionListener"], overrides
     setup: () => [],
     remove: () => [],
     roleCommand: (role, startLine) => ["stub", role.name, startLine],
+    runReader: () => { throw new Error("this host runs no role in this test"); },
     answerHook: (_event: string, _stdin: string, _run: HookRun) => "",
     sessionProject: () => project,
     sessionId: () => "stub-session",

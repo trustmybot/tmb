@@ -143,7 +143,7 @@ export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;
  * `codex exec`, one prompt run to its end (`codex exec --help`, 0.179.0), with the sandbox each role runs
  * its commands in: the reviewer reads, and any other role writes in its folder and in the git folders a commit there writes.
  */
-export const ROLE_RUN = { subcommand: "exec", model: "-m", config: "-c", sandbox: "-s", writes: "workspace-write", reads: "read-only", reader: "reviewer" } as const;
+export const ROLE_RUN = { subcommand: "exec", output: "--json", model: "-m", config: "-c", sandbox: "-s", writes: "workspace-write", reads: "read-only", reader: "reviewer" } as const;
 
 /**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and

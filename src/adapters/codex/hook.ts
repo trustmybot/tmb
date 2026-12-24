@@ -97,7 +97,7 @@ function parsed(stdinText: string): JsonObject {
 export class CodexHookTranslator {
   private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string | HookReply>> = {
     "session-start": (input, run) => this.sessionStart(input, run),
-    "user-prompt-submit": (input) => this.userPromptSubmit(input),
+    "user-prompt-submit": (input, run) => this.userPromptSubmit(input, run),
     "pre-tool-use": (input) => this.preToolUse(input),
     "subagent-start": (input) => this.subagentStart(input),
     "subagent-stop": (input) => this.subagentStop(input),
@@ -125,6 +125,7 @@ export class CodexHookTranslator {
       texts: { withRole: true, hostNote: START_SUBAGENT_NOTE },
       hostSessionId: hostSessionIdOf(input),
       folder: folderOf(input),
+      start: run.start,
     });
     return answer.context;
   }
@@ -237,11 +238,11 @@ export class CodexHookTranslator {
   }
 
   /** Before the main agent's turn: what changed outside its chat since it was last told, as plain text; nothing when nothing is new. A session's first prompt that opens with a start line answers with the role it claimed. */
-  private userPromptSubmit(input: JsonObject): string {
+  private userPromptSubmit(input: JsonObject, run: HookRun): string {
     const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
     const session = hostSessionIdOf(input);
     const cost = main && session !== undefined ? readRollout(stringField(input, "transcript_path")).usage : null;
-    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model") } : {}) }).context;
+    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start } : {}) }).context;
   }
 
   /** The main session's own rollout: its tokens, effort and tool calls. */

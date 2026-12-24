@@ -2,7 +2,7 @@
 // which turns a recorded review into the summary a result shows.
 import type { Actor, FeatureDependency, Review } from "../../record/index.ts";
 import type { Finding as DocFinding } from "../../rules/index.ts";
-import { type LocalMerge, PR_OPEN, type ReviewPick, type TaskDoc } from "./common.ts";
+import { type LocalMerge, PR_OPEN, REVIEW_STRATEGIES, type ReviewPick, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
 import type { StartOn } from "./start-on.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
@@ -156,7 +156,7 @@ const FEATURE_FIELD = { type: "string", description: "As feature_list names it."
 
 export const featureBriefSchema: InputSchema = {
   type: "object",
-  properties: { feature: FEATURE_FIELD },
+  properties: { feature: FEATURE_FIELD, review: { type: "string", enum: REVIEW_STRATEGIES, description: "The review startOn asks for, when you changed the pick." } },
   required: ["feature"],
   additionalProperties: false,
 };

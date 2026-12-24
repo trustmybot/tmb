@@ -124,17 +124,18 @@ export function commandPair(role: RoleRun): CommandPair {
   return { ...(role.model ? { model: role.model } : {}), ...(role.effort ? { effort: role.effort } : {}) };
 }
 
-/** The argv of `claude -p` as the role, on its model and effort; the session's pair names neither, so Claude Code picks its own. */
-export function roleCommand(role: RoleRun, startLine: string): string[] {
+/** The argv of `claude -p` as the role, telling its run as JSON lines, on its model and effort; the session's pair names neither, so Claude Code picks its own. */
+export function roleCommand(role: RoleRun, prompt: string): string[] {
   const { model, effort } = commandPair(role);
   return [
     HOST_COMMAND,
     ROLE_RUN.print,
-    startLine,
+    prompt,
     ROLE_RUN.agent,
     role.name,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
+    ...ROLE_RUN.output,
     ...ROLE_RUN.permissions,
   ];
 }

@@ -14,6 +14,7 @@ import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RESTART_HOST, spawnNameOf } from "./host.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles, commandPair, roleCommand } from "./role-files.ts";
+import { CodexRunReader } from "./run-stream.ts";
 import { sandboxChange } from "./sandbox.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 
@@ -82,6 +83,7 @@ export class CodexAdapter implements HostAdapter {
   }
 
   readonly roleCommand = roleCommand;
+  readonly runReader = () => new CodexRunReader();
 
   /** Runs `codex --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

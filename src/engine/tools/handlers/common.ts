@@ -20,6 +20,7 @@ import { HandlerError } from "../errors.ts";
 /** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
 /** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
 /** `spawnName` is the host's `task_name` for a start of a worker or reviewer, given by the entry point from the host's adapter; without it a brief carries no spawn name. */
+/** `tmbCommand` runs this tmb, for a command the planner is told to run, given by the entry point; without it the command names the program alone. */
 /** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
@@ -43,6 +44,7 @@ export type OperationContext = {
   hostOwnFiles?: (projectDir: string) => string[];
   hostCheckVariables?: readonly string[];
   spawnName?: SpawnNamer;
+  tmbCommand?: readonly string[];
   activity?: ActivityProbe;
   toolCatalog?: ToolCatalog;
 };
@@ -218,6 +220,10 @@ export function docOf(store: Store, task: Task): { doc?: TaskDoc } {
 
 /** `lacks` as an answer holds it: left out when nothing is lacked. */
 export const lacksEntry = (lacks: string[]): { lacks?: string[] } => (lacks.length === 0 ? {} : { lacks });
+
+/** How a change is reviewed, as the planner picks it, in order of strictness: a later one wins over an earlier. */
+export const REVIEW_STRATEGIES = ["standard", "deep"] as const;
+export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
 
 /** A task's picked review, one of REVIEW_STRATEGIES, as its stored spec holds it. */
 export type ReviewPick = { value: string; reason: string };

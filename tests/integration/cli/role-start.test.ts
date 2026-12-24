@@ -1,0 +1,132 @@
+// `tmb role start` as a planner's shell runs it: the real command starts a host, whose stand-in raises its hooks
+// through the real `tmb hook` and writes a recorded run, and the record then holds what the host reported.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
+import { hostRunFile, hostRunSession } from "../../lib/host-runs/index.ts";
+import { writeSettings } from "../../lib/config.ts";
+import { CLI_ENTRY } from "../../lib/paths.ts";
+import { withRecordAt } from "../../lib/record.ts";
+import { type Replay, type ReplayedStart, withReplayingHost } from "../../lib/replaying-host.ts";
+import { withParentClimb } from "../../lib/test-flag.ts";
+
+setDefaultTimeout(60_000);
+
+const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
+const ANSWER = "<final answer>\n";
+/** The stand-in is a shell script, which Windows does not run. */
+const POSIX = process.platform !== "win32";
+
+let project: string;
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-role-start-")));
+});
+afterEach(() => rmSync(project, { recursive: true, force: true }));
+
+type Host = { id: string; program: string; start: Replay["hooks"][number]; stop: Replay["hooks"][number]; model: string | null };
+const sessionOf = (id: string, event: string) => ({ session_id: hostRunSession(id), cwd: "<cwd>", hook_event_name: event, transcript_path: "/none" });
+const agy = (event: string) => ({ conversationId: hostRunSession("antigravity"), rootConversationId: hostRunSession("antigravity"), hookEventName: event, cwd: "<cwd>", workspacePaths: ["<cwd>"] });
+const HOSTS: Host[] = [
+  { id: "claude-code", program: "claude", start: ["session-start", { ...sessionOf("claude-code", "SessionStart"), source: "startup" }], stop: ["stop", sessionOf("claude-code", "Stop")], model: "claude-haiku-5-5" },
+  { id: "codex", program: "codex", start: ["session-start", { ...sessionOf("codex", "SessionStart"), source: "startup" }], stop: ["stop", sessionOf("codex", "Stop")], model: null },
+  { id: "antigravity", program: "agy", start: ["session-start", { ...agy("SessionStart"), lastUserInput: "Hi." }], stop: ["stop", { ...agy("Stop"), fullyIdle: true, transcriptPath: "/none" }], model: "gemini-4-hydrogen-low" },
+];
+
+const withStore = <T>(use: Parameters<typeof withRecordAt<T>>[1]): T => withRecordAt(project, use);
+const settings = (hosts: Record<string, string>) => writeSettings(project, { host_roles: Object.fromEntries(HOSTS.map(({ id }) => [id, "planner"])), role_hosts: hosts });
+
+function roleStart(args: string[], env: Record<string, string | undefined>) {
+  const result = spawnSync(process.execPath, [CLI_ENTRY, "role", "start", ...args], { cwd: project, encoding: "utf8", env: withParentClimb(env) as NodeJS.ProcessEnv, input: "words the planner's shell pipes" });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** Runs the role on the stand-in of `host`; returns the command's end and what the stand-in saw. */
+function onHost({ id, program, start, stop }: Host, args: string[], over: Partial<Replay> = {}) {
+  const told = path.join(project, "told.json");
+  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, process.env);
+  const ended = roleStart(args, env);
+  return { ...ended, seen: JSON.parse(readFileSync(told, "utf8")) as ReplayedStart };
+}
+
+for (const host of HOSTS) {
+  describe.skipIf(!POSIX)(`a worker on ${host.id}`, () => {
+    test("runs in its worktree, claims its task from the environment, and leaves the host's report on its run", () => {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      settings({ worker: host.id });
+      const { status, stdout, stderr, seen } = onHost(host, ["worker", `task_id=${task}`]);
+      expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+      expect(seen).toMatchObject({ cwd: path.join(project, ".tmb", "worktrees", "a"), stdin: "" });
+      expect(seen.args).toContain(`task_id=${task}`);
+      expect(seen.answers[0]).toContain("You are a worker");
+
+      withStore((store) => {
+        const [run, ...others] = store.listTaskRuns(task);
+        expect(others).toEqual([]);
+        expect(run).toMatchObject({ role: "worker", host: host.id, outcome: "stopped", model: host.model, endedAt: expect.any(String) });
+        // The recorded Codex run names no model, and with no transcript nothing says which one its tokens are of.
+        if (host.model !== null) expect(run).toMatchObject({ usageSource: "host_report", cost: [{ model: host.model }] });
+        expect(run!.toolCalls).toBeGreaterThan(0);
+        expect(store.runs.hostReport(run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false, turns: expect.any(Number), tokens: [{ model: host.model }] });
+        expect(store.sessionOf(host.id, hostRunSession(host.id))).toMatchObject({ role: "worker", endedAt: expect.any(String) });
+      });
+    });
+
+    test("that fails passes its exit code on, and its cut output still ends the run", () => {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      settings({ worker: host.id });
+      const [first] = readFileSync(hostRunFile(host.id), "utf8").split("\n");
+      const { status, stdout, stderr } = onHost(host, ["worker", `task_id=${task}`], { hooks: [host.start], output: `Loading\n${first}\n`, exitCode: 7 });
+      expect({ status, stdout }).toEqual({ status: 7, stdout: "" });
+      expect(stderr).toContain("Loading");
+      withStore((store) => {
+        const [run] = store.listTaskRuns(task);
+        expect(run).toMatchObject({ outcome: "stopped", stopCause: "failed", stopDetail: "the host exited with code 7", endedAt: expect.any(String) });
+        expect(store.runs.hostReport(run!.id)).toMatchObject({ exitCode: 7, status: null });
+      });
+    });
+  });
+}
+
+describe.skipIf(!POSIX)("a created role in the main folder", () => {
+  test("gets its own prompt and none of the planner's session start", () => {
+    withStore((store) => store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." }));
+    settings({ designer: "claude-code" });
+    const { status, seen } = onHost(HOSTS[0]!, ["designer", "agent=designer\nDraw it."]);
+    expect(status).toBe(0);
+    expect(seen.cwd).toBe(project);
+    expect(seen.answers[0]).toContain("You draw screens.");
+    for (const planners of ["You are bro", "Open work in the record", "tmb's files in this project"]) expect(seen.answers[0]).not.toContain(planners);
+  });
+});
+
+test.skipIf(!POSIX)("a host that runs no hook of tmb's leaves its answer, and says that nothing was recorded", () => {
+  const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+  settings({ worker: "codex" });
+  const { status, stdout, stderr } = onHost(HOSTS[1]!, ["worker", `task_id=${task}`], { hooks: [] });
+  expect({ status, stdout }).toEqual({ status: 0, stdout: ANSWER });
+  expect(stderr).toContain("so nothing was recorded of it");
+});
+
+test("a host that is not installed is one error that names it and the reason, and opens no run", () => {
+  const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+  settings({ worker: "antigravity" });
+  const empty = path.join(project, "empty");
+  const { status, stdout, stderr } = roleStart(["worker", `task_id=${task}`], { ...process.env, PATH: empty });
+  expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+  expect(stderr.trim().split("\n")).toHaveLength(1);
+  expect(stderr).toMatch(/Antigravity could not start: .*agy/u);
+  expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+});
+
+test("a start the record refuses says why, and a call with a word missing is a usage error", () => {
+  withStore(() => {});
+  settings({});
+  const refused = roleStart(["worker", "task_id=01MAB0000000000000000000AB"], process.env);
+  expect(refused).toMatchObject({ status: 1, stdout: "" });
+  expect(refused.stderr).toContain("role_hosts names no host for the worker");
+  expect(roleStart(["worker"], process.env).status).toBe(2);
+  expect(roleStart(["reviewer", "feature=x", "--review", "light"], process.env).stderr).toContain("--review takes standard or deep");
+});

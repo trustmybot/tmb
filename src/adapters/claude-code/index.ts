@@ -10,6 +10,7 @@ import { HookTranslator } from "./hook.ts";
 import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
 import { commandPair, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
+import { ClaudeRunReader } from "./run-stream.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
@@ -98,6 +99,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
 
   readonly roleCommand = roleCommand;
+  readonly runReader = () => new ClaudeRunReader();
 
   /** Runs `claude --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

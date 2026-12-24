@@ -27,6 +27,7 @@ import {
 } from "./host.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
+import { AntigravityRunReader } from "./run-stream.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
@@ -89,6 +90,7 @@ export class AntigravityAdapter implements HostAdapter {
   }
 
   readonly roleCommand = roleCommand;
+  readonly runReader = () => new AntigravityRunReader();
 
   /** Runs `agy --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

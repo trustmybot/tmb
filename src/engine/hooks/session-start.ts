@@ -155,8 +155,8 @@ function hostNoteSection(hostNote: string | undefined): string {
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
-export function sessionRole(projectDir: string, host?: string, session: Pick<MainSession, "hostSessionId" | "folder"> = {}): string {
-  const own = ownSessionRole({ projectDir, host, hostSessionId: session.hostSessionId, folder: session.folder });
+export function sessionRole(projectDir: string, host?: string, session: Pick<MainSession, "hostSessionId" | "folder" | "start"> = {}): string {
+  const own = ownSessionRole({ projectDir, host, hostSessionId: session.hostSessionId, folder: session.folder, start: session.start });
   if (own !== null) return own;
   return namingProgram(reviewsHere(projectDir, host) ? reviewerRole : plannerRole);
 }
@@ -166,7 +166,7 @@ export function sessionRole(projectDir: string, host?: string, session: Pick<Mai
  * open work, settings, map and findings; for a host set up as the reviewer the branches waiting
  * for review. When `unattended` says no one can answer in this run, a section saying so comes
  * first, so it is in the head a host shows of a long answer (trustmybot/tmb#281). Nothing about the
- * mode is stored in the project. A session that started in a task's worktree, or that claimed a run, gets its
+ * mode is stored in the project. A session tmb started for a role, one that started in a task's worktree, or one that claimed a run, gets its
  * own text instead, and none of the planner's effects (trustmybot/tmb#802); `main` gives its folder and prompt.
  */
 export function sessionStartContext(
@@ -179,9 +179,9 @@ export function sessionStartContext(
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
   activity?: ActivityProbe,
-  main: Pick<MainSession, "folder"> & MainPrompt = {},
+  main: Pick<MainSession, "folder" | "start"> & MainPrompt = {},
 ): string {
-  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder }, { prompt: main.prompt, requestedModel: main.requestedModel });
+  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, start: main.start }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
   return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, activity }).context(texts);
 }

@@ -66,7 +66,7 @@ export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus",
  * `agy --print`, one prompt run to its end (`agy --help`, 1.6.2). The help does not say whether the prompt is
  * the flag's value or a word after the flags, so the flag and the prompt come last, which reads as either.
  */
-export const ROLE_RUN = { print: "--print", agent: "--agent", model: "--model", effort: "--effort" } as const;
+export const ROLE_RUN = { print: "--print", agent: "--agent", model: "--model", effort: "--effort", output: ["--output-format", "stream-json"] } as const;
 
 /**
  * An agent file's frontmatter keys. `subagent: true` lets a session start the role as its subagent, and

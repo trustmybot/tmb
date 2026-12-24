@@ -9,6 +9,7 @@ import type { CommandPair, HostAgentFile, RoleRun, SubagentRole } from "../../en
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { tomlString } from "./config-toml.ts";
 import { commitRootsOverride } from "./sandbox.ts";
+import { UserWideWiring } from "./user-wide.ts";
 import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
@@ -56,22 +57,23 @@ export function commandPair(role: RoleRun): CommandPair {
 }
 
 /**
- * The argv of `codex exec` as the role in `folder`, on the model and effort its agent file names; with no
- * model Codex knows, on the user's own. A role that writes may also commit there.
+ * The argv of `codex exec` as the role in `folder`, telling its run as JSON lines, on the model and effort its agent file names; with no
+ * model Codex knows, on the user's own. A role that writes may also commit there, and write where the user's own config lets it.
  */
-export function roleCommand(role: RoleRun, startLine: string, folder: string): string[] {
+export function roleCommand(role: RoleRun, prompt: string, folder: string): string[] {
   const { model, effort } = commandPair(role);
   const reads = role.name === ROLE_RUN.reader;
-  const roots = reads ? null : commitRootsOverride(folder);
+  const roots = reads ? null : commitRootsOverride(folder, new UserWideWiring().config.settings());
   return [
     HOST_COMMAND,
     ROLE_RUN.subcommand,
+    ROLE_RUN.output,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
     ROLE_RUN.sandbox,
     reads ? ROLE_RUN.reads : ROLE_RUN.writes,
     ...(roots === null ? [] : [ROLE_RUN.config, roots]),
-    startLine,
+    prompt,
   ];
 }
 

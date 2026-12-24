@@ -3,7 +3,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
-import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
+import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName, startsRole } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
@@ -74,12 +74,25 @@ export class HookCommand extends ParsedCommand<HookOptions> {
       return 0;
     }
     // The state's hook brings the remote's changes in first, so the brief is fresh; the role's hook only reads.
-    const sync = event === SESSION_START_EVENT ? await this.syncFirst(adapter, stdinText) : null;
+    const opensPlanner = event === SESSION_START_EVENT && !this.startedForRole(adapter, stdinText);
+    const sync = opensPlanner ? await this.syncFirst(adapter, stdinText) : null;
     try {
-      return this.answer(event, adapter, stdinText, sync);
+      return this.answer(event, adapter, stdinText, sync, opensPlanner);
     } finally {
       // This process ends with its answer, so a poll still running is given up: the session's next read of the issues polls.
       sync?.giveUp();
+    }
+  }
+
+  /** Whether tmb itself started the session's host for a role, whose start brings in, refreshes and starts nothing. Never throws. */
+  private startedForRole(adapter: HostAdapter, stdinText: string): boolean {
+    const { start } = this.runtime.hookRun();
+    if (start === undefined) return false;
+    try {
+      const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+      return projectDir !== null && startsRole({ projectDir, host: adapter.id, hostSessionId: adapter.sessionId?.(stdinText) ?? undefined, start });
+    } catch {
+      return false;
     }
   }
 
@@ -93,9 +106,9 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     }
   }
 
-  private answer(event: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): number {
+  private answer(event: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null, opensPlanner: boolean): number {
     const run =
-      event === SESSION_START_EVENT
+      opensPlanner
         ? {
             ...this.runtime.hookRun(),
             feedback: this.runtime.feedbackEnvironment([adapter]),
@@ -114,6 +127,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     // build, and the listener ends at its next check once a newer build reshapes the record. It
     // inherits TMB_HANDED_OVER=1 from a front's engine, so it too never moves the installed file;
     // the spawned process is the listener, whose pid the start's claim names.
+    if (event === SESSION_START_EVENT && !opensPlanner) return exitCode;
     followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     if (event === SESSION_START_EVENT && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // The adapter's exit code is part of its answer, such as a host that reads one code as its deny.

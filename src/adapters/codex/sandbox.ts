@@ -30,12 +30,15 @@ export function gitCommonDir(projectDir: string): string {
 /**
  * The config override that lets a command run in `folder` commit there: the folder's own git dir, which
  * Codex 0.179.0 keeps read-only unless that exact folder is listed, and the common dir's folders a commit
- * writes. Null when git finds no repo there, so there is nothing to commit to.
+ * writes. The override takes the place of the user's own list, so it opens with these folders and goes on with those the user's config, `user`, lists.
+ * Null when git finds no repo there, so there is nothing to commit to and the user's list stands.
  */
-export function commitRootsOverride(folder: string): string | null {
+export function commitRootsOverride(folder: string, user: JsonObject): string | null {
   const dirs = gitDirsOf(folder);
   if (dirs === null) return null;
-  const roots = [dirs.own, ...SHARED_FOLDERS.map((name) => path.join(dirs.common, name))];
+  const commit = [dirs.own, ...SHARED_FOLDERS.map((name) => path.join(dirs.common, name))];
+  const own = (writableRoots(user) ?? []).filter((root) => typeof root === "string");
+  const roots = [...new Set([...commit, ...own])];
   return `${SANDBOX_TABLE}.${ROOTS_KEY}=[${roots.map(tomlString).join(",")}]`;
 }
 

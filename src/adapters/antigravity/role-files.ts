@@ -51,8 +51,8 @@ export function commandPair(role: RoleRun): CommandPair {
   return model === INHERIT_MODEL ? {} : { model, ...(role.effort ? { effort: role.effort } : {}) };
 }
 
-/** The argv of `agy --print` as the role, on the model its agent file names and its effort; a role on the session's model names neither. */
-export function roleCommand(role: RoleRun, startLine: string): string[] {
+/** The argv of `agy --print` as the role, telling its run as JSON lines, on the model its agent file names and its effort; a role on the session's model names neither. */
+export function roleCommand(role: RoleRun, prompt: string): string[] {
   const { model, effort } = commandPair(role);
   return [
     HOST_COMMAND,
@@ -60,8 +60,9 @@ export function roleCommand(role: RoleRun, startLine: string): string[] {
     role.name,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
+    ...ROLE_RUN.output,
     ROLE_RUN.print,
-    startLine,
+    prompt,
   ];
 }
 
