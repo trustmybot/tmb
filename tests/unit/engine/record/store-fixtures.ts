@@ -117,8 +117,14 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database back into what version 61 stored: the word search holds no pull request review. The caller sets the user_version. */
+/** Turns a current database, whose sessions hold no launch folder, back into what version 62 stored: a session has no `launch_folder`. The caller sets the user_version. */
+export function downgradeLaunchFolderToV62(db: Database): void {
+  db.run("ALTER TABLE sessions DROP COLUMN launch_folder");
+}
+
+/** Turns a current database back into what version 61 stored: the word search holds no pull request review, and a session has no `launch_folder`. The caller sets the user_version. */
 export function downgradeReviewSearchToV61(db: Database): void {
+  downgradeLaunchFolderToV62(db);
   db.run("DELETE FROM search WHERE record_kind = 'pull_request_review'");
 }
 

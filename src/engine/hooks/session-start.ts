@@ -6,7 +6,7 @@ import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
-import { type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
+import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
@@ -107,10 +107,10 @@ function awaitingReview(store: Store, projectDir: string): string {
  * again, and returns its id; null when the host gave no id or the row could not be written, as a
  * session start must not fail.
  */
-function startedSession(store: Store, host: string | undefined, hostSessionId: string | undefined): string | null {
+function startedSession(store: Store, host: string | undefined, hostSessionId: string | undefined, launchFolder: string | null): string | null {
   if (host === undefined || hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.openSession({ host, hostSessionId, role: hostRole(store, host) });
+    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder });
   } catch {
     return null;
   }
@@ -122,11 +122,11 @@ function unopenedLine(error: StoreOpenError): string {
 }
 
 /** The reviewer host's state: the branches waiting for review. Opens its session and its run, so the verdict it records has one. Never throws. */
-function reviewerState(projectDir: string, host: string, hostSessionId: string | undefined): string {
+function reviewerState(projectDir: string, host: string, hostSessionId: string | undefined, launchFolder: string | null): string {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return unopenedLine(opened.error);
   try {
-    const session = startedSession(opened.store, host, hostSessionId);
+    const session = startedSession(opened.store, host, hostSessionId, launchFolder);
     const state = awaitingReview(opened.store, projectDir);
     // A host may raise a session start again on resume, clear or compact: one run per session.
     ensureHostReviewerRun(opened.store, host, session ?? undefined);
@@ -192,11 +192,11 @@ export function sessionStartContext(
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
   activity?: ActivityProbe,
-  main: Pick<MainSession, "folder" | "start"> & MainPrompt = {},
+  main: Pick<MainSession, "folder" | "folderIsFallback" | "start"> & MainPrompt = {},
 ): string {
-  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, start: main.start }, { prompt: main.prompt, requestedModel: main.requestedModel });
+  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, activity }).context(texts);
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity }).context(texts);
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */
@@ -352,6 +352,8 @@ type SessionStartOptions = {
   readonly doctor: ((projectDir: string, startingSession: string | null) => string | null) | undefined;
   /** The host's own id for the session that starts, when the host gives one (trustmybot/tmb#63). */
   readonly hostSessionId: string | undefined;
+  /** The folder the session was launched in, as its row stores it; null when not known or outside the project. */
+  readonly launchFolder: string | null;
   /** When a host's agent last did something, from the adapters; undefined when the entry point gave none. */
   readonly activity: ActivityProbe | undefined;
 };
@@ -376,7 +378,7 @@ class SessionStart {
     // The head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
     const taken = [head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
     const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
-    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId), this.hostFilesSection()])], budget) : this.plannerState(budget, texts);
+    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget) : this.plannerState(budget, texts);
     return joined([head, role, state]);
   }
 
@@ -434,11 +436,11 @@ class SessionStart {
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
   private recordStates(sizes: readonly ListSizes[], texts: SessionStartTexts): string[] {
-    const { projectDir, host, hostSessionId, activity } = this.options;
+    const { projectDir, host, hostSessionId, launchFolder, activity } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)];
     try {
-      const session = startedSession(opened.store, host, hostSessionId);
+      const session = startedSession(opened.store, host, hostSessionId, launchFolder);
       this.openedSession = session;
       tidyClosedTasks(opened.store, projectDir, this.writeMarkers);
       const ended = endedPullRequests(opened.store, projectDir, host, session);

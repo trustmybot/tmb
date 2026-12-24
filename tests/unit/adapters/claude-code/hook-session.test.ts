@@ -184,6 +184,22 @@ test("the hooks' session_id names the session: opened at its start, named by a s
   expect(read().session).toMatchObject({ id: session!.id, endedAt: expect.any(String), cost: [{ model: "m", inputTokens: 100, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
 });
 
+test("the session start records the input's cwd as the folder the session was launched in, relative to the project Claude Code names", () => {
+  createRecord();
+  const repo = path.join(project, "shop");
+  mkdirSync(repo);
+  process.env.CLAUDE_PROJECT_DIR = project;
+  for (const [session_id, cwd] of [["root", project], ["repo", repo], ["outside", path.dirname(project)], ["none", undefined]] as const) {
+    adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", session_id, cwd }), ATTENDED);
+  }
+  const { store, close } = openRecord({}, project);
+  try {
+    expect(["root", "repo", "outside", "none"].map((id) => store.sessionOf("claude-code", id)!.launchFolder)).toEqual([".", "shop", null, null]);
+  } finally {
+    close();
+  }
+});
+
 test("the session-start hook runs the run's refresh for its project and passes the line on", () => {
   createRecord();
   // With the role in its own hook, as init wires it, the state keeps its whole budget.

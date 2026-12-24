@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { upgradeHostReport } from "../../../../src/engine/record/upgrade-host-report.ts";
-import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -31,7 +31,8 @@ test("a v59 record keeps its sessions and events and ends with a fresh record's 
   } finally {
     db.close();
   }
-  const old = peek((v59) => ({ sessions: sessions(v59), events: events(v59) }));
+  // Version 63 adds the launch folder, null on an older session.
+  const old = peek((v59) => ({ sessions: (sessions(v59) as object[]).map((row) => ({ ...row, launch_folder: null })), events: events(v59) }));
 
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
@@ -46,6 +47,31 @@ test("a v59 record keeps its sessions and events and ends with a fresh record's 
   store.rebuildProjections();
   expect(store.getSession(id)!.role).toBe("worker");
   expect(store.history(id)).toHaveLength(2);
+});
+
+test("a v62 record keeps its sessions and events, with no launch folder, and a new session takes one", () => {
+  const current = openTestStore();
+  const id = current.openSession({ host: "host-a", hostSessionId: "s-1", role: "planner" });
+  current.close();
+  const db = new Database(dbPath);
+  try {
+    downgradeLaunchFolderToV62(db);
+    db.run("PRAGMA user_version = 62");
+  } finally {
+    db.close();
+  }
+  const old = peek((v62) => ({ sessions: sessions(v62) as object[], events: events(v62) }));
+
+  const result = openStore(dbPath, { create: false });
+  if (!result.ok) throw result.error;
+  store = result.store;
+  peek((now) => {
+    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect({ sessions: sessions(now), events: events(now) }).toEqual({ sessions: old.sessions.map((row) => ({ ...row, launch_folder: null })), events: old.events });
+  });
+  expect(store.getSession(id)!.launchFolder).toBeNull();
+  store.openSession({ host: "host-a", hostSessionId: "s-2", role: "planner", launchFolder: "." });
+  expect(store.sessionOf("host-a", "s-2")!.launchFolder).toBe(".");
 });
 
 // Builds of the feature's branch had this step as version 51 and the host report's as 52, the numbers the attribution
