@@ -149,7 +149,7 @@ async function main(): Promise<void> {
   const out: ListView[] = [view("loaded")];
   for (const step of JSON.parse(stepsJson ?? "[]") as ListStep[]) {
     if ("pair" in step) {
-      takePairStep(root, dom.document.body, step);
+      await takePairStep(root, dom.document.body, step);
       await settle();
       const { pair, ...taken } = step;
       out.push(view(`${pair} ${Object.entries(taken).flat().join(" ")}`));

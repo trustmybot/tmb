@@ -1,5 +1,6 @@
 // Reads and drives a filter bar's paired filters in a rendered page: the buttons two filters share, and the
 // popover each opens with one wheel picker per filter. The render scripts of the list pages share it.
+import { SETTLE_MS } from "../../../src/dashboard/web/ui/MonthYearWheelPicker.tsx";
 
 export type PairEl = {
   textContent: string | null;
@@ -26,8 +27,8 @@ export type PairView = {
   buttons: string[];
 };
 
-/** One step on the pair named as its two keys, "type+label". `press` sends a key to the wheel named, or to the popover's close button. */
-export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { close: "done" | "outside" | "trigger" });
+/** One step on the pair named as its two keys, "type+label". `press` sends a key to the wheel named; `rest` waits until the wheels have rested for the settle time. */
+export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { rest: true } | { close: "outside" | "trigger" });
 
 const all = (el: PairEl, selector: string) => Array.from(el.querySelectorAll(selector));
 const pairOf = (root: PairEl, pair: string) => root.querySelector(`[data-filter-pair="${pair}"]`);
@@ -65,20 +66,20 @@ const found = <T>(value: T | null | undefined, what: string): T => {
   return value;
 };
 
-const doneOf = (el: PairEl) => found(all(el, "[role=dialog] button").find((b) => b.textContent === "Done"), "the popover's Done button");
+const REST_MARGIN_MS = 80;
 
-export function takePairStep(root: PairEl, body: PairEl, step: PairStep): void {
+export async function takePairStep(root: PairEl, body: PairEl, step: PairStep): Promise<void> {
   const el = found(pairOf(root, step.pair), `the pair ${step.pair}`);
   const trigger = el.querySelector("button")!;
   if ("open" in step) trigger.click();
   else if ("turn" in step) found(all(found(wheelOf(el, step.turn), `the ${step.turn} wheel picker`), "[role=option]").find((o) => o.textContent === step.to), `${step.turn}: ${step.to}`).click();
-  else if ("press" in step) (step.on === "Done" ? doneOf(el) : found(wheelOf(el, step.on), `the ${step.on} wheel picker`)).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.press }));
-  else if (step.close === "done") doneOf(el).click();
+  else if ("press" in step) found(wheelOf(el, step.on), `the ${step.on} wheel picker`).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.press }));
+  else if ("rest" in step) await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + REST_MARGIN_MS));
   else if (step.close === "trigger") trigger.click();
   else body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 }
 
-/** Chooses `item` in the wheel picker of the paired filter `key` and closes the popover with Done; false when no pair holds the filter. */
+/** Chooses `item` in the wheel picker of the paired filter `key` and closes the popover by its own button, which applies the choice; false when no pair holds the filter. */
 export async function pickInPair(root: PairEl, key: string, item: string, settle: () => Promise<unknown>): Promise<boolean> {
   const el = all(root, "[data-filter-pair]").find((pair) => pair.getAttribute("data-filter-pair")!.split("+").includes(key));
   if (!el) return false;
@@ -87,7 +88,7 @@ export async function pickInPair(root: PairEl, key: string, item: string, settle
   await settle();
   found(all(found(all(el, "[role=listbox]")[at], `the wheel picker of ${key}`), "[role=option]").find((o) => o.textContent === item), `${key}: ${item}`).click();
   await settle();
-  doneOf(el).click();
+  el.querySelector("button")!.click();
   await settle();
   return true;
 }

@@ -5,7 +5,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, us
 import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf } from './days.ts';
 
 /** How long a wheel picker rests on an item before its turn is told, and before it turns back from one after today to today's. */
-const SETTLE_MS = 250;
+export const SETTLE_MS = 250;
 
 /** `key` tells apart two items of one label. */
 export type WheelPickerItem = { label: string; after: boolean; key?: string };

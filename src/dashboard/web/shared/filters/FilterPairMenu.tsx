@@ -1,11 +1,12 @@
 // Two filters a reader narrows together, behind one button that names both and says what is chosen in words.
 // It opens a popover with a wheel picker per filter. The two are dependent filters: turning one leaves the
-// other only the values that occur with it. The choice is a draft until the popover closes by a click
-// outside, Enter or Done, which applies it in one change; Escape drops it.
+// other only the values that occur with it, at once. The choice is applied in one change once the wheel pickers
+// have rested for the calendar's settle time, with the popover still open, or as the popover closes before that:
+// by a click outside, Escape, Enter or its own button.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Row } from '../../api/index.ts';
-import { Button, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
+import { SETTLE_MS, WheelPicker, WheelPickerWindow } from '../../ui/index.ts';
 import { ANY_VALUE, type ChoiceChange, type FilterChoice, type FilterField, type ListField, occurringOptions, valueName } from './facets.ts';
 import { FILTER_TRIGGER } from './FilterMenu.tsx';
 
@@ -37,15 +38,20 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: Fil
   const names = fields.map(({ label }) => label).join(' · ');
   const isChosen = fields.some((field) => valuesOf(field, choice).length > 0);
 
-  const shut = (returnFocus: boolean) => {
+  const rest = useRef(() => {});
+  rest.current = () => {
+    const changes = fields.filter((field) => !sameValues(valuesOf(field, drafted), valuesOf(field, choice))).map((field): ChoiceChange => [field, valuesOf(field, drafted)]);
+    if (changes.length > 0) onApply(changes);
+  };
+  useEffect(() => {
+    const settle = setTimeout(() => rest.current(), SETTLE_MS);
+    return () => clearTimeout(settle);
+  }, [draft]);
+  const close = (returnFocus: boolean) => {
+    rest.current();
     setOpen(false);
     setDraft({});
     if (returnFocus) trigger.current?.focus();
-  };
-  const apply = (returnFocus: boolean) => {
-    const changes = fields.filter((field) => !sameValues(valuesOf(field, drafted), valuesOf(field, choice))).map((field): ChoiceChange => [field, valuesOf(field, drafted)]);
-    shut(returnFocus);
-    if (changes.length > 0) onApply(changes);
   };
   const onTriggerKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -71,7 +77,7 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: Fil
         data-tour={`filter-${second.key}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => (open ? apply(false) : setOpen(true))}
+        onClick={() => (open ? close(false) : setOpen(true))}
         onKeyDown={onTriggerKey}
       >
         <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
@@ -80,7 +86,7 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: Fil
         <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <WheelPickerWindow name={`Filter by ${first.label.toLowerCase()} and ${second.label.toLowerCase()}`} onEnter={() => apply(true)} onClose={(byEscape) => (byEscape ? shut(true) : apply(false))}>
+        <WheelPickerWindow name={`Filter by ${first.label.toLowerCase()} and ${second.label.toLowerCase()}`} onEnter={() => close(true)} onClose={close}>
           {fields.map(({ key, label }) => (
             <span key={key} aria-hidden="true" className="tmb-filter-pair-heading">
               {label}
@@ -93,9 +99,6 @@ export function FilterPairMenu({ fields, rows, narrowing, choice, onApply }: Fil
               <CheckIcon size={12} aria-hidden="true" className="shrink-0" />
               <span className="min-w-0 truncate">{fields.map((field) => `${field.label}: ${chosenName(field, valuesOf(field, drafted))}`).join(' · ')}</span>
             </p>
-            <Button size="small" onClick={() => apply(true)}>
-              Done
-            </Button>
           </div>
         </WheelPickerWindow>
       )}

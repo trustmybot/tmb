@@ -1,6 +1,6 @@
 // The filters a reader narrows together share one button in the filter bar, which opens a popover with a wheel
 // picker per filter: which filters pair on each page, the wheels as dependent filters, the one change of the
-// address when the popover closes, Escape, and the keyboard.
+// address once the wheels rest or as the popover closes before that, and the keyboard.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { ListStep, ListView } from "./list-filters-render.ts";
@@ -77,7 +77,7 @@ describe("a pair's wheel pickers are dependent filters", () => {
 
   test("the popover opens with a wheel picker per filter, any first, offering the values the page's other filters leave", () => {
     const opened = steps[1]!;
-    expect(opened.pairs[PAIR]).toMatchObject({ expanded: "true", dialog: "Filter by type and label", buttons: ["Done"] });
+    expect(opened.pairs[PAIR]).toMatchObject({ expanded: "true", dialog: "Filter by type and label", buttons: [] });
     expect(opened.pairs[PAIR]!.wheels.map((w) => [w.label, w.items, w.selected])).toEqual([
       ["Type", ["Any type", "bug", "feature"], ["Any type"]],
       ["Label", ["Any label", "area/adapters", "area/dashboard"], ["Any label"]],
@@ -112,42 +112,73 @@ describe("a pair's wheel pickers are dependent filters", () => {
   });
 });
 
-describe("a pair's choice is applied once, when its popover closes", () => {
+describe("a pair's choice is applied once, when its wheel pickers rest or its popover closes", () => {
   const APPLIED = "#/issues?type=bug&label=area%2Fadapters";
+  const REST: ListStep = { pair: PAIR, rest: true };
 
-  test.each([
-    ["Done", { pair: PAIR, close: "done" }],
-    ["a click outside", { pair: PAIR, close: "outside" }],
-    ["Enter", { pair: PAIR, press: "Enter", on: "Label" }],
-    ["its own button", { pair: PAIR, close: "trigger" }],
-  ] as Array<[string, ListStep]>)("%s applies both wheels in one change of the address, and the list follows", async (_, close) => {
-    const closed = (await issues("#/issues", [...BUG_AND_ADAPTERS, close])).at(-1)!;
-    expect([closed.hash, closed.hashChanges]).toEqual([APPLIED, 1]);
-    expect(titles(closed)).toEqual(["Alpha", "Bravo"]);
-    expect(closed.pairs[PAIR]).toMatchObject({ expanded: "false", dialog: null, trigger: "Type · Labelbug · area/adapters" });
-    expect(closed.chips).toEqual(["Type: bug|Remove filter Type: bug", "Label: area/adapters|Remove filter Label: area/adapters"]);
+  test("the popover has no button of its own, Done or any other", async () => {
+    const opened = (await issues("#/issues", [{ pair: PAIR, open: true }])).at(-1)!;
+    expect(opened.pairs[PAIR]!.buttons).toEqual([]);
   });
 
-  test("Escape closes the popover and changes nothing, and it opens again on what the address holds", async () => {
-    const [, , , , escaped, reopened] = await issues("#/issues?type=feature", [...BUG_AND_ADAPTERS, { pair: PAIR, press: "Escape", on: "Type" }, { pair: PAIR, open: true }]);
-    expect([escaped!.hash, escaped!.hashChanges, titles(escaped!)]).toEqual(["#/issues?type=feature", 0, ["Charlie"]]);
-    expect(escaped!.pairs[PAIR]).toMatchObject({ expanded: "false", dialog: null, trigger: "Type · Labelfeature · Any label" });
-    expect(reopened!.pairs[PAIR]!.wheels.map((w) => w.selected)).toEqual([["feature"], ["Any label"]]);
+  test("once the wheels rest, both are applied in one change of the address, the list follows and the popover stays open", async () => {
+    const [, , , turned, rested, restedAgain] = await issues("#/issues", [...BUG_AND_ADAPTERS, REST, REST]);
+    expect([turned!.hash, turned!.hashChanges, titles(turned!)]).toEqual(["#/issues", 0, ["Alpha", "Bravo", "Charlie"]]);
+    expect([rested!.hash, rested!.hashChanges, titles(rested!)]).toEqual([APPLIED, 1, ["Alpha", "Bravo"]]);
+    expect(rested!.pairs[PAIR]).toMatchObject({ expanded: "true", dialog: "Filter by type and label", chosen: "Type: bug · Label: area/adapters", trigger: "Type · Labelbug · area/adapters" });
+    expect(rested!.pairs[PAIR]!.wheels.map((w) => w.selected)).toEqual([["bug"], ["area/adapters"]]);
+    expect([restedAgain!.hash, restedAgain!.hashChanges]).toEqual([APPLIED, 1]);
+  });
+
+  test("a turn after a rest is applied by the next rest, as one more change", async () => {
+    const steps = await issues("#/issues", [...BUG_AND_ADAPTERS, REST, { pair: PAIR, turn: "Label", to: "Any label" }, REST]);
+    const [turned, rested] = steps.slice(-2);
+    expect([turned!.hash, turned!.hashChanges]).toEqual([APPLIED, 1]);
+    expect([rested!.hash, rested!.hashChanges, titles(rested!)]).toEqual(["#/issues?type=bug", 2, ["Alpha", "Bravo"]]);
+    expect(rested!.pairs[PAIR]!.dialog).toBe("Filter by type and label");
+  });
+
+  test("a rest with nothing changed writes nothing", async () => {
+    const steps = await issues("#/issues?type=feature", [{ pair: PAIR, open: true }, REST, { pair: PAIR, turn: "Type", to: "bug" }, { pair: PAIR, turn: "Type", to: "feature" }, REST]);
+    for (const step of steps) expect([step.step, step.hash, step.hashChanges, titles(step)]).toEqual([step.step, "#/issues?type=feature", 0, ["Charlie"]]);
+    expect(steps.at(-1)!.pairs[PAIR]!.dialog).toBe("Filter by type and label");
+  });
+
+  test.each([
+    ["a click outside", { pair: PAIR, close: "outside" }],
+    ["Enter", { pair: PAIR, press: "Enter", on: "Label" }],
+    ["Escape", { pair: PAIR, press: "Escape", on: "Type" }],
+    ["its own button", { pair: PAIR, close: "trigger" }],
+  ] as Array<[string, ListStep]>)("%s closes the popover and applies a choice still pending, in one change of the address", async (_, close) => {
+    const [closed, later] = (await issues("#/issues", [...BUG_AND_ADAPTERS, close, REST])).slice(-2);
+    expect([closed!.hash, closed!.hashChanges]).toEqual([APPLIED, 1]);
+    expect(titles(closed!)).toEqual(["Alpha", "Bravo"]);
+    expect(closed!.pairs[PAIR]).toMatchObject({ expanded: "false", dialog: null, trigger: "Type · Labelbug · area/adapters" });
+    expect(closed!.chips).toEqual(["Type: bug|Remove filter Type: bug", "Label: area/adapters|Remove filter Label: area/adapters"]);
+    expect([later!.hash, later!.hashChanges]).toEqual([APPLIED, 1]);
+  });
+
+  test("Escape after a rest closes the popover and keeps the choice applied, and it opens again on what the address holds", async () => {
+    const [escaped, reopened] = (await issues("#/issues?type=feature", [...BUG_AND_ADAPTERS, REST, { pair: PAIR, press: "Escape", on: "Type" }, { pair: PAIR, open: true }])).slice(-2);
+    expect([escaped!.hash, escaped!.hashChanges, titles(escaped!)]).toEqual(["#/issues?type=bug&label=area%2Fadapters", 1, ["Alpha", "Bravo"]]);
+    expect(escaped!.pairs[PAIR]).toMatchObject({ expanded: "false", dialog: null });
+    expect(reopened!.pairs[PAIR]!.wheels.map((w) => w.selected)).toEqual([["bug"], ["area/adapters"]]);
   });
 
   test("closing without a turn leaves the address alone", async () => {
-    const closed = (await issues("#/issues", [{ pair: PAIR, open: true }, { pair: PAIR, close: "done" }])).at(-1)!;
+    const closed = (await issues("#/issues", [{ pair: PAIR, open: true }, { pair: PAIR, close: "outside" }])).at(-1)!;
     expect([closed.hash, closed.hashChanges]).toEqual(["#/issues", 0]);
+    expect(closed.pairs[PAIR]!.dialog).toBeNull();
   });
 
   test("an address naming several values for one filter keeps them and their chips, its wheel resting on any until it is turned", async () => {
     const SEVERAL = "#/issues?label=area%2Fadapters&label=area%2Fdashboard&state=closed";
-    const [loaded, opened, , closed] = await issues(SEVERAL, [{ pair: PAIR, open: true }, { pair: PAIR, turn: "Type", to: "feature" }, { pair: PAIR, close: "done" }]);
+    const [loaded, opened, , rested] = await issues(SEVERAL, [{ pair: PAIR, open: true }, { pair: PAIR, turn: "Type", to: "feature" }, REST]);
     expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Label: area/adapters", "Label: area/dashboard"]);
     expect(loaded!.pairs[PAIR]!.trigger).toBe("Type · LabelAny type · 2 chosen");
     expect(wheel(opened!, "Label").selected).toEqual(["Any label"]);
-    expect([closed!.hash, closed!.hashChanges]).toEqual(["#/issues?label=area%2Fadapters&label=area%2Fdashboard&state=closed&type=feature", 1]);
-    expect(closed!.chips.map((chip) => chip.split("|")[0])).toEqual(["Type: feature", "Label: area/adapters", "Label: area/dashboard"]);
+    expect([rested!.hash, rested!.hashChanges]).toEqual(["#/issues?label=area%2Fadapters&label=area%2Fdashboard&state=closed&type=feature", 1]);
+    expect(rested!.chips.map((chip) => chip.split("|")[0])).toEqual(["Type: feature", "Label: area/adapters", "Label: area/dashboard"]);
   });
 });
 
@@ -162,14 +193,13 @@ describe("a pair's wheel pickers by keyboard", () => {
       { pair: PAIR, press: "ArrowUp", on: "Type" },
       { pair: PAIR, press: "Home", on: "Label" },
       { pair: PAIR, press: "ArrowDown", on: "Type" },
-      { pair: PAIR, press: "Enter", on: "Done" },
+      { pair: PAIR, press: "Enter", on: "Type" },
     ]);
   });
 
-  test("the first wheel takes the focus when the popover opens, and each wheel and Done is a Tab stop", () => {
+  test("the first wheel takes the focus when the popover opens, and each wheel is a Tab stop", () => {
     const opened = steps[1]!.pairs[PAIR]!;
     expect(opened.wheels.map((w) => [w.label, w.focused, w.tabIndex])).toEqual([["Type", true, "0"], ["Label", false, "0"]]);
-    expect(opened.buttons).toEqual(["Done"]);
   });
 
   test("the arrow keys, Home and End turn a wheel, and the other narrows with it", () => {
@@ -188,7 +218,7 @@ describe("a pair's wheel pickers by keyboard", () => {
     expect(steps[3]!.pairs[PAIR]).toMatchObject({ chosen: "Type: bug · Label: area/adapters", chosenMarked: true });
   });
 
-  test("Enter on Done applies the choice", () => {
+  test("Enter closes the popover and applies the choice", () => {
     expect([steps[8]!.hash, steps[8]!.hashChanges, titles(steps[8]!)]).toEqual(["#/issues?type=bug", 1, ["Alpha", "Bravo"]]);
     expect(steps[8]!.pairs[PAIR]!.dialog).toBeNull();
   });
