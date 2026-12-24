@@ -11,6 +11,7 @@ import type { Actor } from "../../../src/engine/record/index.ts";
 import { writeSetting } from "../../../src/engine/workspace/index.ts";
 import { git } from "../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
+import { mirrorPull } from "../../lib/record.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -58,6 +59,8 @@ test("with issue sync off, a page read records the merge as the Human once origi
   expect(listed).toMatchObject({ url: PR, state: "open", linked_to: "feature", feature_name: "feat/x" });
   expect(await get(`pull-requests/${listed.id}`)).toMatchObject({ pull_request: { id: listed.id }, failed_checks: [], issues: [], tasks: [] });
   expect((await fetch(new URL("api/pull-requests/none", dashboard.url))).status).toBe(404);
+  expect(await get(`pull-requests/${listed.id}/commits`)).toMatchObject({ commits: [], missing: "not_stored" });
+  expect((await fetch(new URL("api/pull-requests/none/commits", dashboard.url))).status).toBe(404);
   // The Human merges the pull request on GitHub; the local copy of origin's main is not fetched yet.
   git(project, "push", "-q", "origin", `${tip}:refs/heads/main`);
   git(project, "update-ref", "refs/remotes/origin/main", base);
@@ -78,4 +81,17 @@ test("with issue sync on, a pr_open feature stays as the record has it", async (
   dashboard = startDashboard({ projectDir: project, port: 0 });
   const features = (await (await fetch(new URL("api/features", dashboard.url))).json()) as any;
   expect(features[0].state).toBe("pr_open");
+});
+
+test("a pull request's commits are served from the project's own clone, on a route of their own", async () => {
+  gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+  git(project, "checkout", "-q", "-b", "feat/z");
+  const head = commitFiles(project, { "b.txt": "b\n" }, "the feature's change");
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  const id = mirrorPull(opened.store, { kind: "tmb", source: "syncer" }, "github.com/o/r", 8, { state: "open", head, base: "main" });
+  opened.store.close();
+  dashboard = startDashboard({ projectDir: project, port: 0 });
+  const answer = (await (await fetch(new URL(`api/pull-requests/${id}/commits`, dashboard.url))).json()) as any;
+  expect(answer).toMatchObject({ total: 1, missing: null, commits: [{ sha: head, subject: "the feature's change", task_id: null }] });
 });

@@ -1,6 +1,6 @@
 import { GitBranchIcon } from '@primer/octicons-react';
-import { type PullRequestDetail, type Row, type TitledState, useApi } from '../../api/index.ts';
-import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, time } from '../../shared/index.ts';
+import { type PullRequestCommits, type PullRequestDetail, type Row, type TitledState, useApi } from '../../api/index.ts';
+import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, entityLink, exactCount, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, time } from '../../shared/index.ts';
 import { DescriptionList, Label, RelativeTime } from '../../ui/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
@@ -24,6 +24,43 @@ const FAILED_CHECK_COLUMNS: Column[] = [
   { key: 'head_commit', header: 'Commit', title: 'The commit it ran on', cell: shaCell('head_commit') },
   { key: 'ended_at', header: 'Time', title: 'When it failed', cell: time('ended_at') },
 ];
+
+const taskLink = entityLink('task', 'task_id', 'task_title');
+
+const COMMIT_COLUMNS: Column[] = [
+  { key: 'sha', header: 'Commit', cell: shaCell('sha') },
+  { key: 'subject', header: 'Subject', title: "The commit message's first line", main: true },
+  { key: 'author', header: 'Author' },
+  { key: 'committed_at', header: 'Time', title: 'When it was committed', sortValue: (r) => Date.parse(String(r['committed_at'])), cell: time('committed_at') },
+  { key: 'task_title', header: 'Task', title: 'The task that made it, as the record has it', truncate: true, cell: (r) => (r['task_id'] ? taskLink(r) : <span className="text-fg-muted">No task recorded</span>) },
+];
+
+const COMMITS_MISSING: Readonly<Record<NonNullable<PullRequestCommits['missing']>, string>> = {
+  not_stored: 'Commits are not stored for this pull request.',
+  not_in_clone: 'Commits are not in the local clone of this repository.',
+};
+
+function StoredCount({ count }: { count: number | null }) {
+  return count === null ? null : <Muted>{`GitHub counts ${exactCount(count)} ${count === 1 ? 'commit' : 'commits'}.`}</Muted>;
+}
+
+export function CommitList({ read }: { read: PullRequestCommits }) {
+  const { commits, total, stored_count: storedCount, missing } = read;
+  if (missing !== null || commits.length === 0) {
+    return (
+      <>
+        <Muted>{missing === null ? 'The base branch already holds every commit of this pull request, so the local clone cannot tell which are its own.' : COMMITS_MISSING[missing]}</Muted>
+        <StoredCount count={storedCount} />
+      </>
+    );
+  }
+  return (
+    <>
+      {commits.length < total ? <Muted>{`Showing the first ${exactCount(commits.length)} of ${exactCount(total)}`}</Muted> : null}
+      <DataTable rows={commits as unknown as Row[]} columns={COMMIT_COLUMNS} filter={false} compact />
+    </>
+  );
+}
 
 const StatedLink = ({ href, item }: { href: string; item: TitledState }) => (
   <a href={href} className={`${ENTITY_LINK} flex items-start justify-between gap-2`}>
@@ -111,7 +148,7 @@ function PullRequestSidebar({ pull }: { pull: Row }) {
   );
 }
 
-export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
+export function PullRequestPage({ detail, commits }: { detail: PullRequestDetail; commits: { data?: PullRequestCommits; error: Error | null } }) {
   const { pull_request: pull, failed_checks: failed, issues, tasks } = detail;
   const url = String(pull['url']);
   return (
@@ -140,7 +177,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
         <PullRequestSidebar pull={pull} />
         <div className="min-w-0 space-y-8">
           <Section title="Commits">
-            <Muted>Commits are not stored for this pull request.</Muted>
+            <Loading q={commits}>{(read) => <CommitList read={read} />}</Loading>
           </Section>
           <Section title="Failed Checks">
             {failed.length > 0 ? <DataTable rows={failed as unknown as Row[]} columns={FAILED_CHECK_COLUMNS} filter={false} compact /> : <Muted>No failed check is recorded.</Muted>}
@@ -156,6 +193,8 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
 }
 
 export function PullRequestView({ id }: { id: string }) {
-  const q = useApi<PullRequestDetail>(`pull-requests/${encodeURIComponent(id)}`);
-  return <Loading q={q}>{(d) => <PullRequestPage detail={d} />}</Loading>;
+  const route = `pull-requests/${encodeURIComponent(id)}`;
+  const q = useApi<PullRequestDetail>(route);
+  const commits = useApi<PullRequestCommits>(`${route}/commits`, { enabled: q.data !== undefined });
+  return <Loading q={q}>{(d) => <PullRequestPage detail={d} commits={commits} />}</Loading>;
 }

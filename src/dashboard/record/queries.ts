@@ -154,6 +154,7 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
+import { type PullRequestCommits, pullRequestCommits } from "./pull-request-commits.ts";
 import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
@@ -1247,6 +1248,10 @@ export class RecordQueries {
 
   pullRequestDetail(id: string): PullRequestDetail | null {
     return pullRequestDetail(this.db, this.store, id);
+  }
+
+  pullRequestCommits(projectDir: string, id: string): Promise<PullRequestCommits | null> {
+    return pullRequestCommits(this.db, projectDir, id);
   }
 
   features(repo?: string): Row[] {

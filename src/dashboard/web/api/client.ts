@@ -90,6 +90,15 @@ export interface PullRequestDetail {
   tasks: TitledState[];
 }
 
+/** GET /api/pull-requests/:id/commits: its commits as the local clone holds them, oldest first and cut to a cap, each with the task the record ties it to; `missing` says why there is no list. */
+export interface PullRequestCommits {
+  commits: Array<{ sha: string; subject: string; author: string; committed_at: string; task_id: string | null; task_title: string | null }>;
+  total: number;
+  /** How many the remote counts; null when not recorded. */
+  stored_count: number | null;
+  missing: 'not_stored' | 'not_in_clone' | null;
+}
+
 /** An issue or a task by its title and state. */
 export interface TitledState {
   id: string;

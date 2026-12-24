@@ -70,4 +70,5 @@ export {
 export { type ChangeImpact, parsePivot, parsePivotMeasure, PIVOT_AGGREGATES, PIVOT_DIMENSIONS, PIVOT_MEASURES } from "./explore.ts";
 export { parseRunFilters, parseRunSort, type RunFilters } from "./run-filters.ts";
 export { type ListPins, PAGE_PIN_LISTS, type PagePinList, type PinnedRow } from "./queries.ts";
+export { type GitReader, PULL_REQUEST_COMMITS_CAP, type PullRequestCommit, type PullRequestCommits, pullRequestCommits, readGit } from "./pull-request-commits.ts";
 export type { PullRequestDetail, PullRequestRow, TaskPullRequest } from "./pull-request-reads.ts";

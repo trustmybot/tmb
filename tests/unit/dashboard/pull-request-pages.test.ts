@@ -14,7 +14,7 @@ setDefaultTimeout(30_000);
 
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
 const { PULL_REQUEST_COLUMNS, PULL_REQUEST_FILTERS, matchesPullRequest } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
-const { PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
+const { CommitList, PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
 const { TaskSidebar } = await import(path.join(VIEWS, "tasks", "TaskSidebar.tsx"));
 const { TASK_COLUMNS } = await import(path.join(VIEWS, "tasks", "TasksView.tsx"));
 const { applyFilters } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
@@ -70,7 +70,9 @@ afterEach(() => {
   record.close();
 });
 
-const page = (id: string) => renderToStaticMarkup(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id) }));
+/** The commits before their own read has answered. */
+const READING = { data: undefined, error: null };
+const page = (id: string) => renderToStaticMarkup(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id), commits: READING }));
 const taskRow = (id: string) => queries.tasks().find((task) => task.id === id)!;
 
 describe("the Pull Requests list", () => {
@@ -175,8 +177,33 @@ describe("a pull request's page", () => {
     for (const text of [" → ", "merged <"]) expect(bare).not.toContain(text);
   });
 
-  test("says in words that its commits are not stored", () => {
-    for (const id of [ids.task, ids.nothing]) expect(page(id)).toContain("Commits are not stored for this pull request");
+  const listed = (read: AnyRow) => words(createElement(CommitList, { read: { commits: [], total: 0, stored_count: null, missing: null, ...read } }));
+  const commit = (fields: AnyRow) => ({ sha: "0123456789abcdef0123456789abcdef01234567", subject: "Draw it", author: "Ada", committed_at: "2026-12-20T10:00:00Z", task_id: null, task_title: null, ...fields });
+
+  test("lists its commits with hash, subject, author, time and task, and says so for one with no task", () => {
+    const read = { commits: [commit({ task_id: ids.ownTask, task_title: "Own pull request" }), commit({ subject: "By hand" })], total: 2, stored_count: 2, missing: null };
+    const markup = renderToStaticMarkup(createElement(CommitList, { read }));
+    for (const text of ["0123456", "Draw it", "Ada", "2026-12-20T10:00:00Z", `href="#/tasks/${ids.ownTask}"`, "By hand", "No task recorded"]) expect(markup).toContain(text);
+    expect(markup).not.toContain("Showing the first");
+  });
+
+  test("says how many of its commits a cut list shows", () => {
+    expect(listed({ commits: [commit({})], total: 1300 })).toContain("Showing the first 1 of 1,300");
+  });
+
+  test("says in words why there are no commits, with the stored count when there is one", () => {
+    expect(listed({ missing: "not_stored" })).toBe("|Commits are not stored for this pull request.|");
+    expect(listed({ missing: "not_in_clone", stored_count: 12 })).toBe("|Commits are not in the local clone of this repository.|GitHub counts 12 commits.|");
+    expect(listed({ missing: "not_in_clone", stored_count: 1 })).toContain("GitHub counts 1 commit.");
+    expect(listed({})).toContain("The base branch already holds every commit");
+  });
+
+  test("renders the rest while its commits load and when their read fails", () => {
+    const detail = queries.pullRequestDetail(ids.task);
+    for (const [commits, shown] of [[READING, "Loading…"], [{ data: undefined, error: new Error("no answer") }, "no answer"]] as const) {
+      const text = words(createElement(PullRequestPage, { detail, commits }));
+      for (const part of [shown, "Failed Checks", "The goal"]) expect(text).toContain(part);
+    }
   });
 
   test("says how it was linked to its work, and nothing when it is linked to none", () => {
@@ -190,7 +217,7 @@ describe("a pull request's page", () => {
 
   test("says auto-merge is on with its method, and nothing when it is off or not stored", () => {
     const on = pullRequest(24, { auto_merge: "squash" });
-    expect(words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(on) }))).toContain("Auto-merge|on (squash)|");
+    expect(words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(on), commits: READING }))).toContain("Auto-merge|on (squash)|");
     expect(page(ids.task)).not.toContain("Auto-merge");
   });
 
