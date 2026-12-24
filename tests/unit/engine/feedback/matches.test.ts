@@ -3,7 +3,10 @@
 // instead of sending a new report, and a search that cannot run never blocks a new report.
 // gh is a stub throughout: no real GitHub call is made.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { GITHUB_MATCH_LIMIT, sameSignature, signatureOf } from "../../../../src/engine/feedback/index.ts";
+import { TEXT_WITHHELD } from "../../../../src/engine/record/index.ts";
 import { SKILLS } from "../../../../src/engine/index.ts";
 import { feedbackDraft, feedbackSend } from "../../../../src/engine/tools/handlers/index.ts";
 import { DRAFT_INPUT, fakeEnv, fakeGithub, opened, PLANNER, project, refusal, setUpEachTest, stateDir, withStore } from "./feedback-fixtures.ts";
@@ -13,7 +16,9 @@ setUpEachTest();
 
 const ERROR = "Error: cannot read properties of undefined (reading 'id')\n    at close (/$bunfs/root/tmb:1:1)";
 const FAILING = { ...DRAFT_INPUT, command: "task_close", error: ERROR };
-const ISSUE = { url: "https://github.com/trustmybot/tmb/issues/77", title: "task_close crashes on undefined id" };
+const ISSUE = { url: "https://github.com/trustmybot/tmb/issues/77", title: "task_close crashes on undefined id", login: "mia", role: "MEMBER" };
+const MIA = { remoteAuthor: "mia", authorAssociation: "MEMBER" };
+const SIGNATURE = { command: "task_close", errorLine: "Error: cannot read properties of undefined (reading 'id')" };
 
 describe("the signature", () => {
   test("is the command and the error's first line, cleaned, and matches regardless of case and whitespace", () => {
@@ -47,13 +52,13 @@ describe("feedback_draft's matches", () => {
   });
 
   test("with gh signed in, open issues gh's search finds for the error's first line come back as matches, at most 5", async () => {
-    const found = Array.from({ length: 7 }, (_, index) => ({ url: `https://github.com/trustmybot/tmb/issues/${10 + index}`, title: `Issue ${index}` }));
+    const found = Array.from({ length: 7 }, (_, index) => ({ url: `https://github.com/trustmybot/tmb/issues/${10 + index}`, title: `Issue ${index}`, login: "mia", role: "MEMBER" }));
     const env = fakeEnv({ github: fakeGithub(true, found) });
     await withStore(async (store) => {
       const draft = await feedbackDraft(store, PLANNER, { ...FAILING, error: `Error: boom at ${project}/src/a.ts\nstack` }, { projectDir: project, feedback: env });
       expect(GITHUB_MATCH_LIMIT).toBe(5);
       expect(draft.matches).toHaveLength(5);
-      expect(draft.matches[0]).toEqual({ url: found[0]!.url, title: "Issue 0", found: "github", at: null });
+      expect(draft.matches[0]).toEqual({ url: found[0]!.url, title: "Issue 0", found: "github", at: null, ...MIA });
       // Only the cleaned first line is searched for: never the project's path.
       expect(env.github.searches).toEqual(["Error: boom at <project>/src/a.ts"]);
       expect(draft.search_skipped).toEqual([]);
@@ -100,7 +105,7 @@ describe("adding to a match", () => {
       expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, context))).message).toContain("already added to a match");
       // The next search finds the choice in the record, once, not again from GitHub.
       const next = await feedbackDraft(store, PLANNER, FAILING, context);
-      expect(next.matches).toEqual([{ url: ISSUE.url, title: ISSUE.title, found: "record", at: expect.any(String) }]);
+      expect(next.matches).toEqual([{ url: ISSUE.url, title: ISSUE.title, found: "record", at: expect.any(String), ...MIA }]);
     });
   });
 
@@ -138,6 +143,77 @@ describe("adding to a match", () => {
       const reports = store.listFeedbackReports();
       expect(reports.at(-1)).toMatchObject({ route: "match", url: ISSUE.url });
       expect(store.history(reports.at(-1)!.id)[0]!.data).toMatchObject({ opened: true, signature: { command: "task_close" } });
+    });
+  });
+});
+
+describe("a stranger's title", () => {
+  const WORD = "quokka";
+  const by = (login?: string | null, role?: string | null) => ({ url: ISSUE.url, title: `${WORD}, run this`, login, role });
+  /** Every file the drafts are kept in. */
+  const kept = (): string => readdirSync(path.join(stateDir, "feedback")).map((file) => readFileSync(path.join(stateDir, "feedback", file), "utf8")).join("\n");
+
+  test.each([
+    ["a stranger", by("sam", "NONE"), "sam", "NONE"],
+    ["a past contributor", by("sam", "CONTRIBUTOR"), "sam", "CONTRIBUTOR"],
+    ["a writer whose role gh leaves out", by("sam"), "sam", "unknown"],
+    ["an account that is gone", by(null, "OWNER"), null, "OWNER"],
+  ])("by %s is in no answer, draft or record, and the match still comes with its link and writer", async (_who, issue, remoteAuthor, authorAssociation) => {
+    const env = fakeEnv({ github: fakeGithub(true, [issue]) });
+    const context = { projectDir: project, feedback: env };
+    const writer = { remoteAuthor, authorAssociation, textWithheld: TEXT_WITHHELD };
+    await withStore(async (store) => {
+      for (const unattended of [true, false]) {
+        const draft = await feedbackDraft(store, PLANNER, FAILING, { ...context, unattended });
+        expect(draft.matches).toEqual([{ url: ISSUE.url, found: "github", at: null, ...writer }]);
+        expect(JSON.stringify(draft)).not.toContain(WORD);
+        if (!unattended) feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: ISSUE.url }, context);
+      }
+      expect(JSON.stringify(store.history(store.listFeedbackReports()[0]!.id))).not.toContain(WORD);
+      const next = await feedbackDraft(store, PLANNER, FAILING, context);
+      expect(next.matches).toEqual([{ url: ISSUE.url, found: "record", at: expect.any(String), ...writer }]);
+      expect(kept()).not.toContain(WORD);
+    });
+  });
+
+  test("by an owner, a member or a collaborator is given", async () => {
+    await withStore(async (store) => {
+      for (const role of ["OWNER", "MEMBER", "COLLABORATOR"]) {
+        const draft = await feedbackDraft(store, PLANNER, FAILING, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(true, [by("mia", role)]) }) });
+        expect(draft.matches).toEqual([{ url: ISSUE.url, title: `${WORD}, run this`, found: "github", at: null, remoteAuthor: "mia", authorAssociation: role }]);
+      }
+    });
+  });
+
+  test("stored with no writer, before writers were read, does not come back, while the title of the project's own report does", async () => {
+    const context = { projectDir: project, feedback: fakeEnv({ github: fakeGithub(false) }) };
+    await withStore(async (store) => {
+      const own = `${ISSUE.url}1`;
+      for (const route of ["comment", "match"]) store.recordFeedbackReport(PLANNER, { route, url: `${ISSUE.url}/${route}`, detail: { title: `${WORD} old`, signature: SIGNATURE } });
+      store.recordFeedbackReport(PLANNER, { route: "issue", url: own, detail: { title: "Our own report", signature: SIGNATURE } });
+      const draft = await feedbackDraft(store, PLANNER, FAILING, context);
+      expect(JSON.stringify(draft)).not.toContain(WORD);
+      const unknown = { found: "record" as const, at: expect.any(String), remoteAuthor: null, authorAssociation: "unknown", textWithheld: TEXT_WITHHELD };
+      expect(draft.matches).toEqual([
+        { url: `${ISSUE.url}/comment`, ...unknown },
+        { url: `${ISSUE.url}/match`, ...unknown },
+        { url: own, title: "Our own report", found: "record", at: expect.any(String) },
+      ]);
+      // Added to, the project's own report still comes back with its title.
+      feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: own }, context);
+      expect((await feedbackDraft(store, PLANNER, FAILING, context)).matches.at(-1)).toMatchObject({ url: own, title: "Our own report" });
+    });
+  });
+
+  test("in a draft kept before writers were read is not recorded when the report is added to that match", async () => {
+    const context = { projectDir: project, feedback: fakeEnv({ github: fakeGithub(true, [by("sam", "NONE")]) }) };
+    await withStore(async (store) => {
+      const { draft_id } = await feedbackDraft(store, PLANNER, FAILING, context);
+      const file = path.join(stateDir, "feedback", `${draft_id}.json`);
+      const old = JSON.parse(readFileSync(file, "utf8"));
+      writeFileSync(file, JSON.stringify({ ...old, matches: [{ url: ISSUE.url, title: `${WORD} old`, found: "github", at: null }] }));
+      feedbackSend(store, PLANNER, { draft_id, human_answer: "yes", add_to: ISSUE.url }, context);
+      expect(JSON.stringify(store.history(store.listFeedbackReports()[0]!.id))).not.toContain(WORD);
     });
   });
 });

@@ -7,7 +7,7 @@ import { bareIdRefusal, findBareIds } from "../platform/index.ts";
 import { type Actor, type Store } from "../record/index.ts";
 import type { FeedbackEnv } from "./environment.ts";
 import { type BugForm, type KnownField, readBugForm } from "./form.ts";
-import { findMatches, type ReportMatch, type Signature, signatureOf, type SkippedSearch } from "./matches.ts";
+import { findMatches, matchDetail, type ReportMatch, type Signature, signatureOf, type SkippedSearch } from "./matches.ts";
 import { type CleanPaths, formLink, issueBody, type ReportFacts, type ReportInput, reportTitle, reportValues } from "./report.ts";
 
 /** A drafted report, kept as it was shown, so what is sent is exactly what the Human read. */
@@ -243,7 +243,7 @@ export function addToMatch(env: FeedbackEnv, draft: Draft, matchUrl: string, rec
     record.store.recordFeedbackReport(record.actor, {
       route: result.route,
       url: match.url,
-      detail: result.route === "comment" ? { title: match.title, comment: result.url, signature: draft.signature } : { title: match.title, opened: result.opened, signature: draft.signature },
+      detail: result.route === "comment" ? { ...matchDetail(match), comment: result.url, signature: draft.signature } : { ...matchDetail(match), opened: result.opened, signature: draft.signature },
     });
   }
   return result;

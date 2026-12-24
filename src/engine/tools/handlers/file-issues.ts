@@ -4,13 +4,15 @@
 import { SYSTEM_GIT, type Git } from "../../platform/index.ts";
 import type { Store } from "../../record/index.ts";
 import type { Repo } from "../../workspace/index.ts";
+import { TextWithholder } from "./withhold.ts";
 
 /** The issues an answer names for one file, newest first. */
 export const FILE_ISSUES_MAX = 5;
 /** How many of the repo's newest closed tasks the join reads; git is asked once for all their commits. */
 export const FILE_ISSUES_TASKS_MAX = 200;
 
-export type FileIssue = { id: string; title: string; state: string };
+/** An issue by its id, title and state; one a stranger wrote gives its writer, role and link in place of its title. */
+export type FileIssue = { id: string; title: string; state: string; textWithheld?: string };
 
 // The names of the files FILE_ISSUES_TASKS_MAX commits changed can pass spawnSync's default of about
 // 1 MB, and a call over its buffer fails with ENOBUFS and names no issue at all; 64 MB leaves room for
@@ -31,13 +33,14 @@ export function issuesOfFiles(store: Store, repo: Repo, paths: readonly string[]
   const tasks = store.listClosedTaskCommits(repo.name, FILE_ISSUES_TASKS_MAX).filter((task) => COMMIT_SHA.test(task.commitSha));
   if (tasks.length === 0) return answer;
   const changed = changedFiles(git, repo.dir, [...new Set(tasks.map((task) => task.commitSha.toLowerCase()))]);
+  const withholder = new TextWithholder(store);
   for (const [path, issues] of answer) {
     const seen = new Set<string>();
     for (const task of tasks) {
       if (issues.length >= FILE_ISSUES_MAX) break;
       if (seen.has(task.issue.id) || !filesOf(changed, task.commitSha).has(path)) continue;
       seen.add(task.issue.id);
-      issues.push(task.issue);
+      issues.push(withholder.named(task.issue));
     }
   }
   return answer;
