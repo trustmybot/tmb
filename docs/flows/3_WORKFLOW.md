@@ -81,7 +81,7 @@ flowchart TD
     BH --> B
     B --> D["Planner starts the reviewer on the branch"]
     D --> R{"feature_brief's review range"}
-    R -- "first review" --> E["Reviewer reads each task's group of commits against its spec"]
+    R -- "first review" --> E["Reviewer reads each task's group of commits with its spec"]
     E --> W["Then the whole diff, from where the branch leaves the base to its tip"]
     R -- "later review" --> L["Reviewer reads only the commits since the last recorded verdict"]
     W --> F{"Verdict on the exact tip"}
@@ -94,7 +94,7 @@ flowchart TD
 ```
 
 - **tmb fixes the range.** `feature_brief` returns `reviewRange`, from..to, with the rule that applied, and the reviewer judges that range and never chooses another. A first review reads from where the branch leaves the base branch. A later review reads from the commit of the newest recorded verdict, pass or fail, on the tip's history; a recorded commit a rebase took off that history is ignored, and a waiver is no verdict. When a merge brought the base branch in after the last verdict, the range names each such merge in `baseMerges` and lists in `files` only the paths the branch itself changed, so the reviewer leaves the base's own commits out and reads only what each merge changed itself, its conflict resolutions and any edit made in it, which `files` lists too.
-- **A group per task.** On a first review, the branch's brief lists each done task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
+- **A group per task.** On a first review, the branch's brief lists each done task's commits in the order they landed. The reviewer reads each group with its spec, to know what it meant to change, before it judges what the tasks break together. It does not go through a task's checklist again ([the chain of checklists](../architecture/PRINCIPLES.md#the-chain-of-checklists)).
 - **Whole diff.** A first review then reads what the feature branch adds to the base branch. A later review reads only the commits since the last recorded verdict, and checks that each blocking finding of an earlier fail is fixed.
 - **Doc findings in the brief.** `feature_brief` also returns `docFindings`: the close's doc review run over the lines the range changed, less those only a merge of the base branch brought in. They are information for the reviewer, never a refusal; when the doc review cannot run, `docReviewProblem` says why.
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).

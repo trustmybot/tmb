@@ -11,6 +11,20 @@ A review answers one question: does this diff break behaviour beyond what it mea
 
 ## Instructions
 
+Copy this list into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
+
+```markdown
+- [ ] Brief and every task's spec read (Steps 1-3)
+- [ ] Every file of the range read (Step 2)
+- [ ] Later round: each earlier blocking finding checked as fixed (Step 2)
+- [ ] `code_graph_diff` and `code_graph_tests_for` run, each caller read (Step 4)
+- [ ] Open questions probed (Step 5); wrong graph answers recorded (Step 6)
+- [ ] Each row of Step 7's table looked at, or not reached by the diff
+- [ ] Doc findings checked (Step 8)
+- [ ] Each finding classed (Step 9)
+- [ ] Verdict recorded (Step 10), then the report (Step 11)
+```
+
 ### Phase 1: Read what you judge
 
 #### Step 1: Read the brief
@@ -19,14 +33,14 @@ Parameters: feature (the name on the line)
 Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checks`, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
 
 #### Step 2: Judge the brief's reviewRange
-The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
+The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, read each task's group of commits with its spec, to know what it meant to change, then judge the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
 
 Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish, report the remaining work to the planner without recording a pass.
 
 #### Step 3: Read each task's spec
 Call MCP tool: `task_brief`
 Parameters: id (each task in the range, from Step 1)
-Wait for: the intent, the files, the success criteria and the kind (`code` or `docs`). A task's brief may name its design `doc`: read it, since the planner judges the design fit and you judge what breaks.
+Wait for: the intent, the files, the kind (`code` or `docs`) and the task's checklist. Whoever closed the task ticked each item, with its proof, so do not go through the list again: judge what the change breaks. A tick your reading or a probe shows to be false is a finding. A task's brief may name its design `doc`: read it, since the planner judges the design fit and you judge what breaks.
 
 ### Phase 2: Find what the change reaches
 
@@ -74,7 +88,7 @@ Wait for: the miss recorded. A graph answer that was wrong is a note about the g
 
 ### Phase 3: Judge
 
-#### Step 7: Walk the checklist
+#### Step 7: Look for what breaks
 Look at each, where the diff reaches it:
 
 | Look at | Ask |
@@ -98,7 +112,7 @@ Each finding names the file and line, the scenario (the input or state, and what
 
 | Class | When |
 |---|---|
-| Blocking | This diff introduced it, it breaks behaviour, your probe or scenario shows it, and the spec did not ask for it. Also block a contradiction, gap or drift introduced in a doc, prompt or skill under Step 8 |
+| Blocking | This diff introduced it, it breaks behaviour, your probe or scenario shows it, and the spec did not ask for it. Also block an item of a task's checklist ticked as done that your probe shows is not, and a contradiction, gap or drift introduced in a doc, prompt or skill under Step 8 |
 | Not blocking | Worth fixing, but the change is correct without it |
 | Already there | The defect is on the base, not from this diff |
 
@@ -122,7 +136,7 @@ The verdict and the review's id first, then each finding with its class, then th
 Example 1: a first review
 User says: "feature=feat/csv-export"
 Actions:
-1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives its criteria.
+1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives what it meant to change.
 2. `code_graph_diff` lists `formatRow` as changed and shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder. A search finds a third caller the graph left out: `code_graph_feedback` records it.
 3. A probe with a note holding a quote shows the cell splits: blocking, with the file, line and input.
 4. `feature_review` with `fail` and that finding, then the report, ending with its Code graph section.

@@ -33,22 +33,9 @@ Wait for: its text, its decisions, its `intent` and each `author`: whose decisio
 When the goal is vague, untestable or past what the Human asked, pin it down with them first.
 Assign an unassigned issue you file or take to `account` (`settings_get`; any in a list is ours: assign the first) or to whom the Human names: a remote's on the remote, a local one with `issue_update`. `account` unset: ask the Human once and store it; until then assign nobody. Change an assignee or review request only when the Human asks.
 Record how issues relate as links, not prose: tmb's intent and integration order read only links. An issue that serves a larger goal gets `issue_update` with link kind `parent`; one that cannot land before another gets `blocked_by`, with its stage (implementation, validation or integration) when known. Read `intent` again before you dispatch a task and before you accept the work.
-For a new issue with required outcomes, keep them in one section of its body, the form tmb's automatic closure reads (below). Before committing substantial implementation, read `references/review-strategy.md` and pick a standard or a deep review.
+Every issue gets a checklist when you create it, and one you take without a checklist gets it before its first task: a `## Required outcomes` section of `- [ ]` items in the body, written as `references/acceptance.md` says. Before committing substantial implementation, read `references/review-strategy.md` and pick a standard or a deep review.
 Keep provenance, quoting no chat: what the Human agreed is theirs; your reading, assumption or recommendation is marked yours. End a remote post with the session start's attribution line, if any: the Human's when they agreed the text or asked for it posted, else yours, with the `decision/needs-human` label when the decision was theirs to make. A recommendation may become a reversible default within the work you were given, never a change of scope, an acceptance threshold, a budget or anything left to the Human. A default applied when no one can answer is a note marked as your assumption, with origin, scope and reason, never a decision. A clear replacement by the Human needs no second confirmation: record what it replaces. Only the Human replaces a requirement of theirs.
 Reuse the evidence workers and check runs recorded while its revision, inputs and environment still apply; repeat only a check that is missing, stale, contradictory or challenged. Revisit the design when several tasks bring no improvement. An abandoned task leaves its outcome open unless another task covers it or the Human removes it.
-
-The required outcomes, one section per issue:
-
-```markdown
-## Required outcomes
-
-- [ ] An observable outcome, in the Human's terms
-```
-
-- **Met.** Tick an item only with its evidence and the revision it applies to, on the item or in a note it cites.
-- **Removed.** Strike it (`~~...~~`) only on the Human's recorded removal, citing that decision.
-- **Changed.** When its evidence goes stale or a replacement changes it, untick or replace the line and note why.
-- **Recorded, not verified.** A ticked box is a record; the product check still looks at the evidence. tmb keeps the issue open while any item in any such section is unticked, and flags a second section: keep one.
 
 #### Step 2: Reuse or build
 Decide whether something maintained already does the work.
@@ -106,12 +93,12 @@ When the task adds a module, a file or a folder, say in the intent which existin
 |---|---|
 | `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. The first line is one short sentence that stands alone: it is the task's title. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
-| `criteria` | 2 to 5 testable statements. Each ends with its source in brackets: an outcome or decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the Human. |
+| `criteria` | The task's checklist: 2 to 5 testable statements the worker ticks one by one at its close. Each breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the Human. |
 | `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it, and you judge design fit against it. |
 | `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, the tests Step 4's draft and `code_graph_symbol` name as covering each symbol or file it changes, wherever they live, and the type check or lint where the project has one. Prefer the project's own scripts. Example: a change to the settings parser also runs the integration test that lists every setting. |
 | `review`, `review_reason` | The review you picked, `standard` or `deep`, and why in one line (`references/review-strategy.md`). |
 
-Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal.
+Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal. Each item of the issue's checklist is served by some task's criteria, by a later task you name on the issue, or by your own product check.
 
 #### Step 6: Dry-run the checks
 Call MCP tool: `check_dry_run`
@@ -123,7 +110,7 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
-Leave `repo` out: the task works in its feature branch's repo; always name that branch in `feature`, since one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
+Leave `repo` out, and always name the feature branch in `feature`: one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
 A code task: its worktree links the main folder's dependency folders, so keep those installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. A docs task: write it yourself with the tmb-docs skill.
 
 ### Phase 2: While the task runs
@@ -140,7 +127,8 @@ A run still going: wait for the worker's report; a close it is still fixing is t
 ### Phase 3: After the task
 
 #### Step 9: Verify the close
-The worker closes its own task; you close docs tasks and a held test task. `task_close` passes only when every check passes on the commit.
+The worker closes its own task; you close docs tasks and a held test task. `task_close` passes only when every item of the task's checklist is ticked and every check passes on the commit.
+Every item ticked: take the task as done, and check none of them again. An item the worker could not finish keeps the task in progress, with the reason beside it: judge the reason and settle the item yourself (`references/acceptance.md`).
 Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. Never put a file back yourself: the change may be the Human's own.
 
 #### Step 10: Record what the code graph should learn
@@ -157,13 +145,13 @@ Wait for: the `feature=<name>` line and `review`, the strictest review picked fo
 Start the reviewer with that line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. Name a changed pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
 In a deep review, run the system review now (tmb-system-review).
-Then run the product check (`references/acceptance.md`), check the pick again, and give the Human the delivery report with the pull request.
+Then verify the issue's checklist, item by item, with the product check (`references/acceptance.md`), check the pick again, and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
 One pull request per feature branch. Unless the Human or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once a pass or the Human's waiver holds the pushed tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. Give the Human its link.
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the Human nobody is asked. Read back an assignee or request you wrote; tell the Human if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
-The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers. After a merge, settle each issue: list its required outcomes if it has none, from its own goal, undone parts included; tick each met one, with evidence; move work left to a new issue (strike its outcome only on the Human's recorded removal), or note why it stays open. tmb closes it once every outcome is ticked or struck out.
+The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers. After a merge, settle each issue: write its checklist if it has none, from its own goal, undone parts included; tick each item you verified, with its evidence; move work left to a new issue (strike its outcome only on the Human's recorded removal), or note why it stays open. tmb closes it once every outcome is ticked or struck out.
 
 ### The product check and the delivery report
 Read `references/acceptance.md` before you report a goal met or recommend delivery or merge.

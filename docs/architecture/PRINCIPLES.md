@@ -34,10 +34,36 @@ The planner looks at every idea from these angles and raises only the ones that 
 | Done | How will we know it works? |
 | Priority | Why now, and before what? |
 
-**Goal to tasks.** The planner splits the goal into tasks. Each task has a spec: the intent, numbered success criteria, the files it may touch and the checks that prove it.
+**Goal to tasks.** The planner splits the goal into tasks. Each task has a spec: the intent, numbered success criteria (its checklist), the files it may touch and the checks that prove it.
 
 - **Example 1.** The theme goal becomes three tasks: the colour tokens, the toggle, and saving the choice.
 - **Edge case 2.** A spec too large for one worker run is split into linked tasks, so each run fits in one context.
+
+### The chain of checklists
+
+**Each role ticks its own list, and the next one trusts it.** One issue often has several tasks, so its checklist is the wider one, and each task's is a breakdown of part of it.
+
+```mermaid
+flowchart LR
+    I["Issue's checklist<br/>the planner, when the issue is created"] --> T["Task's checklist<br/>the planner, when the task starts"]
+    T --> W["The worker does the work<br/>and marks each item at the close"]
+    W -- "all done" --> V["The planner verifies the issue's checklist<br/>and ticks it with evidence"]
+    W -- "an item cannot be finished" --> A["The planner judges the reason<br/>and changes or removes the item"]
+    A --> T
+    V --> C["The issue closes"]
+```
+
+| List | Where it is | Who writes it | Who ticks it | What holds on it |
+|---|---|---|---|---|
+| The issue's | Its [Required outcomes](ISSUES.md#closing-an-issue) | Planner, with the Human's agreement on the text | Planner, after its own check | tmb keeps the issue open while an item is unmet |
+| A task's | Its spec's `criteria`, each naming the issue's item or the decision it serves | Planner | Whoever closes the task, with one line of proof each | The close refuses while an item is unmarked or not done ([3_TASKS.md](../flows/3_TASKS.md)) |
+
+- **Example.** The issue asks that finance can open the report's rows in a spreadsheet. One task's list says the file holds the filtered rows, another's that a comma stays inside its cell. Both close fully ticked. The planner checks neither again; it opens a downloaded file in a spreadsheet, then ticks the issue's item.
+- **Edge case 1.** The worker cannot finish an item: the library cannot write that format. The planner agrees and changes the item. The issue's item still needs the format, so a new task takes it, or the Human removes it.
+- **Edge case 2.** Every task is ticked and the issue's item is still not met: the parts do not work together. That is what the planner's own check is for, and the fix is a new task.
+- **Known limit.** tmb checks that each item is marked, never that the mark is true. The task's checks, the review and the planner's product check catch a wrong one.
+
+### Decisions on an issue
 
 **Decisions are recorded, and a conflict goes to the Human.** Every choice on an issue is recorded as a decision. Later checks are judged against the record, not against what someone remembers.
 
