@@ -111,7 +111,7 @@ It looks in the `.codex/hooks.json` files Codex reads for the session: those fro
 - **Edge case 3.** The project's hooks file cannot be read as JSON. It wires nothing tmb can tell, so the shared hooks act.
 - **Edge case 4.** `tmb init` moves a project while a Codex session runs in it. Codex may hold the hooks it read at its start, so restart that session.
 - **Edge case 5.** A commit brings tmb's old hooks back into a moved project's own `.codex/hooks.json`, as a merge of an older branch can. The shared hooks go silent there, and Codex runs no hook the Human has not reviewed, so no gate acts until they review those hooks in Codex or run `tmb init` again.
-- **Edge case 6.** A worker that `tmb role start` runs in a worktree of B starts a plain `codex` itself. That Codex inherits the variables of the start but not the worker's command, so it reads none of B's own hooks. Its session did not claim the worker's run, so the shared hooks act for it.
+- **Edge case 6.** A worker that `tmb role start` runs in a worktree of B starts a plain `codex` itself. That Codex inherits the variables of the start but not the worker's command, and its session did not claim the worker's run, so the variables are absent to its hooks and only the files Codex reads by itself count. Where the worktree has no `.codex` folder, it reads none of B's own hooks, so the shared hooks act for it. Where the worktree has one and the main checkout's file wires tmb's hooks, Codex reads those, so they act and the shared hooks stay silent.
 
 ## The tool server learns its session the host's way
 
