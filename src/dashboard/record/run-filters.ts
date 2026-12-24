@@ -3,6 +3,7 @@
 // the page of them the list shows. The page's own menus (web/views/runs) name the same fields.
 import { isInTimeRange, parseTimeRange, type TimeRange } from "../../local-times.ts";
 import type { AmountTotal } from "./amounts.ts";
+import { type Intent, keepsIntents } from "./intents.ts";
 import { type DimensionValues, hasFilters, type InsightFilters, MODEL_DIMENSIONS, NO_FILTERS, parseChosen, parseFilters, passesFilters, PeriodError } from "./insights.ts";
 
 /** The values chosen per field, null for "names none"; an empty list, or an empty search, keeps every run. */
@@ -61,6 +62,8 @@ export type FilteredRun = {
   stopCause: string | null;
   /** When a run started; for a remote check, when it ended. */
   startedAt: string | null;
+  /** Those of its task's issue; for a remote check, of its pull request. */
+  intents: readonly Intent[];
   texts: readonly unknown[];
 };
 
@@ -81,7 +84,7 @@ const passesLinked = (row: FilteredRun, { started, stopCause }: RunFilters) =>
   (started === null || isInTimeRange(started, row.startedAt, started.tzOffset)) && (stopCause.length === 0 || (row.kind === "run" && stopCause.includes(row.stopCause)));
 
 export function passesRunFilters(row: FilteredRun, filters: RunFilters): boolean {
-  if (!holds(filters.kind, row.kind) || !found(row, filters.search) || !passesLinked(row, filters)) return false;
+  if (!holds(filters.kind, row.kind) || !found(row, filters.search) || !passesLinked(row, filters) || !keepsIntents(row.intents, filters.intent)) return false;
   if (row.kind !== "run" && choosesModel(filters)) return false;
   if (row.kind === "remote_check") return holds(filters.endedAs, row.ending) && [filters.role, filters.outcome, filters.host].every((chosen) => chosen.length === 0);
   return filters.endedAs.length === 0 && holds(filters.outcome, row.outcome) && holds(filters.host, row.host) && passesFilters(row.dimensions, filters);
@@ -166,7 +169,7 @@ function sorted(rows: readonly ListedRun[], { key, desc }: RunSort): ListedRun[]
 export const RUN_PAGE_SIZE = 100;
 
 /** How many rows hold these values, for the page's menus to count, each value under the field's name in the list's rows. */
-export type OfferedRuns = { kind: RunKind; role: string | null; status: string; ending: string | null; host: string | null; count: number };
+export type OfferedRuns = { kind: RunKind; role: string | null; status: string; ending: string | null; host: string | null; intents: readonly Intent[]; count: number };
 
 export type RunPage = {
   page: ListedRun[];
@@ -184,7 +187,7 @@ function offeredOf(rows: readonly ListedRun[], filters: RunFilters): OfferedRuns
   const groups = new Map<string, OfferedRuns>();
   for (const row of rows) {
     if (!found(row, filters.search) || !passesLinked(row, filters) || (row.kind === "run" && !passesRunFilters(row, byModel))) continue;
-    const values = { kind: row.kind, role: row.dimensions.role, status: row.outcome, ending: row.ending, host: row.host };
+    const values = { kind: row.kind, role: row.dimensions.role, status: row.outcome, ending: row.ending, host: row.host, intents: row.intents };
     const key = JSON.stringify(Object.values(values));
     const group = groups.get(key);
     if (group === undefined) groups.set(key, { ...values, count: 1 });

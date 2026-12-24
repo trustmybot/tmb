@@ -4,16 +4,24 @@
 // whether main sessions are left out, and which filters in force it cannot apply.
 import { GraphIcon, SyncIcon, XIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
-import { queryHref } from '../../shared/index.ts';
+import type { Intent } from '../../api/index.ts';
+import { type FilterChoice, queryHref } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, Button, ChartCard, Flash } from '../../ui/index.ts';
-import { clearFilterChanges, filterWords } from './filters.ts';
+import { activeFilterCount, clearFilterChanges, filterWords, intentOnly } from './filters.ts';
 import { type CardModel, noDataText } from './mappings.ts';
-import { filtersActive, type InsightScope } from './reads.ts';
+import { type InsightScope, useFilterOptions } from './reads.ts';
 
 export interface InsightQuery<T> {
   data?: T;
   error: Error | null;
   refetch: () => unknown;
+}
+
+const filtersInForce = (filters: FilterChoice, intents?: readonly Intent[]) => `Filters in force: ${filterWords(filters, intents).join(', ')}.`;
+
+/** The filters in force with each intent by its title, which only the filters' read holds. */
+function NamedFilters({ scope, applied }: { scope: InsightScope; applied: FilterChoice }) {
+  return <>{filtersInForce(applied, useFilterOptions(scope).data?.intents)}</>;
 }
 
 function StateCard({ title, subtitle, state, controls, action, children }: { title: string; subtitle: string; state: string; controls?: ReactNode; action?: ReactNode; children: ReactNode }) {
@@ -92,17 +100,25 @@ export function InsightCard<T, M extends CardModel>({
   }
   const m = model(q.data);
   const shownSubtitle = m.subtitle ?? subtitle;
-  const filtered = filtersActive(scope);
-  const ignored = filtered ? ignoredFilters?.note : undefined;
-  const narrowed = filtered && !ignoredFilters?.all;
+  const byIntent = intentOnly(scope.filters);
+  const ignored = activeFilterCount(scope.filters) > activeFilterCount(byIntent) ? ignoredFilters?.note : undefined;
+  const applied = ignoredFilters?.all ? byIntent : scope.filters;
+  const narrowed = activeFilterCount(applied) > 0;
   if (m.empty) {
-    const inForce = narrowed ? `Filters in force: ${filterWords(scope.filters).join(', ')}.` : undefined;
+    const words = [m.basis && `On ${m.basis}.`, m.coverage && `${m.coverage}.`, m.note && `${m.note}.`, m.leftOut].filter(Boolean).join(' ');
+    const inForce = narrowed && (activeFilterCount(byIntent) > 0 ? <NamedFilters scope={scope} applied={applied} /> : filtersInForce(applied));
     return (
       <StateCard title={title} subtitle={shownSubtitle} state="empty" controls={controls} action={action}>
         <Blankslate
           icon={GraphIcon}
           heading={m.emptyText ?? noDataText(scope.period)}
-          description={[m.basis && `On ${m.basis}.`, m.coverage && `${m.coverage}.`, m.note && `${m.note}.`, m.leftOut, inForce, ignored].filter(Boolean).join(' ') || undefined}
+          description={
+            words || inForce || ignored ? (
+              <>
+                {words} {inForce} {ignored}
+              </>
+            ) : undefined
+          }
           action={
             narrowed && (
               <a href={queryHref(clearFilterChanges())} className={CLEAR_FILTERS}>

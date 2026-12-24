@@ -1,6 +1,6 @@
 import { CalendarIcon, ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { type ReactNode, useMemo } from 'react';
-import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
+import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
 import { browserTzOffset, Button } from '../../ui/index.ts';
 import {
   amountColumn,
@@ -20,6 +20,7 @@ import {
   type FilterChoice,
   FilteredEmpty,
   type FilterField,
+  intentField,
   MODEL_FIELDS,
   ModelMenu,
   modelTokensCell,
@@ -27,6 +28,7 @@ import {
   MayComeFrom,
   PullRequestLink,
   RemoteLink,
+  readChoice,
   repoRead,
   runAmountCell,
   runDurationCell,
@@ -46,6 +48,7 @@ import {
   type PinShape,
   type TablePins,
   type ListQuery,
+  useListParams,
   useListQuery,
   useRepoFilter,
   useRepoRead,
@@ -147,16 +150,22 @@ const ENDINGS = ['open', 'merged_red', 'closed', 'fixed', 'rerun'];
 /** The Model menu's fields, whose choice the runs' read has already applied: a choice here leaves out the checks, which have no model. */
 const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ ...field, filteredByRead: true, appliesTo: (r) => !isCheck(r) && isLocal(r) }));
 
-export const RUN_FILTERS: readonly FilterField[] = [
+const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
   { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), multi: 'any', name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check', 'remote_check'] },
   { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), noneLabel: 'No role', appliesTo: isLocal },
   { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
   { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
   ...RUN_MODEL_FIELDS,
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
+  { ...intentField(intents), filteredByRead: true },
   { key: 'stop_cause', label: 'Stop cause', icon: StopIcon, values: textValues('stop_cause'), name: capitalized, chipOnly: true, filteredByRead: true },
   timeRangeField({ key: 'started', label: 'Started', icon: CalendarIcon, filteredByRead: true }, (r) => (typeof r['started_at'] === 'string' ? r['started_at'] : null)),
 ];
+
+export const RUN_FILTERS = runFilters([]);
+
+/** The filters whose choice narrows what the Model menu counts. */
+const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 'intent' || MODEL_FIELDS.some((field) => field.key === key));
 
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
 
@@ -299,12 +308,13 @@ function inOrderOf(rows: readonly Row[], columns: readonly Column[], { desc }: T
  * `modelOptions` is what the Model menu offers.
  */
 export function RunList({ pages, onMore, loadingMore = false, pins, modelOptions }: { pages: readonly RunListPage[]; onMore?: () => void; loadingMore?: boolean; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
-  const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
+  const { matching, total, offered, intents } = pages.at(-1)!;
+  const fields = useMemo(() => runFilters(intents), [intents]);
+  const query = useListQuery(fields, RUN_DEFAULT_SORT);
   const kinds = kindsShown(query.choice);
   const sort = sortInForce(query);
   // A run that starts between two reads moves the later rows down by one, so the next page can begin with a row already shown.
   const rows = useMemo(() => [...new Map(pages.flatMap((page) => page.rows).map((entry) => [`${entry.kind}:${String(entry.row.id)}`, listedRow(entry)])).values()], [pages]);
-  const { matching, total, offered } = pages.at(-1)!;
   const offeredRows = useMemo(() => offered.flatMap(({ count, ...values }) => Array<Row>(count).fill(values)), [offered]);
   const columns = inOrderOf(rows, columnsFor(kinds), sort);
   const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
@@ -344,14 +354,16 @@ export function RunsView() {
 }
 
 function RunsPage() {
-  const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
-  const filters = query.choice;
-  const chosen = fieldParams(MODEL_FIELDS, filters);
+  const params = useListParams();
+  const filters = useMemo(() => readChoice(params, RUN_FILTERS), [params]);
+  const tzOffset = browserTzOffset();
+  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, fieldParams(OPTION_FIELDS, filters)), { keepPrevious: true });
+  useDropExcluded(filters, options);
+  const intents = options.data?.intents;
+  const fields = useMemo(() => runFilters(intents ?? []), [intents]);
+  const query = useListQuery(fields, RUN_DEFAULT_SORT);
   const search: Array<[string, string]> = query.needle ? [['q', query.needle]] : [];
   const everyFilter = [...fieldParams(RUN_FILTERS, filters), ...search];
-  const tzOffset = browserTzOffset();
-  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, [...(filters['role'] ?? []).map((role): [string, string] => ['role', role]), ...chosen]), { keepPrevious: true });
-  useDropExcluded(filters, options);
   const { chosen: repo, ready } = useRepoFilter();
   const sort = sortInForce(query);
   const inZone: Array<[string, string]> = [...everyFilter, ['tz_offset', String(tzOffset)]];

@@ -1,5 +1,5 @@
 import { type IssueDetail, type IssueOptions, useApi, useIssueWrite } from '../../api/index.ts';
-import { actorText, Avatar, chosenRepo, repoRead, useRepoFilter } from '../../shared/index.ts';
+import { actorText, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, repoRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
@@ -52,6 +52,16 @@ export function Sidebar({ detail }: { detail: IssueDetail }) {
       <ChoiceField title="Type" field="type" {...choice} choices={options?.types.map(asChoice)} />
       <ChoiceField title="Priority" field="priority" {...choice} choices={PRIORITY_CHOICES} />
       <ChoiceField title="Milestone" field="milestone" {...choice} choices={options?.milestones.map((m) => ({ value: m.title, name: milestoneName(m) }))} />
+      {detail.intent && (
+        <Section title="Intent">
+          <span className="flex items-start gap-2">
+            <a href={hrefFor('issue', detail.intent.id)} className={`${ENTITY_LINK} min-w-0 flex-1 break-words text-fg`}>
+              {detail.intent.title}
+            </a>
+            <Badge value={detail.intent.state} />
+          </span>
+        </Section>
+      )}
       <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
       <Development tasks={tasks} pullRequests={detail.pull_requests} />
       <Section title="Participants">{participants.length > 0 ? <Names names={participants} /> : <None />}</Section>

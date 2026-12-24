@@ -1,7 +1,7 @@
 // Explore: the pivot the address names, and its reads' answers as the chart, the table and the words the page
 // shows. The reads aggregate and compare; these only name and lay out.
 import type { BasisWords, InsightChangeImpact, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount } from '../../api/index.ts';
-import { moneyFormat } from '../../shared/index.ts';
+import { intentName, moneyFormat, NO_INTENT } from '../../shared/index.ts';
 import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_COLOUR, OTHER_KEY, periodColour, type Series } from '../../ui/index.ts';
 import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours } from './compare.ts';
 import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW } from './format.ts';
@@ -47,6 +47,7 @@ export const PIVOT_DIMENSION_WORDS: Readonly<Record<PivotDimension, string>> = {
   feature: 'Feature branch',
   type: 'Issue type',
   area: 'Area label',
+  intent: 'Intent',
   work: 'Kind of run',
   week: 'Week',
 };
@@ -179,7 +180,8 @@ export function pivotModel(read: InsightExplore): PivotModel {
   const { basis } = PIVOT_MEASURE_WORDS[measure];
   const written = valueFormat(measure, read.amount, aggregate === 'count');
   const comparing = periods.length > 1;
-  const nameOf = (dimension: PivotDimension, value: string | null) => dimensionValueName(dimension, value, periods);
+  const intentNames = new Map(read.intents.map((intent) => [intent.id, intentName(intent)]));
+  const nameOf = (dimension: PivotDimension, value: string | null) => (dimension === 'intent' ? (intentNames.get(value ?? '') ?? NO_INTENT) : dimensionValueName(dimension, value, periods));
   const basisOf = (cell: PivotCell) => {
     if (aggregate === 'count') return sampleWords(cell.runs, RUNS, minSample);
     const words = measuredWords(cell.measured, basis, minSample);

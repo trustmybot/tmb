@@ -57,10 +57,10 @@ const field = (key: string) => narrowing.find((f) => f.key === key)!;
 const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, narrowing, choice).map((r) => r.id);
 
 describe("the Issues page's filters", () => {
-  test("the Issues page offers status, author, milestone, type, label, assignee and priority filters, status straight after the state's tabs, and no State filter", () => {
+  test("the Issues page offers status, author, milestone, intent, type, label, assignee and priority filters, status straight after the state's tabs, and no State filter", () => {
     expect(narrowing.slice(0, 2).map((f) => f.key)).toEqual(["state", "status"]);
-    expect(fields.map((f) => f.key)).toEqual(["status", "author", "milestone", "type", "label", "assignee", "priority"]);
-    expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["label", "assignee"]);
+    expect(fields.map((f) => f.key)).toEqual(["status", "author", "milestone", "intent", "type", "label", "assignee", "priority"]);
+    expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["intent", "label", "assignee"]);
   });
 
   test("the Status filter has no default, says No status for an issue without one and words statuses with spaces", () => {
@@ -282,7 +282,7 @@ describe("the Issues page in a browser", () => {
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.selects).toBe(0);
     expect(loaded.sortWords).toBe(false);
-    expect(Object.keys(loaded.menus)).toEqual(["status", "author", "milestone", "type", "label", "assignee", "priority"]);
+    expect(Object.keys(loaded.menus)).toEqual(["status", "author", "milestone", "intent", "type", "label", "assignee", "priority"]);
     expect(loaded.tabs).toEqual([
       { text: "Open 3", checked: "true", bold: true, outlined: true },
       { text: "Active 1", checked: "false", bold: false, outlined: false },

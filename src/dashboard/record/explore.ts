@@ -4,6 +4,7 @@
 import type { Database } from "bun:sqlite";
 import { amountValues, DEFAULT_LABEL_GROUP, type DimensionValues, MIN_SAMPLE, mondayOf, PERCENTILE_FLOOR, PeriodError, byVersion, type UsageAmount, usageAmountOf, useOfRun, type WorkIssue, labelGroupOf } from "./insights.ts";
 import type { HeldAmount } from "./amounts.ts";
+import type { Intent } from "./intents.ts";
 
 /** What a run of the pivot was for: a task, its review included, a review of a whole feature branch, or neither. */
 export type RunWork = "task" | "branch_review" | "no_task";
@@ -18,6 +19,7 @@ export type ExploredRun = {
   repo: string | null;
   feature: string | null;
   issue: WorkIssue | null;
+  intent: Intent | null;
   work: RunWork;
   version: string | null;
   tokens: { output: number; total: number; cacheRead: number } | null;
@@ -51,6 +53,7 @@ const VALUES_OF = {
   feature: (run) => [run.feature],
   type: (run) => [run.issue?.type ?? null],
   area: (run) => (areasOf(run.issue).length === 0 ? [null] : areasOf(run.issue)),
+  intent: (run) => [run.intent?.id ?? null],
   work: (run) => [run.work],
   week: (run) => [mondayOf(run.day)],
 } satisfies Record<string, (run: ExploredRun) => Array<string | null>>;
@@ -148,6 +151,8 @@ export type PivotResult = {
   amount: UsageAmount;
   /** The runs of issues with several area labels, which count under each. */
   severalAreas: number;
+  /** The intents the runs are grouped by, by title; none when no dimension is the intent. */
+  intents: Intent[];
   /** The values of the first dimension: weeks in order, else those with most runs first. */
   groups: Array<string | null>;
   /** The values of the second dimension the chart names, in order; none without one, or with several periods. */
@@ -174,6 +179,7 @@ export function pivotOf(db: Database, periods: ReadonlyArray<readonly ExploredRu
     minSample: MIN_SAMPLE,
     amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
     severalAreas: group === "area" || split === "area" ? runs.filter((run) => areasOf(run.issue).length > 1).length : 0,
+    intents: group === "intent" || split === "intent" ? [...new Map(runs.flatMap(({ intent }) => (intent === null ? [] : [[intent.id, intent] as const]))).values()].sort((a, b) => a.title.localeCompare(b.title)) : [],
     groups: group === "week" ? groups.sort((a, b) => a!.localeCompare(b!)) : groups,
     splits,
     cells,

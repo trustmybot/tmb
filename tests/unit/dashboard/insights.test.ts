@@ -252,7 +252,7 @@ describe("the filters", () => {
 
   test("each dimension's values, repeated, deduplicated, ~none for runs that name none", () => {
     const params = new URLSearchParams("role=worker&role=reviewer&role=worker&vendor=Anthropic&family=Claude+Opus&model=&effort=~none");
-    expect(parseFilters((name) => params.getAll(name))).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["Claude Opus"], model: [], effort: [null] });
+    expect(parseFilters((name) => params.getAll(name))).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["Claude Opus"], model: [], effort: [null], intent: [] });
     expect(FILTER_NONE).toBe("~none");
   });
 

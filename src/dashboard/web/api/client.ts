@@ -57,12 +57,21 @@ export interface IssuePullRequest {
   checks: string | null;
 }
 
+/** The top-level parent issue: why the issues below it are done. */
+export interface Intent {
+  id: string;
+  title: string;
+  state: string;
+}
+
 export interface IssueDetail {
   issue: Row;
   /** The repo's path in the project, `.` for the project folder; null when the issue names none. */
   repo: string | null;
   /** `links` are the issue's own; `linked` are those other issues hold to it, such as a sub-issue's parent link. */
   relationships: { links: LinkedIssue[]; linked: LinkedIssue[] };
+  /** Null for an issue that has none or is itself one. */
+  intent: Intent | null;
   pull_requests: IssuePullRequest[];
   comments: Row[];
   decision_in_force: string | null;
@@ -229,7 +238,9 @@ export interface RunListPage {
   matching: number;
   total: number;
   /** What the menus count: how many of the rows the search and the Model menu leave hold these values together. */
-  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; count: number }>;
+  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; intents: Intent[]; count: number }>;
+  /** Every intent of the record, for the filter to name. */
+  intents: Intent[];
 }
 
 export interface TaskDetail {
@@ -252,7 +263,7 @@ export interface InsightFilterOption {
 }
 
 /**
- * GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first.
+ * GET /api/insights/filters: per filter, the values the period's runs and main sessions hold, most held first.
  * Family, model and effort hold only what the choices before them leave, so a chosen value missing from its own list is one they exclude.
  */
 export interface InsightFilterOptions {
@@ -261,6 +272,10 @@ export interface InsightFilterOptions {
   family: InsightFilterOption[];
   model: InsightFilterOption[];
   effort: InsightFilterOption[];
+  /** By issue id, every intent of the repo's issues, those with no run included. */
+  intent: InsightFilterOption[];
+  /** Every intent of the record, for the filter to name. */
+  intents: Intent[];
   /** What the period's charts over time draw a column for when none is chosen. */
   granularity: Granularity;
 }
@@ -326,8 +341,8 @@ export interface TokenCounts {
   sessionsNotMeasured: number;
 }
 
-/** Why token figures leave main sessions out: a repo or an effort is chosen, and a session has neither. */
-export type SessionsLeftOut = 'repo' | 'effort';
+/** Why token figures leave main sessions out: a repo, an effort or an intent is chosen, and a session has none of them. */
+export type SessionsLeftOut = 'repo' | 'effort' | 'intent';
 
 /** What a read with token figures says of main sessions; empty when they are counted. */
 export interface WithSessions {
@@ -904,7 +919,7 @@ export interface InsightCost extends Sampled, WithSessions {
 
 export type PivotMeasure = 'outputTokens' | 'totalTokens' | 'cacheReadTokens' | 'durationMs' | 'toolCalls' | 'amount' | 'runs';
 export type PivotAggregate = 'sum' | 'average' | 'median' | 'p90' | 'max' | 'count';
-export type PivotDimension = 'role' | 'vendor' | 'family' | 'model' | 'effort' | 'host' | 'repo' | 'feature' | 'type' | 'area' | 'work' | 'week';
+export type PivotDimension = 'role' | 'vendor' | 'family' | 'model' | 'effort' | 'host' | 'repo' | 'feature' | 'type' | 'area' | 'intent' | 'work' | 'week';
 
 /** What Explore's pivot aggregates, how, and the one or two dimensions it groups by. */
 export interface Pivot {
@@ -930,6 +945,8 @@ export interface InsightExplore extends Sampled {
   periods: Array<{ from: string; to: string }>;
   amount: UsageAmount;
   severalAreas: number;
+  /** The intents the runs are grouped by; none when no dimension is the intent. */
+  intents: Intent[];
   groups: Array<string | null>;
   splits: Array<string | null>;
   cells: PivotCell[];

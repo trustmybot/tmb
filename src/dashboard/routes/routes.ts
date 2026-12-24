@@ -220,7 +220,8 @@ export class DashboardRoutes {
   /**
    * An Insights read's period, filters, offset and repo from its parameters: `days` (7, 30, 90 or
    * all) or `from` and `to`, today being today at `tz_offset`; `role`, `vendor`, `family`, `model`
-   * and `effort`, each repeated, `~none` for runs that name none; `by`, week, day or, for a period
+   * and `effort`, each repeated, `~none` for runs that name none, and `intent`, an issue id, `~none` for
+   * what belongs to no intent; `by`, week, day or, for a period
    * of three days at most, hour, for what a chart over time draws a column for, by the period's length when left out. What they cannot name is refused, never widened.
    */
   private insightScopeOf(req: Request): InsightScope {
@@ -234,7 +235,7 @@ export class DashboardRoutes {
     });
   }
 
-  /** The runs a read keeps, from `role`, `vendor`, `family`, `model` and `effort`, each repeated, `~none` for runs that name none. */
+  /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `effort` and `intent`, each repeated, `~none` for runs that name none. */
   private filtersOf(req: Request): InsightFilters {
     const params = new URL(req.url).searchParams;
     return parseFilters((name) => params.getAll(name));

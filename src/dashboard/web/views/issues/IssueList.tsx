@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, TagIcon, TypographyIcon, FlameIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import {
@@ -9,6 +9,8 @@ import {
   type FilterField,
   goQuery,
   hrefFor,
+  intentField,
+  intentsIn,
   listValues,
   matchesSearch,
   paramValues,
@@ -38,15 +40,18 @@ const tabsOf = (r: Row) => (r['state'] !== 'open' ? ['closed'] : r['status_categ
 
 export const ISSUE_TABS: TabField = { key: 'state', label: 'State', icon: IssueOpenedIcon, values: tabsOf, name: capitalized, order: ['open', 'active', 'closed'], defaults: ['open'] };
 
-export const ISSUE_FILTERS: readonly FilterField[] = [
+const issueFilters = (rows: readonly Row[]): readonly FilterField[] => [
   { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status' },
   { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author') },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone' },
+  intentField(intentsIn(rows)),
   { key: 'type', label: 'Type', icon: TypographyIcon, values: textValues('type'), noneLabel: 'No type' },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one' },
   { key: 'priority', label: 'Priority', icon: FlameIcon, values: textValues('priority'), name: capitalized, order: PRIORITIES, noneLabel: 'No priority' },
 ];
+
+export const ISSUE_FILTERS = issueFilters([]);
 
 /** The tone of each of the engine's status categories; none of them means failed. */
 const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run', completed: 'ok', backlog: 'neutral', planned: 'neutral', not_planned: 'neutral', duplicate: 'neutral' };
@@ -62,7 +67,8 @@ const matches = (issue: Row, needle: string) =>
 export const ISSUE_PINS: PinShape = { refOf: (r) => ({ kind: 'issue', id: String(r['id']) }), nameOf: (r) => String(r['title'] || r['id']) };
 
 export function IssueList({ rows, pins, action }: { rows: Row[]; pins?: TablePins; action?: ReactNode }) {
-  const query = useListQuery(ISSUE_FILTERS, ISSUE_DEFAULT_SORT, ISSUE_TABS);
+  const fields = useMemo(() => issueFilters(rows), [rows]);
+  const query = useListQuery(fields, ISSUE_DEFAULT_SORT, ISSUE_TABS);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, query.narrowing, query.choice);
   const tab = query.choice[ISSUE_TABS.key]![0]!;

@@ -3,7 +3,7 @@
 import { timeRangeText } from '../../../../local-times.ts';
 import { NO_VALUE, pageHref } from '../../shared/index.ts';
 import type { ChartLink } from '../../ui/index.ts';
-import { filterParams } from './filters.ts';
+import { filterParams, intentParams } from './filters.ts';
 import { plural } from './format.ts';
 import { periodSpan } from './period.ts';
 import type { InsightScope } from './reads.ts';
@@ -34,4 +34,4 @@ export function runsLink(scope: DrillScope, count: number, { values = {}, bucket
 }
 
 /** The tasks closed in a column, `count` of them, on Tasks. */
-export const closedTasksLink = (scope: DrillScope, count: number, bucket: Span): ChartLink => ({ href: pageHref('tasks', rangeParams('closed', scope, bucket)), name: opens(count, 'task', 'Tasks') });
+export const closedTasksLink = (scope: DrillScope, count: number, bucket: Span): ChartLink => ({ href: pageHref('tasks', [...intentParams(scope.filters), ...rangeParams('closed', scope, bucket)]), name: opens(count, 'task', 'Tasks') });

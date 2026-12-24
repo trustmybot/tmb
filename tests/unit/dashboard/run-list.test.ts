@@ -20,6 +20,7 @@ const row = (id: string, day: number | null, more: Partial<ListedRun> = {}): Lis
   durationMs: null,
   tokens: () => null,
   amount: () => [],
+  intents: [],
   texts: [id],
   ...more,
 });

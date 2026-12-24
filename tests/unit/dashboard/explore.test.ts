@@ -18,7 +18,7 @@ const BY_MODEL: Pivot = { measure: "outputTokens", aggregate: "median", group: "
 const cell = (given: Partial<PivotCell>): PivotCell => ({ period: 0, group: "opus", split: null, value: 1500, measured: 12, runs: 12, ...given });
 const read = (given: Partial<InsightExplore>): InsightExplore => {
   const cells = given.cells ?? [cell({})];
-  return { pivot: BY_MODEL, minSample: 10, periods: [PERIOD], amount: unpriced(12), severalAreas: 0, groups: [...new Set(cells.map((c) => c.group))], splits: [], cells, bars: cells.map((c) => ({ ...c, other: false })), ...given };
+  return { pivot: BY_MODEL, minSample: 10, periods: [PERIOD], amount: unpriced(12), severalAreas: 0, intents: [], groups: [...new Set(cells.map((c) => c.group))], splits: [], cells, bars: cells.map((c) => ({ ...c, other: false })), ...given };
 };
 
 describe("the pivot in the address", () => {

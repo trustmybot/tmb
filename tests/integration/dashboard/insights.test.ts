@@ -9,7 +9,7 @@ import path from "node:path";
 import { Database } from "bun:sqlite";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { newId } from "../../../src/engine/platform/index.ts";
-import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, InsightPrompts, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, Intent, InsightChecks, InsightCompare, InsightOutcomes, InsightPrompts, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -485,7 +485,7 @@ describe("the filters", () => {
 
   test("the filters' options: the values the period's runs hold, most first and none last on a tie, counted under the other filters, a chosen value kept", async () => {
     type Options = Record<"role" | "vendor" | "family" | "model" | "effort", Array<{ value: string | null; runs: number; sessions: number }>>;
-    expect(await read<Options & { granularity: string }>("filters")).toEqual({
+    expect(await read<Options & { intent: Options["role"]; intents: Intent[]; granularity: string }>("filters")).toEqual({
       granularity: "week",
       role: [
         { value: "worker", runs: 3, sessions: 0 },
@@ -510,6 +510,8 @@ describe("the filters", () => {
         { value: null, runs: 3, sessions: 0 },
         { value: "high", runs: 2, sessions: 0 },
       ],
+      intent: [{ value: null, runs: 5, sessions: 0 }],
+      intents: [],
     });
     const narrowed = await read<Options>("filters?role=worker&model=gpt");
     expect(narrowed.model).toEqual([

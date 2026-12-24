@@ -379,7 +379,7 @@ describe("the Insights page", () => {
       { hash: picked, texts: ["Vendor: Anthropic"], press: [tile("family")], selectors: [MODEL_BUTTON, CHOICES] },
     ]);
     expect(opened!.found[MODEL_BUTTON]).toEqual(["Model: All models"]);
-    expect(opened!.found["[data-filter-menu]"]).toHaveLength(1);
+    expect(opened!.found["[data-filter-menu]"]).toHaveLength(2);
     expect(opened!.found["[data-filter-count]"]).toEqual(["No filters"]);
     expect(opened!.labels.filter((l) => /^(Vendor|Family|Model|Effort): /.test(l))).toEqual(["Vendor: All vendors", "Family: All families", "Model: All models", "Effort: All efforts"]);
     expect(new URLSearchParams(chosen!.hash.split("?")[1]).getAll("vendor")).toEqual(["Anthropic"]);

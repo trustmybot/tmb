@@ -3,6 +3,7 @@
 // page would. `onMore` reads the next page.
 import path from "node:path";
 import { createElement, useState } from "react";
+import type { Intent } from "../../../src/dashboard/record/index.ts";
 import type { Actor } from "../../../src/engine/index.ts";
 import { type ListedRun, pageOfRuns, parseRunFilters, parseRunSort } from "../../../src/dashboard/record/run-filters.ts";
 
@@ -33,6 +34,7 @@ function listed(kind: "run" | "check", row: Row): ListedRun {
     durationMs: msBetween(row),
     tokens: () => (row.usage as { total: number } | null | undefined)?.total ?? null,
     amount: () => [],
+    intents: (row.intents ?? []) as Intent[],
     texts: [`${kind}:${String(row.id)}`, row.task_title, row.feature_name, row.model, actor.role, actor.host],
   };
 }

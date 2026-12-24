@@ -65,8 +65,6 @@ export interface InsightScope {
 /** The Overview's scope: the default period, no filters, and tokens. */
 export const defaultScope = (): InsightScope => ({ period: DEFAULT_PERIOD, filters: NO_FILTERS, today: localToday(), by: null, labelGroup: null, milestone: null, measure: DEFAULT_MEASURE, compared: [] });
 
-export const filtersActive = (scope: InsightScope) => activeFilterCount(scope.filters) > 0;
-
 /** The granularity the address names among `choices`; null, for the period's own, when it names none of them. */
 export const granularityOf = (params: URLSearchParams, choices = GRANULARITY_CHOICES): Granularity | null => choices.find((c) => c.value === params.get(GRANULARITY_PARAM))?.value ?? null;
 

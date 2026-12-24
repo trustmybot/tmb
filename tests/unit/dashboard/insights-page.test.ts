@@ -381,11 +381,11 @@ describe("the period", () => {
 describe("the filters", () => {
   test("the address's role, vendor, family, model and effort are the filters, each value a parameter of the reads", () => {
     const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=~none&effort=high"));
-    expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["~none"], effort: ["high"] });
+    expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["~none"], effort: ["high"], intent: [] });
     expect(filters.activeFilterCount(chosen)).toBe(6);
     expect(new URLSearchParams(filters.filterParams(chosen)).toString()).toBe("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=%7Enone&effort=high");
     expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Vendor: Anthropic", "Family: Unknown", "Model: No model recorded", "Effort: high"]);
-    expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, effort: null });
+    expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, effort: null, intent: null });
   });
 
   test("a menu's options are the read's values with their runs and main sessions counted, null as the no-value option", () => {
@@ -414,6 +414,7 @@ describe("the filters", () => {
       family: ["GPT", "Claude Opus"],
       model: ["opus", "gpt-6.10-sol", null, "gpt-6.2-sol", "Haiku", "gpt-6.1-sol", "zeta"],
       effort: ["medium", "high", null, "low"],
+      intent: [null],
     };
     const read = Object.fromEntries(Object.entries(given).map(([key, values]) => [key, values.map((value, i) => ({ value, runs: 9 - i, sessions: 0 }))]));
     const names = filters.FILTER_FIELDS.map((field: { key: string }) => filters.optionsOf(field, read).map((o: { name: string }) => o.name));
@@ -423,6 +424,7 @@ describe("the filters", () => {
       ["Claude Opus", "GPT"],
       ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.10-sol", "Haiku", "opus", "zeta", "No model recorded"],
       ["high", "low", "medium", "No effort"],
+      ["No intent"],
     ]);
   });
 

@@ -1,4 +1,5 @@
 import { GitBranchIcon, GitPullRequestIcon, IssueOpenedIcon, LinkIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
+import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
@@ -12,6 +13,8 @@ import {
   FilteredEmpty,
   type FilterField,
   hrefFor,
+  intentField,
+  intentsIn,
   listValues,
   Loading,
   matchesSearch,
@@ -37,11 +40,14 @@ const LINKED_ORDER = Object.keys(LINKED_NAME);
 
 export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
-export const PULL_REQUEST_FILTERS: readonly FilterField[] = [
+const pullRequestFilters = (rows: readonly Row[]): readonly FilterField[] => [
   { key: 'state', label: 'State', icon: GitPullRequestIcon, values: (r) => [stateWord(r)], name: capitalized, order: STATE_ORDER },
   { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'] },
   { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: textValues('linked_to'), name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
+  intentField(intentsIn(rows)),
 ];
+
+export const PULL_REQUEST_FILTERS = pullRequestFilters([]);
 
 const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
 
@@ -121,9 +127,10 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
 const matches = (r: Row, needle: string) => matchesSearch(needle, [r['id'], titleOf(r), r['author'], r['task_title'], r['feature_name'], ...listValues('labels')(r)]);
 
 export function PullRequestList({ rows }: { rows: Row[] }) {
-  const query = useListQuery(PULL_REQUEST_FILTERS, PULL_REQUEST_DEFAULT_SORT);
+  const fields = useMemo(() => pullRequestFilters(rows), [rows]);
+  const query = useListQuery(fields, PULL_REQUEST_DEFAULT_SORT);
   const searched = rows.filter((r) => matches(r, query.needle));
-  const shown = applyFilters(searched, PULL_REQUEST_FILTERS, query.choice);
+  const shown = applyFilters(searched, fields, query.choice);
   return (
     <div className="space-y-4" {...scrollspyStops('Pull request')}>
       <FilterBar list={query} rows={searched} searchLabel="Search pull requests" searchPlaceholder="Search by repo, number, author, label, task or feature branch" />
