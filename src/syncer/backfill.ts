@@ -1,8 +1,9 @@
-// The backfills: reads of past data that the record lacks and no poll asks for. A poll only counts what each kind
+// The backfills: past data that the record lacks and no poll fills. A poll only counts what each kind
 // owes, from the record alone; `tmb sync backfill` runs one, after the Human's yes, for the repo it is run in and
 // the items the user's own account wrote (docs/architecture/TRAJECTORY.md, "A backfill runs only on the Human's yes").
 import {
   type BackfillOwed,
+  type EvidenceMatch,
   declineBackfill as keepDecline,
   emptySyncRow,
   issueRemoteOf,
@@ -16,12 +17,14 @@ import {
   type Settings,
   type Store,
   type SyncRow,
+  type UnlinkedPullRequest,
   syncerRuns,
   syncOf,
 } from "../engine/index.ts";
 import { type DetailsWanted, Folder, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { missedOf } from "./late.ts";
+import { keepJudged, linkByEvidence, notJudged, PULL_REQUEST_LINKS_ROW } from "./pull-request-links.ts";
 import { readDetails, refusalOf } from "./reader.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 
@@ -30,7 +33,11 @@ export type BackfillScope = { store: Store; settings: Settings; path: string; re
 /** The accounts, in lower case, whose items a backfill covers; null counts everyone's. */
 type Authors = ReadonlySet<string> | null;
 /** What a run did: the items answered, the requests sent, and why it stopped early, null when it did not. */
-type Ran = { read: number; requests: number; stopped: string | null };
+type Ran = { read: number; requests: number; stopped: string | null; links?: LinkCount };
+/** A pull request whose evidence names several tasks or feature branches, so it is linked to none. */
+export type AmbiguousPullRequest = { url: string } & Extract<EvidenceMatch, { ambiguous: unknown }>;
+/** What the evidence says of the pull requests with no link that were judged; `unlinked` counts those it names no work for. */
+export type LinkCount = { commit: number; branchName: number; ambiguous: AmbiguousPullRequest[]; unlinked: number };
 
 /** One kind of backfill. `owed` counts from the record alone, `all` whoever wrote them. A run keeps what it read as it goes. */
 type BackfillKind = {
@@ -40,6 +47,8 @@ type BackfillKind = {
   beforeFold: (scope: BackfillScope, now: Date) => void;
   owed: (scope: BackfillScope, authors: Authors) => { owed: number; all: number };
   requests: (owed: number) => number;
+  /** For the kind that links: what a run would say now, writing nothing. */
+  links?: (scope: BackfillScope, authors: Authors) => LinkCount;
   run: (scope: BackfillScope, authors: Authors, repo: Repo, ask: Ask, clock: () => Date) => Promise<Ran>;
 };
 
@@ -109,8 +118,65 @@ const GITHUB_FIELDS: BackfillKind = {
   },
 };
 
+/** The pull requests of the scope's repo with no link, those `authors` wrote and all; none while the `sync` setting takes no pull requests. */
+function unlinkedOf(scope: BackfillScope, authors: Authors): { mine: UnlinkedPullRequest[]; all: UnlinkedPullRequest[] } {
+  const all = syncOf(scope.settings).pull_requests.enabled ? scope.store.mirror.unlinkedPullRequests(repoIdOf(scope)) : [];
+  return { mine: all.filter(({ author }) => authors === null || (author !== null && authors.has(author.toLowerCase()))), all };
+}
+
+function countLinks(judged: readonly (readonly [UnlinkedPullRequest, EvidenceMatch | null])[]): LinkCount {
+  const count: LinkCount = { commit: 0, branchName: 0, ambiguous: [], unlinked: 0 };
+  for (const [{ url }, match] of judged) {
+    if (match === null) count.unlinked += 1;
+    else if ("ambiguous" in match) count.ambiguous.push({ url, ...match });
+    else if (match.by === "commit") count.commit += 1;
+    else count.branchName += 1;
+  }
+  return count;
+}
+
+const PULL_REQUEST_LINKS: BackfillKind = {
+  name: "pull-request-links",
+  what: "the tasks, feature branches and reviews already in the record, and links each held pull request with no link to the one its head commit or its head branch names",
+  beforeFold(scope, now) {
+    const row = scope.store.mirror.syncRows(scope.remote).find((each) => each.list === PULL_REQUEST_LINKS_ROW);
+    if (row !== undefined && row.fullPassAt !== null) return;
+    const held = scope.store.mirror.unlinkedPullRequests(repoIdOf(scope)).map(({ id }) => id);
+    scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, PULL_REQUEST_LINKS_ROW)), fullPassAt: now.toISOString(), resume: held.length === 0 ? null : JSON.stringify(held) });
+  },
+  // One judged before is owed again only once the record holds evidence that links it.
+  owed(scope, authors) {
+    const { mine, all } = unlinkedOf(scope, authors);
+    if (all.length === 0) return { owed: 0, all: 0 };
+    const waiting = notJudged(scope.store, scope.remote);
+    const evidence = scope.store.mirror.linkEvidence();
+    const owes = (pullRequest: UnlinkedPullRequest): boolean => {
+      if (waiting.has(pullRequest.id)) return true;
+      const match = evidence.matchOf(pullRequest);
+      return match !== null && "link" in match;
+    };
+    return { owed: mine.filter(owes).length, all: all.filter(owes).length };
+  },
+  requests: () => 0,
+  links(scope, authors) {
+    const evidence = scope.store.mirror.linkEvidence();
+    return countLinks(unlinkedOf(scope, authors).mine.map((each) => [each, evidence.matchOf(each)] as const));
+  },
+  // Every one with no link is judged, not only those owed, so each run names all that are still ambiguous.
+  async run(scope, authors) {
+    const { store, remote } = scope;
+    return store.transaction(() => {
+      const { mine } = unlinkedOf(scope, authors);
+      const evidence = store.mirror.linkEvidence();
+      const links = countLinks(mine.map((each) => [each, linkByEvidence(store, syncerActor(null), evidence, each)] as const));
+      keepJudged(store, remote, mine.map(({ id }) => id));
+      return { read: mine.length, requests: 0, stopped: null, links };
+    });
+  },
+};
+
 /** Every kind; a new one is one entry. */
-const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS];
+const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS, PULL_REQUEST_LINKS];
 export const BACKFILL_KINDS: readonly string[] = BACKFILLS.map((kind) => kind.name);
 
 /** The user's own account on the remote: the `account` setting, else the sign-in an earlier run asked for; null when neither is known. */
@@ -145,8 +211,8 @@ export type BackfillOptions = {
   askFor?: (repoDir: string) => Ask;
   now?: () => Date;
 };
-/** What a run, or its dry run, did in one repo: `left` counts the items other accounts wrote, `owed` what is still to read of those covered. */
-export type BackfillOutcome = { remote: string; read: number; requests: number; left: number; owed: number; everyAuthor: boolean; stopped: string | null };
+/** What a run, or its dry run, did in one repo: `left` counts the items other accounts wrote, `owed` what is still to read of those covered; `links` is what the kind that links linked, or would. */
+export type BackfillOutcome = { remote: string; read: number; requests: number; left: number; owed: number; everyAuthor: boolean; stopped: string | null; links?: LinkCount };
 export type BackfillRefusal = { refused: string };
 
 /** Opens the record for the repo `folder` is in and does `work` on it, or says why there is nothing to work on. */
@@ -216,7 +282,9 @@ export function runBackfill(projectDir: string, folder: string, name: string, op
     const ask = (options.askFor ?? askThroughGh)(dir);
     let account = accountOf(scope);
     let requests = 0;
-    if (options.dryRun !== true && kind.owed(scope, null).owed > 0) {
+    const everyones = kind.owed(scope, null).owed;
+    // A run that sends nothing waits for nothing.
+    if (options.dryRun !== true && everyones > 0 && (account === null || kind.requests(everyones) > 0)) {
       const wait = store.mirror.syncRows(remote).flatMap((row) => row.waitUntil ?? []).sort().at(-1);
       if (wait !== undefined && Date.parse(wait) > clock().getTime()) return { refused: `the remote asked for a wait until ${wait}` };
       if (account === null) {
@@ -231,9 +299,9 @@ export function runBackfill(projectDir: string, folder: string, name: string, op
     const before = kind.owed(scope, authors);
     const everyAuthor = authors === null;
     const left = before.all - before.owed;
-    if (options.dryRun === true) return { remote, read: 0, requests: kind.requests(before.owed), left, owed: before.owed, everyAuthor, stopped: null };
+    if (options.dryRun === true) return { remote, read: 0, requests: kind.requests(before.owed), left, owed: before.owed, everyAuthor, stopped: null, links: kind.links?.(scope, authors) };
     const ran = await kind.run(scope, authors, repo, ask, clock);
     countBackfills(scope);
-    return { remote, read: ran.read, requests: requests + ran.requests, left, owed: kind.owed(scope, authors).owed, everyAuthor, stopped: ran.stopped };
+    return { remote, read: ran.read, requests: requests + ran.requests, left, owed: kind.owed(scope, authors).owed, everyAuthor, stopped: ran.stopped, links: ran.links };
   });
 }

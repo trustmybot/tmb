@@ -180,6 +180,16 @@ The engine checks it.
 
 The engine checks it.
 
+### `pull_requests.link_source` — how a pull request was linked to its work
+
+| Value | Meaning |
+|---|---|
+| `tmb` | tmb linked it as the pull request that delivers its feature branch or old task: when tmb opened it, or when the syncer read it from that branch into its base branch |
+| `commit` | The record's evidence: its head commit is of that work |
+| `branch_name` | The record's evidence: its head branch is that work's branch |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL exactly when the pull request has no link ([the rule](../architecture/TRAJECTORY.md#a-pull-request-is-linked-to-its-work-by-evidence)).
+
 ### `pull_requests.mergeable` — whether a pull request can merge
 
 | Value | Source | Meaning |

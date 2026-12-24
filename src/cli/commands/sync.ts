@@ -3,7 +3,7 @@
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
 import { counted, projectRootOf } from "../../engine/index.ts";
-import { BACKFILL_KINDS, type BackfillOutcome, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
+import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
 import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
 
 /** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read. */
@@ -39,7 +39,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             does it by itself once a day. Prints one line; exits 1 when the
                             prices could not be copied
   tmb sync backfill [<kind>] [--author <login>]... [--dry-run | --decline]
-                            Read past data the record lacks, for this folder's repo and the items
+                            Fill past data the record lacks, for this folder's repo and the items
                             your own account wrote, and those of each --author. No backfill starts
                             by itself. With no kind, list each with what it owes and costs.
                             --dry-run says what it would do and sends nothing; --decline keeps
@@ -102,7 +102,8 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     }
     const outcome = await runBackfill(projectDir, folder, kind, { authors, dryRun, askFor: this.options.askFor, now: this.options.now });
     if ("refused" in outcome) return refused(outcome.refused);
-    say(`${kind} (${outcome.remote}): ${dryRun ? dryRunLine(outcome) : ranLine(outcome)}`);
+    say(`${kind} (${outcome.remote}): ${outcome.links !== undefined ? linksLine(outcome, outcome.links, dryRun) : dryRun ? dryRunLine(outcome) : ranLine(outcome)}`);
+    for (const { url, by, ambiguous } of outcome.links?.ambiguous ?? []) say(`  ambiguous: ${url}: its ${by === "commit" ? "head commit" : "head branch"} names ${namedWork(ambiguous)}`);
     return outcome.stopped === null ? 0 : 1;
   }
 
@@ -134,10 +135,18 @@ function parseBackfill(args: readonly string[]): BackfillCall {
 
 const leftLine = (left: number): string => `${left} left, as another account wrote them (--author <login> covers one)`;
 
-function dryRunLine({ owed, requests, left, everyAuthor }: BackfillOutcome): string {
-  const whose = everyAuthor ? "; the user's account is not known yet, so this counts everyone's items, and the run covers only theirs" : `; ${leftLine(left)}`;
-  return `would read ${counted(owed, "item")} in ${counted(requests, "request")}${whose}`;
+const whoseLine = ({ left, everyAuthor }: BackfillOutcome): string => (everyAuthor ? "the user's account is not known yet, so this counts everyone's items, and the run covers only theirs" : leftLine(left));
+
+function dryRunLine(outcome: BackfillOutcome): string {
+  return `would read ${counted(outcome.owed, "item")} in ${counted(outcome.requests, "request")}; ${whoseLine(outcome)}`;
 }
+
+/** What a run of the backfill that links did, or its dry run would do, to the pull requests with no link. */
+function linksLine(outcome: BackfillOutcome, { commit, branchName, ambiguous, unlinked }: LinkCount, dryRun: boolean): string {
+  return `${dryRun ? "would link" : "linked"} ${commit} by commit and ${branchName} by branch name in ${counted(outcome.requests, "request")}; ${ambiguous.length} ambiguous and ${unlinked} with no evidence, left unlinked; ${whoseLine(outcome)}`;
+}
+
+const namedWork = ({ tasks, features }: { tasks: string[]; features: string[] }): string => [...tasks.map((id) => `task ${id}`), ...features.map((name) => `feature branch ${name}`)].join(", ");
 
 function ranLine({ read, requests, left, owed, stopped }: BackfillOutcome): string {
   return `read ${counted(read, "item")} in ${counted(requests, "request")}; ${leftLine(left)}; ${owed} still owed${stopped === null ? "" : `; stopped: ${stopped}`}`;

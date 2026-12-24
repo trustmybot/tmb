@@ -108,6 +108,7 @@ describe("the engine's tools with the syncer", () => {
     try {
       downgradeGithubFieldsToV51(db);
       runStepTo(db, 52);
+      runStepTo(db, 53);
     } finally {
       db.close();
     }

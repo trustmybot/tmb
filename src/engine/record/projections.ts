@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -222,11 +222,11 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   pull_request: {
     table: "pull_requests",
-    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
-    updatable: ["url", "feature_id", "task_id", "author", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    columns: ["url", "repo_id", "feature_id", "task_id", "link_source", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    updatable: ["url", "feature_id", "task_id", "link_source", "author", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
-    lists: { state: PULL_REQUEST_STATES },
+    lists: { state: PULL_REQUEST_STATES, link_source: PULL_REQUEST_LINK_SOURCES },
   },
   // One failed attempt of a check on a pull request (trustmybot/tmb#864). It changes to the pull request, of two that
   // hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.

@@ -241,14 +241,14 @@ export function openToReadAgain(store: Store, remote: string, wanted: readonly s
 }
 
 /**
- * Of the pull requests wanted, those the record holds, the newest opened first. One linked to no feature branch
+ * Of the pull requests wanted, those the record holds, the newest opened first. One tmb linked to no feature branch
  * or task that had ended before failed checks were first read, at `firstReadAt`, is left out: a first sync brings
  * in every pull request of the repo, and those of others are read only from then on.
  */
 function heldOf(store: Store, wanted: readonly string[], firstReadAt: string | null): string[] {
   const openedAt = (row: MirroredRow): number => Date.parse(String(row.remote_created_at ?? row.created_at));
   const endedBefore = (row: MirroredRow): boolean =>
-    firstReadAt !== null && row.state !== "open" && row.feature_id === null && row.task_id === null && Date.parse(String(row.remote_updated_at)) < Date.parse(firstReadAt);
+    firstReadAt !== null && row.state !== "open" && row.link_source !== "tmb" && Date.parse(String(row.remote_updated_at)) < Date.parse(firstReadAt);
   return [...new Set(wanted)]
     .flatMap((remoteId) => store.mirror.findMirrored("pull_request", remoteId) ?? [])
     .filter((row) => !endedBefore(row))

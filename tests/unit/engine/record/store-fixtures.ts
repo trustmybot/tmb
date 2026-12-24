@@ -70,8 +70,10 @@ export const NOT_STATUS_UPGRADE =
   "NOT (record_kind = 'issue' AND type = 'updated' AND actor_source = 'upgrade' AND coalesce(json_type(data, '$.status'), json_type(data, '$.status_category')) IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1)";
 /** A WHERE condition that leaves out the events the upgrade to version 46 writes to say where a run's effort came from, or to fill it. */
 const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.effort_source') IS NOT NULL)";
-/** Every event but those NOT_STATUS_UPGRADE and NOT_EFFORT_UPGRADE leave out. */
-export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} ORDER BY id`;
+/** A WHERE condition that leaves out the events the upgrade to version 53 writes to say how a pull request's link was made. */
+const NOT_LINK_SOURCE_UPGRADE = "NOT (record_kind = 'pull_request' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.link_source') IS NOT NULL)";
+/** Every event but those the three conditions above leave out. */
+export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} AND ${NOT_LINK_SOURCE_UPGRADE} ORDER BY id`;
 /** The columns version 51 adds to issues, comments and pull requests, as it leaves a row it did not read. */
 export const UNREAD_ATTRIBUTION = { decided_by: null, agent_family: null };
 /** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
@@ -122,10 +124,23 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL. */
+/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`. */
 export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]): Record<string, unknown>[] {
   const added = Object.fromEntries((kind === "pull_request" ? [...V52_COLUMNS[kind], ...V52_FROM_EVENTS] : V52_COLUMNS[kind]).map((column) => [column, null]));
-  return rows.map((row) => ({ ...(row as Record<string, unknown>), ...added }));
+  return (rows as Record<string, unknown>[]).map((row) => ({
+    ...row,
+    ...added,
+    ...(kind === "pull_request" ? { link_source: (row.feature_id ?? null) === null && (row.task_id ?? null) === null ? null : "tmb" } : {}),
+  }));
+}
+
+/** Turns a current database back into what version 52 stored: a pull request has no `link_source`, in its row or in the events that wrote it. The caller sets the user_version. */
+export function downgradeLinkSourceToV52(db: Database): void {
+  db.run("ALTER TABLE pull_requests DROP COLUMN link_source");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.link_source') WHERE record_kind = 'pull_request'");
+    db.run("DELETE FROM events WHERE record_kind = 'pull_request' AND type = 'updated' AND data = '{}'");
+  });
 }
 
 /**
@@ -133,6 +148,7 @@ export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]):
  * events that wrote them, but a pull request's title and branches in its created event. The caller sets the user_version.
  */
 export function downgradeGithubFieldsToV51(db: Database): void {
+  downgradeLinkSourceToV52(db);
   db.run("DROP TABLE pull_request_reviews");
   for (const [kind, columns] of Object.entries(V52_COLUMNS)) {
     for (const column of kind === "pull_request" ? [...columns, ...V52_FROM_EVENTS] : columns) db.run(`ALTER TABLE ${kind}s DROP COLUMN ${column}`);

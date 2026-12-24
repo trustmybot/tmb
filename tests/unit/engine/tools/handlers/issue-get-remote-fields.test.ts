@@ -113,11 +113,20 @@ describe("issue_get and the issue's pull requests", () => {
     const id = issueCreate(store, HUMAN, { title: "Local" }).id;
     const featureId = store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: "a".repeat(40) });
     store.appendTask(HUMAN, { issueId: id, title: "T", featureId });
-    pullRequest(4, { closes: [], feature_id: featureId, title: "Ours" });
+    pullRequest(4, { closes: [], feature_id: featureId, link_source: "tmb", title: "Ours" });
     const detail = read(id);
-    expect(detail.pullRequests).toEqual([expect.objectContaining({ title: "Ours" })]);
+    expect(detail.pullRequests).toEqual([expect.objectContaining({ title: "Ours", linkSource: "tmb" })]);
     expect(detail.pullRequests![0]).not.toHaveProperty("remoteAuthor");
     expect(detail).not.toHaveProperty("untrusted");
+  });
+
+  test("lists one linked by evidence, saying so, and keeps its author's text marked as theirs", () => {
+    const id = issueCreate(store, HUMAN, { title: "Local" }).id;
+    const taskId = store.appendTask(HUMAN, { issueId: id, title: "T" });
+    pullRequest(5, { closes: [], task_id: taskId, link_source: "branch_name", title: "Theirs" });
+    const detail = read(id);
+    expect(detail.pullRequests).toEqual([expect.objectContaining({ title: "Theirs", linkSource: "branch_name", remoteAuthor: null })]);
+    expect(detail.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
   });
 });
 

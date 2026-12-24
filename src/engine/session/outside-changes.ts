@@ -41,7 +41,7 @@ const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
     // Whether one ask read all its reviews and threads.
     "reviews_cut", "review_threads_cut",
     // Its delivery and its sidebar: the record's own tools show them, and its end moves the feature branch or task it belongs to.
-    "url", "remote", "remote_id", "remote_created_at", "remote_gone_at", "feature_id", "task_id", "state", "draft", "head_commit", "head_branch", "head_remote", "closes", "closes_read", "review_decision", "labels", "assignees", "milestone_id", "merge_commit", "remote_closed_at", "remote_merged_at",
+    "url", "remote", "remote_id", "remote_created_at", "remote_gone_at", "feature_id", "task_id", "link_source", "state", "draft", "head_commit", "head_branch", "head_remote", "closes", "closes_read", "review_decision", "labels", "assignees", "milestone_id", "merge_commit", "remote_closed_at", "remote_merged_at",
     // Its text and its author, which whoever reviews it reads.
     "body", "author", "author_association", "decided_by", "agent_family",
     // Says more of a lock, which is told already.
@@ -236,11 +236,11 @@ function pullRequestCommentLine(store: Store, { event, data, words }: Change, pu
   return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${isOnlyMarked(data) ? who(event.actor) : commentWriter(store, event)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`;
 }
 
-/** Whether a pull request's event sets its checks to a finished run, on a pull request of a feature branch or a task. */
+/** Whether a pull request's event sets its checks to a finished run, on a pull request tmb linked to a feature branch or a task: one linked by evidence may be anyone's. */
 function finishedChecks(store: Store, event: StoredEvent): boolean {
   if (!("checks" in event.data) || UNFINISHED_CHECKS.includes(event.data.checks)) return false;
   const pullRequest = store.mirror.rowOf("pull_request", event.recordId);
-  return pullRequest !== null && (typeof pullRequest.feature_id === "string" || typeof pullRequest.task_id === "string");
+  return pullRequest !== null && pullRequest.link_source === "tmb";
 }
 
 /** The pull request's head commit as of one of its events: the last one an event up to it set; null when none did. */
@@ -249,11 +249,11 @@ function headCommitAt(store: Store, event: StoredEvent): string | null {
   return (setting.at(-1)?.data.head_commit as string | undefined) ?? null;
 }
 
-/** Whether an event records a failure to tell: not a past one, on an open pull request of work not abandoned, and not one that a checks-failed line of the same telling names or counts already. */
+/** Whether an event records a failure to tell: not a past one, on an open pull request tmb linked to work not abandoned, and not one that a checks-failed line of the same telling names or counts already. */
 function newFailedCheck(store: Store, event: StoredEvent, named: ReadonlySet<string>): boolean {
   if (event.type !== "created" || event.data.past === true || named.has(event.recordId)) return false;
   const pullRequest = store.mirror.rowOf("pull_request", store.getFailedCheck(event.recordId)?.pullRequestId ?? "");
-  if (pullRequest === null || pullRequest.state !== "open") return false;
+  if (pullRequest === null || pullRequest.state !== "open" || pullRequest.link_source !== "tmb") return false;
   const work = typeof pullRequest.task_id === "string" ? store.getTask(pullRequest.task_id) : typeof pullRequest.feature_id === "string" ? store.getFeature(pullRequest.feature_id) : null;
   return work !== null && work.state !== ABANDONED;
 }
