@@ -212,6 +212,14 @@ export const settingsSetSchema: InputSchema = {
           types: { type: ["object", "string"], description: "As types, for this repo.", additionalProperties: { type: "string", pattern: NOT_BLANK } },
           fields: { type: ["object", "string"], description: "As fields, for this repo.", additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } } },
           required: { type: "object", description: "As required, for this repo, key by key.", additionalProperties: {} },
+          account: { type: ["string", "array"], description: "As account, for this repo.", pattern: ACCOUNT_PATTERN, items: { type: "string", pattern: ACCOUNT_PATTERN }, minItems: 1 },
+          attribution: { type: "boolean", description: "As attribution, for this repo." },
+          pr_merger: { type: "string", description: "As pr_merger, for this repo.", enum: PR_MERGERS },
+          sync: {
+            type: "object",
+            description: "As sync, for this repo, key by key over the workspace's: a preset leaves out the workspace's enabled and filter of each kind; one of those with no preset makes this repo custom; direction pull empties push.",
+            additionalProperties: { type: ["object", "string", "boolean"], additionalProperties: {} },
+          },
           exempt: { type: "boolean" },
         },
         required: [],
@@ -224,7 +232,8 @@ export const settingsSetSchema: InputSchema = {
 };
 
 type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "attribution" | "sync" | "role_hosts" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "account", "attribution", "sync", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
+// Written in this order: repos after account and sync, which a repo's own sync is checked with.
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "account", "attribution", "sync", "repos", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
 export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };

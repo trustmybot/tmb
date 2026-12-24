@@ -7,7 +7,7 @@ import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
-import { keepBackfillAccount, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import { keepBackfillAccount, readSettings, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -429,5 +429,39 @@ describe("settings_set: attribution (trustmybot/tmb#970)", () => {
     expect(error.code).toBe("invalid_input");
     expect(error.message).toContain("attribution must be true or false");
     expect(readSettings(store).attribution).toBeNull();
+  });
+});
+
+describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#1048)", () => {
+  const HUMAN: Actor = { kind: "human" };
+  beforeEach(() => {
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" }, api: { base_branch: "main" } });
+  });
+
+  test("settings_set takes them through repos, settings_get returns them and the settings text shows them", () => {
+    const web = { base_branch: "main", account: ["bob"], attribution: false, pr_merger: "planner", sync: { preset: "participating", issues: { direction: "bidirectional", push: ["fields"] } } };
+    expect(settingsSet(store, PLANNER, { repos: { web: { ...web, account: "bob" } } }, context()).changed).toEqual(["repos"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.repos).toEqual({ web, api: { base_branch: "main" } } as RepoPolicies);
+    expect(settingLines(readSettings(store)).find((line) => line.startsWith("repos: "))).toBe(
+      "repos: api on main; web on main, account bob, attribution false, pull request merger planner, sync preset participating, issues.direction bidirectional, issues.push [fields]",
+    );
+  });
+
+  test("a repo's sync that goes with the account or sync given in the same call is taken", () => {
+    const set = settingsSet(store, PLANNER, { repos: { web: { base_branch: "main", sync: { preset: "participating", issues: { push: ["fields"] } } } }, account: "ann", sync: { issues: { direction: "bidirectional" } } }, context());
+    expect(set.changed.toSorted()).toEqual(["account", "repos", "sync"]);
+  });
+
+  test("a combination that is not allowed is refused with the repo's name from either side, and nothing of the call is stored", () => {
+    const pushes = { web: { base_branch: "main", sync: { issues: { push: ["fields"] } } } };
+    const own = refusal(() => settingsSet(store, PLANNER, { repos: pushes, pr_merger: "planner" }, context()));
+    expect(own.code).toBe("invalid_input");
+    expect(own.message).toContain("in the repo web, sync.issues.push needs");
+    settingsSet(store, PLANNER, { sync: { issues: { direction: "bidirectional" } }, repos: pushes }, context());
+    const before = readSettings(store);
+    const workspace = refusal(() => settingsSet(store, PLANNER, { account: "ann", sync: { issues: { direction: "pull" } } }, context()));
+    expect(workspace.message).toContain("in the repo web, sync.issues.push needs");
+    expect(readSettings(store)).toEqual(before);
+    expect(before).toMatchObject({ account: null, pr_merger: null });
   });
 });

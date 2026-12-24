@@ -8,8 +8,8 @@ import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../the
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type SyncSettings } from "./setting-types.ts";
-import { presetValues, settledSync } from "./sync-preset.ts";
-import { roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
+import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
+import { roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
@@ -99,12 +99,14 @@ export function unsetSetting(store: Store, actor: Actor, name: SettingName): boo
   });
 }
 
-/** Records the change of one setting and writes the file with it; null leaves the setting out. */
+/** Records the change of one setting and writes the file with it; null leaves the setting out. Throws SettingError, with nothing stored, when it breaks what is in force for a repo with a sync of its own. */
 function replaceSetting<N extends SettingName>(store: Store, actor: Actor, settings: Settings, name: N, value: SettingValues[N] | null): void {
+  const next: Settings = { ...settings, [name]: value };
+  validateRepoSyncs(next);
   const stored = (of: unknown) => (of === null ? null : JSON.stringify(of));
   store.recordSettingChange(actor, { key: name, oldValue: stored(settings[name]), newValue: stored(value) });
   const before = configFileText(store.folder);
-  writeConfigFile(store.folder, { ...settings, [name]: value });
+  writeConfigFile(store.folder, next);
   store.onRollback(() => restoreConfigFile(store.folder, before));
   store.markConfigFileWritten();
 }
@@ -160,6 +162,23 @@ export function requiredOf(settings: Settings, repo: string | null): RequiredInF
 export function issueRemoteOf(settings: Settings, repo: string | null): string | null {
   const own = repo === null ? undefined : settings.repos?.[repo]?.issue_remote;
   return own ?? settings.issue_remote ?? null;
+}
+
+/**
+ * The settings in force for a repo: the workspace's, with the repo's own `account`, `attribution` and
+ * `pr_merger` in place of them and its `sync` over the workspace's key by key. A reader passes the
+ * answer to syncOf, loginsOf, attributionOn and the rest. `repo` null is the project folder of a single-repo project.
+ */
+export function settingsOf(settings: Settings, repo: string | null): Settings {
+  const own = repo === null ? undefined : settings.repos?.[repo];
+  if (own === undefined) return settings;
+  return {
+    ...settings,
+    account: own.account ?? settings.account,
+    attribution: own.attribution ?? settings.attribution,
+    pr_merger: own.pr_merger ?? settings.pr_merger,
+    sync: own.sync === undefined ? settings.sync : syncOverridden(settings.sync, own.sync),
+  };
 }
 
 /**

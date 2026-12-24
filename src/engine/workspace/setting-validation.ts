@@ -5,7 +5,8 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_OVERRIDE_NAMES, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { settledSync, syncOverridden } from "./sync-preset.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -239,12 +240,12 @@ function listed(names: readonly string[], conjunction: "and" | "or"): string {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${conjunction} ${names.at(-1)}`;
 }
 
-/** A repo's own value of a setting, its refusal naming the repo and the key it sits at. */
+/** A repo's own value of a setting, its refusal naming the repo and the key it sits at: `keyPath`, or the key the check names, from the setting down, in the repo's table. */
 function ofRepo<T>(repo: string, keyPath: readonly string[], check: () => T): T {
   try {
     return check();
   } catch (error) {
-    if (error instanceof SettingError) throw new SettingError(`in the repo ${repo}, ${error.message}`, error.keyPath ?? keyPath);
+    if (error instanceof SettingError) throw new SettingError(`in the repo ${repo}, ${error.message}`, error.keyPath === null ? keyPath : [...keyPath.slice(0, 2), ...error.keyPath]);
     throw error;
   }
 }
@@ -286,6 +287,15 @@ export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string,
     if (fields.types !== undefined) policy.types = ofRepo(name, [...at, "types"], () => orRemote(fields.types, issueTypes));
     if (fields.fields !== undefined) policy.fields = ofRepo(name, [...at, "fields"], () => orRemote(fields.fields, issueFields));
     if (fields.required !== undefined) policy.required = ofRepo(name, [...at, "required"], () => requiredMetadata(fields.required));
+    if (policy.exempt === true) {
+      const set = REPO_OVERRIDE_NAMES.find((field) => fields[field] !== undefined);
+      if (set !== undefined) throw new SettingError(`the repo ${name} is exempt, so it takes no ${listed(REPO_OVERRIDE_NAMES, "or")}`, [...at, set]);
+    }
+    if (fields.account !== undefined) policy.account = ofRepo(name, [...at, "account"], () => account(fields.account));
+    if (fields.attribution !== undefined) policy.attribution = ofRepo(name, [...at, "attribution"], () => validateSetting("attribution", fields.attribution));
+    if (fields.pr_merger !== undefined) policy.pr_merger = ofRepo(name, [...at, "pr_merger"], () => validateSetting("pr_merger", fields.pr_merger));
+    // Whether its push has the direction it needs waits for validateRepoSyncs: the workspace may set the direction.
+    if (fields.sync !== undefined) policy.sync = settledSync(ofRepo(name, [...at, "sync"], () => syncSettings(fields.sync)));
     if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`, at);
     repos[name] = policy;
   }
@@ -505,13 +515,32 @@ function syncSettings(value: unknown): SyncSettings {
         table[key] = [...new Set(set.map((entry) => syncValue(kind, key, entry, values[key]!)))];
       } else table[key] = syncValue(kind, key, set, values[key]!);
     }
-    // Under pull, or with the direction left out, a push that names something would be read as sent and never is.
-    if (Array.isArray(table.push) && table.push.length > 0 && table.direction !== "bidirectional") {
-      throw new SettingError(`sync.${kind}.push needs sync.${kind}.direction = "bidirectional": set the direction, or leave push empty`, ["sync", kind, "push"]);
-    }
     sync[kind] = table;
   }
   return sync as SyncSettings;
+}
+
+/** Refuses a push that names something under pull, or with the direction left out: it would be read as sent and never is. Throws SettingError. */
+function validateSyncPush({ issues }: SyncSettings): void {
+  if ((issues?.push ?? []).length > 0 && issues!.direction !== "bidirectional") {
+    throw new SettingError(`sync.issues.push needs sync.issues.direction = "bidirectional": set the direction, or leave push empty`, ["sync", "issues", "push"]);
+  }
+}
+
+/**
+ * Checks the `sync` in force for each repo that sets its own, the workspace's under it, against the
+ * account in force there: neither side alone says whether the two go together. Throws SettingError
+ * naming the repo.
+ */
+export function validateRepoSyncs({ repos, sync, account }: Settings): void {
+  for (const [name, policy] of Object.entries(repos ?? {})) {
+    if (policy.sync === undefined) continue;
+    const inForce = syncOverridden(sync, policy.sync);
+    ofRepo(name, ["repos", name, "sync"], () => {
+      validateSyncPush(inForce);
+      validateSyncAccount(inForce, policy.account ?? account);
+    });
+  }
 }
 
 /**
@@ -551,8 +580,11 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return resolutionStrategy(value) as SettingValues[N];
     case "repos":
       return validateRepoPolicies(value) as SettingValues[N];
-    case "sync":
-      return syncSettings(value) as SettingValues[N];
+    case "sync": {
+      const sync = syncSettings(value);
+      validateSyncPush(sync);
+      return sync as SettingValues[N];
+    }
     case "role_models":
       return roleModels(value) as SettingValues[N];
     case "labels":

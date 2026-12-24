@@ -11,7 +11,7 @@ import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.t
 import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
-import { SettingError, validateLegacyHost, validateRepoPolicies, validateSetting, validateSyncAccount } from "./setting-validation.ts";
+import { SettingError, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
 export { CONFIG_FILE_HEADER, configFileContents };
@@ -71,7 +71,7 @@ function hostRoleModelsRead(stored: unknown): unknown {
 /**
  * Today's names for values stored under older ones: issue_sync reads as the matching sync tables, and
  * the old keys and values of the resolution strategy read as the new ones, for the workspace and each
- * repo. An account given as one text reads as a list of one. A repo's ignored keys are left out.
+ * repo. An account given as one text, a repo's own too, reads as a list of one. A repo's ignored keys are left out.
  */
 export function normalisedSettings(storedFile: Record<string, unknown>): Settings {
   const stored = withRepoDefaults(storedFile).flat;
@@ -89,7 +89,10 @@ export function normalisedSettings(storedFile: Record<string, unknown>): Setting
   if (typeof settings.account === "string") settings.account = [settings.account];
   if (settings.repos !== null) {
     const repos = settings.repos as Record<string, Record<string, unknown>>;
-    settings.repos = Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, repoPolicyRenamed(withoutIgnoredKeys(policy))]));
+    settings.repos = Object.fromEntries(Object.entries(repos).map(([name, policy]) => {
+      const read = repoPolicyRenamed(withoutIgnoredKeys(policy));
+      return [name, typeof read.account === "string" ? { ...read, account: [read.account] } : read];
+    }));
   }
   return settings as Settings;
 }
@@ -178,6 +181,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   }
   try {
     if (settings.sync !== null) validateSyncAccount(settings.sync, settings.account);
+    validateRepoSyncs(settings);
   } catch (error) {
     if (!(error instanceof SettingError)) throw error;
     refuse(error.message, error.keyPath!);
@@ -204,7 +208,11 @@ export function readConfigFile(folder: string): Settings {
   const settings = normalisedSettings(stored);
   checkStoredSettings(file, text, stored, settings);
   // After the check, which names the line of a key as the file has it.
-  return settings.sync === null ? settings : { ...settings, sync: settledSync(settings.sync) };
+  return {
+    ...settings,
+    sync: settings.sync === null ? null : settledSync(settings.sync),
+    repos: settings.repos === null ? null : Object.fromEntries(Object.entries(settings.repos).map(([name, policy]) => [name, policy.sync === undefined ? policy : { ...policy, sync: settledSync(policy.sync) }])),
+  };
 }
 
 /**
