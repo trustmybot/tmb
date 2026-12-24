@@ -7,7 +7,7 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { keepJudged, linkByEvidence } from "./pull-request-links.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
@@ -203,7 +203,8 @@ function workOf(store: Store, pullRequest: RemotePullRequest): Work | null {
 export class Folder {
   /** The setting in force; with no settings given, everything comes in but what `openOnly` leaves out. */
   private readonly sync: ReturnType<typeof syncOf> | null;
-  private readonly account: string | null;
+  /** The account's logins, in lower case; null when it is not set. */
+  private readonly logins: ReadonlySet<string> | null;
   private readonly issuesToClose = new Set<string>();
   /** The issues of work a newly linked pull request puts in review. */
   private readonly issuesToReview = new Set<string>();
@@ -238,7 +239,7 @@ export class Folder {
     settings: Settings | null = null,
   ) {
     this.sync = settings === null ? null : syncOf(settings);
-    this.account = settings?.account?.toLowerCase() ?? null;
+    this.logins = loginsOf(settings?.account ?? null);
   }
 
   /** What the batched ask found, by remote id; empty until `fold` is given it. */
@@ -269,8 +270,8 @@ export class Folder {
     const state = chosen?.state ?? (kind === "issue" && this.openOnly ? "open" : "all");
     if (state !== "all" && (item.state === "open") !== (state === "open")) return false;
     const filter = chosen?.filter ?? [];
-    const names = (logins: readonly string[] | null | undefined): boolean => logins?.some((login) => login.toLowerCase() === this.account) === true;
-    return filter.length === 0 || filter.some((value) => names(value === "assigned" ? item.assignees : (item as RemotePullRequest).requestedReviewers));
+    const names = (logins: readonly (string | null)[] | null | undefined): boolean => logins?.some((login) => login !== null && this.logins?.has(login.toLowerCase())) === true;
+    return filter.length === 0 || filter.some((value) => names(value === "assigned" ? item.assignees : value === "authored" ? [item.author] : (item as RemotePullRequest).requestedReviewers));
   }
 
   /**
@@ -542,7 +543,7 @@ export class Folder {
 
   /** A post's text and attribution columns, the line read only as `readOwnAttribution` allows. */
   private attributed(item: RemoteItem & { body: string }): { body: string } & ReturnType<typeof attributionColumns> {
-    const read = readOwnAttribution(item, this.account);
+    const read = readOwnAttribution(item, this.logins);
     return { body: read?.text ?? item.body, ...attributionColumns(read) };
   }
 

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, issueSyncAnswerOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, loginsOf, issueSyncAnswerOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
@@ -384,6 +384,26 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     }
   });
 
+  test("account also takes a list of logins, each once whatever its case, and refuses an empty list or a bad login in it", () => {
+    expect(validateSetting("account", ["octo", "Ann", "OCTO"])).toEqual(["octo", "Ann"]);
+    expect(() => validateSetting("account", [])).toThrow("a list of at least one");
+    expect(() => validateSetting("account", ["octo", "octo_cat"])).toThrow('got "octo_cat"');
+    writeSetting(store, HUMAN, "account", ["octo", "Ann"]);
+    expect(readSettings(store).account).toEqual(["octo", "Ann"]);
+    expect(settingLines(readSettings(store))).toContain("account: octo, Ann");
+    expect(loginsOf(readSettings(store).account)).toEqual(new Set(["octo", "ann"]));
+  });
+
+  test("a config file with one login reads as it did, and one with a list reads as the list", () => {
+    writeSetting(store, HUMAN, "account", "octo");
+    writeFileSync(configFilePath(dir), 'account = "Octo-Cat"\n');
+    expect(readSettings(store).account).toBe("Octo-Cat");
+    expect(loginsOf(readSettings(store).account)).toEqual(new Set(["octo-cat"]));
+    writeFileSync(configFilePath(dir), 'account = ["octo", "ann"]\n[sync.pull_requests]\nfilter = ["authored"]\n');
+    expect(readSettings(store).account).toEqual(["octo", "ann"]);
+    expect(loginsOf(null)).toBeNull();
+  });
+
   test("issue remote takes a remote's name or an owner/name, and refuses anything else, naming the value and the shape", () => {
     for (const value of ["upstream", "my.remote_1", "octo/shop", "octo-org/shop.js"]) expect(validateSetting("issue_remote", value)).toBe(value);
     for (const bad of ["a/b/c", "/shop", "octo/", "up stream", "", "octo:shop", null]) {
@@ -498,7 +518,7 @@ describe("sync", () => {
     [{ pull_requests: { state: "off" } }, "sync.pull_requests.state must be open, closed or all"],
     [{ issues: { filter: "assigned" } }, "sync.issues.filter takes a list of assigned"],
     [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned"],
-    [{ pull_requests: { filter: ["authored"] } }, "sync.pull_requests.filter takes a list of assigned and review-requested"],
+    [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored and review-requested"],
     [{ issues: { direction: "bidirectional" } }, "not built yet (trustmybot/tmb#948)"],
     [{ issues: { filter: ["mentioned"] } }, "not built yet (trustmybot/tmb#952)"],
     [{ pull_requests: { filter: ["mentioned"] } }, "not built yet (trustmybot/tmb#952)"],
@@ -560,7 +580,7 @@ describe("sync", () => {
     account();
     writeSetting(store, HUMAN, "sync", { issues: { enabled: true, filter: ["assigned"] }, labels: { direction: "pull" } });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-      ["[sync.issues]", "# true | false", "enabled = true", "# a list of assigned", 'filter = ["assigned"]', "", "[sync.labels]", "# pull", 'direction = "pull"'].join("\n"),
+      ["[sync.issues]", "# true | false", "enabled = true", "# a list of assigned | authored", 'filter = ["assigned"]', "", "[sync.labels]", "# pull", 'direction = "pull"'].join("\n"),
     );
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});

@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type BackfillOptions, type BackfillOutcome, Folder, GITHUB_FIELDS_ROW, listBackfills, type RemoteComment, type Request, runBackfill, syncProject } from "../../../src/syncer/index.ts";
+import { syncRowOf } from "../../lib/record.ts";
 import { batchedAsks, changes, dir, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -107,6 +108,32 @@ describe("a run", () => {
     expect(await owed()).toBe(0);
     expect(await run(asks, { authors: ["BOB"] })).toMatchObject({ read: 1, left: 1, owed: 0 });
     expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([[ISSUE.node_id], ["I2"]]);
+  });
+
+  test("covers every login of the account setting", async () => {
+    mine();
+    set("account", ["Ann", "BOB"]);
+    const issues = [ISSUE, issue("I2", 2, "bob"), issue("I3", 3, "eve")];
+    hold(issues, []);
+    expect(await owed()).toBe(2);
+    expect(await run(remote(issues, []))).toMatchObject({ read: 2, left: 1, owed: 0 });
+  });
+
+  test("a poll's batched ask says who is signed in, so a backfill asks no more for it", async () => {
+    set("sync", { issues: { state: "all" } });
+    const stand = graphqlStandIn();
+    const signedIn = (request: Request): Answer => {
+      const answer = stand(request) as Extract<Answer, { sent: true }>;
+      const said = JSON.parse(answer.body);
+      const viewer = request.graphql!.query.includes("viewer { login }") ? { viewer: { login: "Ann" } } : {};
+      return { ...answer, body: JSON.stringify({ ...said, data: { ...said.data, ...viewer } }) };
+    };
+    hold([ISSUE, issue("I2", 2, "bob")], []);
+    const asks = remote([ISSUE, issue("I2", 2, "bob"), issue("I4", 4, "bob")], [], signedIn);
+    await poll(asks);
+    expect(JSON.parse(withStore((store) => syncRowOf(store, REMOTE, "backfills"))!.resume!)).toMatchObject({ account: "Ann" });
+    expect(asks.asked.some((request) => request.path === "user")).toBe(false);
+    expect(await run(asks, { dryRun: true })).toMatchObject({ owed: 1, left: 1, everyAuthor: false });
   });
 
   test("takes an item the remote no longer gives, and one a server lacks a field of, as answered", async () => {

@@ -11,6 +11,7 @@ import {
   keepBackfill,
   keepBackfillAccount,
   keptBackfills,
+  loginsOf,
   openProjectStore,
   readSettings,
   repoOf,
@@ -200,9 +201,9 @@ const PULL_REQUEST_LINKS: BackfillKind = {
 const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS, PULL_REQUEST_LINKS];
 export const BACKFILL_KINDS: readonly string[] = BACKFILLS.map((kind) => kind.name);
 
-/** The user's own account on the remote: the `account` setting, else the sign-in an earlier run asked for; null when neither is known. */
-const accountOf = ({ store, settings, remote }: BackfillScope): string | null => settings.account ?? keptBackfills(store, remote).account;
-const authorsOf = (account: string | null, more: readonly string[] = []): Authors => (account === null ? null : new Set([account, ...more].map((login) => login.toLowerCase())));
+/** The user's own logins on the remote, in lower case: the `account` setting's, else the sign-in a poll or an earlier run read; null when neither is known. */
+const accountOf = ({ store, settings, remote }: BackfillScope): Authors => loginsOf(settings.account ?? keptBackfills(store, remote).account);
+const authorsOf = (account: Authors, more: readonly string[] = []): Authors => (account === null ? null : new Set([...account, ...more.map((login) => login.toLowerCase())]));
 
 /** Lets each kind see the record as it is before a poll's fold. Sends nothing. */
 export function beforeBackfillFold(scope: BackfillScope, now: Date): void {
@@ -316,9 +317,9 @@ export function runBackfill(projectDir: string, folder: string, name: string, op
           keepWait(scope, signedIn.waitUntil);
           return { refused: signedIn.refused };
         }
-        account = signedIn.login;
+        account = loginsOf(signedIn.login);
         requests += 1;
-        keepBackfillAccount(store, remote, account);
+        keepBackfillAccount(store, remote, signedIn.login);
       }
     }
     const authors = authorsOf(account, options.authors);

@@ -124,7 +124,7 @@ export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/index.ts";
-export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBackfill, keepBackfill, keepBackfillAccount, keptBackfills } from "./session/index.ts";
+export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBackfill, keepBackfill, keepBackfillAccount, keptBackfills, signedInLogins } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
@@ -142,7 +142,7 @@ export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type Rep
 export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, type SyncInForce, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
-export { hostRole, hostsSetUp, issueRemoteOf, syncTakesMore, issueSyncAnswerOf, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
+export { hostRole, hostsSetUp, issueRemoteOf, loginsOf, syncTakesMore, issueSyncAnswerOf, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, YES } from "./session/index.ts";
 export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";

@@ -2,13 +2,14 @@
 // stopping the rest (trustmybot/tmb#160). The checks themselves live beside this file.
 import path from "node:path";
 import { projectRootOf, runningName, projectElsewhereLine } from "../../../engine/index.ts";
+import { accountCheck } from "./account-check.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
 import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
 import { retiredKeysCheck } from "./retired-keys-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
 import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
-import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
+import { ACCOUNT_CHECK, type Check, type DoctorEnv, type Finding, type ProjectPlace, type RecordContext } from "./types.ts";
 import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
 import { costCheck, pricesCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
@@ -45,6 +46,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "review worktrees", run: ({ env, projectDir, store }) => reviewWorktreeChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
+  { name: ACCOUNT_CHECK, run: ({ projectDir, store, settings }) => accountCheck(projectDir, store, settings) },
   // The rules only GitHub can enforce on a Feature branch base; a report only, never a failure.
   { name: GITHUB_GUARD_CHECK, run: ({ env, projectDir, settings }) => githubGuardCheck(env, projectDir, settings) },
   // Whether tmb is used and its record is whole (trustmybot/tmb#257).

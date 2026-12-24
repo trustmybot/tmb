@@ -34,8 +34,8 @@ export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, with the values each takes; a filter is a list of them. */
 export const SYNC_VALUES = {
-  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned"] },
-  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "review-requested"] },
+  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored"] },
+  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "review-requested"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
 } as const satisfies Record<SyncKind, Readonly<Record<string, readonly string[]>>>;
@@ -99,6 +99,8 @@ export type PrTests = { command: string; report: string };
 
 /** A GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (trustmybot/tmb#411). */
 export const ACCOUNT_PATTERN = "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$";
+/** The user's login on the remote, or the logins of a user with several accounts. */
+export type Account = string | string[];
 /** One part of an issue remote: a git remote's name, or the owner or the name of an owner/name. */
 export const REMOTE_PART_PATTERN = "^[A-Za-z0-9._-]+$";
 /** Where issues come from: a git remote's name, such as upstream, or an owner/name (trustmybot/tmb#411). */
@@ -209,8 +211,8 @@ export type SettingValues = {
   sync: SyncSettings;
   role_models: HostRoleModels;
   labels: LabelList | FromRemote;
-  /** The user's login on the remote; unset, every issue is the user's. */
-  account: string;
+  /** Unset, every issue is the user's. */
+  account: Account;
   /** Whether posts on the remote end with an attribution line; unset, true. */
   attribution: boolean;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */

@@ -309,11 +309,13 @@ const GROUPS = Object.entries(FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
  * or closed a pull request, the issues a pull request closes, its review decision and the state of the checks on its
  * head commit, and the field groups but those `without` names. With `linkState` it also reads each linked issue's
  * number, state and repository, which taking one by itself needs: asked only where the `sync` setting leaves open issues out.
+ * `viewer` is the login the ask is signed in as (signed-in.ts).
  */
 export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupName> = new Set()): string {
   const linked = linkState ? "{ id number state repository { nameWithOwner } }" : "{ id }";
   const groups = (on: FieldGroup["on"]): string => GROUPS.filter(([name, group]) => group.on === on && !without.has(name)).map(([, group]) => `\n      ${group.ask(linked)}`).join("");
   return `query($ids: [ID!]!) {
+  viewer { login }
   nodes(ids: $ids) {
     ... on Issue {
       id

@@ -149,7 +149,7 @@ flowchart LR
     R --> O["What was answered is never owed again"]
 ```
 
-- **Its scope.** The repo of the folder it runs in, and the items the user's own account wrote: the `account` setting. With none set, the run asks the remote once who is signed in and keeps the answer; until then the count holds everyone's items and says so. A pull request of tmb's own work counts as the user's. `--author <login>`, repeatable, adds another account. The run says how many items it read, how many it left as another account wrote them, and how many it still owes.
+- **Its scope.** The repo of the folder it runs in, and the items the user's own account wrote: the `account` setting. With none set, it is the login the sync signs in as, which a poll's batched ask says; when no poll has, the run asks the remote once and keeps the answer. Until then the count holds everyone's items and says so. A pull request of tmb's own work counts as the user's. `--author <login>`, repeatable, adds another account. The run says how many items it read, how many it left as another account wrote them, and how many it still owes.
 - **`github-fields`.** It reads the fields only the [batched ask](#the-remote-columns) gives, for each issue and pull request held from before the record kept them, closed and merged ones included, with a pull request's reviews and its comments' thread marks. The items are listed once, before the first poll's fold, so a fresh import owes nothing. An item the lists show as changed is read by the poll and is then owed no more. A pull request's `checks` stay as they are, since a finished run is news that a poll tells.
   - **Its cost.** One request for each 100 items, about 35 rate-limit points when all are pull requests.
 - **`pull-request-links`.** It applies [the rule above](#a-pull-request-is-linked-to-its-work-by-evidence) to the held pull requests with no link, and says how many it linked by commit and by branch name, how many are ambiguous, with each one's address and what it names, and how many have no evidence. It costs zero requests, but for the one that asks who is signed in when no account is known.
@@ -229,7 +229,7 @@ flowchart LR
 - **What the review let through.** `escaped_review: true` lists only the failures whose commit that review had passed. One that no task names is listed too, with an empty `fixedBy`.
 - **From the task's side.** `task_history` names, in `failedChecks`, the newest ten failures the task was started to fix and the newest ten it may have caused, each with the names of what failed inside it.
 - **Not tied to local work.** A pull request with no feature branch or task gives `linked: false`, no task and no review. The syncer records its failures all the same.
-- **Whose it is.** `ours` is a fact apart from `linked`: true when the pull request is linked to a feature branch or a task, by [evidence](#a-pull-request-is-linked-to-its-work-by-evidence) too and whoever opened it, or its author is the [`account`](CONFIG.md#account) setting, in any case of letters. With no link, it is false when the author is another account, and null when no account is set or the record names no author.
+- **Whose it is.** `ours` is a fact apart from `linked`: true when the pull request is linked to a feature branch or a task, by [evidence](#a-pull-request-is-linked-to-its-work-by-evidence) too and whoever opened it, or its author is a login of the [`account`](CONFIG.md#account) setting, in any case of letters. With no link, it is false when the author is another account, and null when no account is set or the record names no author.
 
 - **Example.** Tasks A and B are folded and the checks pass. Task C is folded and `test` fails. The failure may come from C, not from A or B.
 - **Example 2.** You open a pull request by hand, from a branch and at a commit the record does not know, and `test` fails. It is `ours`, and it is not `linked`.
@@ -278,7 +278,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 #### State and filter
 
 - `state` is `open`, `closed` or `all`. A merged pull request is closed.
-- `filter` takes an item when any of its values matches the [`account`](CONFIG.md#account) setting, ignoring case: `assigned` when it is among the assignees, `review-requested` when it is among the reviewers asked. An empty filter takes every item. An item that comes to match comes in with the change that made it match.
+- `filter` takes an item when any of its values matches a login of the [`account`](CONFIG.md#account) setting, ignoring case: `assigned` when one is among the assignees, `authored` when one opened it, `review-requested` when one is among the reviewers asked. An empty filter takes every item. An item that comes to match comes in with the change that made it match.
 - A pull request of tmb's own feature branch or task comes in whatever `state` and `filter` say.
 - An issue or pull request the record takes after some of its comments were made gets them by asking for its own, at most 20 items a poll; the rest, and a failed ask, wait for the next.
 - Under a filter or `state = "closed"`, an open parent or blocker in the same repository comes in whatever the setting says, so a blocked issue does not read as ready, and so does the open issue one duplicates: at most 20 a poll, the rest at the next. A closed blocker stays out; one reopened later that the filter leaves out is seen when the blocked issue next changes.
@@ -286,10 +286,11 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 
 - **Example, state.** A repo has 200 open and 9,000 closed issues. Under `open` the first import asks for the open ones only and brings in 200; under `all` it brings in 9,200 over several polls, the record answering with what it has meanwhile. An issue held under `open` that closes on the remote is closed in the record by the next poll.
 - **Example, filter.** `account` is `ann` and `sync.pull_requests.filter` is `["review-requested"]`. A pull request comes in when someone asks ann to review it, and stays after her review.
+- **Example, authored.** Two people work in one repo from two machines, each with their own `account` and `sync.pull_requests.filter = ["authored"]`. Each record takes only the pull requests its own person opens. One held from before the filter stays and is kept up to date.
 
 #### Widening the setting
 
-**A change that takes more brings in what was skipped.** For issues or pull requests that is the kind turned on, a `state` that takes more, a filter loosened or emptied, or `account` changed while a filter is set: the next poll reads the issues, pull requests, milestones and comments whole, once. Milestones or labels turned on read only their own list; a held issue or pull request gets its milestone with the weekly full pass, except a closed issue under `state = "open"`, which gets it when it next changes. Each poll compares the setting with what the last one kept, so an edit of `config.toml` by hand counts too.
+**A change that takes more brings in what was skipped.** For issues or pull requests that is the kind turned on, a `state` that takes more, a filter loosened or emptied, or a login added to `account` while a filter is set: the next poll reads the issues, pull requests, milestones and comments whole, once. Milestones or labels turned on read only their own list; a held issue or pull request gets its milestone with the weekly full pass, except a closed issue under `state = "open"`, which gets it when it next changes. Each poll compares the setting with what the last one kept, so an edit of `config.toml` by hand counts too.
 
 - **Example.** The Human changes `sync.issues.state` from `open` to `all`. The next poll brings the closed issues in, with their comments.
 - **Edge case.** The Human changes it back. No list is read again, and the closed issues already held stay.

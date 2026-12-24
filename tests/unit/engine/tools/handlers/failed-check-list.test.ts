@@ -321,6 +321,12 @@ describe("whose a failed check is, apart from whether it is linked", () => {
     expect(only("account").linked).toBe(false);
   });
 
+  test("true for each login of an account that names several", () => {
+    const read = ours();
+    writeSetting(store, { kind: "human" }, "account", ["some-account", "OctoCat"]);
+    expect(read()).toEqual({ tmb: true, account: true, other: true, unnamed: null });
+  });
+
   test("true for another author's that is linked by evidence", () => {
     writeSetting(store, { kind: "human" }, "account", "some-account");
     const pull = foreign(5, "octocat");

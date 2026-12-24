@@ -52,6 +52,7 @@ import {
   type LabelList,
   countedLabels,
   labelsInForce,
+  loginsOf,
   readSettings,
   resolveRepo,
   withGraphAreas,
@@ -469,7 +470,7 @@ export class IssueService {
     });
     const { account } = readSettings(this.store);
     const kind = `${[state === "all" ? "" : state, status ?? ""].filter((word) => word !== "").join(" ")} issues`.trim();
-    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(issue, othersAssignees(issue.assignees, account))) };
+    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(issue, othersAssignees(issue.assignees, loginsOf(account)))) };
     const next = offset + page.issues.length;
     if (next >= page.total) return page;
     return { ...page, more: `${page.total - next} more ${kind} are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
@@ -828,7 +829,7 @@ export class IssueService {
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
     if (changes.body !== undefined) {
-      const read = readOwnAttribution(held, account);
+      const read = readOwnAttribution(held, loginsOf(account));
       after.body = read?.text ?? held.body;
       if (read !== null) Object.assign(after, attributionColumns(read));
     }

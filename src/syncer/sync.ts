@@ -11,6 +11,7 @@ import {
   gitFailure,
   issueRemoteOf,
   issueRepoOf,
+  loginsOf,
   syncTakesMore,
   type SyncInForce,
   syncerRuns,
@@ -32,6 +33,7 @@ import {
 import { beforeBackfillFold, countBackfills } from "./backfill.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { askFailures } from "./failures.ts";
+import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked, takeOwing } from "./late.ts";
@@ -139,9 +141,9 @@ function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean, lis
 }
 
 /** The `sync` values and account the last poll kept; null when none were. */
-function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: string | null } | null {
+function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: Settings["account"] } | null {
   try {
-    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: string | null } | null;
+    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: Settings["account"] } | null;
     return kept?.sync == null ? null : { sync: syncOf({ ...settings, sync: kept.sync }), account: kept.account ?? null };
   } catch {
     return null;
@@ -165,9 +167,11 @@ function widening(store: Store, rows: readonly SyncRow[], settings: Settings): {
   const kept = keptSettingsOf(rows.find((row) => row.list === SETTINGS_ROW), settings);
   if (kept === null) return { items: allChosenSinceFullPass(store, rows, settings), milestones: false, labels: false };
   const sync = syncOf(settings);
+  const loginsBefore = loginsOf(kept.account);
+  const loginAdded = [...(loginsOf(settings.account) ?? [])].some((login) => !loginsBefore?.has(login));
   const filtered = sync.issues.filter.length > 0 || sync.pull_requests.filter.length > 0;
   return {
-    items: syncTakesMore(kept.sync, sync) || (filtered && kept.account?.toLowerCase() !== settings.account?.toLowerCase()),
+    items: syncTakesMore(kept.sync, sync) || (filtered && loginAdded),
     milestones: sync.milestones.enabled && !kept.sync.milestones.enabled,
     labels: sync.labels.enabled && !kept.sync.labels.enabled,
   };
@@ -333,7 +337,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // request per closed issue the widened pass brings in, and it carries on across polls by its since-time.
   const resetLists = subset ? [] : lists.filter((list) => (COMMENT_LISTS.includes(list) && wider.items && lastFullPass(rows) !== null) || (list === "milestones" && wider.milestones));
   for (const list of resetLists) delete kept.lists[list];
-  const ask = (options.askFor ?? askThroughGh)(dir);
+  const ask = keepingSignIn(store, remote, (options.askFor ?? askThroughGh)(dir));
   let answer: ReadAnswer;
   try {
     // The claim already kept the floor, so the reader is not asked to keep it again.
