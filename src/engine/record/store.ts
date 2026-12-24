@@ -253,7 +253,7 @@ export class Store {
   /** The issue's pull requests, the newest first. */
   pullRequestsOf(issueId: string): PullRequest[] { return pullRequestsOfIssue(this.log, issueId); }
   newestDecision(issueId: string): Comment | null { return this.issues.newestDecision(issueId); }
-  search(query: string, limit?: number): SearchHit[] { return this.issues.search(query, limit); }
+  search(query: string | readonly string[], limit?: number): SearchHit[] { return this.issues.search(query, limit); }
 
   // --- repos ------------------------------------------------------------------------------
 

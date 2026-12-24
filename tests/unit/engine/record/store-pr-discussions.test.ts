@@ -167,7 +167,7 @@ describe("a pull request's comment (trustmybot/tmb#411)", () => {
     expect(hits.find((hit) => hit.id === onIssue)).toEqual({ kind: "comment", id: onIssue, issueId, ref: null, title: "Goal", state: "open", snippet: "the widget cache" });
     expect(hits.find((hit) => hit.id === onPullRequest)).toEqual({ kind: "comment", id: onPullRequest, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "the widget stays" });
     // The search tool answers the same.
-    expect(search(s, PLANNER, { query: "widget stays" })).toEqual([hits.find((hit) => hit.id === onPullRequest)!]);
+    expect(search(s, PLANNER, { query: "widget stays", limit: 1 })).toEqual([hits.find((hit) => hit.id === onPullRequest)!]);
   });
 });
 
@@ -287,12 +287,12 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
 });
 
 describe("the MCP tools (parallel session constraint)", () => {
-  test("no tool name or input schema changed: the runs list and search take the inputs they took", () => {
+  test("the runs list and search take these inputs", () => {
     expect(Object.keys(OPERATIONS)).toContain("run_list");
     expect(Object.keys(OPERATIONS)).toContain("issue_search");
     expect(Object.keys(OPERATIONS)).toContain("issue_note");
     expect(Object.keys(OPERATIONS.run_list.inputSchema.properties ?? {}).sort()).toEqual(["limit", "offset", "run_role", "state", "task_id"]);
-    expect(Object.keys(OPERATIONS.issue_search.inputSchema.properties ?? {}).sort()).toEqual(["limit", "query"]);
+    expect(Object.keys(OPERATIONS.issue_search.inputSchema.properties ?? {}).sort()).toEqual(["limit", "queries", "query"]);
     expect(Object.keys(OPERATIONS.issue_note.inputSchema.properties ?? {}).sort()).toEqual(["body", "issue_id", "kind"]);
   });
 });

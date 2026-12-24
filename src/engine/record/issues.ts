@@ -8,6 +8,8 @@ import { CATEGORY_OF_STATUS, CLOSED_ISSUE_STATUSES, type DocState, ISSUE_LINK_KI
 
 export const SNIPPET_MAX = 200;
 export const SEARCH_LIMIT_MAX = 50;
+/** bm25's weight for a match in the title, against 1 in the body. */
+const TITLE_WEIGHT = 10;
 /** How many hits a search returns when it names no limit. */
 export const SEARCH_LIMIT_DEFAULT = 10;
 /** How many issues one page of a list holds when it names no limit, and the most it may hold. */
@@ -321,10 +323,18 @@ export function clip(text: string): string {
   return chars.length <= SNIPPET_MAX ? flat : `${chars.slice(0, SNIPPET_MAX - 1).join("")}…`;
 }
 
-/** Quotes each word so user text can never be read as FTS5 query syntax; the words are ANDed. */
-function toMatchQuery(query: string): string | null {
-  const words = query.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
-  return words.length > 0 ? words.map((word) => `"${word.replace(/"/g, '""')}"`).join(" ") : null;
+/**
+ * Quotes each word so user text can never be read as FTS5 query syntax; a row matches any of them.
+ * A word repeated across the phrasings, whatever its case or punctuation, is kept once, so bm25
+ * counts it once.
+ */
+function toMatchQuery(queries: readonly string[]): string | null {
+  const words = new Map<string, string>();
+  for (const word of queries.join(" ").split(/\s+/)) {
+    const tokens = word.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)?.join(" ");
+    if (tokens !== undefined && /[\p{L}\p{N}]/u.test(word)) words.set(tokens, `"${word.replace(/"/g, '""')}"`);
+  }
+  return words.size > 0 ? [...words.values()].join(" OR ") : null;
 }
 
 function toLink(row: LinkRow): IssueLink {
@@ -733,12 +743,13 @@ export class IssueRepository {
   /**
    * Ranked snippets from issue titles and bodies, comment bodies, task titles and specs, and doc
    * titles, purposes and bodies. A pull request's comment names its pull request, not an issue.
+   * An entry matches any word of any phrasing; bm25 ranks them, a title match well above a body one.
    */
-  search(query: string, limit = SEARCH_LIMIT_DEFAULT): SearchHit[] {
+  search(query: string | readonly string[], limit = SEARCH_LIMIT_DEFAULT): SearchHit[] {
     if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) {
       throw new RangeError(`search limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}, got ${limit}`);
     }
-    const match = toMatchQuery(query);
+    const match = toMatchQuery(typeof query === "string" ? [query] : query);
     if (match === null) return [];
     const rows = this.log.db
       .query(
@@ -750,7 +761,7 @@ export class IssueRepository {
                 LEFT JOIN docs ON search.record_kind = 'doc' AND docs.id = search.record_id
                 LEFT JOIN comments ON search.record_kind = 'comment' AND comments.id = search.record_id
                 LEFT JOIN pull_requests ON pull_requests.id = comments.pull_request_id
-          WHERE search MATCH ? ORDER BY rank LIMIT ?`,
+          WHERE search MATCH ? ORDER BY bm25(search, 0.0, 0.0, 0.0, ${TITLE_WEIGHT}, 1.0) LIMIT ?`,
       )
       .all(match, limit) as (Omit<SearchHit, "pullRequestId"> & { pullRequestId: string | null; remoteUrl: string | null })[];
     // Only a pull request's comment names its pull request, and only a hit on an issue carries the issue's reference.

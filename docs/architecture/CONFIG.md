@@ -157,7 +157,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`
 - **Default:** unset: every issue is the user's
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. The planner assigns the issues it starts to this login and asks it to review the pull requests it opens ([ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review)).
+- **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. The planner assigns the issues it files or takes to this login and asks it to review the pull requests it opens ([ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review)).
 
 ### `attribution`
 

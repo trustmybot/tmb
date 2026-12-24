@@ -241,13 +241,17 @@ export const discussionAppendSchema: InputSchema = {
   additionalProperties: false,
 };
 
+/** The most phrasings one issue_search call takes in `queries`. */
+const SEARCH_PHRASINGS_MAX = 8;
+
 export const searchSchema: InputSchema = {
   type: "object",
   properties: {
-    query: { type: "string", description: "Every word must match.", pattern: NOT_BLANK },
+    query: { type: "string", description: "Any word may match. Give query, queries or both.", pattern: NOT_BLANK },
+    queries: { type: "array", description: "Phrasings of one question, searched as one.", items: { type: "string", pattern: NOT_BLANK }, minItems: 1, maxItems: SEARCH_PHRASINGS_MAX },
     limit: { type: "integer", description: `Default ${SEARCH_LIMIT_DEFAULT}.`, minimum: 1, maximum: SEARCH_LIMIT_MAX },
   },
-  required: ["query"],
+  required: [],
   additionalProperties: false,
 };
 
@@ -855,8 +859,9 @@ export class IssueService {
   }
 
   search(input: unknown): SearchHit[] {
-    const { query, limit } = validateInput<{ query: string; limit?: number }>("issue_search", searchSchema, input);
-    return this.store.search(query, limit);
+    const { query, queries, limit } = validateInput<{ query?: string; queries?: string[]; limit?: number }>("issue_search", searchSchema, input);
+    if (query === undefined && queries === undefined) throw new HandlerError("invalid_input", "issue_search needs query or queries");
+    return this.store.search([...(query === undefined ? [] : [query]), ...(queries ?? [])], limit);
   }
 
   history(input: unknown): StoredEvent[] {
