@@ -985,4 +985,75 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
     store.updateIssue(HUMAN, id, { state: "closed" });
     expect(told()).toEqual([expect.stringContaining(`- ${id}: closed, by the Human at`)]);
   });
+
+  describe("a post that mentions the project's account (trustmybot/tmb#952)", () => {
+    const MENTIONS = "mentions the project's account";
+
+    test("a new issue, comment and pull request that mention it say so on their own line, with who, role and link, once", () => {
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Fine", body: "hey @carol", mentioned: true, remote: REMOTE, remote_id: "I1", remote_url: issueUrl(1), ...by(MEMBER, "remote_author") });
+      store.mirror.createMirrored(SYNCER, "comment", { issue_id: id, kind: "comment", body: "@carol look", mentioned: true, url: `${issueUrl(1)}#c1`, remote: REMOTE, remote_id: "C1", ...by(MEMBER, "remote_author") });
+      pull(2, MEMBER, { mentioned: true });
+      pull(3, MEMBER);
+      const lines = told();
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toContain(`- ${id} "Fine": recorded, ${MENTIONS}, opened by "mia" (MEMBER) on the remote, through tmb's syncer, "${issueUrl(1)}" at`);
+      expect(lines[1]).toContain(`- ${id} "Fine": comment added: "@carol look", ${MENTIONS}, by "mia" (MEMBER) on the remote, through tmb's syncer, "${issueUrl(1)}#c1" at`);
+      expect(lines[2]).toContain(`- pull request #2 ${pullUrl(2)} (no feature branch is open for it): ${MENTIONS}, opened by "mia" (MEMBER) on the remote, through tmb's syncer at`);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("a mention by a writer whose text is withheld comes without its text or title", () => {
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "TITLE words", body: "BODY @carol", mentioned: true, remote: REMOTE, remote_id: "I1", remote_url: issueUrl(1), ...by(STRANGER, "remote_author") });
+      const onIssue = store.mirror.createMirrored(SYNCER, "comment", { issue_id: id, kind: "comment", body: "COMMENT @carol", mentioned: true, url: `${issueUrl(1)}#c1`, remote: REMOTE, remote_id: "C1", ...by(STRANGER, "remote_author") });
+      const pr = pull(2, STRANGER, { mentioned: true });
+      store.mirror.createMirrored(SYNCER, "comment", { pull_request_id: pr, kind: "comment", body: "COMMENT @carol", mentioned: true, url: `${pullUrl(2)}#c2`, remote: REMOTE, remote_id: "C2", ...by(STRANGER, "remote_author") });
+      const created = told();
+      expect(created[0]).toContain(`- ${id}: recorded, ${MENTIONS}, opened by "eve" (NONE) on the remote, through tmb's syncer, "${issueUrl(1)}" at`);
+      expect(created[1]).toContain(`- ${id}: comment added, ${MENTIONS}, by "eve" (NONE) on the remote, through tmb's syncer, "${issueUrl(1)}#c1" at`);
+      expect(created[2]).toContain(`: ${MENTIONS}, opened by "eve" (NONE) on the remote, through tmb's syncer at`);
+      expect(created[3]).toContain(`: comment added, ${MENTIONS}, by "eve" (NONE) on the remote, through tmb's syncer, "${pullUrl(2)}#c2" at`);
+      store.mirror.updateMirrored(SYNCER, "comment", onIssue, { body: "EDITED @carol again" });
+      const edited = told();
+      expect([...created, ...edited].join("\n")).not.toMatch(/words|BODY|COMMENT|EDITED|PR TITLE/);
+    });
+
+    test("an edit that adds a mention is told as one, on an issue, a comment and a pull request", () => {
+      const id = issue(1, MEMBER, "Fine");
+      const onIssue = comment({ issue_id: id }, 1, STRANGER);
+      const pr = pull(2, MEMBER);
+      takeOutsideChanges(store);
+      store.mirror.updateMirrored(SYNCER, "issue", id, { body: "now @carol", mentioned: true });
+      store.mirror.updateMirrored(SYNCER, "comment", onIssue, { body: "now @carol", mentioned: true });
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { body: "now @carol", mentioned: true });
+      const lines = told();
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toContain(`: body changed, ${MENTIONS}, opened by "mia" (MEMBER)`);
+      expect(lines[1]).toContain(`: comment edited, ${MENTIONS}, by "eve" (NONE)`);
+      expect(lines[1]).not.toContain("now");
+      expect(lines[2]).toContain(`: ${MENTIONS}, opened by "mia" (MEMBER)`);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("it is told once: a later edit of a marked post names no mention, and a pull request's later edit tells nothing", () => {
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Fine", body: "hey @carol", mentioned: true, remote: REMOTE, remote_id: "I1", remote_url: issueUrl(1), ...by(MEMBER, "remote_author") });
+      const pr = pull(2, MEMBER, { mentioned: true });
+      expect(told()).toHaveLength(2);
+      store.mirror.updateMirrored(SYNCER, "issue", id, { body: "the mention is gone" });
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { body: "still @carol" });
+      const lines = told();
+      expect(lines).toEqual([expect.stringContaining(": body changed, opened by")]);
+      expect(lines[0]).not.toContain(MENTIONS);
+    });
+
+    test("a mark set on a held post whose text did not change is a catch-up and tells nothing", () => {
+      const id = issue(1, MEMBER);
+      const onIssue = comment({ issue_id: id }, 1, MEMBER);
+      const pr = pull(2, MEMBER);
+      takeOutsideChanges(store);
+      store.mirror.updateMirrored(SYNCER, "issue", id, { mentioned: true, remote_updated_at: "2026-12-02T00:00:00Z" });
+      store.mirror.updateMirrored(SYNCER, "comment", onIssue, { mentioned: true });
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { mentioned: true });
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+  });
 });

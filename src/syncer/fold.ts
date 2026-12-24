@@ -9,6 +9,7 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type SeenAccount, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
+import { isMention } from "./mentions.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
@@ -19,6 +20,9 @@ import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, Re
  * batched ask answered already, so only the comments are owed.
  */
 export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean; comments?: number; details?: false };
+
+/** An issue or pull request the record does not hold that a comment mentions the project's account on, by its number on its remote. */
+export type MentionedOn = { kind: "issue" | "pull_request"; number: number };
 
 /** An issue or pull request one fold made a row for. */
 export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: number; createdAt: string };
@@ -272,6 +276,21 @@ export class Folder {
   /** The items taken whatever the state and filter: a held item back under a new id, and an issue asked for by name. */
   private readonly heldAnyway = new Set<string>();
 
+  /** The items the record does not hold that a comment this folder read mentions the account on, each once, while their kind's filter takes `mentioned`. */
+  readonly mentionedOn: MentionedOn[] = [];
+  /** The items a comment mentions the account on, by remote id: the `mentioned` filter takes them as it takes one whose own text does. */
+  private readonly mentionedInComment = new Set<string>();
+
+  /** Notes that a comment mentions the account on this item, so the `mentioned` filter takes it; its state still decides. */
+  takeAsMentioned(remoteId: string): void {
+    this.mentionedInComment.add(remoteId);
+  }
+
+  /** The `mentioned` column of a post whose text mentions the account now; nothing otherwise, so a mark once set stays when an edit removes the mention. */
+  private mentionColumn(post: { body: string; author: string | null }): { mentioned?: true } {
+    return isMention(post, this.logins) ? { mentioned: true } : {};
+  }
+
   /** Takes this item whatever the state and filter. */
   takeAnyway(remoteId: string): void {
     this.heldAnyway.add(remoteId);
@@ -279,7 +298,8 @@ export class Folder {
 
   /**
    * Whether the record takes an item it does not hold yet: by `sync`'s state and filter, which a
-   * pull request of tmb's own work, or one an older tmb made a row for, is outside of.
+   * pull request of tmb's own work, or one an older tmb made a row for, is outside of. The filter's
+   * `mentioned` takes an item whose text mentions the account, or that a comment read mentions it on.
    */
   takes(kind: "issue" | "pull_request", item: RemoteIssue | RemotePullRequest): boolean {
     if (this.heldAnyway.has(item.remoteId)) return true;
@@ -292,7 +312,8 @@ export class Folder {
     if (state !== "all" && (item.state === "open") !== (state === "open")) return false;
     const filter = chosen?.filter ?? [];
     const names = (logins: readonly (string | null)[] | null | undefined): boolean => logins?.some((login) => login !== null && this.store.accounts.isOwn(this.store.findRepo(this.repoPath), login, this.logins)) === true;
-    return filter.length === 0 || filter.some((value) => names(value === "assigned" ? item.assignees : value === "authored" ? [item.author] : (item as RemotePullRequest).requestedReviewers));
+    const mentioned = (): boolean => this.mentionedInComment.has(item.remoteId) || isMention(item, this.logins);
+    return filter.length === 0 || filter.some((value) => (value === "mentioned" ? mentioned() : names(value === "assigned" ? item.assignees : value === "authored" ? [item.author] : (item as RemotePullRequest).requestedReviewers)));
   }
 
   /**
@@ -698,6 +719,7 @@ export class Folder {
     const written = this.put("issue", issue, {
       title: issue.title.trim() === "" ? UNTITLED : issue.title,
       ...this.attributed(issue),
+      ...this.mentionColumn(issue),
       state: issue.state,
       state_reason: issue.stateReason,
       status: issue.status,
@@ -747,6 +769,7 @@ export class Folder {
     // A comment sits under its issue or its pull request, never both. One whose parent the record
     // does not hold yet is skipped, and the poll keeps its place in the comment lists, so it comes again.
     const parent = held !== null ? heldParent(held) : this.parentOf(comment);
+    if (parent === null) this.noteMentionedOn(comment);
     if (this.neverTaken(comment, parent !== null)) return;
     // A note or a decision an older tmb published is held by the comment's id, but the record's text
     // stands: an edit on the remote is not folded in (trustmybot/tmb#409).
@@ -761,8 +784,20 @@ export class Folder {
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    const written = this.put("comment", comment, { ...post, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
+    const written = this.put("comment", comment, { ...post, ...this.mentionColumn(comment), ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
     this.seeItem(comment, written);
+  }
+
+  /**
+   * Notes the item a comment mentions the account on, when the record holds no such item and its
+   * kind's filter takes `mentioned`: the poll then asks the remote for that one item. With any other
+   * filter, or none, nothing is noted.
+   */
+  private noteMentionedOn(comment: RemoteComment): void {
+    const chosen = this.sync?.[comment.on.kind === "issue" ? "issues" : "pull_requests"];
+    if (chosen?.enabled !== true || !chosen.filter.includes("mentioned") || !isMention(comment, this.logins)) return;
+    const { kind, number } = comment.on;
+    if (!this.mentionedOn.some((each) => each.kind === kind && each.number === number)) this.mentionedOn.push({ kind, number });
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
@@ -816,6 +851,7 @@ export class Folder {
         remote_merged_at: pullRequest.mergedAt ?? null,
         merge_commit: pullRequest.mergeCommit ?? null,
         auto_merge: pullRequest.autoMerge ?? null,
+        ...this.mentionColumn(pullRequest),
         ...lockColumns(pullRequest),
         ...(stale ? { closes_read: false } : {}),
         ...(details === undefined ? {} : detailColumns(details)),

@@ -90,7 +90,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 [sync.issues]
 # open | closed | all
 state = "all"
-# a list of assigned | authored
+# a list of assigned | authored | mentioned
 filter = ["assigned"]
 
 [sync.labels]
@@ -217,11 +217,11 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.issues.enabled` | `true`, `false` | `true` |
 | `sync.issues.direction` | `pull` | `pull` |
 | `sync.issues.state` | `open`, `closed`, `all` | `open` |
-| `sync.issues.filter` | a list of `assigned`, `authored` | `[]` |
+| `sync.issues.filter` | a list of `assigned`, `authored`, `mentioned` | `[]` |
 | `sync.pull_requests.enabled` | `true`, `false` | `true` |
 | `sync.pull_requests.direction` | `pull` | `pull` |
 | `sync.pull_requests.state` | `open`, `closed`, `all` | `all` |
-| `sync.pull_requests.filter` | a list of `assigned`, `authored`, `review-requested` | `[]` |
+| `sync.pull_requests.filter` | a list of `assigned`, `authored`, `mentioned`, `review-requested` | `[]` |
 | `sync.labels.enabled` | `true`, `false` | `true` |
 | `sync.labels.direction` | `pull` | `pull` |
 | `sync.milestones.enabled` | `true`, `false` | `true` |
@@ -229,10 +229,11 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.releases.enabled` | `true`, `false` | `false` |
 | `sync.releases.direction` | `pull` | `pull` |
 
-- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948), nor is the filter `mentioned` (trustmybot/tmb#952). A filter that is not empty says whose items come in, so it needs `account`.
+- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948). A filter that is not empty says whose items come in, so it needs `account`.
 - **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: its answers open and all leave them as they are, and off turns them off too.
 - **`authored`** matches an item one of the logins in `account` opened.
 - **`review-requested`** matches a review asked of the account itself, not of a team it is in.
+- **`mentioned`** matches an item whose text, or a comment on it, mentions a login in `account`, not a team it is in ([TRAJECTORY.md](TRAJECTORY.md#a-mention-of-the-projects-account)).
 - **GitHub Projects need a scope.** While `gh`'s sign-in lacks `read:project`, the sync leaves the issues' Projects out, and `tmb doctor` warns and names the command that grants it ([GITHUB_FIELDS.md](GITHUB_FIELDS.md#github-projects)). A session start does not count that warning.
 - **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
 - **Older builds:** a tmb from before `[sync]` refuses a config file that has it, so update every tmb on the project before setting it.

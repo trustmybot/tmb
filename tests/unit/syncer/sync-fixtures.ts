@@ -16,6 +16,16 @@ export const onePage = (raw: string): string => raw.replace(/^Link:.*\r\n/m, "")
 export let dir: string;
 let record: TestRecord;
 
+/** What GitHub's answer for a pull request of trustmybot/tmb holds beside an issue's fields, for the one numbered `number`. */
+export const rawPullFields = (number: number) => ({
+  node_id: `P_${number}`,
+  html_url: `https://${REMOTE}/pull/${number}`,
+  merged_at: null,
+  requested_reviewers: [],
+  head: { sha: "abc", ref: `branch-${number}`, repo: { full_name: "trustmybot/tmb" } },
+  base: { ref: "main", repo: { full_name: "trustmybot/tmb" } },
+});
+
 export const withStore = <T>(work: (store: Store) => T): T => work(record.store);
 
 /** The store of this test's record, open until the test ends. */

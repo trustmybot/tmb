@@ -267,6 +267,7 @@ An item holds its labels by name. The record's [`labels`](TRAJECTORY.md#labels) 
 | Project item `isArchived`, `type`, `createdAt`, `updatedAt` | How the item stands in the Project | Not kept: an archived item is read like any other |
 | The Project itself (title, number, fields, views) | The board | Not kept, by design: a board is a view. Its title is the key its values are kept under |
 | Cross-references | Issues and pull requests that mention this one | Not kept. One request per item |
+| A mention of an account, `@login`, in a text | Calls that account to the post | `issues.mentioned`, `pull_requests.mentioned` and `comments.mentioned`, for the project's own account only, read from the text ([what counts](TRAJECTORY.md#a-mention-of-the-projects-account)). Who else is mentioned is not kept: the text says it. GitHub's `mentioned` list filter is not used |
 | Reactions, who reacted | Each account and its reaction | Not kept. One request per item; the counts are kept |
 | Timeline, the close | Who closed it | The event's account |
 | Timeline: `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, renamed title, review requested or its request removed, `merged`, converted to draft, ready for review, `locked`, `unlocked`, and `pinned` and `unpinned` on an issue | Who made each change | The event's account, from the item's 30 newest. The time is not kept; `tmb sync backfill change-accounts` names older changes |

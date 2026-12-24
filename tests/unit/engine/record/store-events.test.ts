@@ -88,9 +88,11 @@ describe("events", () => {
     const remote = { remote: "github.com/o/r", remote_updated_at: "2026-11-18T00:00:00Z", remote_gone_at: null };
     const milestoneId = s.mirror.createMirrored(synced, "milestone", { title: "Level 1", description: "", state: "open", repo_id: repoId, remote_id: "M1", ...remote });
     const mirrored = s.mirror.createMirrored(synced, "issue", { title: "From the remote", body: "b", state: "open", milestone_id: milestoneId, labels: ["bug"], assignees: [], remote_url: "https://github.com/o/r/issues/1", remote_id: "I1", ...remote });
-    const comment = s.mirror.createMirrored(synced, "comment", { issue_id: mirrored, kind: "comment", body: "first words", remote_author: "octocat", remote_id: "C1", ...remote });
+    // A mention mark is set by an event, on a new row or a held one, so the rebuild below gives it back.
+    s.mirror.updateMirrored(synced, "issue", mirrored, { mentioned: true });
+    const comment = s.mirror.createMirrored(synced, "comment", { issue_id: mirrored, kind: "comment", body: "first words @ann", remote_author: "octocat", remote_id: "C1", mentioned: true, ...remote });
     s.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "comment", comment, { body: "edited words", updated_at: "2026-11-18T00:00:03.000Z" });
-    const pullRequestId = s.mirror.createMirrored(synced, "pull_request", { url: "https://github.com/o/r/pull/2", repo_id: repoId, author: "octocat", state: "open", draft: false, remote_id: "P2", ...remote });
+    const pullRequestId = s.mirror.createMirrored(synced, "pull_request", { url: "https://github.com/o/r/pull/2", repo_id: repoId, author: "octocat", state: "open", draft: false, remote_id: "P2", mentioned: true, ...remote });
     s.recordFailedChecks(synced, pullRequestId, [{ remoteId: "CR1", name: "test", headCommit: "abc1234", conclusion: "failure", endedAt: "2026-11-18T00:00:00Z", url: null }]);
     s.pullRequestReviews.recordReviews(synced, pullRequestId, [{ remoteId: "R1", state: "approved", body: "", author: "ann", authorAssociation: "MEMBER", commit: "abc1234", submittedAt: null, url: null }], true, () => synced);
     s.labels.recordLabels(synced, repoId, s.mirror.remoteOf(synced, remote.remote), [{ remoteId: "LA_1", name: "bug", color: "d73a4a", description: null }]);
