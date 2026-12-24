@@ -57,9 +57,11 @@ Then rule out what the graph cannot see:
 For a copy, read each body: merge only bodies that give the same result for every input, into the lowest module every user may import.
 
 #### Step 5: Check the candidate against the design
+Step 2's card names the concepts that anchor the candidate, in its `concepts` field. A search of concepts by the candidate's name does not: it matches a concept's name and body, never its anchors.
+For each concept on the card:
 Call MCP tool: `code_graph_concept_list`
-Parameters: query (the candidate's name or its file's topic)
-Wait for: the concepts that anchor it, if any.
+Parameters: name (the concept, from Step 2's card)
+Wait for: its body, its anchors in order and whether each still exists.
 - A candidate a concept anchors is designed and not yet wired, or superseded. Never decide which: list it for the Human.
 - A concept that anchors one path while a parallel path is test-only points at the superseded one. List it for the Human too.
 - A file in no area that nothing imports may be run by a workflow or a script: Step 4 decides.
@@ -104,7 +106,7 @@ User says: "the repo feels bloated, what can we delete?"
 Actions:
 1. `code_graph_dead` lists 292 unused and 42 test-only rows; `code_graph_duplicates` shows `isObject` in nine files.
 2. `code_graph_symbol` and `git grep` leave 11 exports with no edge, 6 reached only through an index file, and one helper copied nine times with one body.
-3. `code_graph_impact` adds a pricing function whose only caller is a test-only wrapper; `code_graph_concept_list` shows a concept anchors it, so it goes to the Human.
+3. `code_graph_impact` adds a pricing function whose only caller is a test-only wrapper; its `code_graph_symbol` card names a concept that anchors it, so it goes to the Human.
 Result: three groups for tmb-planning (dead exports, re-exports, one shared helper) and one question for the Human.
 
 Example 2: tests that reach across modules
