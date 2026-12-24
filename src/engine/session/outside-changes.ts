@@ -48,12 +48,16 @@ const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
     "lock_reason",
   ],
 };
-/** The told fields a row may lack because the syncer has not read them yet, by record kind: the first read is no change, as after the upgrade to version 52. */
-const FIRST_READ_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
-  issue: ["locked", "pinned", "linked_branches"],
-  comment: ["pinned", "minimized", "thread_resolved"],
-  pull_request: ["title", "base_branch", "locked", "requested_reviewers", "requested_teams"],
+/**
+ * The told fields whose NULL says the item has none, by record kind: the syncer setting one is a
+ * change. Any other field's NULL says nothing had read it yet, so the syncer filling it tells nothing.
+ */
+const NONE_WHEN_NULL: Partial<Record<RecordKind, readonly string[]>> = {
+  issue: ["title", "body", "state", "state_reason", "milestone", "milestone_id", "type", "priority", "labels", "assignees", "remote_gone_at"],
+  comment: ["body", "remote_gone_at"],
 };
+/** The marks someone other than a comment's writer may put on it. */
+const COMMENT_MARKS: readonly string[] = ["pinned", "minimized", "thread_resolved"];
 /** The remote's words for checks still running or not yet started; any other value is a finished run. */
 const UNFINISHED_CHECKS: readonly unknown[] = [null, undefined, "", "pending", "expected"];
 /** The remote's word for checks that all passed. */
@@ -92,7 +96,7 @@ function commentWriter(store: Store, event: StoredEvent): string {
   return `${quoted(author)} (${typeof role === "string" && role !== "" ? quoted(role).slice(1, -1) : "role unknown"}) on the remote, through tmb's syncer`;
 }
 
-/** An event with what it tells: the columns an updated one changed, but for the quiet ones and those read for the first time, and the words for them. */
+/** An event with what it tells: the columns an updated one changed, but for the quiet ones and those it only filled, and the words for them. */
 type Change = { event: StoredEvent; data: Record<string, unknown>; words: string[] };
 
 /** The columns the events of an event's record set before it, each as last set. */
@@ -101,13 +105,18 @@ function columnsBefore(store: Store, event: StoredEvent): Record<string, unknown
 }
 
 /**
- * Whether an event gives a column the row never held because nothing had read it. A comment's list
+ * Whether an event only fills a column of a held row that nothing had read before, as the polls
+ * after an upgrade do; `before` is what the row's earlier events set. A comment's list
  * gives a pin or a minimize only while there is one, so once the comment was read, holding none says
  * it had none; a review comment's marks come with its thread, and hold none only until that is read.
  */
-function isFirstRead(kind: RecordKind, column: string, before: Record<string, unknown>): boolean {
-  if (!FIRST_READ_FIELDS[kind]?.includes(column) || (before[column] ?? null) !== null) return false;
-  if (kind !== "comment" || (before.review_comment ?? null) === null) return true;
+function isFill(event: StoredEvent, column: string, before: Record<string, unknown>): boolean {
+  if (event.actor.kind === "human") return false;
+  const lacks = (each: string): boolean => (before[each] ?? null) === null;
+  // Before version 52 no fold kept a pull request's new title or base, so its first fold since, the one that reads `locked`, may catch up with an old change.
+  if (event.recordKind === "pull_request" && (column === "title" || column === "base_branch") && lacks("locked")) return true;
+  if (!lacks(column) || NONE_WHEN_NULL[event.recordKind]?.includes(column)) return false;
+  if (event.recordKind !== "comment" || !COMMENT_MARKS.includes(column) || lacks("review_comment")) return true;
   return column === "thread_resolved" || (column === "minimized" && Boolean(before.review_comment));
 }
 
@@ -117,7 +126,7 @@ function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean
   const loud = Object.entries(event.data).filter(([column]) => !QUIET_FIELDS[event.recordKind]?.includes(column));
   if (loud.length === 0) return { event, data: {}, words: [] };
   const before = columnsBefore(store, event);
-  const data = Object.fromEntries(loud.filter(([column]) => !isFirstRead(event.recordKind, column, before)));
+  const data = Object.fromEntries(loud.filter(([column]) => !isFill(event, column, before)));
   if (Object.keys(data).length === 0) return { event, data, words: [] };
   const words =
     event.recordKind === "issue" ? issueChange(store, event, data)
@@ -172,7 +181,7 @@ function commentChange(store: Store, event: StoredEvent, data: Record<string, un
 }
 
 /** Whether a comment's event only marks it, which its writer need not have done. */
-const isOnlyMarked = (data: Record<string, unknown>): boolean => Object.keys(data).every((column) => FIRST_READ_FIELDS.comment!.includes(column));
+const isOnlyMarked = (data: Record<string, unknown>): boolean => Object.keys(data).every((column) => COMMENT_MARKS.includes(column));
 
 /** What an issue's updated event changed, in a few words. A mirrored milestone is named by its title. */
 function issueChange(store: Store, event: StoredEvent, data: Record<string, unknown>): string[] {

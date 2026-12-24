@@ -78,13 +78,14 @@ export type PullRequest = {
   draft: boolean;
   /** As a comment's `author`. */
   author?: string;
+  /** The remote account that opened it: left out on one of tmb's own work, null on any other whose account the remote did not name. */
+  remoteAuthor?: string | null;
 } & Given<{
   title: string | null;
   body: string | null;
   baseBranch: string | null;
   headBranch: string | null;
-  /** The remote account that opened it, left out on one of tmb's own work, and that account's role there. */
-  remoteAuthor: string | null;
+  /** That account's role there. */
   authorAssociation: string | null;
   requestedReviewers: string[] | null;
   requestedTeams: string[] | null;
@@ -115,7 +116,7 @@ export type PullRequest = {
 const REVIEWS_CUT = "It has more reviews than the syncer reads: only the newest are in the record, and the older ones are at its url.";
 const THREADS_CUT = "It has more review threads or replies than the syncer reads: a review comment with no threadResolved may be in a resolved or outdated thread, which its url shows.";
 
-type PullRequestRow = AttributionRow & { id: string; url: string; state: PullRequestState } & Record<
+type PullRequestRow = AttributionRow & { id: string; url: string; state: PullRequestState; feature_id: string | null; task_id: string | null } & Record<
     "title" | "body" | "base_branch" | "head_branch" | "author" | "author_association" | "requested_reviewers" | "requested_teams" | "review_decision" | "checks" | "remote_closed_at" | "remote_merged_at" | "merge_commit" | "auto_merge" | "lock_reason" | "mergeable" | "merge_state" | "reactions" | "remote_gone_at",
     string | null
   > &
@@ -144,18 +145,20 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
 }
 
 function toPullRequest(row: PullRequestRow): PullRequest {
+  // Text the syncer read on a pull request of no feature branch or task is someone else's, whoever wrote it.
+  const unnamed = row.author === null && row.feature_id === null && row.task_id === null && (row.title !== null || row.body !== null);
   return {
     id: row.id,
     url: row.url,
     state: row.state,
     draft: row.draft === 1,
     ...authorField(row),
+    ...(row.author !== null || unnamed ? { remoteAuthor: row.author } : {}),
     ...given({
       title: row.title,
       body: row.body,
       baseBranch: row.base_branch,
       headBranch: row.head_branch,
-      remoteAuthor: row.author,
       authorAssociation: row.author_association,
       requestedReviewers: jsonOf<string[]>(row.requested_reviewers),
       requestedTeams: jsonOf<string[]>(row.requested_teams),

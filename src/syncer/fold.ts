@@ -273,9 +273,10 @@ export class Folder {
    * fold writes anything, so the event that closes or merges an item names who did it: an item the
    * record already holds, an issue the fold closes and a pull request the list showed as changed.
    * `afterFold` is asked once the lists are folded and kept, and filled in by `settle`: a pull
-   * request the record does not hold yet, for its closes, review decision and checks, and an issue
-   * the record does not hold yet, for its parent and blocked-by links. So a first import folds every
-   * list before it asks anything. An item the list showed unchanged is not asked for,
+   * request the record does not hold yet, for its closes, review decision, checks, size, merge state,
+   * merge queue place, reactions, reviews and review threads, and an issue the record does not hold
+   * yet, for its parent, blocked-by and duplicate-of links, its pin and its linked branches. So a first
+   * import folds every list before it asks anything. An item the list showed unchanged is not asked for,
    * but an open pull request held from before the record read its labels and closing list.
    */
   wanted(changes: Changes): { beforeFold: DetailsWanted[]; afterFold: DetailsWanted[] } {

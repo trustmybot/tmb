@@ -329,6 +329,40 @@ describe("the fields the syncer keeps of GitHub's lists and batched ask", () => 
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  test("a column the syncer fills on a held row that had none is not told, whatever its name, and an edit beside it is told once", () => {
+    const { issue, comment, review } = rows(true);
+    update("comment", comment, { author_association: "OWNER" });
+    update("comment", review, { author_association: "NONE", remote_created_at: "2026-11-01T00:00:00Z", decided_by: "planner", agent_family: "Claude" });
+    update("issue", issue, { remote_created_at: "2026-11-01T00:00:00Z", decided_by: "human" });
+    expect(takeOutsideChanges(store)).toBe("");
+    const older = store.mirror.createMirrored(SYNCER, "comment", { issue_id: issue, kind: "comment", body: "first", remote_author: "alice", ...on("C9") });
+    takeOutsideChanges(store);
+    update("comment", older, { ...READ.comment, author_association: "OWNER", body: "edited" });
+    const lines = told();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('comment edited: "edited", by "alice" (OWNER) on the remote');
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a field whose NULL says the issue has none is told when the syncer sets it", () => {
+    const { issue } = rows(true);
+    update("issue", issue, { type: "Bug" });
+    update("issue", issue, { assignees: ["bob"] });
+    const lines = told();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(": changed, by the remote");
+    expect(lines[1]).toContain(": assignees changed, by the remote");
+  });
+
+  test("a pull request's title and branches that differ from its old events are a fill in the first fold after the upgrade, and a later retitle is told", () => {
+    const pull = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/6`, state: "open", title: "As opened", base_branch: "main", head_branch: "old", ...on("P6") });
+    takeOutsideChanges(store);
+    update("pull_request", pull, READ.pull_request);
+    expect(takeOutsideChanges(store)).toBe("");
+    update("pull_request", pull, { title: "Three", base_branch: "main" });
+    expect(told()).toEqual([expect.stringContaining(': retitled "Three", retargeted to "main", by the remote')]);
+  });
+
   const QUIET: [Kind, "issue" | "pull" | "comment" | "review", Record<string, unknown>][] = [
     ["issue", "issue", { reactions: { "+1": 2 } }],
     ["issue", "issue", { sub_issues: { total: 4, completed: 1 } }],

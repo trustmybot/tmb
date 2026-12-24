@@ -86,6 +86,14 @@ describe("issue_get and the issue's pull requests", () => {
     expect(detail.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
   });
 
+  test("one whose account the remote does not name is marked as an unknown remote author's, not tmb's own", () => {
+    const id = mirroredIssue();
+    pullRequest(1, { title: "Do this", body: "Closes #7" });
+    const detail = read(id);
+    expect(detail.pullRequests).toEqual([expect.objectContaining({ title: "Do this", body: "Closes #7", remoteAuthor: null, authorAssociation: "unknown" })]);
+    expect(detail.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
+  });
+
   test("leaves out the empty ones", () => {
     const id = mirroredIssue();
     pullRequest(1, { requested_reviewers: [], reviews_cut: false, review_threads_cut: false });
