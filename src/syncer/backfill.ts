@@ -1,0 +1,239 @@
+// The backfills: reads of past data that the record lacks and no poll asks for. A poll only counts what each kind
+// owes, from the record alone; `tmb sync backfill` runs one, after the Human's yes, for the repo it is run in and
+// the items the user's own account wrote (docs/architecture/TRAJECTORY.md, "A backfill runs only on the Human's yes").
+import {
+  type BackfillOwed,
+  declineBackfill as keepDecline,
+  emptySyncRow,
+  issueRemoteOf,
+  issueRepoOf,
+  keepBackfill,
+  keepBackfillAccount,
+  keptBackfills,
+  openProjectStore,
+  readSettings,
+  repoOf,
+  type Settings,
+  type Store,
+  type SyncRow,
+  syncerRuns,
+  syncOf,
+} from "../engine/index.ts";
+import { type DetailsWanted, Folder, syncerActor } from "./fold.ts";
+import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
+import { missedOf } from "./late.ts";
+import { readDetails, refusalOf } from "./reader.ts";
+import { type Ask, askThroughGh } from "./transport.ts";
+
+/** One repo's record, as a backfill works on it; `path` is the repo's path in the project, `.` for the project folder. */
+export type BackfillScope = { store: Store; settings: Settings; path: string; remote: string };
+/** The accounts, in lower case, whose items a backfill covers; null counts everyone's. */
+type Authors = ReadonlySet<string> | null;
+/** What a run did: the items answered, the requests sent, and why it stopped early, null when it did not. */
+type Ran = { read: number; requests: number; stopped: string | null };
+
+/** One kind of backfill. `owed` counts from the record alone, `all` whoever wrote them. A run keeps what it read as it goes. */
+type BackfillKind = {
+  name: string;
+  what: string;
+  /** Called before a poll's fold, so what that fold takes in, as a fresh import does, is never owed. */
+  beforeFold: (scope: BackfillScope, now: Date) => void;
+  owed: (scope: BackfillScope, authors: Authors) => { owed: number; all: number };
+  requests: (owed: number) => number;
+  run: (scope: BackfillScope, authors: Authors, repo: Repo, ask: Ask, clock: () => Date) => Promise<Ran>;
+};
+
+/**
+ * The sync_state row of `github-fields`: `fullPassAt` is when the items held with their batched fields unread were
+ * listed, once, and `resume` holds those not answered yet. A row apart from the details row, whose items the polls ask for.
+ */
+export const GITHUB_FIELDS_ROW = "backfill_github_fields";
+
+const fieldsRow = ({ store, remote }: BackfillScope): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === GITHUB_FIELDS_ROW);
+const repoIdOf = ({ store, path }: BackfillScope): string => store.mirror.repoId(syncerActor(null), path);
+
+/** The items still owed of the kinds the `sync` setting takes, those `authors` wrote and the rest. One read or marked gone since is owed no more. */
+function fieldsOwed(scope: BackfillScope, authors: Authors): { mine: DetailsWanted[]; others: DetailsWanted[] } {
+  const listed = missedOf(fieldsRow(scope));
+  if (listed.length === 0) return { mine: [], others: [] };
+  const { issues, pull_requests } = syncOf(scope.settings);
+  const unread = new Map(scope.store.mirror.detailsUnread(repoIdOf(scope)).map((item) => [item.remoteId, item]));
+  const owed = listed.filter((entry) => unread.has(entry.remoteId) && (entry.kind === "issue" ? issues : pull_requests).enabled);
+  const covered = ({ remoteId }: DetailsWanted): boolean => {
+    const { author, ours } = unread.get(remoteId)!;
+    return authors === null || ours || (author !== null && authors.has(author.toLowerCase()));
+  };
+  return { mine: owed.filter(covered), others: owed.filter((entry) => !covered(entry)) };
+}
+
+/** Takes the answered items off the row for good, whatever the answers held, and puts the missed ones behind the others. */
+function keepAnswered(scope: BackfillScope, asked: ReadonlySet<string>, missed: ReadonlySet<string>): void {
+  const row = fieldsRow(scope)!;
+  const held = missedOf(row);
+  const left = [...held.filter((entry) => !asked.has(entry.remoteId)), ...held.filter((entry) => asked.has(entry.remoteId) && missed.has(entry.remoteId))];
+  scope.store.mirror.putSyncRow({ ...row, resume: left.length === 0 ? null : JSON.stringify(left) });
+}
+
+const GITHUB_FIELDS: BackfillKind = {
+  name: "github-fields",
+  what: "the size, merge state, reactions, reviews and resolved review threads of held pull requests, and the pin, linked branches and duplicate of held issues",
+  beforeFold(scope, now) {
+    const row = fieldsRow(scope);
+    if (row !== undefined && row.fullPassAt !== null) return;
+    const owed = scope.store.mirror.detailsUnread(repoIdOf(scope)).map(({ kind, remoteId }): DetailsWanted => ({ kind, remoteId, close: false }));
+    scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, GITHUB_FIELDS_ROW)), fullPassAt: now.toISOString(), resume: owed.length === 0 ? null : JSON.stringify(owed) });
+  },
+  owed(scope, authors) {
+    const { mine, others } = fieldsOwed(scope, authors);
+    return { owed: mine.length, all: mine.length + others.length };
+  },
+  requests: (owed) => Math.ceil(owed / DETAILS_BATCH),
+  async run(scope, authors, repo, ask, clock) {
+    const { mine } = fieldsOwed(scope, authors);
+    const folder = new Folder(scope.store, scope.path, false, scope.settings);
+    const ran: Ran = { read: 0, requests: 0, stopped: null };
+    for (let at = 0; at < mine.length && ran.stopped === null; at += DETAILS_BATCH) {
+      const batch = mine.slice(at, at + DETAILS_BATCH);
+      const answer = await readDetails({ repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock() });
+      // A finished run of checks is news, told where a poll reads it, so a pull request's checks are left as they are.
+      const found = new Map([...answer.found].map(([remoteId, details]) => [remoteId, { ...details, checks: undefined }]));
+      scope.store.transaction(() => {
+        folder.settle(batch, found);
+        keepAnswered(scope, new Set(batch.map((entry) => entry.remoteId)), new Set(answer.missed));
+      });
+      ran.read += batch.length - answer.missed.length;
+      ran.requests += answer.requests;
+      ran.stopped = answer.failure === null ? null : `${answer.failure.cannot}: ${answer.failure.why}`;
+    }
+    return ran;
+  },
+};
+
+/** Every kind; a new one is one entry. */
+const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS];
+export const BACKFILL_KINDS: readonly string[] = BACKFILLS.map((kind) => kind.name);
+
+/** The user's own account on the remote: the `account` setting, else the sign-in an earlier run asked for; null when neither is known. */
+const accountOf = ({ store, settings, remote }: BackfillScope): string | null => settings.account ?? keptBackfills(store, remote).account;
+const authorsOf = (account: string | null, more: readonly string[] = []): Authors => (account === null ? null : new Set([account, ...more].map((login) => login.toLowerCase())));
+
+/** Lets each kind see the record as it is before a poll's fold. Sends nothing. */
+export function beforeBackfillFold(scope: BackfillScope, now: Date): void {
+  for (const kind of BACKFILLS) kind.beforeFold(scope, now);
+}
+
+/** Counts what each kind owes the user's account and keeps it for the planner's session start. Sends nothing. */
+export function countBackfills(scope: BackfillScope): void {
+  const held = keptBackfills(scope.store, scope.remote).kinds;
+  for (const kind of BACKFILLS) {
+    const now = owedNow(scope, kind);
+    if (now.owed > 0 || held[kind.name] !== undefined) keepBackfill(scope.store, scope.remote, kind.name, now);
+  }
+}
+
+function owedNow(scope: BackfillScope, kind: BackfillKind): BackfillOwed {
+  const account = accountOf(scope);
+  const { owed } = kind.owed(scope, authorsOf(account));
+  return { owed, requests: kind.requests(owed), what: kind.what, everyAuthor: account === null };
+}
+
+export type BackfillOptions = {
+  /** Accounts covered beside the user's own. */
+  authors?: readonly string[];
+  /** Counts only, and sends nothing. */
+  dryRun?: boolean;
+  askFor?: (repoDir: string) => Ask;
+  now?: () => Date;
+};
+/** What a run, or its dry run, did in one repo: `left` counts the items other accounts wrote, `owed` what is still to read of those covered. */
+export type BackfillOutcome = { remote: string; read: number; requests: number; left: number; owed: number; everyAuthor: boolean; stopped: string | null };
+export type BackfillRefusal = { refused: string };
+
+/** Opens the record for the repo `folder` is in and does `work` on it, or says why there is nothing to work on. */
+async function inRepo<T>(projectDir: string, folder: string, now: Date, work: (scope: BackfillScope, repo: Repo, dir: string) => T | Promise<T>): Promise<T | BackfillRefusal> {
+  const opened = openProjectStore(projectDir, { create: false });
+  if (!opened.ok) return { refused: opened.error.message };
+  const { store } = opened;
+  try {
+    const settings = readSettings(store);
+    if (!syncerRuns(settings)) return { refused: "sync is off" };
+    const own = repoOf(store, projectDir, folder);
+    if (own === null) return { refused: "this folder is in no repo tmb works in; run it in the repo's own folder" };
+    const repo = issueRepoOf(own.dir, issueRemoteOf(settings, own.name));
+    if (repo === null) return { refused: "this repo's issues come from no GitHub repository" };
+    const path = own.name ?? ".";
+    const remote = remoteName(repo);
+    store.mirror.remoteOf(syncerActor(null), remote, path);
+    const scope = { store, settings, path, remote };
+    beforeBackfillFold(scope, now);
+    return await work(scope, repo, own.dir);
+  } finally {
+    store.close();
+  }
+}
+
+/** What each kind owes in the repo `folder` is in, counted now. Sends nothing. */
+export function listBackfills(projectDir: string, folder: string): Promise<(BackfillOwed & { kind: string })[] | BackfillRefusal> {
+  return inRepo(projectDir, folder, new Date(), (scope) => {
+    countBackfills(scope);
+    return BACKFILLS.map((kind) => ({ kind: kind.name, ...owedNow(scope, kind) }));
+  });
+}
+
+/** Keeps the Human's no to a kind, for the repo `folder` is in: the planner is told of it again only once more is owed. */
+export function declineBackfill(projectDir: string, folder: string, name: string): Promise<{ owed: number } | BackfillRefusal> {
+  return inRepo(projectDir, folder, new Date(), (scope) => {
+    countBackfills(scope);
+    keepDecline(scope.store, scope.remote, name);
+    return { owed: keptBackfills(scope.store, scope.remote).kinds[name]?.owed ?? 0 };
+  });
+}
+
+/** The login `gh` is signed in as on the repo's host, or why it could not be read. */
+async function signedInAs(repo: Repo, ask: Ask, now: Date): Promise<{ login: string } | BackfillRefusal> {
+  const answer = await ask({ host: repo.host, path: "user" });
+  const refusal = refusalOf(answer, repo, now);
+  if (refusal !== null) return { refused: `the signed-in account could not be read: ${refusal.cannot}: ${refusal.why}` };
+  let login: unknown = null;
+  try {
+    login = answer.sent ? (JSON.parse(answer.body) as { login?: unknown } | null)?.login : null;
+  } catch {
+    // Said below, as for an answer with no login.
+  }
+  return typeof login === "string" && login !== "" ? { login } : { refused: "the remote's answer named no signed-in account; set the account setting" };
+}
+
+/**
+ * Runs one kind for the repo `folder` is in, over the items the user's account and `authors` wrote. It stops at the
+ * first refusal, and what was not answered stays owed. While the remote's wait on this repo lasts it asks nothing.
+ */
+export function runBackfill(projectDir: string, folder: string, name: string, options: BackfillOptions = {}): Promise<BackfillOutcome | BackfillRefusal> {
+  const clock = options.now ?? (() => new Date());
+  return inRepo(projectDir, folder, clock(), async (scope, repo, dir) => {
+    const { store, remote } = scope;
+    const kind = BACKFILLS.find((each) => each.name === name);
+    if (kind === undefined) return { refused: `no backfill named ${name}` };
+    const ask = (options.askFor ?? askThroughGh)(dir);
+    let account = accountOf(scope);
+    let requests = 0;
+    if (options.dryRun !== true && kind.owed(scope, null).owed > 0) {
+      const wait = store.mirror.syncRows(remote).flatMap((row) => row.waitUntil ?? []).sort().at(-1);
+      if (wait !== undefined && Date.parse(wait) > clock().getTime()) return { refused: `the remote asked for a wait until ${wait}` };
+      if (account === null) {
+        const signedIn = await signedInAs(repo, ask, clock());
+        if ("refused" in signedIn) return signedIn;
+        account = signedIn.login;
+        requests += 1;
+        keepBackfillAccount(store, remote, account);
+      }
+    }
+    const authors = authorsOf(account, options.authors);
+    const before = kind.owed(scope, authors);
+    const everyAuthor = authors === null;
+    const left = before.all - before.owed;
+    if (options.dryRun === true) return { remote, read: 0, requests: kind.requests(before.owed), left, owed: before.owed, everyAuthor, stopped: null };
+    const ran = await kind.run(scope, authors, repo, ask, clock);
+    countBackfills(scope);
+    return { remote, read: ran.read, requests: requests + ran.requests, left, owed: kind.owed(scope, authors).owed, everyAuthor, stopped: ran.stopped };
+  });
+}

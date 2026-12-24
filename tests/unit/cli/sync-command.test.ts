@@ -9,7 +9,7 @@ import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts"
 import type { Ask, GhListen } from "../../../src/syncer/index.ts";
 import { forgetAmounts, totals, writeTranscript } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
-import { dir, everyList, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
+import { dir, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -149,6 +149,51 @@ describe("tmb sync prices", () => {
 
   test("takes no arguments of its own", async () => {
     await expect(sync({}, ["prices", "now"])).rejects.toThrow("sync prices takes no arguments, got now");
+  });
+});
+
+describe("tmb sync backfill", () => {
+  const hold = (): void => {
+    set("sync", { issues: { state: "all" } });
+    set("account", "octocat");
+    withStore((store) => {
+      for (const [remote_id, number, remote_author] of [["I1", 1, "octocat"], ["I2", 2, "bob"]] as const) {
+        store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: "t", body: "", state: "closed", remote: REMOTE, remote_id, remote_url: `https://${REMOTE}/issues/${number}`, remote_author });
+      }
+    });
+  };
+
+  test("with no kind lists each with what it owes and costs, and --dry-run says what it would do; neither asks the remote", async () => {
+    hold();
+    const asks = recordedAsk([]);
+    expect(await sync({ askFor: () => asks.ask }, ["backfill"])).toEqual({ code: 0, lines: [expect.stringMatching(/^github-fields: 1 item owed, 1 request: the size/)] });
+    const { code, lines } = await sync({ askFor: () => asks.ask }, ["backfill", "github-fields", "--dry-run"]);
+    expect({ code, lines }).toEqual({ code: 0, lines: [`github-fields (${REMOTE}): would read 1 item in 1 request; 1 left, as another account wrote them (--author <login> covers one)`] });
+    expect(asks.asked).toEqual([]);
+  });
+
+  test("says what it read, left and still owes, and exits 1 when the remote refused", async () => {
+    hold();
+    const refusing = recordedAsk([["graphql", { sent: true, status: 500, headers: {}, body: "{}" }]]);
+    const stopped = await sync({ askFor: () => refusing.ask }, ["backfill", "github-fields"]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.lines[0]).toMatch(/: read 0 items in 1 request; 1 left, .*; 1 still owed; stopped: failed: the remote answered 500$/);
+    const asks = recordedAsk([["graphql", graphqlStandIn({ I1: issueNode(null), I2: issueNode(null) })]]);
+    const read = await sync({ askFor: () => asks.ask }, ["backfill", "github-fields", "--author", "bob"]);
+    expect(read).toEqual({ code: 0, lines: [`github-fields (${REMOTE}): read 2 items in 1 request; 0 left, as another account wrote them (--author <login> covers one); 0 still owed`] });
+  });
+
+  test("--decline keeps the no with what was owed, and asks nothing", async () => {
+    hold();
+    const asks = recordedAsk([]);
+    expect(await sync({ askFor: () => asks.ask }, ["backfill", "github-fields", "--decline"])).toEqual({ code: 0, lines: ["github-fields: declined at 1 item owed; the planner names it again only once more is owed"] });
+    expect(asks.asked).toEqual([]);
+  });
+
+  test("refuses an unknown kind, an option with no kind, and a no with another option", async () => {
+    await expect(sync({}, ["backfill", "nothing"])).rejects.toThrow("no backfill named nothing; the kinds are github-fields");
+    await expect(sync({}, ["backfill", "--dry-run"])).rejects.toThrow(UsageError);
+    await expect(sync({}, ["backfill", "github-fields", "--decline", "--author", "bob"])).rejects.toThrow(UsageError);
   });
 });
 

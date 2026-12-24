@@ -23,6 +23,8 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | An API address | It says where to ask GitHub next, and is built from the number |
 | One request per item | No list and no batched ask gives it, so each item would cost a request of its own |
 
+**An item held from before tmb kept a field is filled when it next changes on GitHub, or by a backfill, never on its own.** The fields only the batched ask gives, such as `isPinned`, `additions` and `reviews`, need one: `tmb sync backfill github-fields` reads them once, after the Human's yes, for one request per 100 items ([the rule, scope and cost](TRAJECTORY.md#a-backfill-runs-only-on-the-humans-yes)).
+
 - **Example.** `html_url` on a comment is kept, in `comments.url`.
 - **Edge case.** A field is kept in part, such as `auto_merge`: the cell names the column, then says what is lost.
 

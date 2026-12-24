@@ -1,0 +1,179 @@
+// The backfills: a poll only counts what each kind owes, and a run reads it for one repo and the user's own items,
+// once each. The first kind, github-fields, reads what only the batched ask gives of items held from before. No network.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { toIssue, toPullRequest } from "../../../src/syncer/github.ts";
+import { type Answer, type BackfillOptions, type BackfillOutcome, Folder, GITHUB_FIELDS_ROW, listBackfills, type RemoteComment, type Request, runBackfill, syncProject } from "../../../src/syncer/index.ts";
+import { batchedAsks, changes, dir, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+type Raw = Record<string, any>;
+const KIND = "github-fields";
+const SAVED = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "details-fields.json"), "utf8")) as { issue: Raw; pull_request: Raw };
+const THREAD_COMMENT: string = SAVED.pull_request.reviewThreads.nodes[0].comments.nodes[0].id;
+
+const list = (items: Raw[]): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(items) });
+const limited: Answer = { sent: true, status: 429, headers: { "retry-after": "3600" }, body: "{}" };
+
+/** A closed issue and a merged pull request as the lists give them. */
+const issue = (id: string, number: number, login = "ann", remote = REMOTE): Raw => ({ node_id: id, number, html_url: `https://${remote}/issues/${number}`, title: "t", body: "", state: "closed", user: { login }, labels: [], assignees: [], created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-21T00:00:00Z", closed_at: "2026-12-21T00:00:00Z" });
+const pull = (id: string, number: number, login = "ann", remote = REMOTE): Raw => ({ ...issue(id, number, login), html_url: `https://${remote}/pull/${number}`, merged_at: "2026-12-21T00:00:00Z", head: { sha: "abc1234", ref: `f${number}` }, base: { ref: "dev" } });
+const ISSUE = issue(SAVED.issue.id, 525);
+const PULL = pull(SAVED.pull_request.id, 964);
+const reviewComment: RemoteComment = { ...item(THREAD_COMMENT, `https://${REMOTE}/pull/964#discussion_r1`), body: "words", on: { kind: "pull_request", number: 964 }, review: true };
+
+/** Holds the items as a record from before the fields were kept does: folded from the lists, with nothing the batched ask gives. */
+const hold = (issues: Raw[], pulls: Raw[], comments: RemoteComment[] = []) =>
+  withStore((store) => new Folder(store, ".").fold(changes({ milestones: [], issues: issues.map((raw) => toIssue(raw, REMOTE)), pullRequests: pulls.map((raw) => toPullRequest(raw, REMOTE)), comments })));
+
+/** A remote whose lists give these items unchanged, and whose batched ask answers as `graphql` does. */
+const remote = (issues: Raw[], pulls: Raw[], graphql: Answer | ((request: Request) => Answer) = graphqlStandIn({ [ISSUE.node_id]: SAVED.issue, [PULL.node_id]: SAVED.pull_request })) =>
+  recordedAsk([["graphql", graphql], ["comments", list([])], ["/issues?", list(issues)], ["/pulls?", list(pulls)], ["/milestones", list([])], ["user", { sent: true, status: 200, headers: {}, body: '{"login":"Ann"}' }]]);
+type Remote = ReturnType<typeof remote>;
+
+const poll = async ({ ask }: Remote): Promise<void> => expect(await syncProject(dir, { askFor: () => ask, force: true })).toMatchObject([{ ok: true }]);
+const run = async ({ ask }: Remote, options: BackfillOptions = {}, folder = dir): Promise<BackfillOutcome> => {
+  const outcome = await runBackfill(dir, folder, KIND, { askFor: () => ask, ...options });
+  if ("refused" in outcome) throw new Error(outcome.refused);
+  return outcome;
+};
+const owed = async (): Promise<number> => ((await listBackfills(dir, dir)) as { owed: number }[])[0]!.owed;
+const held = () => ({ issues: queryRecord("SELECT * FROM issues ORDER BY id"), pulls: queryRecord("SELECT * FROM pull_requests ORDER BY id"), comments: queryRecord("SELECT * FROM comments ORDER BY id"), reviews: queryRecord("SELECT * FROM pull_request_reviews ORDER BY id") });
+const mine = (): void => {
+  set("sync", { issues: { state: "all" } });
+  set("account", "ann");
+};
+
+describe("a poll", () => {
+  test("sends no backfill's request for held items that owe the fields, and counts them", async () => {
+    mine();
+    hold([ISSUE], [PULL]);
+    const asks = remote([ISSUE], [PULL]);
+    await poll(asks);
+    await poll(asks);
+    expect(batchedAsks(asks.asked)).toEqual([]);
+    expect(held()).toMatchObject({ issues: [{ pinned: null }], pulls: [{ commit_count: null }] });
+    expect(await owed()).toBe(2);
+  });
+
+  test("of a fresh import leaves nothing owed, also when the remote gave none of the fields", async () => {
+    mine();
+    const asks = remote([ISSUE], [PULL], graphqlStandIn());
+    await poll(asks);
+    expect(batchedAsks(asks.asked)).toHaveLength(1);
+    expect(await owed()).toBe(0);
+    expect(withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === GITHUB_FIELDS_ROW))).toMatchObject({ resume: null });
+  });
+});
+
+describe("a run", () => {
+  test("reads a closed issue and a merged pull request, with its reviews and threads, in one request, and never again", async () => {
+    mine();
+    hold([ISSUE], [PULL], [reviewComment]);
+    const asks = remote([ISSUE], [PULL]);
+    expect(await run(asks)).toEqual({ remote: REMOTE, read: 2, requests: 1, left: 0, owed: 0, everyAuthor: false, stopped: null });
+    const filled = held();
+    expect(filled).toMatchObject({
+      issues: [{ pinned: 1, linked_branches: "[]" }],
+      pulls: [{ commit_count: 3, additions: 182, deletions: 24, changed_files: 6, reviews_cut: 0, review_threads_cut: 0 }],
+      comments: [{ thread_resolved: 1 }],
+      reviews: [{ state: "commented" }],
+    });
+    const events = eventCount();
+    expect(await run(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
+    expect(asks.asked).toHaveLength(1);
+    await poll(asks);
+    expect(batchedAsks(asks.asked)).toHaveLength(1);
+    expect(eventCount()).toBe(events);
+    withStore((store) => store.rebuildProjections());
+    expect(held()).toEqual(filled);
+  });
+
+  test("covers the user's account and each author named, whatever the case, and leaves the rest", async () => {
+    mine();
+    const issues = [ISSUE, issue("I2", 2, "bob"), issue("I3", 3, "eve")];
+    hold(issues, []);
+    const asks = remote(issues, []);
+    expect(await run(asks)).toMatchObject({ read: 1, left: 2, owed: 0 });
+    expect(await owed()).toBe(0);
+    expect(await run(asks, { authors: ["BOB"] })).toMatchObject({ read: 1, left: 1, owed: 0 });
+    expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([[ISSUE.node_id], ["I2"]]);
+  });
+
+  test("takes an item the remote no longer gives, and one a server lacks a field of, as answered", async () => {
+    mine();
+    hold([ISSUE, issue("GONE", 2)], []);
+    const { isPinned: _, linkedBranches: __, ...older } = SAVED.issue;
+    const stand = graphqlStandIn({ [ISSUE.node_id]: older });
+    const lacks = (request: Request): Answer => (/isPinned/.test(request.graphql!.query) ? { sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [{ message: "Field 'isPinned' doesn't exist on type 'Issue'" }] }) } : stand(request));
+    const asks = remote([], [], lacks);
+    expect(await run(asks)).toMatchObject({ read: 2, owed: 0, stopped: null });
+    expect(held().issues[0]).toMatchObject({ pinned: null });
+    const sent = asks.asked.length;
+    expect(await run(asks)).toMatchObject({ read: 0, requests: 0 });
+    expect(asks.asked).toHaveLength(sent);
+  });
+
+  test("costs one request for each 100 items, stops at a refusal with the rest owed, and a later run goes on from there", async () => {
+    mine();
+    const issues = Array.from({ length: 150 }, (_, index) => issue(`I${index}`, index + 1));
+    hold(issues, []);
+    const stand = graphqlStandIn(Object.fromEntries(issues.map((raw) => [raw.node_id, { ...SAVED.issue, id: raw.node_id }])));
+    let answers = 1;
+    const asks = remote(issues, [], (request) => (answers-- > 0 ? stand(request) : limited));
+    expect(await run(asks, { dryRun: true })).toMatchObject({ read: 0, requests: 2, owed: 150 });
+    expect(asks.asked).toEqual([]);
+    expect(await run(asks)).toMatchObject({ read: 100, owed: 50, stopped: expect.stringContaining("rate_limited") });
+    expect(asks.asked).toHaveLength(2);
+    // The run's refusal holds no poll back.
+    await poll(remote(issues, []));
+    expect(await owed()).toBe(50);
+    const later = remote(issues, [], stand);
+    expect(await run(later)).toMatchObject({ read: 50, requests: 1, owed: 0, stopped: null });
+  });
+
+  test("asks nothing while the remote's wait lasts", async () => {
+    mine();
+    hold([ISSUE], []);
+    withStore((store) => store.mirror.claim(REMOTE, ["issues"], "x", "2026-01-01T00:00:00Z", "2025-01-01T00:00:00Z", false));
+    withStore((store) => store.mirror.putSyncRow({ ...store.mirror.syncRows(REMOTE)[0]!, waitUntil: "2999-01-01T00:00:00Z" }));
+    const asks = remote([ISSUE], []);
+    expect(await runBackfill(dir, dir, KIND, { askFor: () => asks.ask })).toEqual({ refused: "the remote asked for a wait until 2999-01-01T00:00:00Z" });
+    expect(asks.asked).toEqual([]);
+  });
+
+  test("with no account set asks once who is signed in, and keeps it", async () => {
+    set("sync", { issues: { state: "all" } });
+    hold([ISSUE, issue("I2", 2, "bob")], []);
+    const asks = remote([], []);
+    expect(await run(asks, { dryRun: true })).toMatchObject({ owed: 2, everyAuthor: true });
+    expect(await run(asks)).toMatchObject({ read: 1, left: 1, requests: 2 });
+    expect(await run(asks)).toMatchObject({ read: 0, left: 1, requests: 0 });
+    expect(asks.asked.map((request) => request.path)).toEqual(["user", "graphql"]);
+  });
+
+  test("works on the repo of its folder only, and refuses a folder that is in none", async () => {
+    mine();
+    const other = "github.com/trustmybot/web";
+    set("repos", { api: { base_branch: "dev" }, web: { base_branch: "dev" } });
+    for (const [name, url] of [["api", REMOTE], ["web", other]] as const) {
+      mkdirSync(join(dir, name));
+      spawnSync("git", ["init", "-q", join(dir, name)]);
+      spawnSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://${url}.git`]);
+    }
+    withStore((store) => {
+      new Folder(store, "api").fold(changes({ milestones: [], pullRequests: [], comments: [], issues: [toIssue(ISSUE, REMOTE)] }));
+      new Folder(store, "web").fold(changes({ milestones: [], pullRequests: [], comments: [], issues: [toIssue(issue("W1", 1, "ann", other), other)] }));
+    });
+    const asks = remote([], []);
+    expect(await run(asks, {}, join(dir, "api"))).toMatchObject({ remote: REMOTE, read: 1, left: 0, owed: 0 });
+    expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([[ISSUE.node_id]]);
+    expect(await listBackfills(dir, join(dir, "web"))).toMatchObject([{ kind: KIND, owed: 1, requests: 1 }]);
+    expect(await runBackfill(dir, dir, KIND, { askFor: () => asks.ask })).toEqual({ refused: expect.stringContaining("in no repo tmb works in") });
+  });
+});
