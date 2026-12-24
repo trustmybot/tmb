@@ -17,14 +17,15 @@ import type { ActivityProbe } from "./session/index.ts";
  * change the planner is still to be told of, and ends nothing unless `idle` says the main agent's turn
  * ended with nothing left running, which ends the session's row until `session-in-use`, a sign of use
  * from the same session, makes it active again.
- * `folder` is the one the session works in and `prompt` the main agent's prompt, given with its turn, or with
+ * `folder` is the one the session works in, which a session start keeps on the row it opens as the launch folder
+ * unless `folderIsFallback` says the host named none, and `prompt` the main agent's prompt, given with its turn, or with
  * the session start by a host that has no event for it: a session's first prompt that opens with a start line
  * makes it a worker's or a reviewer's (trustmybot/tmb#802). `start` is the role tmb itself started the host for, whose
  * line wins over the prompt's. `main-agent-stop` is the end of the main agent's
  * turn, which ends that run; `read` is called only when there is one.
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; prompt?: string; requestedModel?: string; start?: RoleStart }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
   | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; start?: RoleStart }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }

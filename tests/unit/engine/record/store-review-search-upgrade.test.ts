@@ -57,7 +57,7 @@ test("a v61 record upgraded equals a fresh one, in its rows, its search index an
   try {
     downgradeReviewSearchToV61(db);
     expect(snapshot(db).search).not.toEqual(fresh.rows.search);
-    db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+    db.run("PRAGMA user_version = 61");
   } finally {
     db.close();
   }

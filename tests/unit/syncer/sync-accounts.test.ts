@@ -161,6 +161,7 @@ test("a record upgraded holds the accounts its rows name, equal to the fresh one
     runStepTo(db, 60);
     runStepTo(db, 61);
     runStepTo(db, 62);
+    runStepTo(db, 63);
   } finally {
     db.close();
   }

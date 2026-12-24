@@ -11,7 +11,7 @@ import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-are
 import { graphConceptUpsert } from "../../../../src/engine/tools/handlers/graph-concepts.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
-import { context, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+import { context, HUMAN, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -51,6 +51,18 @@ describe("session start", () => {
 
     withStore((store) => store.liftFreeze({ kind: "human" }, id, new Date().toISOString()));
     expect(context()).toBe(unfrozen);
+  });
+
+  test("records the launch folder of a host set up as the reviewer, in a repo of the workspace, and answers as before for a folder outside it", () => {
+    withStore((store) => writeSetting(store, HUMAN, "host_roles", { "host-r": "reviewer" }));
+    const repo = path.join(project, "shop");
+    mkdirSync(repo);
+    const started = (hostSessionId: string, folder: string) => handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "host-r", hostSessionId, folder }).context;
+    expect(started("outside", path.dirname(project))).toBe(started("inside", repo));
+    withStore((store) => {
+      expect(store.sessionOf("host-r", "inside")).toMatchObject({ role: "reviewer", launchFolder: "shop" });
+      expect(store.sessionOf("host-r", "outside")).toMatchObject({ role: "reviewer", launchFolder: null });
+    });
   });
 
   test("gives the role alone when the project has no record", () => {

@@ -73,7 +73,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
-        "amount", "areas",
+        "amount", "areas", "launch_folder",
       ]);
       expect(sessionRows(db)).toEqual([]);
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {
@@ -139,6 +139,23 @@ describe("openSession, endSession and sessionOf (trustmybot/tmb#63)", () => {
         ["updated", ["ended_at"], id],
       ]);
     });
+    const before = peek(snapshot);
+    s.rebuildProjections();
+    expect(peek(snapshot)).toEqual(before);
+  });
+
+  test("the launch folder is written with the row, and neither an open in another folder nor a rebuild changes it", () => {
+    const s = (store = openTestStore());
+    const session = { host: "host-a", hostSessionId: "abc", role: "planner" };
+    const id = s.openSession({ ...session, launchFolder: "apps/web" });
+    s.openSession({ ...session, launchFolder: "." });
+    s.endSession("host-a", "abc");
+    s.openSession({ ...session, launchFolder: "." });
+    s.openSession(session);
+    expect(s.getSession(id)).toMatchObject({ launchFolder: "apps/web", endedAt: null });
+    const unknown = s.openSession({ ...session, hostSessionId: "unknown" });
+    s.openSession({ ...session, hostSessionId: "unknown", launchFolder: "." });
+    expect(s.getSession(unknown)!.launchFolder).toBeNull();
     const before = peek(snapshot);
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
