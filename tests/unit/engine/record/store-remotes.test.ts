@@ -124,12 +124,12 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     expect(s.mirror.presentMirrored("pull_request", FORK)).toEqual([{ id: ids.pullRequest, remoteId: "P4", url: "https://github.com/someone/tmb/pull/4", state: "open" }]);
     const syncRows = s.mirror.syncRows();
     expect(syncRows.map((row) => [row.remote, row.list, row.tag])).toEqual([
-      [ONLY_POLLED, "issues", "t2"],
-      [TMB, "issues", "t1"],
+      [ONLY_POLLED, "issues", null],
+      [TMB, "issues", null],
       [TMB, "milestones", null],
     ]);
-    // Version 50 has the milestones read from the start again, so their list keeps no since-time.
-    expect(syncRows.map((row) => [row.since, row.syncedAt, row.claimUntil])).toEqual([at(9), at(9), null].map((since) => [since, at(10), at(11)]));
+    // Versions 50 and 51 have each list read from the start again, so none keeps its tag or since-time.
+    expect(syncRows.map((row) => [row.since, row.syncedAt, row.claimUntil])).toEqual(syncRows.map(() => [null, at(10), at(11)]));
     expect(s.mirror.syncRows(TMB).map((row) => row.list)).toEqual(["issues", "milestones"]);
 
     // The upgrade's events are tmb's: the project folder's repo, then each remote, then each mirrored row.

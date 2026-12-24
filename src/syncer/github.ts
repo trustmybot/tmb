@@ -1,7 +1,7 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
 import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck } from "../engine/index.ts";
-import type { ListName, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
+import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace } from "./types.ts";
 
 type Json = Record<string, any>;
 
@@ -69,6 +69,28 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 const textOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 const login = (user: unknown): string | null => textOrNull((user as Json | null)?.login);
 const names = (list: unknown, key: string): string[] => (Array.isArray(list) ? list.map((one) => text(one?.[key])).filter((name) => name !== "") : []);
+
+const namesOrNull = (list: unknown, key: string): string[] | null => (Array.isArray(list) ? names(list, key) : null);
+const wholeOrNull = (value: unknown): number | null => (Number.isInteger(value) ? (value as number) : null);
+const flagOrNull = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
+/** A mark GitHub gives as an object that says more of it: whether it is there, null when GitHub gives none. */
+const markOrNull = (value: unknown): boolean | null => (typeof value === "object" && value !== null ? true : flagOrNull(value));
+/** One of GitHub's numeric ids as text. */
+const idOrNull = (value: unknown): string | null => (Number.isInteger(value) ? String(value) : null);
+
+const lockOf = (raw: Json): { locked: boolean | null; lockReason: string | null } => ({ locked: flagOrNull(raw.locked), lockReason: textOrNull(raw.active_lock_reason) });
+
+/** The reactions that have a count, without GitHub's total and address. */
+function reactionsOf(raw: unknown): Reactions | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  return Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, number] => entry[0] !== "total_count" && typeof entry[1] === "number" && entry[1] > 0));
+}
+
+function subIssuesOf(raw: Json | null | undefined): { total: number; completed: number } | null {
+  const total = wholeOrNull(raw?.total);
+  const completed = wholeOrNull(raw?.completed);
+  return total === null || completed === null ? null : { total, completed };
+}
 
 /** `host/owner/name` from an item's page address, so a moved item names the repository it is in now. */
 function remoteOf(url: string, fallback: string): string {
@@ -153,6 +175,11 @@ export function toIssue(raw: Json, remote: string): RemoteIssue {
     assignees: names(raw.assignees, "login"),
     fields: fieldValues(raw.issue_field_values),
     milestoneRemoteId: textOrNull(raw.milestone?.node_id),
+    closedAt: textOrNull(raw.closed_at),
+    ...lockOf(raw),
+    reactions: reactionsOf(raw.reactions),
+    subIssues: subIssuesOf(raw.sub_issues_summary),
+    pinnedComment: markOrNull(raw.pinned_comment),
   };
 }
 
@@ -174,8 +201,15 @@ export function toPullRequest(raw: Json, remote: string): RemotePullRequest {
     headBranch: textOrNull(raw.head?.ref),
     labels: names(raw.labels, "name"),
     assignees: names(raw.assignees, "login"),
-    requestedReviewers: names(raw.requested_reviewers, "login"),
+    requestedReviewers: namesOrNull(raw.requested_reviewers, "login"),
+    requestedTeams: namesOrNull(raw.requested_teams, "slug"),
     milestoneRemoteId: textOrNull(raw.milestone?.node_id),
+    closedAt: textOrNull(raw.closed_at),
+    mergedAt: textOrNull(raw.merged_at),
+    // Before the merge GitHub gives a trial merge here, which it makes anew whenever either branch moves.
+    mergeCommit: merged ? textOrNull(raw.merge_commit_sha) : null,
+    autoMerge: textOrNull(raw.auto_merge?.merge_method),
+    ...lockOf(raw),
   };
 }
 
@@ -188,8 +222,25 @@ export function toMilestone(raw: Json, remote: string): RemoteMilestone {
     // GitHub keeps the day a person picked as an instant of that day, 00:00 to 08:00 UTC, so its first ten characters are the day.
     dueOn: textOrNull(raw.due_on)?.slice(0, 10) ?? null,
     state: raw.state === "closed" ? "closed" : "open",
+    openIssues: wholeOrNull(raw.open_issues),
+    closedIssues: wholeOrNull(raw.closed_issues),
+    closedAt: textOrNull(raw.closed_at),
   };
 }
+
+const reviewPlace = (raw: Json): ReviewPlace => ({
+  path: textOrNull(raw.path),
+  line: wholeOrNull(raw.line),
+  startLine: wholeOrNull(raw.start_line),
+  side: textOrNull(raw.side),
+  startSide: textOrNull(raw.start_side),
+  replyTo: idOrNull(raw.in_reply_to_id),
+  reviewId: idOrNull(raw.pull_request_review_id),
+  commit: textOrNull(raw.commit_id),
+  originalCommit: textOrNull(raw.original_commit_id),
+  diffHunk: textOrNull(raw.diff_hunk),
+  subjectType: textOrNull(raw.subject_type),
+});
 
 export function toComment(raw: Json, remote: string, review: boolean): RemoteComment {
   const url = text(raw.html_url);
@@ -199,6 +250,10 @@ export function toComment(raw: Json, remote: string, review: boolean): RemoteCom
     body: text(raw.body),
     on: { kind: review || (parent !== null && parent[1] !== "issues") ? "pull_request" : "issue", number: parent === null ? 0 : Number(parent[2]) },
     review,
+    reactions: reactionsOf(raw.reactions),
+    pinned: markOrNull(raw.pin),
+    minimized: markOrNull(raw.minimized),
+    ...(review ? { place: reviewPlace(raw) } : {}),
   };
 }
 

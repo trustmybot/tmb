@@ -612,7 +612,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 50` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 51` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -748,6 +748,13 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `remote_url` | TEXT | nullable | Its address on the remote. UNIQUE |  |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a local issue |  |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote, so its age is the remote's, not the time it came in. NULL for a local issue |  |
+| `remote_author`, `author_association` | TEXT | nullable | The remote account that opened it, and that account's role there, in the words `comments.author_association` has. NULL for a local issue |  |
+| `remote_closed_at` | TEXT | nullable | When it closed on the remote, which is before the poll that saw it. NULL while it is open and for a local issue |  |
+| `locked` | INTEGER | nullable | 1 while its conversation is locked on the remote, else 0. NULL for a local issue |  |
+| `lock_reason` | TEXT | nullable | Why it is locked, in the remote's words, such as `too heated`. NULL when the remote names no reason |  |
+| `reactions` | TEXT | nullable | CHECK valid JSON when set. A JSON object of a reaction's name on the remote to its count, such as `{"+1":2}`; `{}` when it has none. NULL for a local issue |  |
+| `sub_issues` | TEXT | nullable | CHECK valid JSON when set. How many sub-issues the remote counts and how many of them are completed, as `{"total":4,"completed":1}`, those the record does not hold included. NULL for a local issue |  |
+| `pinned_comment` | INTEGER | nullable | 1 while a comment is pinned on it. NULL when none is, as the remote then gives nothing |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -784,6 +791,10 @@ One row per milestone. The syncer makes and changes the mirrored ones. A local o
 | `due_on` | TEXT | nullable | CHECK the shape `YYYY-MM-DD` when set. The day it is due, under GitHub's own name for it; NULL when it has none. The upgrade to version 50 left it NULL on every row, and the next poll reads every mirrored milestone again |
 | `state` | TEXT | NOT NULL | `open` or `closed` |
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. A milestone belongs to exactly one repo |
+| `number` | INTEGER | nullable | Its number on the remote. NULL for a local one |
+| `url` | TEXT | nullable | Its page on the remote. NULL for a local one |
+| `open_issues`, `closed_issues` | INTEGER | nullable | How many of its issues the remote counts as open and as closed, those the record does not hold included. NULL for a local one |
+| `remote_created_at`, `remote_closed_at` | TEXT | nullable | When it was made and when it closed on the remote. NULL for a local one, and the second while it is open |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
@@ -863,13 +874,25 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `author_association` | TEXT | nullable | That account's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE, MANNEQUIN). Only OWNER, MEMBER and COLLABORATOR comments may be sorted into fix tasks; NULL reads as unknown, on every comment from before version 42 and where the remote names none | |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision, but one an older tmb published |  |
 | `remote_created_at` | TEXT | nullable | When a comment was written on the remote. NULL for a note and a decision |  |
+| `url` | TEXT | nullable | A comment's page on the remote. NULL for a note and a decision |  |
+| `review_comment` | INTEGER | nullable | 1 for a review comment, written on a pull request's change, and 0 for any other comment. NULL for a note and a decision |  |
+| `path` | TEXT | nullable | The file a review comment is on. NULL for any other row |  |
+| `line`, `start_line` | INTEGER | nullable | The line a review comment is on; when it is on several, the last and the first. NULL for any other row, and where the remote names none, as on a whole file |  |
+| `side`, `start_side` | TEXT | nullable | The side of the diff `line` and `start_line` are on, in the remote's words, `LEFT` or `RIGHT` |  |
+| `subject_type` | TEXT | nullable | Whether a review comment is on a `line` or on the whole `file`, in the remote's words |  |
+| `reply_to` | TEXT | nullable | The number the remote gives the review comment this one replies to, which ends that comment's `url`. It is not its `remote_id`, which the list does not give |  |
+| `remote_review_id` | TEXT | nullable | The number the remote gives the review a review comment belongs to. The record holds no row for it |  |
+| `commit_sha`, `original_commit_sha` | TEXT | nullable | The commit a review comment is on now, and the one it was written on |  |
+| `diff_hunk` | TEXT | nullable | The lines of the diff around a review comment, whole |  |
+| `reactions` | TEXT | nullable | CHECK valid JSON when set. As [`issues.reactions`](#issues) |  |
+| `pinned`, `minimized` | INTEGER | nullable | 1 while a comment is pinned on its issue, and while it is hidden on the remote. NULL when it is not, as the remote then gives nothing |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | nullable | When a comment last changed |  |
 
 - **Example.** A comment is edited on the remote. The row's body follows it, and each version stays in `events`.
 - **Edge case.** A decision is local even on a mirrored issue. The syncer never sends it, and never changes it.
-- **Edge case.** An older tmb published a note or a decision: one `updated` event filled its `remote` and `remote_id` and carries its address, `remote_url`, in the event's data only, since the table has no column for it, so `issue_history` shows it. The syncer then meets it as a held row and skips it, so the record's text stands.
+- **Edge case.** An older tmb published a note or a decision: one `updated` event filled its `remote` and `remote_id` and carries its address, `remote_url`, in the event's data only, since the table keeps an address only for a comment, in `url`, so `issue_history` shows it. The syncer then meets it as a held row and skips it, so the record's text stands.
 
 #### `pull_requests`
 
@@ -882,7 +905,7 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id` |
 | `feature_id` | TEXT | nullable | FK → `features.id` |
 | `task_id` | TEXT | nullable | FK → `tasks.id`. At most one of `feature_id` and `task_id` is set; a pull request of no work of tmb's has neither |
-| `author` | TEXT | nullable | The remote account that opened it. NULL on a row an older tmb made when it opened the pull request itself |
+| `author` | TEXT | nullable | The remote account that opened it. NULL on a row an older tmb made when it opened the pull request itself. It follows a renamed account, but on a pull request linked to tmb's own work |
 | `closes` | TEXT | NOT NULL | A JSON list of the numbers of the issues it closes, such as `[12, 15]`. Default `'[]'` |
 | `closes_read` | INTEGER | nullable | 1 once a read gave its closing issues, so an empty `closes` means it closes none. NULL means not read yet, or GitHub did not give the list. 0 once the pull request changed and the list could not be read again |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote. NULL until the syncer reads it |
@@ -890,6 +913,15 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 | `state` | TEXT | NOT NULL | `open`, `merged` or `closed` |
 | `draft` | INTEGER | NOT NULL | 1 while it is a draft. Default 0 |
 | `head_commit` | TEXT | nullable | The commit at its tip when last seen |
+| `title`, `body` | TEXT | nullable | Its title and text. `body` is NULL when it has none |
+| `base_branch`, `head_branch` | TEXT | nullable | The branch it merges into and the branch it is from. A retarget on the remote changes the first. The upgrade to version 51 filled these two and `title` from the row's own events, which held them before the row did |
+| `author_association` | TEXT | nullable | The opener's role on the remote, in the words `comments.author_association` has |
+| `requested_reviewers`, `requested_teams` | TEXT | nullable | CHECK valid JSON when set. JSON lists of the remote accounts asked to review it, and of the teams by the name in their address |
+| `remote_closed_at`, `remote_merged_at` | TEXT | nullable | When it closed and when it merged on the remote. A merged one has both |
+| `merge_commit` | TEXT | nullable | The commit its merge made. NULL until it is merged: the trial merge GitHub names before that is not kept |
+| `auto_merge` | TEXT | nullable | How it merges by itself once it may, in the remote's words, such as `squash`. NULL when that is not turned on |
+| `locked` | INTEGER | nullable | As [`issues.locked`](#issues) |
+| `lock_reason` | TEXT | nullable | As [`issues.lock_reason`](#issues) |
 | `labels`, `assignees` | TEXT | nullable | JSON lists of its labels and of the remote accounts it is assigned to. NULL until the syncer reads it |
 | `milestone_id` | TEXT | nullable | FK → `milestones.id`. Its milestone, read with `labels`: NULL while `labels` is NULL means not read yet, else that it has none |
 | `review_decision`, `checks` | TEXT | nullable | The remote's review decision and the result of the checks on its head commit, when last seen, in the remote's words in lowercase: such as `approved`, `changes_requested` or `review_required`, and `success`, `failure` or `pending`. NULL when the remote gives none |
@@ -1190,7 +1222,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one. On the `details` row it also names each item the remote rejected even when asked for alone |
 
 - **Example.** A first read of a large repo is cut short. The row keeps where the read stopped, and the next read goes on from there. It never starts over.
-- **When a full pass is due.** A full pass reads the issues, pull requests and milestones from the start. A poll makes one when the remote never had one, when the newest one started a week ago, when the `sync` setting [takes more issues or pull requests](#widening-the-setting), or when one of these lists has a `synced_at` and no `full_pass_at`. An upgrade of the record clears a list's `full_pass_at` so that the next poll fills a new field on every item the pass lists, whatever the other lists' times say. A list whose kind is turned off makes none due. A pass that fails keeps the old `full_pass_at`, so the next poll past the two minutes, or past the remote's wait, tries again. A list read from the start by itself, as milestones just turned on, keeps its own `full_pass_at`, and takes the other lists' newest only when it has none.
+- **When a full pass is due.** A full pass reads the issues, pull requests and milestones from the start. A poll makes one when the remote never had one, when the newest one started a week ago, when the `sync` setting [takes more issues or pull requests](#widening-the-setting), or when one of these lists has a `synced_at` and no `full_pass_at`. An upgrade of the record clears a list's `full_pass_at` so that the next poll fills a new field on every item the pass lists, whatever the other lists' times say. The upgrade to version 51 also cleared every list's tag and since-time, so the comments are read from the start too. A list whose kind is turned off makes none due. A pass that fails keeps the old `full_pass_at`, so the next poll past the two minutes, or past the remote's wait, tries again. A list read from the start by itself, as milestones just turned on, keeps its own `full_pass_at`, and takes the other lists' newest only when it has none.
 - **Edge case 1.** Milestones are few and come in no order of change, so every read that finds a change lists them all. Their tag is kept only when the whole list fits one page: the first page's tag says nothing of the later pages, so a longer list keeps none and is read whole each time.
 - **Edge case 2.** The remote cannot be read at all. `last_error` says why, and the project works as local. The reasons are told apart, because the fix differs: the host is not GitHub, the `gh` program is missing, no one is signed in, there is no network, or the remote asked for a wait.
 
@@ -1253,7 +1285,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 
 ### The read of a remote's lists
 
-**The syncer reads a repo's labels, enabled issue types, issue fields and whether it has an open milestone with GraphQL queries alone, and writes nothing to the remote or to `config.toml`.** It is one query, and one more for each further page of labels. [Onboarding](../flows/2_ONBOARD.md#the-issue-lists-are-one-question) asks for it. The last read is kept once for each remote, with its time, in the `remote_lists` row of `sync_state`, with the wait the remote asked for when it refused the read. That row is no polled list: it has no claim, full pass, synced time or error.
+**The syncer reads a repo's labels, enabled issue types, issue fields and whether it has an open milestone with GraphQL queries alone, and writes nothing to the remote or to `config.toml`.** It is one query, and one more for each further page of labels. [Onboarding](../flows/2_ONBOARD.md#the-issue-lists-are-one-question) asks for it. The last read is kept once for each remote, with its time, in the `remote_lists` row of `sync_state`, with the wait the remote asked for when it refused the read. Each label is kept with its description, its color and the remote's lasting id for it, and each issue type with its description and color. That row is no polled list: it has no claim, full pass, synced time or error.
 
 - **When.** After a whole poll that succeeded, the syncer reads a remote's lists when the last read is an hour old or more, or there is none, and they are of use: they were kept before, or a repo of that remote follows them or has a key of `required` on. A poll of some lists, such as the listener's tick, reads none, and neither does one while the remote asked for a wait, on any row of `sync_state`. It comes after the failed checks, so a wait asked for there holds it back in the same poll, and before the names of [what failed inside them](#what-failed-inside-a-failed-check), which a wait asked for here holds back. A failed read keeps the last lists, is not repeated before the next hour and never fails the poll.
 - **Followed.** A list set to `"remote"` ([CONFIG.md](CONFIG.md#labels)) is the last read, converted, for every repo of that remote. With nothing read yet, tmb's default labels are in force, with no types or fields, and `settings_get`, `tmb config` and `tmb doctor` say so. A workspace's default, read for no repo in a folder with no remote, is no one list: each repo follows its own, which `settings_get` and the dashboard's Labels page say.

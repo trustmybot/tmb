@@ -111,8 +111,40 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database back into what version 49 stored: a milestone has no `due_on`, in its row or in the events that wrote it. The caller sets the user_version. */
+/** The columns version 51 added, by record kind, but for the three a pull request's created event held before it. */
+const V51_COLUMNS = {
+  issue: ["remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment"],
+  pull_request: ["body", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason"],
+  comment: ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized"],
+  milestone: ["number", "url", "open_issues", "closed_issues", "remote_closed_at", "remote_created_at"],
+};
+const V51_FROM_EVENTS = ["title", "base_branch", "head_branch"];
+
+/** Rows from before version 51 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL. */
+export function atV51(kind: keyof typeof V51_COLUMNS, rows: readonly unknown[]): Record<string, unknown>[] {
+  const added = Object.fromEntries((kind === "pull_request" ? [...V51_COLUMNS[kind], ...V51_FROM_EVENTS] : V51_COLUMNS[kind]).map((column) => [column, null]));
+  return rows.map((row) => ({ ...(row as Record<string, unknown>), ...added }));
+}
+
+/**
+ * Turns a current database back into what version 50 stored: none of the fields version 51 added, in the rows or in the
+ * events that wrote them, but a pull request's title and branches in its created event. The caller sets the user_version.
+ */
+export function downgradeGithubFieldsToV50(db: Database): void {
+  for (const [kind, columns] of Object.entries(V51_COLUMNS)) {
+    for (const column of kind === "pull_request" ? [...columns, ...V51_FROM_EVENTS] : columns) db.run(`ALTER TABLE ${kind}s DROP COLUMN ${column}`);
+  }
+  const paths = (columns: readonly string[]): string => columns.map((column) => `'$.${column}'`).join(", ");
+  rewritingEvents(db, () => {
+    for (const [kind, columns] of Object.entries(V51_COLUMNS)) db.run(`UPDATE events SET data = json_remove(data, ${paths(columns)}) WHERE record_kind = '${kind}'`);
+    db.run(`UPDATE events SET data = json_remove(data, ${paths(V51_FROM_EVENTS)}) WHERE record_kind = 'pull_request' AND type = 'updated'`);
+    db.run("DELETE FROM events WHERE type = 'updated' AND data = '{}'");
+  });
+}
+
+/** Turns a current database back into what version 49 stored: nothing version 51 added, and a milestone has no `due_on`, in its row or in the events that wrote it. The caller sets the user_version. */
 export function downgradeMilestoneDueOnToV49(db: Database): void {
+  downgradeGithubFieldsToV50(db);
   db.run("ALTER TABLE milestones DROP COLUMN due_on");
   rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.due_on') WHERE record_kind = 'milestone'"));
 }

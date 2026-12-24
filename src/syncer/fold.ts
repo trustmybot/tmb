@@ -6,6 +6,7 @@
 // remote's takes; notes and decisions stay local, and one an older tmb published is found by its
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { closeIssuesIfDone, moveIssues, pendingIssueClose, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
@@ -53,10 +54,36 @@ function differences(held: MirroredRow, next: Record<string, unknown>): Record<s
   for (const [column, value] of Object.entries(next)) {
     if (column === "remote_updated_at") continue;
     const stored = held[column] ?? null;
-    const wanted = value === undefined ? null : typeof value === "boolean" ? Number(value) : typeof value === "object" && value !== null ? JSON.stringify(value) : value;
-    if (stored !== wanted) changed[column] = value;
+    // JSON is compared by what it says, so the order the remote gives an object's keys in is no change.
+    const same = typeof value === "object" && value !== null ? typeof stored === "string" && isDeepStrictEqual(JSON.parse(stored), value) : stored === (typeof value === "boolean" ? Number(value) : (value ?? null));
+    if (!same) changed[column] = value;
   }
   return changed;
+}
+
+const lockColumns = (item: RemoteIssue | RemotePullRequest): Record<string, unknown> => ({ locked: item.locked ?? null, lock_reason: item.lockReason ?? null });
+
+/** What a comment keeps beside its text; a comment on no line of a change has no place. */
+function commentColumns(comment: RemoteComment): Record<string, unknown> {
+  const place = comment.place;
+  return {
+    url: comment.url === "" ? null : comment.url,
+    review_comment: comment.review,
+    path: place?.path ?? null,
+    line: place?.line ?? null,
+    start_line: place?.startLine ?? null,
+    side: place?.side ?? null,
+    start_side: place?.startSide ?? null,
+    reply_to: place?.replyTo ?? null,
+    remote_review_id: place?.reviewId ?? null,
+    commit_sha: place?.commit ?? null,
+    original_commit_sha: place?.originalCommit ?? null,
+    diff_hunk: place?.diffHunk ?? null,
+    subject_type: place?.subjectType ?? null,
+    reactions: comment.reactions ?? null,
+    pinned: comment.pinned ?? null,
+    minimized: comment.minimized ?? null,
+  };
 }
 
 /** A pull request's columns the batched ask fills, in the record's shapes; a field it did not ask for is left out. */
@@ -205,7 +232,7 @@ export class Folder {
     const state = chosen?.state ?? (kind === "issue" && this.openOnly ? "open" : "all");
     if (state !== "all" && (item.state === "open") !== (state === "open")) return false;
     const filter = chosen?.filter ?? [];
-    const names = (logins: readonly string[] = []): boolean => logins.some((login) => login.toLowerCase() === this.account);
+    const names = (logins: readonly string[] | null | undefined): boolean => logins?.some((login) => login.toLowerCase() === this.account) === true;
     return filter.length === 0 || filter.some((value) => names(value === "assigned" ? item.assignees : (item as RemotePullRequest).requestedReviewers));
   }
 
@@ -447,7 +474,14 @@ export class Folder {
     // A gone mirrored row is never adopted: localMilestoneTitled finds only rows with no remote id.
     const held = this.store.mirror.findMirrored("milestone", milestone.remoteId) ?? this.store.mirror.localMilestoneTitled(this.repo(), title);
     if (held === null || held.title !== title) this.freeTitle(title, held?.id ?? null, milestone.remote);
-    this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
+    const numbers = {
+      number: milestone.number,
+      url: milestone.url === "" ? null : milestone.url,
+      open_issues: milestone.openIssues ?? null,
+      closed_issues: milestone.closedIssues ?? null,
+      remote_closed_at: milestone.closedAt ?? null,
+    };
+    this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...numbers, ...openedOnRemote(milestone), ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
   }
 
   /**
@@ -517,6 +551,13 @@ export class Folder {
       ...(issue.fields === null ? {} : { fields: issue.fields }),
       ...(unknown ? {} : { milestone_id: milestoneId }),
       remote_url: issue.url,
+      remote_author: issue.author,
+      author_association: issue.authorAssociation ?? null,
+      remote_closed_at: issue.closedAt ?? null,
+      ...lockColumns(issue),
+      reactions: issue.reactions ?? null,
+      sub_issues: issue.subIssues ?? null,
+      pinned_comment: issue.pinnedComment ?? null,
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
     }, { repo_id: this.repo() }, this.details.get(issue.remoteId)?.closedBy ?? null);
@@ -559,7 +600,7 @@ export class Folder {
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    this.put("comment", comment, { body: comment.body, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, null, held);
+    this.put("comment", comment, { body: comment.body, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, null, held);
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
@@ -600,6 +641,20 @@ export class Folder {
         draft: pullRequest.draft,
         head_commit: pullRequest.headCommit,
         head_remote: pullRequest.headRemote,
+        // A pull request of tmb's own work names no author: the feature branch or task says whose it is.
+        ...(ours ? {} : { author: pullRequest.author }),
+        title: pullRequest.title,
+        body: pullRequest.body === "" ? null : pullRequest.body,
+        base_branch: pullRequest.baseBranch,
+        head_branch: pullRequest.headBranch,
+        author_association: pullRequest.authorAssociation ?? null,
+        requested_reviewers: pullRequest.requestedReviewers ?? null,
+        requested_teams: pullRequest.requestedTeams ?? null,
+        remote_closed_at: pullRequest.closedAt ?? null,
+        remote_merged_at: pullRequest.mergedAt ?? null,
+        merge_commit: pullRequest.mergeCommit ?? null,
+        auto_merge: pullRequest.autoMerge ?? null,
+        ...lockColumns(pullRequest),
         ...(stale ? { closes_read: false } : {}),
         ...(details === undefined ? {} : detailColumns(details)),
         ...this.sidebarColumns(pullRequest),
@@ -608,13 +663,8 @@ export class Folder {
       },
       {
         repo_id: this.repo(),
-        // A pull request of tmb's own work names no author: the feature branch or task says whose it is.
-        author: ours ? null : pullRequest.author,
-        // Kept in the event only: what the remote said the pull request was when it came in.
+        // Kept in the event only: its address holds it too.
         number: pullRequest.number,
-        title: pullRequest.title,
-        base_branch: pullRequest.baseBranch,
-        head_branch: pullRequest.headBranch,
       },
       details?.closedBy ?? null,
       held,

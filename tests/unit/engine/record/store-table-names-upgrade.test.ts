@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentRecordKind, storedRecordKinds } from "../../../../src/engine/record/projections.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL } from "./store-fixtures.ts";
+import { atV51, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -103,7 +103,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
         "sqlite_autoindex_comments_1",
         "sqlite_autoindex_gate_decisions_1",
       ]);
-      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual((v31.discussions as Record<string, unknown>[]).map((row) => ({ ...row, author_association: null })));
+      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(atV51("comment", (v31.discussions as Record<string, unknown>[]).map((row) => ({ ...row, author_association: null }))));
       // The step to version 33 then names a decision still waiting `pending`.
       expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(
         (v31.guards as { decision: string }[]).map((guard) => (guard.decision === "asked" ? { ...guard, decision: "pending" } : guard)),
