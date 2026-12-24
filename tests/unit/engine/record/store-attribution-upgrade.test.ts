@@ -4,7 +4,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { atV52, NO_COMMITS, HUMAN, UNREAD_ATTRIBUTION, dbPath, downgradeAttributionToV50, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { atV52, NO_COMMITS, NO_LABELS, HUMAN, UNREAD_ATTRIBUTION, dbPath, downgradeAttributionToV50, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -40,7 +40,7 @@ test("a record of the version before opens upgraded with its rows and events int
   const s = (store = result.store);
   const unread = Object.fromEntries(TABLES.map(([kind, table]) => [table, atV52(kind, before.rows[table]!).map((row) => ({ ...row, ...UNREAD_ATTRIBUTION }))]));
   peek((now) => expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION }));
-  expect(peek(read)).toEqual({ rows: { ...before.rows, pull_request_reviews: [], ...NO_COMMITS, ...unread }, events: before.events });
+  expect(peek(read)).toEqual({ rows: { ...before.rows, pull_request_reviews: [], ...NO_COMMITS, ...NO_LABELS, ...unread }, events: before.events });
   const upgraded = peek(snapshot);
   s.rebuildProjections();
   expect(peek(snapshot)).toEqual(upgraded);

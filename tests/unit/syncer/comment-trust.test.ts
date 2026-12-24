@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { Folder, syncProject } from "../../../src/syncer/index.ts";
 import { toComment, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
-import { changes, dbPath, dir, everyList, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dbPath, dir, everyList, type Recording, queryRecord, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -43,13 +43,13 @@ describe("the author's role on the remote", () => {
 /** What a poll itself writes beside the rows it reads: the events, and where each list was read to. */
 const POLLS_OWN = ["events", "sync_state"];
 
-/** Every table but `comments`, the search index and the poll's own, and the kinds of the events after `after`. */
+/** Every table but `comments`, `accounts`, the search index and the poll's own, and the kinds of the events after `after`. */
 function outsideComments(after: string): { tables: Record<string, unknown[]>; events: { record_kind: string; type: string }[] } {
   const db = new Database(dbPath(), { readonly: true });
   try {
     const tables: Record<string, unknown[]> = {};
     const names = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%search%' ORDER BY name").all() as { name: string }[];
-    for (const { name } of names) if (name !== "comments" && !POLLS_OWN.includes(name)) tables[name] = db.query(`SELECT * FROM "${name}" ORDER BY rowid`).all();
+    for (const { name } of names) if (name !== "comments" && name !== "accounts" && !POLLS_OWN.includes(name)) tables[name] = db.query(`SELECT * FROM "${name}" ORDER BY rowid`).all();
     return { tables, events: db.query("SELECT record_kind, type FROM events WHERE id > ? ORDER BY id").all(after) as { record_kind: string; type: string }[] };
   } finally {
     db.close();
@@ -69,9 +69,11 @@ describe("reading comments is read-only", () => {
   };
   const answer = readGhOutput(`HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n${JSON.stringify([comment])}`, "");
 
-  test("a poll that brings in an instruction-laden comment sends only GETs and GraphQL queries, and changes only that comment's row", async () => {
+  test("a poll that brings in an instruction-laden comment sends only GETs and GraphQL queries, and changes only that comment's row and its author's account", async () => {
     const first = recordedAsk(everyList());
     await syncProject(dir, { askFor: () => first.ask, force: true });
+    const accounts = () => queryRecord("SELECT * FROM accounts ORDER BY id");
+    const known = accounts();
     const told = withStore((store) => store.newestEventId() ?? "0");
     const before = outsideComments(told);
 
@@ -94,7 +96,8 @@ describe("reading comments is read-only", () => {
     });
     const after = outsideComments(told);
     expect(after.tables).toEqual(before.tables);
-    expect(after.events).toEqual([{ record_kind: "comment", type: "created" }]);
+    expect(after.events).toEqual([{ record_kind: "comment", type: "created" }, { record_kind: "account", type: "created" }]);
+    expect(accounts()).toEqual([...known, expect.objectContaining({ login: "stranger", role: "NONE", own: 0 })]);
   });
 });
 

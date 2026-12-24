@@ -260,6 +260,25 @@ export class MirrorRepository {
     ];
   }
 
+  /**
+   * The issues and pull requests of one repo, not gone from their remote, that hold an event the syncer wrote with no
+   * remote account and that sets one of `columns`, as `detailsUnread` gives its items.
+   */
+  changesUnnamed(repoId: string, columns: readonly string[]): ReturnType<MirrorRepository["detailsUnread"]> {
+    const unnamed = (kind: "issue" | "pull_request", who: string) => {
+      const table = tableOf(kind);
+      const rows = this.log.db
+        .query(
+          `SELECT remote_id AS remoteId, ${who} FROM ${table} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL AND EXISTS (
+             SELECT 1 FROM events WHERE events.record_id = ${table}.id AND events.type = 'updated' AND events.actor_source = 'syncer' AND events.actor_remote IS NULL
+               AND EXISTS (SELECT 1 FROM json_each(events.data) WHERE key IN (SELECT value FROM json_each(?)))) ORDER BY id DESC`,
+        )
+        .all(repoId, JSON.stringify(columns)) as { remoteId: string; author: string | null; ours: number }[];
+      return rows.map((row) => ({ ...row, kind, ours: row.ours === 1 }));
+    };
+    return [...unnamed("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours"), ...unnamed("issue", "remote_author AS author, 0 AS ours")];
+  }
+
   /** The pull requests of one repo not gone from their remote, linked or not, oldest first. */
   heldPullRequests(repoId: string): HeldPullRequest[] {
     return this.log.db.query(`${HELD_PULL_REQUEST} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL ORDER BY id`).all(repoId) as HeldPullRequest[];
@@ -309,6 +328,11 @@ export class MirrorRepository {
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "comment" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
+  }
+
+  /** Names, as tmb's syncer, the remote account that made each of these earlier events of a row, by the event's id. */
+  nameAccounts(kind: MirrorKind, id: string, accounts: Readonly<Record<string, string>>): void {
+    this.log.nameAccounts(SYNCER, kind, id, accounts);
   }
 
   /**

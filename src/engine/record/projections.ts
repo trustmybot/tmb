@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { ACCOUNT_ROLES, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -32,10 +32,15 @@ export const RECORD_KINDS = [
   "extension",
   "failed_check",
   "pull_request_review",
+  "label",
+  "release",
+  "passed_check",
+  "account",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
-export type EventType = "created" | "updated";
+/** `accounts_named` changes no row: it names the remote accounts of earlier events of its record, which are never rewritten (event-log.ts). */
+export type EventType = "created" | "updated" | "accounts_named";
 
 export type StoredEvent = {
   id: string;
@@ -93,6 +98,9 @@ const COMMENT_FIELDS = ["url", "review_comment", "path", "line", "start_line", "
 const REVIEW_FIELDS = ["state", "body", "remote_author", "author_association", "commit_sha", "submitted_at", "url", "remote_gone_at"] as const;
 /** What the syncer keeps of a milestone beside its text and state; a local one has none. */
 const MILESTONE_FIELDS = ["number", "url", "open_issues", "closed_issues", "remote_closed_at", "remote_created_at"] as const;
+
+/** What the syncer keeps of a release; a tag with none has only its name and commit. */
+const RELEASE_FIELDS = ["tag_name", "name", "commit_sha", "target_branch", "draft", "prerelease", "remote_created_at", "published_at", "url", "remote_author", ...REMOTE_COLUMNS] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
@@ -235,8 +243,16 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   // hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.
   failed_check: {
     table: "failed_checks",
-    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures", "workflow"],
     updatable: ["pull_request_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    hasUpdatedAt: false,
+    searchable: false,
+  },
+  // One check that passed on a pull request linked to local work (trustmybot/tmb#1005). It never changes.
+  passed_check: {
+    table: "passed_checks",
+    columns: ["pull_request_id", "remote_id", "name", "workflow", "head_commit", "conclusion", "suite_attempt", "started_at", "ended_at", "url"],
+    updatable: [],
     hasUpdatedAt: false,
     searchable: false,
   },
@@ -247,6 +263,25 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     updatable: REVIEW_FIELDS,
     hasUpdatedAt: true,
     searchable: false,
+  },
+  // One label of a repo, by the name items hold it by; it follows the remote.
+  label: {
+    table: "labels",
+    columns: ["repo_id", "name", "color", "description", ...REMOTE_COLUMNS],
+    updatable: ["color", "description", ...REMOTE_COLUMNS],
+    hasUpdatedAt: true,
+    searchable: false,
+  },
+  // One release of a repo on the remote, or one tag no release is made for, which follows it.
+  release: { table: "releases", columns: ["repo_id", ...RELEASE_FIELDS], updatable: RELEASE_FIELDS, hasUpdatedAt: true, searchable: false },
+  // One account on the remote, by its login in a repo.
+  account: {
+    table: "accounts",
+    columns: ["repo_id", "login", "login_key", "role", "own", "first_seen_at", "last_seen_at"],
+    updatable: ["login", "role", "own", "first_seen_at", "last_seen_at"],
+    hasUpdatedAt: true,
+    searchable: false,
+    mirroredLists: { role: ACCOUNT_ROLES },
   },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
   session: {
@@ -484,6 +519,7 @@ export function applyEvent(db: Database, event: StoredEvent): void {
   if (RETIRED_RECORD_KINDS.includes(event.recordKind)) return;
   const shape = RECORDS[event.recordKind];
   if (!shape) throw new Error(`unknown record kind ${JSON.stringify(event.recordKind)}`);
+  if (event.type === "accounts_named") return;
   if (event.type === "created") applyCreated(db, shape, event);
   else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, event);
   else throw new Error(`a ${event.recordKind} has no ${JSON.stringify(event.type)} event`);

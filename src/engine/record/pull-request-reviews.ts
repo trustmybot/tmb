@@ -52,11 +52,12 @@ export class PullRequestReviewRepository {
   /**
    * Keeps a pull request's reviews as the remote gives them: a new one is a row, made as `authored` says for
    * its author, and a held one takes only what changed, by one event of `actor`. When `complete`, a held one
-   * the remote no longer gives is marked gone. Returns how many rows it made and how many it changed.
+   * the remote no longer gives is marked gone. Returns how many rows it made and how many it changed, and the remote ids of the reviews made or changed.
    */
-  recordReviews(actor: Actor, pullRequestId: string, reviews: readonly RemoteReview[], complete: boolean, authored: (author: string | null) => Actor): { created: number; updated: number } {
+  recordReviews(actor: Actor, pullRequestId: string, reviews: readonly RemoteReview[], complete: boolean, authored: (author: string | null) => Actor): { created: number; updated: number; news: ReadonlySet<string> } {
     return this.log.transaction(() => {
-      const count = { created: 0, updated: 0 };
+      const news = new Set<string>();
+      const count = { created: 0, updated: 0, news };
       for (const review of reviews) {
         const next: Record<string, string | null> = {
           state: review.state,
@@ -72,12 +73,14 @@ export class PullRequestReviewRepository {
         if (held === null) {
           this.log.create(authored(review.author), "pull_request_review", { pull_request_id: pullRequestId, remote_id: review.remoteId, ...next });
           count.created += 1;
+          news.add(review.remoteId);
           continue;
         }
         const changed = Object.fromEntries(Object.entries(next).filter(([column, value]) => held[column] !== value));
         if (Object.keys(changed).length === 0) continue;
         this.log.update(actor, "pull_request_review", held.id, changed);
         count.updated += 1;
+        news.add(review.remoteId);
       }
       if (!complete) return count;
       const given = new Set(reviews.map((review) => review.remoteId));

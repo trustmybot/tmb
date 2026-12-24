@@ -7,6 +7,7 @@ import { type AttributionRow, authorField } from "./issues.ts";
 import { flagOf, type Given, given, jsonOf } from "./remote-fields.ts";
 import { PROJECT_FOLDER_PATH } from "./repos.ts";
 import { type LinkedTask, PullRequestTaskRepository } from "./pull-request-tasks.ts";
+import { type FirstRelease, ReleaseRepository } from "./releases.ts";
 import type { PullRequestLinkSource, PullRequestState } from "./values.ts";
 
 /** Who opened the pull request: one feature branch or one task, and the repo it was cut in. */
@@ -86,6 +87,8 @@ export type PullRequest = {
   linkSource?: PullRequestLinkSource;
   /** Each task it is linked to and how: `tmb` on one it delivers, `commit` on one whose commit it holds; left out with none. */
   linkedTasks?: LinkedTask[];
+  /** The first release or tag that holds its merge commit; left out when it is not merged or the record cannot tell. */
+  firstRelease?: FirstRelease;
 } & Given<{
   title: string | null;
   body: string | null;
@@ -150,9 +153,11 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
     )
     .all(issueId) as PullRequestRow[];
   const links = new PullRequestTaskRepository(log);
+  const releases = new ReleaseRepository(log);
   return rows.map((row) => {
     const linkedTasks = links.list(row.id);
-    return { ...toPullRequest(row), ...(linkedTasks.length === 0 ? {} : { linkedTasks }) };
+    const firstRelease = releases.firstOf(row.id);
+    return { ...toPullRequest(row), ...(linkedTasks.length === 0 ? {} : { linkedTasks }), ...(firstRelease === null ? {} : { firstRelease }) };
   });
 }
 

@@ -166,7 +166,7 @@ describe("tmb sync backfill", () => {
   test("with no kind lists each with what it owes and costs, and --dry-run says what it would do; neither asks the remote", async () => {
     hold();
     const asks = recordedAsk([]);
-    expect(await sync({ askFor: () => asks.ask }, ["backfill"])).toEqual({ code: 0, lines: [expect.stringMatching(/^github-fields: 1 item owed, 1 request: the commit ids, size/), expect.stringMatching(/^pull-request-links: 0 items owed, 0 requests: the tasks/)] });
+    expect(await sync({ askFor: () => asks.ask }, ["backfill"])).toEqual({ code: 0, lines: [expect.stringMatching(/^github-fields: 1 item owed, 1 request: the commit ids, size/), expect.stringMatching(/^pull-request-links: 0 items owed, 0 requests: the tasks/), expect.stringMatching(/^change-accounts: 0 items owed, 0 requests: the newest timeline/)] });
     const { code, lines } = await sync({ askFor: () => asks.ask }, ["backfill", "github-fields", "--dry-run"]);
     expect({ code, lines }).toEqual({ code: 0, lines: [`github-fields (${REMOTE}): would read 1 item in 1 request; 1 left, as another account wrote them (--author <login> covers one)`] });
     expect(asks.asked).toEqual([]);
@@ -216,7 +216,7 @@ describe("tmb sync backfill", () => {
   });
 
   test("refuses an unknown kind, an option with no kind, and a no with another option", async () => {
-    await expect(sync({}, ["backfill", "nothing"])).rejects.toThrow("no backfill named nothing; the kinds are github-fields, pull-request-links");
+    await expect(sync({}, ["backfill", "nothing"])).rejects.toThrow("no backfill named nothing; the kinds are github-fields, pull-request-links, change-accounts");
     await expect(sync({}, ["backfill", "--dry-run"])).rejects.toThrow(UsageError);
     await expect(sync({}, ["backfill", "github-fields", "--decline", "--author", "bob"])).rejects.toThrow(UsageError);
   });
