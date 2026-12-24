@@ -43,7 +43,7 @@ One more folder runs beside the layers:
 
 **A unit test imports the source of its own module only,** type imports aside, as a pull request runs the unit tests of the modules it changes alone ([below](#what-a-change-runs)). The `unit-tests-of-<module>` rules of [.dependency-cruiser.json](../.dependency-cruiser.json) hold it (`bun run lint:boundaries`). Nor does it build a path into another module's source, to read, import or start it, which [lint/test-boundaries.test.ts](lint/test-boundaries.test.ts) checks; a case that needs two modules is an integration test. Move a test to the module it tests, or take its setup from `tests/lib`. The files that broke a rule when it came are listed in it as exceptions, and [lint/test-boundaries.test.ts](lint/test-boundaries.test.ts) fails on one that no longer needs its exception.
 
-**A helper that more than one test file needs lives once,** and a test imports it rather than keeping a copy: in its folder's `*-fixtures.ts` when one folder uses it, in [tests/lib](lib/) when several modules do. [lint/duplicate-helpers.test.ts](lint/duplicate-helpers.test.ts) fails on a body that two files hold. What `tests/lib` gives:
+**A helper that more than one test file needs lives once,** and a test imports it rather than keeping a copy: in its folder's `*-fixtures.ts` when one folder uses it, in [tests/lib](lib/) when several modules do. [lint/duplicate-helpers.test.ts](lint/duplicate-helpers.test.ts) fails on a body that two files hold, unless the body is under the lint's minimum size ([lint/README.md](lint/README.md)). What `tests/lib` gives:
 
 | Module | Gives |
 |---|---|
