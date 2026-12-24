@@ -6,6 +6,7 @@
 import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
 import { loginsOf, readSettings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
+import { awaitsYes } from "./post-author.ts";
 import { oneLineText } from "./project-map.ts";
 import { type FeatureTip, type FeatureTips, memoisedTipOf, needsAttention } from "./needs-attention.ts";
 
@@ -19,8 +20,13 @@ export function openWork(store: Store, max: number, tipOf: FeatureTips = memoise
 
 function openIssues(store: Store, max: number, areas: readonly string[]): string {
   // The store lists issues by when each was opened on its remote (in the record, for a local one), so the newest come last.
-  const open = store.listIssues({ state: "open" }).reverse();
-  if (areas.length === 0) return open.length === 0 ? "No open issues." : issueList(store, max, open);
+  const all = store.listIssues({ state: "open" }).reverse();
+  const logins = loginsOf(readSettings(store).account);
+  const open = all.filter((issue) => !awaitsYes(store, issue.id, logins));
+  const held = all.length - open.length;
+  const waiting = held === 0 ? [] : [`${held} open issue${held === 1 ? "" : "s"} opened by others wait${held === 1 ? "s" : ""} for the Human's yes; issue_list shows ${held === 1 ? "it" : "them"}.`];
+  const none = held === 0 ? ["No open issues."] : [];
+  if (areas.length === 0) return [...(open.length === 0 ? none : [issueList(store, max, open)]), ...waiting].join("\n\n");
   const counted = labelReader(store, readSettings(store));
   const owned = open.filter((issue) => {
     const repoId = String(store.mirror.rowOf("issue", issue.id)!.repo_id);
@@ -31,6 +37,7 @@ function openIssues(store: Store, max: number, areas: readonly string[]): string
     `This session owns ${areas.map(oneLineText).join(", ")}. Start from its open issues below. File a problem outside it under its own area, and leave it to that area's session.`,
     owned.length === 0 ? "No open issues in its areas." : issueList(store, max, owned),
     ...(others === 0 ? [] : [`${others} other open issue${others === 1 ? "" : "s"}; issue_list shows them.`]),
+    ...waiting,
   ];
   return parts.join("\n\n");
 }
