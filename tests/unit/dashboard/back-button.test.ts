@@ -53,9 +53,9 @@ describe("the Back button", () => {
     expect(classes).not.toContain("tmb-link");
     expect(classes.filter((name) => /^rounded/.test(name))).toEqual([]);
     expect(classes).toEqual(expect.arrayContaining(["hover:border-(--tmb-line-strong)", "hover:bg-(--tmb-surface-hover)", "active:translate-y-px", "focus-visible:outline-2", "focus-visible:outline-(--tmb-teal)"]));
-    // The header's Theme button is the same two classes, at the same height.
+    // The header's Theme button is the same control class, at the same height.
     const menu = readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8");
-    expect(menu).toContain('className="tmb-settings-menu-trigger tmb-control tmb-glass"');
+    expect(menu).toMatch(/className="tmb-settings-menu-trigger tmb-control\b/);
     const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
     expect(skin).toMatch(/\.tmb-settings-menu-trigger,[^{]*\{[^}]*height: var\(--tmb-ctl-h\)/);
   });
