@@ -29,16 +29,16 @@ You talk to one planner. It writes the spec, workers write the code, and a revie
 ## What can you get
 
 - **Work you can trace.** Every task has a spec, its checks and a result, and its work is reviewed with its feature branch, all in one record on your machine.
-- **More than one AI's opinion.** A reviewer alone is not a gate: [our study](https://arxiv.org/abs/2611.33639) ran 1,800 reviews across 20 AI reviewer settings, and none was reliable by itself. They accepted from 10% to 80% of the wrong patches, and the strictest also rejected about a third of the correct ones. So tmb runs your project's own checks first, then reviews the whole feature branch.
+- **Checks before opinions.** A reviewer alone is not a gate: [our study](https://arxiv.org/abs/2611.33639v2) ran 1,800 reviews across 20 AI reviewer settings, and none was reliable by itself. They accepted from 10% to 80% of the wrong patches, and the strictest also rejected about a third of the correct ones. So tmb runs your project's own checks first, then reviews the whole feature branch.
 - **Fewer tokens on reading.** The planner scopes a task from the code graph, and each worker starts from a spec that names the files in scope.
 - **A heavier model plans, cheaper ones do the work.**
-- **Your code stays with you.** The engine and its record stay on your machine and need no internet access. Your host still sends its model calls over the internet, as it does without tmb. macOS, Windows and Linux.
+- **Your code stays with you.** The engine and its record run on your machine and work offline. Two things go online: your host's model calls, as without tmb, and, for a repo on GitHub, what tmb puts there, such as feature branches, review marks and the issue changes you let it sync. macOS, Windows and Linux.
 
 ## Who is tmb for
 
 - **You use Claude Code, Codex or Antigravity every day** and want to hand it bigger tasks without checking every line.
 - **You lead a project** and need to know what the agents did, and why.
-- **You watch the bill** and want reviews and long sessions to cost less.
+- **You watch the bill** and want to see what each agent run used.
 
 ## Install
 
