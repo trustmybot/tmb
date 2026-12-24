@@ -148,7 +148,7 @@ describe("the page", () => {
   test("the header names the project's account and this machine, and Hidden removes both, kept in config.toml across a restart", async () => {
     const machine = hostname().replace(/\.local$/i, "");
     const first = await launch();
-    expect(await (await fetch(new URL("api/identity", first))).json()).toEqual({ account: null, machine });
+    expect(await (await fetch(new URL("api/identity", first))).json()).toEqual({ account: null, logins: [], machine });
     expect((await browser(first, [{ waitText: "No account set" }])).at(-1)!.identity).toEqual(["Remote account: No account set", `Machine: ${machine}`]);
 
     inStore((store) => writeSetting(store, HUMAN, "account", "octo-cat"));
@@ -162,6 +162,10 @@ describe("the page", () => {
     expect(again[0]!.attributes["identity"]).toBe("hidden");
     expect(again[1]!.identity).toEqual([]);
     expect(again.at(-1)!.identity).toEqual(["Remote account: octo-cat", `Machine: ${machine}`]);
+
+    inStore((store) => writeSetting(store, HUMAN, "account", ["octo-cat", "Mona"]));
+    expect(await (await fetch(new URL("api/identity", restarted))).json()).toEqual({ account: "octo-cat, Mona", logins: ["octo-cat", "Mona"], machine });
+    expect((await browser(restarted, [{ waitText: "octo-cat, Mona" }])).at(-1)!.identity).toEqual(["Remote account: octo-cat, Mona", `Machine: ${machine}`]);
   });
 
   test("a save of the Appearance that is refused names it so", async () => {

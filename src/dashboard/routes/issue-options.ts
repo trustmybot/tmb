@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelsInForce, listAreas, listsInForce, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
 import type { RecordQueries } from "../record/index.ts";
+import { withAccountLogins } from "./identity.ts";
 
 /** The area every repo has, with or without a code graph. */
 const TESTS_AREA = "tests";
@@ -24,7 +25,7 @@ export function issueOptions(store: Store, actor: Actor, context: OperationConte
     ...issueForms(store, actor, context, named),
     milestones,
     types: types === null ? typesInUse : Object.keys(types),
-    assignees: account === null || assignees.includes(account) ? assignees : [...assignees, account].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())),
+    assignees: withAccountLogins(assignees, account),
     label_groups: groups.map((group) => ({ ...group, labels: group.labels.filter((label) => !marks.has(label.name)) })),
     triage_group: groups.find((group) => group.labels.some((label) => marks.has(label.name)))?.name ?? null,
   };

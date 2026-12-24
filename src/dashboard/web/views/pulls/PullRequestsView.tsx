@@ -41,21 +41,23 @@ const LINKED_ORDER = Object.keys(LINKED_NAME);
 
 export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
-/** The authors the list starts on when the project names an account: that login as the rows spell it, since logins ignore case, and no author. */
-const startingAuthors = (rows: readonly Row[], account: string): readonly string[] => [
-  rows.flatMap(textValues('author')).find((author) => author.toLowerCase() === account.toLowerCase()) ?? account,
-  NO_VALUE,
-];
+/** The authors the list starts on when the project names an account: each of its logins as the rows spell it, since logins ignore case, and no author. */
+const startingAuthors = (rows: readonly Row[], logins: readonly string[]): readonly string[] => {
+  const authors = rows.flatMap(textValues('author'));
+  return [...logins.map((login) => authors.find((author) => author.toLowerCase() === login.toLowerCase()) ?? login), NO_VALUE];
+};
 
-const pullRequestFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
+const pullRequestFilters = (rows: readonly Row[], logins: readonly string[]): readonly FilterField[] => [
   { key: 'state', label: 'State', icon: GitPullRequestIcon, values: (r) => [stateWord(r)], name: capitalized, order: STATE_ORDER },
-  { key: 'author', label: 'Author', icon: PersonIcon, multi: 'any', values: textValues('author'), noneLabel: 'No author', defaults: account === null ? [] : startingAuthors(rows, account) },
+  { key: 'author', label: 'Author', icon: PersonIcon, multi: 'any', values: textValues('author'), noneLabel: 'No author', defaults: logins.length === 0 ? [] : startingAuthors(rows, logins) },
   { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'] },
   { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: textValues('linked_to'), name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
   intentField(intentsIn(rows)),
 ];
 
-export const PULL_REQUEST_FILTERS = pullRequestFilters([], null);
+const NO_LOGINS: readonly string[] = [];
+
+export const PULL_REQUEST_FILTERS = pullRequestFilters([], NO_LOGINS);
 
 const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
 
@@ -133,8 +135,8 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
 
 export const matchesPullRequest = (r: Row, needle: string) => matchesSearch(needle, [r['id'], r['title'], pullRequestName(r), r['author'], r['task_title'], r['feature_name'], ...listValues('labels')(r)]);
 
-export function PullRequestList({ rows, account = null }: { rows: Row[]; account?: string | null }) {
-  const fields = useMemo(() => pullRequestFilters(rows, account), [rows, account]);
+export function PullRequestList({ rows, logins = NO_LOGINS }: { rows: Row[]; logins?: readonly string[] }) {
+  const fields = useMemo(() => pullRequestFilters(rows, logins), [rows, logins]);
   const query = useListQuery(fields, PULL_REQUEST_DEFAULT_SORT);
   const searched = rows.filter((r) => matchesPullRequest(r, query.needle));
   const shown = applyFilters(searched, fields, query.choice);
@@ -162,5 +164,5 @@ export function PullRequestList({ rows, account = null }: { rows: Row[]; account
 export function PullRequestsView() {
   const q = useRepoRead<Row[]>('pull-requests');
   const identity = useIdentity();
-  return <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <PullRequestList rows={rows} account={identity.data?.account} />}</Loading>;
+  return <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <PullRequestList rows={rows} logins={identity.data?.logins} />}</Loading>;
 }

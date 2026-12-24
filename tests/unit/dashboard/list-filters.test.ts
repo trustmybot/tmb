@@ -314,7 +314,7 @@ describe("the Pull Requests page", () => {
 
   describe("with the project's account set", () => {
     const AUTHORED = [pull(1, { author: "Octo-Cat" }), pull(2, { author: "ann" }), pull(3, { author: null })];
-    const list = (hash: string, steps: ListStep[] = [], account = "octo-cat") => render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: AUTHORED, account }, hash, steps);
+    const list = (hash: string, steps: ListStep[] = [], logins = ["octo-cat"]) => render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: AUTHORED, logins }, hash, steps);
 
     test("starts on that account's pull requests, in any case of letters, and those with no author, each a chip, and clearing lists all and keeps that in the address", async () => {
       const [loaded, cleared] = await list("#/pulls", [{ clear: true }]);
@@ -333,9 +333,15 @@ describe("the Pull Requests page", () => {
     });
 
     test("an account that opened none still names itself in a chip", async () => {
-      const [loaded] = await list("#/pulls", [], "bob");
+      const [loaded] = await list("#/pulls", [], ["bob"]);
       expect(loaded!.chips[0]).toStartWith("Author: bob|");
       expect(cell(loaded!, "Title")).toEqual(["o/r#3"]);
+    });
+
+    test("several accounts start on the pull requests of any of them, in any case of letters", async () => {
+      const [loaded] = await list("#/pulls", [], ["ANN", "octo-cat"]);
+      expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+      expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Author: ann", "Author: Octo-Cat", "Author: No author"]);
     });
   });
 });
