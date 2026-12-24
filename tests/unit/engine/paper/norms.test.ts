@@ -2,19 +2,13 @@
 // a norm with no setting skipped, the rule over verdicts run on the same run's propagated verdicts,
 // a conflict settled by the written precedence, and the same bytes for the same input.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { checkNorms, evaluateClaims, NORM_PRECEDENCE, type NormCheck, type NormFinding, reviewStructure, type StructuralReview } from "../../../../src/engine/paper/index.ts";
+import { checkNorms, evaluateClaims, NORM_PRECEDENCE, type NormCheck, type NormFinding } from "../../../../src/engine/paper/index.ts";
+import { claim, reviewed as built } from "./paper-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-type Built = Extract<StructuralReview, { ok: true }>;
 type Entry = Record<string, unknown>;
-
-function built(markdown: string, registry: unknown): Built {
-  const review = reviewStructure(markdown, registry);
-  if (!review.ok) throw new Error(`parse failed: ${review.error.reason}`);
-  return review;
-}
 
 const RATES = ["model,rate", "opus,0.41", "haiku,0.49"].join("\n");
 const DATA = new Map([["data/rates.csv", RATES]]);
@@ -152,8 +146,6 @@ describe("the project's norms", () => {
     ]);
   });
 });
-
-const claim = (id: string, fields: Entry = {}) => ({ id, kind: "finding", scope: "at high effort", parents: [], evidence: [], ...fields });
 
 describe("the argument graph's norms", () => {
   test("fail a claim with no evidence node, directly or through its sub-claims", () => {

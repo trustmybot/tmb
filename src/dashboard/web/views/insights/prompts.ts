@@ -3,13 +3,12 @@
 import type { InsightPrompts, PromptMeasure, PromptValue, PromptVersion, UsageAmount } from '../../api/index.ts';
 import { type LinePoint, shortNames } from '../../ui/index.ts';
 import { changeLook, NO_CLEAR_DIFFERENCE } from './compare.ts';
-import { durationWords, exactCount, intervalWords, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW } from './format.ts';
+import { durationWords, exactCount, intervalWords, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW, NOT_MEASURED } from './format.ts';
 import { amountFigure, coverageWords, medianAmountTip, medianTokensTip, usageView } from './measure.ts';
 import type { CardModel } from './mappings.ts';
 import { hostName, modelName } from './models.ts';
 import { dayWords } from './period.ts';
 
-const NOT_MEASURED = 'not measured';
 const NO_VERSION = 'no version';
 export const versionName = (version: string | null) => version ?? NO_VERSION;
 

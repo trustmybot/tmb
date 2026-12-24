@@ -1,14 +1,12 @@
 // Forked from GitHub relative-time-element (github.com/github/relative-time-element, MIT), rebuilt as a React component.
+import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from './time.ts';
+
 const RELATIVE = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 const THIS_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const OTHER_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'long' });
 
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const RELATIVE_LIMIT = 30 * DAY;
+const RELATIVE_LIMIT = 30 * DAY_MS;
 
 export function relativeText(date: Date, now: Date): string {
   const diff = date.getTime() - now.getTime();
@@ -17,10 +15,10 @@ export function relativeText(date: Date, now: Date): string {
     const format = date.getFullYear() === now.getFullYear() ? THIS_YEAR : OTHER_YEAR;
     return `on ${format.format(date)}`;
   }
-  if (abs < MINUTE) return RELATIVE.format(Math.trunc(diff / SECOND), 'second');
-  if (abs < HOUR) return RELATIVE.format(Math.trunc(diff / MINUTE), 'minute');
-  if (abs < DAY) return RELATIVE.format(Math.trunc(diff / HOUR), 'hour');
-  return RELATIVE.format(Math.trunc(diff / DAY), 'day');
+  if (abs < MINUTE_MS) return RELATIVE.format(Math.trunc(diff / SECOND_MS), 'second');
+  if (abs < HOUR_MS) return RELATIVE.format(Math.trunc(diff / MINUTE_MS), 'minute');
+  if (abs < DAY_MS) return RELATIVE.format(Math.trunc(diff / HOUR_MS), 'hour');
+  return RELATIVE.format(Math.trunc(diff / DAY_MS), 'day');
 }
 
 export function RelativeTime({ value, now }: { value: unknown; now?: Date }) {

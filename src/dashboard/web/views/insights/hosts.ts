@@ -1,16 +1,15 @@
 // The hosts read's answer as the props its cards draw: the share of runs, tokens and time per run, and
 // the first-time pass rate by host. The read computes every share, median, quartile and interval; these only pick and name.
 import type { BasisWords, InsightHosts } from '../../api/index.ts';
-import { measuredWords, percentWords, plural, sampleWords, TOO_FEW } from './format.ts';
+import { measuredWords, percentWords, plural, sampleWords, TOO_FEW, CHECKED_TASKS, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
 import { usageView } from './measure.ts';
-import { type CardModel, intervalCell, joined, NOT_MEASURED, notMeasuredNote, tileInterval, type TileRate } from './mappings.ts';
-import { type BoxModel, FIGURE_NAMES, figureCell, FIGURES, boxRow, coveredBy, MEASURED_RUNS, NOT_PRICED, nothingMeasured, otherUsageCells, otherUsageColumns, roleShare, type RoleShareModel, type RunMeasure, runMeasure, RUNS, sampleColumns } from './models.ts';
+import { type CardModel, intervalCell, joined, notMeasuredNote, tileInterval, type TileRate } from './mappings.ts';
+import { type BoxModel, FIGURE_NAMES, figureCell, FIGURES, boxRow, coveredBy, MEASURED_RUNS, nothingMeasured, otherUsageCells, otherUsageColumns, roleShare, type RoleShareModel, type RunMeasure, runMeasure, sampleColumns } from './models.ts';
 
 const NO_HOST = 'No host';
 const nameOf = (host: string | null) => host ?? NO_HOST;
 
 const ENDED_RUNS: BasisWords = { one: 'ended run', many: 'ended runs', few: RUNS.few };
-const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks with a check run', few: TOO_FEW };
 
 export interface HostShareModel extends CardModel {
   roles: RoleShareModel[];

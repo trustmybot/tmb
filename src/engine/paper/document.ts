@@ -5,6 +5,9 @@ import { type CrossReferenceKind, type NumberFormat, scanInline, splitSentences 
 
 export type SentenceKind = "prose" | "heading" | "caption" | "table" | "reference";
 
+/** The sentence kinds that are the paper's own words: every one but a reference entry. */
+export const TEXT_KINDS: readonly SentenceKind[] = ["prose", "heading", "caption", "table"];
+
 export type Section = { level: number; title: string; line: number };
 /** A sentence, in the section at index `section` of the sections, or null before the first heading. */
 export type Sentence = { text: string; line: number; section: number | null; kind: SentenceKind; claims: string[] };
@@ -62,7 +65,8 @@ const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
 const CLAIM_TAG = /^<!--\s*claim:([\s\S]*?)-->$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
-const TABLE_ROW = /^\s*\|/;
+/** The start of a Markdown table row. */
+export const TABLE_ROW = /^\s*\|/;
 const TABLE_SEPARATOR = /^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-*:?\s*$/;
 const IMAGE_LINE = /^\s*!\[([^\]]*)\]\(([^)\s]*)[^)]*\)\s*$/;
 const CAPTION = /^\s*\*\*(Table|Figure)\s+(\d+)\.\*\*/;

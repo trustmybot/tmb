@@ -3,6 +3,10 @@
 // as real runs showed them (trustmybot/tmb#785).
 import path from "node:path";
 import { type Capability, PROJECT_DIR_NAME } from "../../engine/index.ts";
+import { SERVER_KEY } from "../common/index.ts";
+
+export { SERVER_KEY };
+export { MARKERS, CHECKSUM_LINE_PREFIX, LISTENER_LEASE_MS } from "../common/index.ts";
 
 export const HOST_ID = "antigravity";
 /** The model family the planner's attribution line names when the session start names no model. */
@@ -12,9 +16,6 @@ export const HOST_NAME = "Antigravity";
 export const HOST_COMMAND = "agy";
 /** agy starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit agy and start it again in this folder";
-
-/** tmb's key among the project's tool servers. */
-export const SERVER_KEY = "tmb";
 
 /** The object of tool servers in agy's tool server config, one entry per server with `command` and `args`. */
 export const SERVERS_KEY = "mcpServers";
@@ -52,19 +53,6 @@ export const FILES = {
 
 /** A file or folder of tmb's under the project in `/` form: its parts joined by `/`. */
 export const posixPath = (relative: string): string => relative.split(path.sep).join("/");
-
-/**
- * A YAML comment right after the frontmatter's `---` of an agent or skill file: agy ignores it, and it tells
- * tmb the file is its own. The same words as Codex's skill files carry, so a skill file in the shared
- * .agents/skills is tmb's for either host. A file whose marker line the Human deleted is no longer tmb's.
- */
-export const MARKERS = {
-  current: "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.",
-  earlier: [] as readonly string[],
-} as const;
-
-/** Opens the comment line right after the marker that holds the file's own checksum, `sha256:<hex>` of its whole text without that line. */
-export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 
 /** The models an agent file's `model` takes besides `inherit`, the session's model; agy refuses any other. */
 export const ANTIGRAVITY_MODELS: readonly string[] = ["flash", "pro"];
@@ -128,12 +116,6 @@ export const PRE_TOOL_MATCHER = [SPAWN_TOOL, DEFINE_AGENT_TOOL, ...EDIT_TOOLS, M
 
 /** The key of a tool call's `_meta` that names the main agent's conversation, the same id hooks give as rootConversationId. */
 export const ROOT_CONVERSATION_META_KEY = "antigravity.google/root_conversation_id";
-
-/**
- * How long a hook's start or renew holds the session listener's lease. agy has no session end event, and
- * no session timeout a hook can read, so the lease is tmb's own guess, kept here in the adapter.
- */
-export const LISTENER_LEASE_MS = 30 * 60_000;
 
 /** The planner's line on calling tmb's tools, for its session start: agy lists a tool server's tools by name only, so a planner that looks for them among its own tools takes tmb for not connected. */
 export const CALL_TOOLS_NOTE =

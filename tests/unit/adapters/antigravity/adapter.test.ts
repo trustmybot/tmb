@@ -15,6 +15,7 @@ import { adapterById, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/
 import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { openRecord } from "../../../lib/record.ts";
+import { referenceFiles } from "../skill-reference-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -56,15 +57,6 @@ function agentParts(text: string): { frontmatter: Record<string, unknown>; body:
 
 /** tmb's skills, by their folders in the repository. */
 const SKILL_NAMES = readdirSync(path.join(REPO_ROOT, "prompts", "skills")).sort();
-
-/** The reference files in the repository's folder of the skill `name`: every file but its SKILL.md and evals/. */
-function referenceFiles(name: string): string[] {
-  const folder = path.join(REPO_ROOT, "prompts", "skills", name);
-  return readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)))
-    .filter((file) => file !== "SKILL.md" && !file.startsWith(`evals${path.sep}`));
-}
 
 /** The worker and the reviewer, made up as far as their role files need: each runs commands, as the shipped ones do. */
 const ROLES: SubagentRole[] = ["worker", "reviewer"].map((name) => ({ name, description: `The ${name}.`, prompt: `You are the ${name}.\n`, capabilities: ["read-files", "run-commands"], model: "opus", effort: "medium" }));

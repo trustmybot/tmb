@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addExcludeLine, ExcludeError, excludeFileOf, excludeLineOf, gitFailure, removeExcludeLine, runGit, runningName } from "../platform/index.ts";
+import { addExcludeLine, ExcludeError, excludeFileOf, excludeLineOf, gitFailure, removeExcludeLine, runGit, runningName, GIT_ENV } from "../platform/index.ts";
 import { type Actor, type Store, ValueError } from "../record/index.ts";
 import {
   attachableRoles,
@@ -53,7 +53,6 @@ export type PublishedSkillVet = {
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /** git never asks for a password on a terminal here: a source that needs one fails with git's error. */
-const GIT_ENV = { GIT_TERMINAL_PROMPT: "0" };
 
 /** The source an installed published skill is recorded under. */
 export function publishedSkillSource(url: string, folder: string, commit: string): string {

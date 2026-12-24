@@ -11,3 +11,6 @@ export class HandlerError extends Error {
     super(message);
   }
 }
+
+/** What SQLite says of a database file it cannot read. */
+export const DAMAGED = /not a database|malformed|database corruption/i;

@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { SCHEMA_VERSION, type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";

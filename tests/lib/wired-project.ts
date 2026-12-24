@@ -1,7 +1,15 @@
 // What an init leaves of the engine's side in a project, for a test of a module above the engine:
 // the record names the program that wired it, and git's pre-push hook runs the push gate. The host's
 // own files are the test's to write.
+import path from "node:path";
+import { writeText } from "./project.ts";
 import { installPushGate, installPushGates, type RepoPolicies, type Store, tieProgram } from "../../src/engine/index.ts";
+
+/** Claude Code's session-start hook as init wires it, in the project's local settings. */
+export function wireRoleHook(project: string): void {
+  const command = `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role`;
+  writeText(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
+}
 
 export function wireProject(project: { dir: string; store: Store }, wiring: { program: string; version: string; command: readonly string[]; repos?: RepoPolicies }): void {
   if (wiring.repos === undefined) installPushGate(project.dir, wiring.command);

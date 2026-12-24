@@ -103,11 +103,6 @@ export function defaultAnswer(question: Question): Answer | null {
   return question.options.some((option) => option.clears) ? [] : null;
 }
 
-/** What a question takes when no one answers it: its default, or null to leave what is stored, as a step only the Human may take does. */
-export function unansweredAnswer(question: Question): Answer | null {
-  return question.humanOnly ? null : defaultAnswer(question);
-}
-
 function optionOf(question: Question, text: string): QuestionOption | undefined {
   const wanted = text.trim().toLowerCase();
   return question.options.find((option) => option.value.toLowerCase() === wanted) ?? question.options.find((option) => option.label.toLowerCase() === wanted);

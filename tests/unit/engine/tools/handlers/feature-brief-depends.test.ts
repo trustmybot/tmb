@@ -1,16 +1,13 @@
 // feature_brief lists the open feature branches a branch waits on, derived from its issues' blocked_by
 // links on each read and never stored, each with its source issues and stage (IP-13).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { OPERATIONS, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
-import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { FEATURE, HUMAN, PLANNER, context, issueId, project, store, useTaskProject } from "./tasks-fixtures.ts";
+import { issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
+import { FEATURE, HUMAN, issueId, project, store, useTaskProject, featureBriefNow as featureBrief } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTaskProject();
-
-const featureBrief = async (): Promise<FeatureBrief> => (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
 
 /** Serves the fixture's issue on FEATURE and `upstream` on a second open branch of the same repo and base. */
 function twoBranches(upstream: string, base?: string): void {

@@ -8,7 +8,7 @@ import path from "node:path";
 import { decide, handleEvent, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
-import { SCHEMA_VERSION, type Actor, ActorError, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, ActorError, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";

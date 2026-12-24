@@ -2,9 +2,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Decision, decide } from "../../../../src/engine/index.ts";
-import type { Run, Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, createRecord } from "./decide-fixtures.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import type { Run } from "../../../../src/engine/record/index.ts";
+import { useDecideProject, event, createRecord, withStore } from "./decide-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -12,16 +11,6 @@ setDefaultTimeout(30_000);
 useDecideProject();
 
 const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
-
-function withStore<T>(use: (store: Store) => T): T {
-  const opened = openCopiedProjectStore(project);
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
 
 function reviewerStart(prompt: string): Decision {
   return decide(event({ type: "before-agent-start", role: "reviewer", action: prompt }));

@@ -2,8 +2,7 @@
 import { useReducedMotion } from 'motion/react';
 import { useSyncExternalStore } from 'react';
 import { SlidingNumber } from './SlidingNumber.tsx';
-
-const TICK_MS = 1000;
+import { TICK_MS } from './time.ts';
 
 let ticker: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();

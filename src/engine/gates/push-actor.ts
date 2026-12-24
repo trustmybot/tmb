@@ -2,11 +2,10 @@
 // agent's behalf (a task close's backup) names that agent in the
 // environment git passes on to the hook, and the push gate records the push as the agent's.
 // A push with nothing named, one the Human types, stays the Human's (trustmybot/tmb#134).
-import { type Actor, assertActor } from "../record/index.ts";
+import { type Actor, assertActor, HUMAN } from "../record/index.ts";
 
 export const PUSH_ACTOR_ENV = "TMB_PUSH_ACTOR";
 
-const HUMAN: Actor = { kind: "human" };
 
 /** The environment that names `actor` to the pre-push hook of a push tmb runs. */
 export function pushActorEnv(actor: Actor): Record<string, string> {

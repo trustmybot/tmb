@@ -4,9 +4,7 @@
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { type FacetOption, type FilterField, valueName } from './facets.ts';
-
-const ITEM =
-  'flex w-full items-center gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] whitespace-nowrap text-fg hover:bg-(--tmb-surface-hover) focus-visible:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+import { MENU_ITEM } from '../../ui/index.ts';
 
 export interface FilterMenuProps {
   field: FilterField;
@@ -96,7 +94,7 @@ export function FilterMenu({ field, options, chosen, onChange }: FilterMenuProps
       >
         {entries.length === (field.multi ? 0 : 1) && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
         {entries.map((e) => (
-          <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+          <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${MENU_ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
             <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${e.checked ? '' : 'invisible'}`} />
             <span className="min-w-0 flex-1 truncate">{e.name}</span>
             {e.count !== undefined && <span className="pl-3 text-xs font-normal text-fg-muted tabular-nums">{e.count}</span>}

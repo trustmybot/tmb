@@ -4,7 +4,7 @@ setDefaultTimeout(30_000);
 // issue_form_list: the project's issue forms with their fields, read from the base branch tip with
 // git, so the planner drafts an issue by the field list a person's web form uses.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, issueFormList, NO_FORMS_NOTE, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -12,7 +12,7 @@ import { builtInBugForm, parseForm, parseIssueForm } from "../../../../../src/en
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { gitRepo } from "../../../../lib/project.ts";
+import { gitRepo, commitFiles as commitIn } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
@@ -72,12 +72,7 @@ let project: string;
 let store: Store;
 
 function commitFiles(files: Record<string, string>): void {
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
-    writeFileSync(path.join(project, file), text);
-  }
-  git(project, "add", "-A");
-  git(project, "commit", "-q", "-m", "forms");
+  commitIn(project, files, "forms");
 }
 
 beforeEach(() => {

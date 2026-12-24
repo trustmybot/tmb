@@ -4,7 +4,7 @@
 import { motion } from 'motion/react';
 import { useId } from 'react';
 import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, defaultFormat, MAX_LEGEND_ENTRIES, svgId } from './series.ts';
+import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, defaultFormat, MAX_LEGEND_ENTRIES, svgId, SMALL } from './series.ts';
 import { squarify } from './squarify.ts';
 
 const HEIGHT = 320;
@@ -13,7 +13,6 @@ const PAD = 6;
 const LINE = 15;
 const MIN_NAME_CHARS = 5;
 const APART_DASH = '4 3';
-const SMALL = 0.9;
 
 export interface TreemapTile {
   key: string;

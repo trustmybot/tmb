@@ -2,7 +2,7 @@
 // the host adapter offers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { onboardAnswer } from "../../../../src/engine/tools/handlers/index.ts";
-import { defaultAnswer, type ModelAdvice, onboardQuestionnaire, readSettings, sessionQuestions, type Settings, type SubagentRole, unansweredAnswer, writeSetting } from "../../../../src/engine/index.ts";
+import { defaultAnswer, type ModelAdvice, onboardQuestionnaire, readSettings, sessionQuestions, type Settings, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, questions, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
 
@@ -30,10 +30,9 @@ describe("the questions on each role's model", () => {
     expect(worker.question).toBe("Model and effort for the worker?");
     expect(worker.other).toBe("a model, or model:effort");
     expect(modelQuestion("reviewer").question).toBe("Model and effort for the reviewer?");
-    // Enter takes the recommended pair; no one to ask leaves the setting as it is.
+    // Enter takes the recommended pair; only the Human takes this step.
     expect(defaultAnswer(worker)).toBe("model-a:mid");
     expect(worker.humanOnly).toBe(true);
-    expect(unansweredAnswer(worker)).toBeNull();
   });
 
   test("are not asked without the host's advice, nor for a role it offers nothing for", () => {

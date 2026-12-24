@@ -9,6 +9,7 @@ import { RecordQueries, type ShownAmount, type TaskAmountTotal } from "../../../
 import type { Actor, Amount, AmountLine, PublishedPrice, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { appendProgressTask, appendPassReview } from "./record-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -70,14 +71,14 @@ afterEach(() => {
 });
 
 const feature = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT });
-const task = (featureId?: string) => store.appendTask(PLANNER, { issueId, title: "A task", state: "in_progress", kind: "code", ...(featureId === undefined ? {} : { featureId }) });
+const task = (featureId?: string) => appendProgressTask(store, PLANNER, issueId, featureId);
 /** A run with this amount stored as it is, so what the pages show can come from nowhere else. */
 function run(amount: Amount | null, taskId?: string, actor: Actor = WORKER): string {
   const id = store.appendRun(actor, { ...(taskId === undefined ? {} : { taskId }), role: actor.kind === "agent" ? actor.role : "worker", startedAt: STARTED });
   db.query("UPDATE runs SET amount = ? WHERE id = ?").run(amount === null ? null : JSON.stringify(amount), id);
   return id;
 }
-const review = (target: { taskId?: string; featureId?: string }, runId: string) => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict: "pass", findings: [], runId });
+const review = (target: { taskId?: string; featureId?: string }, runId: string) => appendPassReview(store, REVIEWER, COMMIT, target, runId);
 const shown = (amount: Amount | null) => {
   const id = run(amount);
   return queries.runs(100).find((row) => row.id === id)!.amount as ShownAmount | null;

@@ -1,9 +1,8 @@
 // The Human's unsaved edit of the label list: what changed, the whole list a save sends, and which
 // labels that open issues carry the save would take out of the list.
-import type { LabelList, ProjectLabels } from '../../api/index.ts';
+import { AREA_GROUP, type LabelList, type ProjectLabels } from '../../api/index.ts';
 
-/** The group the code graph's areas fill while the list names no area label of its own. */
-export const AREA_GROUP = 'area';
+export { AREA_GROUP };
 
 /** The group of names that are in none, such as the issue types: such a name has no group in front. */
 export const NO_GROUP = '';

@@ -4,10 +4,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { featureBrief, featureDrop, featureStart, refreshPullRequestStates, reviewRecord, reviewWorktreePath, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureBrief, featureDrop, featureStart, refreshPullRequestStates, reviewWorktreePath, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER, passFeature as pass } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -24,11 +24,6 @@ async function featureWithWork(): Promise<void> {
 
 function brief() {
   return featureBrief(store, REVIEWER, { feature: FEATURE }, context());
-}
-
-async function pass(commit: string) {
-  store.appendRun(REVIEWER, { role: "reviewer" });
-  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
 }
 
 function reviewWorktree(): string {

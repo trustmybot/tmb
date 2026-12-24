@@ -7,6 +7,7 @@ import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { excludeLines, git, statusLines } from "../../../lib/git.ts";
+import { newRepoIn } from "../../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -34,10 +35,7 @@ const listedProjects = () => (JSON.parse(read(user("tmb-projects.json"))) as { p
 const tmbHookCount = (file: string) => (existsSync(file) ? read(file).split("hook --host codex ").length - 1 : 0);
 
 function newProject(name: string): string {
-  const dir = path.join(root, name);
-  mkdirSync(dir);
-  git(dir, "init", "-q");
-  return dir;
+  return newRepoIn(root, name);
 }
 
 /** Commits a config and hooks file of the team's own in the project. */

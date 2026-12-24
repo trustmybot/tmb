@@ -1,16 +1,15 @@
 // Runs & Gates' list, Per Session and Per Day under every filter of the page and its search, run as
 // `tmb dashboard`: the three count the same agent runs, in their reads and on the page.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
 import type { Row } from "../../../src/dashboard/web/api/index.ts";
-import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { renderSteps } from "./api-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -68,10 +67,7 @@ async function read(route: string, query: string): Promise<Row[]> {
 }
 
 function render(steps: RenderStep[]): RenderedStep[] {
-  const script = path.join(import.meta.dir, "render-page.ts");
-  const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, script, dashboard.url, JSON.stringify(steps)], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000, env: { ...process.env, TZ: "UTC" } });
-  if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
-  return JSON.parse(result.stdout) as RenderedStep[];
+  return renderSteps(dashboard.url, steps, [], { TZ: "UTC" });
 }
 
 const runsIn = (rows: Row[]) => rows.reduce((sum, row) => sum + Number(row["runs"]), 0);

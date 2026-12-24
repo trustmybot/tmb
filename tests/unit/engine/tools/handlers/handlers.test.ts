@@ -2,21 +2,12 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  discussionAppend,
-  HandlerError,
-  history,
-  issueCreate,
-  issueGet,
-  issueList,
-  issueUpdate,
-  OPERATIONS,
-  search,
-} from "../../../../../src/engine/tools/handlers/index.ts";
+import { discussionAppend, history, issueCreate, issueGet, issueList, issueUpdate, OPERATIONS, search, HandlerError } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, projectDbPath } from "../../../../../src/engine/index.ts";
 import { type Actor, ISSUE_PAGE_DEFAULT, ISSUE_PAGE_MAX, SEARCH_LIMIT_MAX, type Store } from "../../../../../src/engine/record/index.ts";
 import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -39,26 +30,7 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-/** The refusal a call throws, so a test can check both its kind and that it names what is allowed. */
-function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
-
-async function refusedAsync(call: Promise<unknown>): Promise<HandlerError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
+const refusedAsync = (call: Promise<unknown>): Promise<HandlerError> => asyncRefusal(() => call);
 
 describe("project store", () => {
   test("lives at .tmb/trajectory.db in the project", () => {

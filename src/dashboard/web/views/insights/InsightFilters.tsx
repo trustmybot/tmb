@@ -2,15 +2,9 @@
 // effort, how many filters are in force, a named chip per chosen value with its own remove button, and
 // Clear filters. A chosen value that a higher choice excludes is dropped from the address.
 import { XIcon } from '@primer/octicons-react';
-import { type FilterField, FilterMenu, goQuery, ModelMenu, optionsOf, paramValues, queryHref, useDropExcluded, valueName } from '../../shared/index.ts';
+import { type FilterField, FilterMenu, goQuery, ModelMenu, optionsOf, paramValues, queryHref, useDropExcluded, valueName, CHIP, CHIP_CLEAR, CLEAR_ALL } from '../../shared/index.ts';
 import { activeFilterCount, clearFilterChanges, FILTER_FIELDS, ROLE_FIELD } from './filters.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
-
-const CHIP = 'inline-flex max-w-full items-center gap-1 rounded-chip border border-(--tmb-line) bg-(--tmb-field) py-0.5 pr-1 pl-2 text-xs text-fg';
-const CHIP_CLEAR =
-  'inline-flex shrink-0 rounded-inner p-0.5 text-fg-muted hover:bg-(--tmb-surface-hover) hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
-const CLEAR_ALL =
-  'inline-flex items-center gap-1 rounded-inner px-1.5 py-0.5 text-xs text-fg-muted hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 export function InsightFilters({ scope }: { scope: InsightScope }) {
   const q = useFilterOptions(scope);

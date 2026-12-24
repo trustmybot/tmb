@@ -4,10 +4,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { SCHEMA_VERSION, type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
+import { dbPath, peek, useStoreFixture, NOT_STATUS_UPGRADE, expectRebuildEqual } from "./store-fixtures.ts";
+import { openedStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -48,21 +49,12 @@ function version29Database() {
 
 /** Opens the version-29 file, which upgrades it, and returns the store. */
 function upgrade(): Store {
-  const result = openStore(dbPath, { create: false });
-  if (!result.ok) throw result.error;
-  return (store = result.store);
+  return (store = openedStore(openStore(dbPath, { create: false })));
 }
 
 const repoOf = (id: string) => peek((db) => (db.query("SELECT repo_id FROM issues WHERE id = ?").get(id) as { repo_id: string | null }).repo_id);
 const upgradeEvents = () =>
   peek((db) => db.query(`SELECT record_kind, record_id, type, data, at FROM events WHERE actor_source = 'upgrade' AND ${NOT_STATUS_UPGRADE} ORDER BY id`).all() as { record_kind: string; record_id: string; type: string; data: string; at: string }[]);
-
-/** Rebuilds the projections from the events and expects every table, and the search index, as the upgrade left it. */
-function expectRebuildEqual(s: Store): void {
-  const before = peek(snapshot);
-  s.rebuildProjections();
-  expect(peek(snapshot)).toEqual(before);
-}
 
 describe("an upgrade from v29 names the repo of each issue that names none (trustmybot/tmb#466)", () => {
   test("with several repos: a mirrored issue gets its remote's repo, a local one its oldest task's repo, the rest the project folder's at v39, and one named keeps its own", () => {

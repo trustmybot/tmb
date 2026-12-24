@@ -9,6 +9,7 @@ import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
 import { pathWithFakeClaude, userConfigFile } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { stdoutOf } from "../../lib/tmb-command.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -42,9 +43,7 @@ function run(args: string[], cwd: string, extraEnv: Record<string, string> = {})
 }
 
 function tmb(args: string[], cwd: string): string {
-  const result = run(args, cwd);
-  if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.stderr}`);
-  return result.stdout;
+  return stdoutOf(args, run(args, cwd));
 }
 
 /** A fresh git project on branch trunk, with a bun package that has lint and test scripts. */

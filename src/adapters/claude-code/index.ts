@@ -2,7 +2,7 @@
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
 import { type ActivityTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, releaseFromGit, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
-import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown } from "../common/index.ts";
+import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf } from "./activity.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
@@ -44,13 +44,7 @@ export function defaultParts(): ClaudeCodeParts {
   };
 }
 
-/**
- * How long a hook's start or renew holds the session listener's lease. Claude Code has no
- * session-timeout setting a hook can read: checked in its settings, env-var and hooks docs on
- * 2026-12-06, where the nearest, CLAUDE_CODE_EXIT_AFTER_STOP_DELAY, is for SDK runs. So the lease
- * is tmb's own guess, kept here in the adapter.
- */
-export const LISTENER_LEASE_MS = 30 * 60_000;
+export { LISTENER_LEASE_MS };
 
 /** The session listener's hooks, typed against Claude Code's own hook names. */
 const SESSION_LISTENER = {

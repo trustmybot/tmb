@@ -2,21 +2,10 @@
 // with the reason; its worktree goes as a closed task's does unless it holds work, and a new
 // task can name the one it replaces. Runs against a real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  featureBrief,
-  featureStart,
-  HandlerError,
-  issueCreate,
-  OPERATIONS,
-  taskBrief,
-  taskClose,
-  taskDrop,
-  taskList,
-  taskStart,
-} from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureBrief, featureStart, issueCreate, OPERATIONS, taskBrief, taskClose, taskDrop, taskList, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { retryKeptCheckouts } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
 import { defaultPermissions, toolsOutOfReach, writeSetting } from "../../../../../src/engine/index.ts";
 import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
@@ -24,6 +13,8 @@ import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { refusal } from "../../../../lib/refusal.ts";
+import { codeSpec, commitWork } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -61,29 +52,11 @@ afterEach(() => {
 const context = () => ({ projectDir: project });
 
 function spec(fields: Record<string, unknown> = {}) {
-  return { issue_id: issueId, kind: "code", intent: "Add the feature", files: ["src/a"], criteria: ["SC1: it works"], ...fields };
-}
-
-function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
+  return codeSpec(issueId, fields);
 }
 
 function branches(): string[] {
   return git(project, "branch", "--format=%(refname:short)").split("\n").sort();
-}
-
-function commitWork(worktree: string): string {
-  mkdirSync(path.join(worktree, "src/a"), { recursive: true });
-  writeFileSync(path.join(worktree, "src/a/work.ts"), "export const work = 1;\n");
-  git(worktree, "add", ".");
-  git(worktree, "commit", "-q", "-m", "work");
-  return git(worktree, "rev-parse", "HEAD");
 }
 
 describe("task_abandon", () => {

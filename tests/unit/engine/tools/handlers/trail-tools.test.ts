@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureStart, HandlerError, issueCreate, OPERATIONS, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, issueCreate, OPERATIONS, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { checkDryRun, type CheckDryRunResult } from "../../../../../src/engine/tools/handlers/dry-run.ts";
 import { runList, taskHistory, type TrailEntry } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
@@ -14,6 +14,8 @@ import type { Actor, Run, Store } from "../../../../../src/engine/record/index.t
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { asyncRefusal as refusal } from "../../../../lib/refusal.ts";
+import { codeSpec, commitWork } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -49,25 +51,7 @@ afterEach(() => {
 const context = () => ({ projectDir: project });
 
 function spec(fields: Record<string, unknown> = {}) {
-  return { issue_id: issueId, kind: "code", intent: "Add the feature", files: ["src/a"], criteria: ["SC1: it works"], ...fields };
-}
-
-async function refusal(call: () => unknown): Promise<HandlerError> {
-  try {
-    await call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
-
-function commitWork(worktree: string): string {
-  mkdirSync(path.join(worktree, "src/a"), { recursive: true });
-  writeFileSync(path.join(worktree, "src/a/work.ts"), "export const work = 1;\n");
-  git(worktree, "add", ".");
-  git(worktree, "commit", "-q", "-m", "work");
-  return git(worktree, "rev-parse", "HEAD");
+  return codeSpec(issueId, fields);
 }
 
 /** The worktrees git lists beside the main folder. */

@@ -6,7 +6,7 @@ import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
-import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
@@ -152,7 +152,7 @@ export const FEATURE_OPEN = OPEN;
 /** A feature branch whose pull request merged: final (trustmybot/tmb#131). */
 export { MERGED };
 /** An old per-task task whose checks passed at its commit and that waited for its review or its pull request. */
-export const IN_REVIEW = "in_review";
+export { IN_REVIEW };
 /** A task or a feature branch the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
 export { ABANDONED };
 /**
@@ -223,3 +223,6 @@ export const lacksEntry = (lacks: string[]): { lacks?: string[] } => (lacks.leng
 
 /** A task's picked review, one of REVIEW_STRATEGIES, as its stored spec holds it. */
 export type ReviewPick = { value: string; reason: string };
+
+/** The remote tmb pushes to. */
+export const ORIGIN = "origin";

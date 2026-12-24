@@ -8,12 +8,10 @@
 import { readFileSync } from "node:fs";
 import type { ModelUsage, ToolUse } from "../../engine/index.ts";
 import { isObject, promptRange, type RequestUsage, usageParts } from "../common/index.ts";
+import { SYNTHETIC_MODEL } from "../../engine/index.ts";
 
 /** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
 const PROMPT_LIMITS = [100_000, 200_000];
-
-/** The model Claude Code names on a message it wrote itself, which no model answered. */
-const SYNTHETIC_MODEL = "<synthetic>";
 
 function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;

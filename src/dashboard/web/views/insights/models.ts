@@ -5,13 +5,11 @@ import type { BasisWords, InsightModels, MeasureChange, MeasureSummary, ModelCha
 import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, foldValues, MAX_SLICES } from '../../ui/index.ts';
 import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod } from './compare.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW } from './format.ts';
+import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
 import { AMOUNT_COLUMNS, amountFigure, coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, periodsState, type UsageMeasure, usageView } from './measure.ts';
 import { type CardModel, notMeasuredNote, unitsNotMeasuredNote } from './mappings.ts';
 import { spanWords } from './period.ts';
 
-const NOT_MEASURED = 'not measured';
-export const RUNS: BasisWords = { one: 'run', many: 'runs', few: TOO_FEW };
 export const MEASURED_RUNS: BasisWords = { one: 'measured run', many: 'measured runs', few: TOO_FEW };
 
 export type ShareBy = 'vendor' | 'family';
@@ -201,7 +199,6 @@ export const FIGURE_NAMES = ['Median', 'Average', 'First quartile', 'Third quart
 
 /** A table's cell for a figure: words where there is none, for want of values or of enough of them. */
 export const figureCell = (summary: MeasureSummary, value: number | null, format: (value: number) => string, missing: string = NOT_MEASURED) => (value !== null ? format(value) : summary.count === 0 ? missing : TOO_FEW);
-export const NOT_PRICED = 'not priced';
 export const sampleColumns = (measure: RunMeasure) => (measure === 'amount' ? ['Runs priced', 'Runs not priced'] : ['Runs measured', 'Runs not measured']);
 
 /** The spread of one measure per run, a row per model that has it, each role and host a chart of its own. */

@@ -1,5 +1,5 @@
 // A GitHub milestone's due date in the record: read as a day, moved and cleared with the remote's, and
-// filled on a milestone held from before schema version 50, though nothing else of it changed.
+// filled on a milestone held from before the schema step that added it, though nothing else of it changed.
 import { Database } from "bun:sqlite";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { toMilestone } from "../../../src/syncer/github.ts";

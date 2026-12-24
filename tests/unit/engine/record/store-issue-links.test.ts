@@ -3,11 +3,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { SCHEMA_VERSION, type Actor, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { issueGet, issueGetSchema, issueList, issueListSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -21,13 +21,6 @@ useStoreFixture(() => {
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 const at = (n: number) => `2026-11-01T00:00:${String(n).padStart(2, "0")}.000Z`;
 const REMOTE = "github.com/o/r";
-
-/** Rebuilds the projections from the events and expects every table as it was. */
-function expectRebuildEqual(s: Store): void {
-  const before = peek(snapshot);
-  s.rebuildProjections();
-  expect(peek(snapshot)).toEqual(before);
-}
 
 describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
   test("keeps every issue with priority NULL, writes no event of its own, version 39 gives each the project folder's repo, leaves no broken link, and a rebuild gives the same rows", () => {

@@ -1,4 +1,4 @@
-import type { IssueForm, IssueFormField, IssueOptions, Row } from '../../api/index.ts';
+import { AREA_GROUP, type IssueForm, type IssueFormField, type IssueOptions, type Row } from '../../api/index.ts';
 
 /** A form's answers by field id: text, or the options or boxes picked. */
 export type Answers = Record<string, string | string[]>;
@@ -15,8 +15,6 @@ export interface Draft {
   labels: string[];
   milestone: string;
 }
-
-const AREA_GROUP = 'area';
 
 const isEmpty = (answer: string | string[] | undefined) => answer === undefined || (typeof answer === 'string' ? answer.trim() === '' : answer.length === 0);
 

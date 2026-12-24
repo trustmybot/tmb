@@ -231,3 +231,6 @@ export type SettingValues = {
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };
+
+/** How the settings a new project has not set yet read to a person. */
+export const SETTING_LABELS = { base_branch: "base branch", checks: "checks" } as const;

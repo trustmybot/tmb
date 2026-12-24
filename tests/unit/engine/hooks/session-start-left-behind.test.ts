@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { CLOSED_ISSUE_TASKS_HEADING, MERGED_FEATURE_TASKS_HEADING } from "../../../../src/engine/hooks/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { context, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+import { context, setUpEachTest, withStore, linesUnder } from "./session-start-fixtures.ts";
 
 setDefaultTimeout(30_000);
 let project: string;
@@ -17,12 +17,6 @@ setUpEachTest({
 });
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
-
-/** The lines under `heading`; empty when the start has no such section. */
-function linesUnder(told: string, heading: string): string[] {
-  const after = told.split(heading)[1];
-  return after === undefined ? [] : after.split("\n\n")[1]!.split("\n").filter((line) => line.startsWith("- "));
-}
 
 function task(store: Store, issueId: string, title: string, state: string, featureId: string | null = null): string {
   return store.appendTask(PLANNER, { issueId, title, state, featureId });

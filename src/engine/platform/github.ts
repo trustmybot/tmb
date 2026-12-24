@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { runGit } from "./git.ts";
 
-const GH_TIMEOUT_MS = 30_000;
+export const GH_TIMEOUT_MS = 30_000;
 
 export type GithubRepo = { host: string; owner: string; name: string };
 export type GhResult = { ok: true; stdout: string } | { ok: false; why: string; notFound: boolean };

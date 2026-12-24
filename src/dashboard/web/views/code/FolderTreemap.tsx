@@ -1,9 +1,9 @@
 // The folder pages' treemap of a folder's subfolders and files, sized by their functions, after
 // the TMB plugin's Project Map. A click opens a cell's folder or file.
 import { useId, useState, type KeyboardEvent } from 'react';
-import { Box, BoxHeader, BoxRow, squarify } from '../../ui/index.ts';
+import { Box, BoxHeader, BoxRow, squarify, CHIP_RADIUS } from '../../ui/index.ts';
 import { rootName, TOP } from './folders.ts';
-import { CHIP_RADIUS, GRAPH_PALETTE } from './graphStyle.ts';
+import { GRAPH_PALETTE } from './graphStyle.ts';
 import { open, plural } from './navigation.tsx';
 import type { TreeChild, TreeData } from './types.ts';
 

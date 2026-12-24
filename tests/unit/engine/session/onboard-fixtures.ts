@@ -3,7 +3,6 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
 import { AnswerError, type Answers, foundSentence, type ModelAdvice, onboardQuestionnaire, type Question, type QuestionUi, readSettings, type Settings } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { emptyRepo } from "../../../lib/project.ts";
@@ -52,15 +51,7 @@ export const context = (more: { unattended?: boolean; ui?: boolean } = {}) => ({
 export const questions = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings).questions;
 export const byId = (id: string, settings?: Settings) => questions(settings).find((question) => question.id === id)!;
 
-export function refusal(run: () => unknown): HandlerError {
-  try {
-    run();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a refusal");
-}
+export { refusal } from "../../../lib/refusal.ts";
 
 /** Every piece of text a question shows the Human. */
 export function shown(question: Question): string[] {

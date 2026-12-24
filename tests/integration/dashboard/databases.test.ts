@@ -4,7 +4,7 @@
 // the one diagram of every table; the page lists the databases and draws a diagram with its columns,
 // keys, marks in words, labelled lines and the Mermaid text to copy.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,6 +17,7 @@ import { type ApiFailure, type GraphRead, onceBuilt } from "./server.ts";
 import type { DiagramResult } from "../../../src/dashboard/graph/code-graph-types.ts";
 import type { DatabaseOverview } from "../../../src/engine/index.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
+import { renderSteps } from "./api-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -65,10 +66,7 @@ const get = (route: string) => fetch(new URL(`api/${route}`, base));
 
 /** The page rendered against the server, in a process of its own (render-page.ts says why). */
 function render(steps: RenderStep[]): RenderedStep[] {
-  const script = path.join(import.meta.dir, "render-page.ts");
-  const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, script, base, JSON.stringify(steps)], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000 });
-  if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
-  return JSON.parse(result.stdout) as RenderedStep[];
+  return renderSteps(base, steps);
 }
 /** Reads a route that must answer 200; `T` is the shape the route answers. */
 const read = async <T>(route: string): Promise<T> => {

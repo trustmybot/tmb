@@ -25,6 +25,10 @@ import {
   type PaperComparison,
 } from "./review-model.ts";
 
+/** The files of an out folder that the command line reads back. */
+export const VERDICTS_FILE = "verdicts.json";
+export const COMPARISON_FILE = "comparison.json";
+
 const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 const changeOf = <T>(before: T, after: T): Change<T> | null => (same(before, after) ? null : { before, after });
 

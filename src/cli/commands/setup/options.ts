@@ -1,6 +1,6 @@
 // What a setup run is given: the flags the command line passed, and the project and host it works on.
 import type { HostAdapter } from "../../../adapters/index.ts";
-import { type FeedbackEnv, type HostRole, type InstallOptions, validateHostRole } from "../../../engine/index.ts";
+import { type FeedbackEnv, type HostRole, type InstallOptions, validateHostRole, FALLBACK_BASE_BRANCH } from "../../../engine/index.ts";
 
 /** The flags init takes from the command line; each one is used without asking. */
 export type SetupFlags = {
@@ -36,7 +36,7 @@ export class SetupError extends Error {
 export const DEFAULT_PROGRAM_NAME = "tmb";
 
 /** The base branch a workspace repo takes when its own git names none. */
-export const FALLBACK_BASE_BRANCH = "main";
+export { FALLBACK_BASE_BRANCH };
 
 /** The flag answers, checked. */
 export type Answered = { role?: HostRole };

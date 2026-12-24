@@ -6,6 +6,7 @@ import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, WORKER, dbPath, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { openedStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -42,9 +43,7 @@ function recordAt(version: number, runs: OldRun[]): string[] {
 }
 
 function open(): Store {
-  const result = openStore(dbPath, { create: false });
-  if (!result.ok) throw result.error;
-  return (store = result.store);
+  return (store = openedStore(openStore(dbPath, { create: false })));
 }
 
 type EventRow = { id: string; record_id: string; type: string; data: string; actor_kind: string; actor_source: string | null; at: string };
