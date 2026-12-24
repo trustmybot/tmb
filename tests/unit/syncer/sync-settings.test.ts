@@ -116,6 +116,19 @@ const FULL = 8 * 24 * 60 * 60_000;
 
 const both = world({ issues: [issue(1, { milestone: "M_1" })], pulls: [pull(2)], comments: [comment(1, "issues/1"), comment(2, "pull/2")], milestones: [milestone("M_1", 1)] });
 
+describe("sync.issues.direction = bidirectional", () => {
+  test("brings in what pull brings in, by the same reads, and the remote's labels and assignees still replace the record's", async () => {
+    const held = world({ issues: [issue(1, { labels: ["bug"], assignees: ["octocat"] })], pulls: [pull(2)] });
+    const underPull = (await poll(held)).paths.map(listName);
+    sync({ issues: { direction: "bidirectional" } });
+    const changed = world({ issues: [issue(1, { labels: ["area/sync"], assignees: [], day: 9 })], pulls: [pull(2)] });
+    const underBidirectional = await poll(changed);
+    expect(underBidirectional.paths.map(listName)).toEqual(underPull);
+    expect(issueNumbers()).toEqual([1]);
+    expect(heldIssue(1)).toMatchObject({ labels: '["area/sync"]', assignees: "[]" });
+  });
+});
+
 describe("each kind turned off alone", () => {
   const cases = [
     ["issues", ["issues/comments", "pulls/comments", "pulls", "milestones"]],

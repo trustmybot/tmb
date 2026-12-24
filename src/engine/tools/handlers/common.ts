@@ -96,6 +96,12 @@ export type RemoteIssueEdit = {
    */
   onlyFrom?: readonly (string | null)[];
   milestone?: { remoteId: string } | null;
+  /** The whole list of labels the issue is to hold, by name; an empty list removes them all. */
+  labels?: readonly string[];
+  /** The whole list of logins the issue is to be assigned to; an empty list unassigns it. */
+  assignees?: readonly string[];
+  /** The issue type by its name on the remote; null removes it. */
+  type?: string | null;
 };
 
 /** What the remote holds after it took the change, in the columns the syncer folds, so the next poll finds nothing new. */
@@ -111,6 +117,10 @@ export type RemoteIssueState = {
   /** The category the remote puts that status in, by its key. */
   statusCategory: string | null;
   milestoneRemoteId: string | null;
+  /** The issue type's name, the label names and the assignees' logins the remote shows, as the syncer folds them; absent when the answer does not say. */
+  type?: string | null;
+  labels?: string[];
+  assignees?: string[];
   remoteUpdatedAt: string;
 };
 
