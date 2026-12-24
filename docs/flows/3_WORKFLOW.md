@@ -109,6 +109,31 @@ flowchart TD
 - **Example 3.** The branch does not hold the base. The engine refuses the verdict and says to merge the base in; the brief says whether the branch holds the base, so the planner brings it in before it starts the reviewer.
 - **Edge case.** The branch moves while the reviewer reads. tmb takes a verdict only on the branch's current tip, so the reviewer reads again.
 
+### Panel review
+
+**In a panel review, one reviewer on each host set up in the project judges the same commit alone, then a last reviewer reproduces what they found. Only the last one's verdict counts.**
+
+```mermaid
+flowchart TD
+    A["The Human says yes to a panel"] --> B["Planner opens it: feature_brief with review panel and the Human's yes"]
+    B --> C["One reviewer per host, at once, each in its own folder at the tip"]
+    C --> D["Each hands in a report: it neither passes nor fails the branch"]
+    D --> E{"At least two hosts reported, and no other still running?"}
+    E -- no --> C
+    E -- yes --> F["Last reviewer, a fresh run, tries to reproduce each blocking finding"]
+    F --> G["Its verdict passes or fails the branch"]
+```
+
+- **What opens it.** Only the planner, with the Human's yes in words, on a project with at least two hosts set up that tmb has an adapter for. tmb stores the yes with the commit and cannot check who gave it. Each panel needs its own yes.
+- **A report.** Each reviewer judges the whole branch, from where it leaves the base. tmb's tools show it no other host's report. Its report is stored as `panel` ([ENUMS.md](../contributing/ENUMS.md)): it covers nothing, marks no commit on GitHub and runs no `pr_tests`.
+- **The last reviewer.** It starts once at least two hosts reported and no other still runs, on a host that reported. Its checklist holds each blocking finding with the host and model that found it. A finding blocks only when it reproduces it, and its verdict names who found what. The verdict is recorded like any other.
+- **A missing host.** A host whose reviewer never ran, or ended with no report, is named with the reason in the planner's brief and in the last verdict. It stops nothing once two hosts reported.
+- **What ends it.** The panel holds at its commit alone: a new tip takes a new yes, or an ordinary review. The planner can also end it at that commit by asking `feature_brief` for a standard or a deep review, which tmb refuses while a reviewer still runs on the branch.
+
+- **Example.** Claude Code reports a crash and Antigravity reports the same crash and a slow query. The last reviewer reproduces the crash and not the query, and fails the branch on the crash, naming both hosts.
+- **Edge case.** Antigravity is not logged in, so its run ends with no report. With two other hosts the panel goes on and names it; with one other host it waits, and the planner starts Antigravity again or ends the panel.
+- **Known limit.** One host counts as one vendor. A host can run another vendor's model, so each report shows its model too.
+
 ### Review state
 
 **tmb keeps no review state per task.** A task on a feature branch is in progress, failed, done or abandoned, and review is a fact about one commit: the feature branch's tip.

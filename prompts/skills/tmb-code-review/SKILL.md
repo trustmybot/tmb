@@ -18,7 +18,14 @@ The brief's `checklist` (Step 1) is yours. Copy it into your working notes, tick
 #### Step 1: Read the brief
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
-Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
+Wait for: the tip, `review` (standard or deep; your prompt's word wins), `panel` when you are part of a panel review, `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
+
+With `panel`, its `part` says which you are:
+
+| `part` | What you do |
+|---|---|
+| `report` | Every step below, as a deep review. Your verdict is stored as a report and settles nothing. Do not look for the other reviewers' work |
+| `last` | Your verdict alone counts. Run a scenario for each blocking finding in the checklist: one you reproduce blocks, one you cannot is a note saying what you ran. Read each report's `notes` for one that should block, merge findings that say the same, and name with each the hosts that found it, or yourself. Name each host in `missing`, with why, in your report |
 
 #### Step 2: Judge the brief's reviewRange
 The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, read each task's group of commits with its spec, to know what it meant to change, then judge the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, check that each blocking finding of an earlier fail is fixed, and finish each item the last fail left undone, which the `checklist` carries, over the range it names.
