@@ -1,0 +1,89 @@
+// Whether a post on the remote mentions the project's account: its login after an at sign, as GitHub reads one.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { isMention, mentionsAccount } from "../../../src/syncer/mentions.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const BOB = new Set(["bob"]);
+
+describe("a login after an at sign", () => {
+  test.each([
+    ["@bob", "alone"],
+    ["Hey @bob, look", "in a sentence"],
+    ["cc @BoB", "whatever the case"],
+    ["(@bob)", "in brackets"],
+    ["thanks @bob.", "before a full stop that ends the text"],
+    ["thanks @bob. More", "before a full stop and a space"],
+    ["first line\n@bob second", "at the start of a line"],
+    ["> quoted @bob", "in a quote"],
+    ["@alice and @bob", "after another mention"],
+  ])("%j mentions the account: %s", (text) => {
+    expect(mentionsAccount(text, BOB)).toBe(true);
+  });
+
+  test.each([
+    ["", "an empty text"],
+    ["bob", "the login with no at sign"],
+    ["@bob-smith", "a longer login that starts with it"],
+    ["@bobby", "a longer login with no hyphen"],
+    ["@my-bob", "a longer login that ends with it"],
+    ["a@bob.com", "an email address"],
+    ["@bob.com", "a domain"],
+    ["@bob_1", "a name with an underscore"],
+    ["@bob/team", "a team of an organization of that name"],
+    ["@org/bob", "a team of that name"],
+    ["mail@bob", "an at sign inside a word"],
+  ])("%j does not: %s", (text) => {
+    expect(mentionsAccount(text, BOB)).toBe(false);
+  });
+
+  test("any login of several counts, and a login the setting gives in capitals is found", () => {
+    expect(mentionsAccount("ping @carol", new Set(["bob", "carol"]))).toBe(true);
+    expect(mentionsAccount("ping @carol", new Set(["Carol"]))).toBe(true);
+    expect(mentionsAccount("ping @dave", new Set(["bob", "carol"]))).toBe(false);
+  });
+
+  test("with no account set, or none named, nothing is a mention", () => {
+    expect(mentionsAccount("@bob", null)).toBe(false);
+    expect(mentionsAccount("@bob", new Set())).toBe(false);
+  });
+});
+
+describe("text in code is skipped, as GitHub skips it", () => {
+  test("an inline code span, with one backtick or several", () => {
+    expect(mentionsAccount("run `notify @bob` now", BOB)).toBe(false);
+    expect(mentionsAccount("run ``notify ` @bob`` now", BOB)).toBe(false);
+    expect(mentionsAccount("run `notify` @bob", BOB)).toBe(true);
+  });
+
+  test("a fenced code block, with backticks or tildes, an info string, or left open to the end", () => {
+    expect(mentionsAccount("see:\n```\n@bob\n```\ndone", BOB)).toBe(false);
+    expect(mentionsAccount("see:\n```sh\necho @bob\n```", BOB)).toBe(false);
+    expect(mentionsAccount("~~~\n@bob\n~~~", BOB)).toBe(false);
+    expect(mentionsAccount("```\n@bob never closed", BOB)).toBe(false);
+    expect(mentionsAccount("````\n```\n@bob\n```\n````", BOB)).toBe(false);
+  });
+
+  test("a mention beside the code still counts", () => {
+    expect(mentionsAccount("```\ncode\n```\n@bob see above", BOB)).toBe(true);
+    expect(mentionsAccount("@bob\n```\ncode\n```", BOB)).toBe(true);
+  });
+
+  test("a lone backtick in another paragraph hides nothing", () => {
+    expect(mentionsAccount("it's a ` tick\n\n@bob look\n\nand ` another", BOB)).toBe(true);
+  });
+});
+
+describe("a post by the account itself", () => {
+  test("is no mention, whatever the case of its login", () => {
+    expect(isMention({ body: "note to self @bob", author: "Bob" }, BOB)).toBe(false);
+    expect(isMention({ body: "ping @carol", author: "bob" }, new Set(["bob", "carol"]))).toBe(false);
+  });
+
+  test("anyone else's is, and so is one with no author", () => {
+    expect(isMention({ body: "hey @bob", author: "ann" }, BOB)).toBe(true);
+    expect(isMention({ body: "hey @bob", author: null }, BOB)).toBe(true);
+    expect(isMention({ body: "hey there", author: "ann" }, BOB)).toBe(false);
+  });
+});
