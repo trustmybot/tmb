@@ -1,7 +1,7 @@
 // The one graph file tmb and the `code-graph` command share, a repo's .code-graph/graph.db, and the copy
 // of an earlier tmb's graph into it. Runs against real git repositories and the pinned code-graph command.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openGraphDb as openCodeGraphDb } from "@trustmybot/code-graph";
@@ -9,6 +9,7 @@ import {
   BASE_LAYER,
   buildLayer,
   featureLayer,
+  GRAPH_SCHEMA_VERSION,
   graphDbPath,
   listAreas,
   listConcepts,
@@ -218,6 +219,41 @@ describe("an earlier tmb's graph", () => {
     old.close();
     expect(await copyWarning()).toBe("");
     expect(withGraph(declared)).toEqual(was);
+  });
+
+  // A mark as this build writes it but for the schema, and one as a build that did not count the schema wrote it.
+  test.each([["that counts the schema", ` schema ${GRAPH_SCHEMA_VERSION - 1}`], ["from before the schema was counted", ""]])("already copied, with a mark %s, is upgraded by the next lookup once the graph schema went up, though neither it nor the base moved", async (_which, counted) => {
+    newProject();
+    await makeOldGraph();
+    await read();
+    const file = oldGraphDbPath(project, null);
+    const { Database } = await import("bun:sqlite");
+    const schemaOf = (): number => {
+      const db = new Database(file);
+      try {
+        return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+      } finally {
+        db.close();
+      }
+    };
+    const old = new Database(file);
+    old.run("PRAGMA user_version = 17");
+    old.close();
+    withGraph((db) => refusedNot(removeArea(db, "discounts")));
+    // The mark says the file and the base are as they are now.
+    const stamps = [file, `${file}-wal`].map((part) => {
+      const stat = statSync(part, { bigint: true, throwIfNoEntry: false });
+      return stat === undefined || stat.size === 0n ? "" : `${stat.ino}:${stat.size}:${stat.mtimeNs}`;
+    });
+    const mark = JSON.parse(readFileSync(`${file}.copied.json`, "utf8")) as object;
+    writeFileSync(`${file}.copied.json`, JSON.stringify({ ...mark, at: `${git(project, "rev-parse", "main")} ${stamps.join(" ")}${counted}` }));
+    expect(oldGraphs(project, null)).toMatchObject([{ lacks: null, problem: null, upgradeDue: true }]);
+
+    expect(await copyWarning()).toBe("");
+    expect(schemaOf()).toBe(GRAPH_SCHEMA_VERSION);
+    // The mark still holds: what was removed since the copy stays removed.
+    expect(withGraph(names)).not.toContain("discounts");
+    expect(lacked()).toEqual(["area discounts"]);
   });
 
   test("leaves a name the shared file holds, but not its unwritten tests area", async () => {
