@@ -1687,7 +1687,7 @@ describe("compare periods", () => {
     const most = compare.periodSeries({ periods: Array(period.MAX_PERIODS).fill(period1) });
     const chart = renderToStaticMarkup(createElement(ui.ColumnChart, { label: "Output tokens", series: most, categories: [{ key: "1", label: "Day 1", values: Object.fromEntries(most.map((s: { key: string }) => [s.key, 1])) }], grouped: true }));
     expect([...chart.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1])).toEqual(Array(period.MAX_PERIODS).fill("solid"));
-    for (const [place, colour] of picking.PERIOD_COLOURS.entries()) expect(chart).toMatch(new RegExp(`aria-label="Day 1, Period ${place + 1}\\b[^>]*--series:${colour.replace(/[()]/g, "\\$&")}`));
+    for (const [place, colour] of picking.PERIOD_COLOURS.entries()) expect(chart).toMatch(new RegExp(`aria-label="Day 1, Period ${place + 1}\\b[^>]*--series:${RegExp.escape(colour)}`));
     expect(compare.alignedBuckets(three)[0].values).toEqual({ period1: 10, period2: 0, period3: 36 });
     const { columns, rows } = compare.alignedTable(three);
     expect(columns.slice(-8)).toEqual(["Period 3 day", "Period 3 output tokens", "Period 3 measured runs", "Period 3 measured main sessions", "Period 3 amount", "Period 3 amount covers", "Period 3 change in output tokens", "Period 3 change in amount"]);
@@ -1711,7 +1711,7 @@ describe("compare periods", () => {
     const series = compare.periodSeries(both);
     expect(series.map((s: Parameters<typeof seriesLook>[0]) => seriesLook(s).colour)).toEqual(picking.PERIOD_COLOURS.slice(0, 2));
     const chart = renderToStaticMarkup(createElement(ui.ColumnChart, { label: "Output tokens", series, categories: [{ key: "1", label: "Day 1", values: { period1: 3, period2: 4 } }], grouped: true }));
-    expect(chart).toMatch(new RegExp(`aria-label="Day 1, Period 2[^>]*--series:${second.replace(/[()]/g, "\\$&")}|--series:${second.replace(/[()]/g, "\\$&")}[^>]*aria-label="Day 1, Period 2`));
+    expect(chart).toMatch(new RegExp(`aria-label="Day 1, Period 2[^>]*--series:${RegExp.escape(second)}|--series:${RegExp.escape(second)}[^>]*aria-label="Day 1, Period 2`));
     expect(renderToStaticMarkup(createElement(ChartTip, { tip: { x: 0, y: 0, text: "Day 1, Period 2: 4", colour: second } }))).toContain(`background:${second}`);
     expect(renderToStaticMarkup(createElement(ui.Legend, { entries: compare.periodLegend(both) })).split("data-series=")[2]).toContain(second);
 

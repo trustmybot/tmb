@@ -99,7 +99,7 @@ const menu = '[data-filter-menu="intent"] button';
 
 describe("the lists", () => {
   const titles = async (page: string, intent: string, texts: string[]) => {
-    const [shown] = render([{ hash: `#/${page}&intent=${intent}`.replace("&", "?"), texts, selectors: ["tbody tr", "[data-filter-chip]"] }]);
+    const [shown] = render([{ hash: `#/${page}?intent=${intent}`, texts, selectors: ["tbody tr", "[data-filter-chip]"] }]);
     expect(shown!.hash).toContain(`intent=${intent}`);
     return { rows: shown!.found["tbody tr"]!, chips: shown!.found["[data-filter-chip]"]! };
   };

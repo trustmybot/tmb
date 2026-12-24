@@ -4,6 +4,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { textOf } from "./html-text.ts";
 
 setDefaultTimeout(30_000);
 
@@ -19,7 +20,7 @@ const links = (html: string): Link[] =>
   [...html.matchAll(/<a\b([^>]*)>(.*?)<\/a>/g)].map(([, attrs, inner]) => ({
     href: /href="([^"]*)"/.exec(attrs!)![1]!,
     current: /aria-current="page"/.test(attrs!),
-    name: inner!.replace(/<[^>]*>/g, "").replaceAll("&amp;", "&"),
+    name: textOf(inner!).replaceAll("&amp;", "&"),
     hasIcon: /<svg[^>]*aria-hidden="true"/.test(inner!),
   }));
 

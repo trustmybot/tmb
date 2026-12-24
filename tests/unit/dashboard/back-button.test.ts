@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -39,7 +40,7 @@ describe("the Back button", () => {
     expect(html).toContain('href="#/issues"');
     expect(html).toContain('aria-label="Back to Issues"');
     expect(html).toMatch(/<svg[^>]*aria-hidden="true"[^>]*octicon-chevron-left|octicon-chevron-left[^>]*aria-hidden="true"/);
-    expect(html.replace(/<svg[^]*?<\/svg>/g, "").replace(/<[^>]+>/g, "")).toBe("Issues");
+    expect(textOf(html)).toBe("Issues");
   });
 
   test("carries what the parent's address keeps, and none when there is nothing to keep", () => {

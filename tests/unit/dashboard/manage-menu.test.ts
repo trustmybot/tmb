@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,7 +27,6 @@ const markup = (open = false) => {
   at("");
   return renderToStaticMarkup(createElement(ManageButton, { open }));
 };
-const words = (html: string) => html.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]*>/g, "");
 const icons = (html: string) => [...html.matchAll(/<svg\b[^>]*>/g)].map(([tag]) => /aria-hidden="true"/.test(tag));
 
 describe("the Manage button", () => {
@@ -37,7 +37,7 @@ describe("the Manage button", () => {
 
   test("shows a gear alone, with no word and no chevron, is named Manage by its label and tooltip, and opens a dialog", () => {
     const [, attrs, inner] = /<button\b([^>]*)>([\s\S]*?)<\/button>/.exec(markup())!;
-    expect(words(inner!)).toBe("");
+    expect(textOf(inner!)).toBe("");
     expect(icons(inner!)).toEqual([true]);
     expect(inner).toContain("octicon-gear");
     expect(inner).not.toContain("octicon-chevron-down");
