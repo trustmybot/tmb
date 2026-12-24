@@ -60,6 +60,8 @@ const HIDE_BELOW = {
   monitor: '@max-[100rem]:hidden',
   '3xl': '@max-[120rem]:hidden',
 } as const;
+/** For what a cell shows only while the columns with `hideBelow: 'md'` are hidden. */
+export const ONLY_BELOW_MD = '@min-[48rem]:hidden';
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 // Version 9 bundles no feature, so the table registers the ones it uses. The sort functions are the

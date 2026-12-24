@@ -23,6 +23,7 @@ const BRANCH_REVIEWS_AFTER = 'Passed branch reviews that a remote check then fai
 const BRANCHES = 'Feature branches with such a review';
 const TASKS = 'Tasks that passed our review, then failed a remote check';
 const NO_INTERVAL = 'none';
+const CHECKS_NOT_MEASURED = 'Remote checks were not measured in this period';
 const NO_CHECK_RESULT = 'no remote check result is recorded';
 export const checkCount = (value: number) => plural(value, 'check');
 
@@ -82,6 +83,8 @@ export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
     const count = rate.count === null ? null : held;
     return [count ?? NOT_MEASURED, branches, shareWords({ count, total: branches, interval: null }), NO_INTERVAL];
   };
+  const rated = [failed, reviewed].filter((rate) => rate.total > 0);
+  const unmeasured = total === 0 && rated.length > 0 && rated.every((rate) => rate.count === null);
   const empty = total === 0 && reviewed.total === 0 && failed.total === 0;
   const branchWords = `${exactCount(branchesFailed)} of ${plural(branches, 'feature branch', 'feature branches')}`;
   return {
@@ -111,8 +114,8 @@ export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
       ...tileInterval(interval),
     },
     endings: {
-      all: endingsOf(total === 0 ? 'No remote check failed' : plural(total, FAILED_CHECKS.one), (each) => each.failed),
-      passed_review: endingsOf(count === 0 ? 'No failed remote check had passed our review' : sampleWords(count, { ...FAILED_CHECKS, one: `${FAILED_CHECKS.one} our review had passed`, many: `${FAILED_CHECKS.many} our review had passed` }, read.minSample), (each) => each.passedReview),
+      all: endingsOf(unmeasured ? CHECKS_NOT_MEASURED : total === 0 ? 'No remote check failed' : plural(total, FAILED_CHECKS.one), (each) => each.failed),
+      passed_review: endingsOf(unmeasured ? CHECKS_NOT_MEASURED : count === 0 ? 'No failed remote check had passed our review' : sampleWords(count, { ...FAILED_CHECKS, one: `${FAILED_CHECKS.one} our review had passed`, many: `${FAILED_CHECKS.many} our review had passed` }, read.minSample), (each) => each.passedReview),
     },
     escapes: { title: `Escapes to CI: ${plural(escapes.length, 'pull request')}`, pullRequests: escapes.map((pull) => ({ ...pull, title: pullRequestName(pull.name, pull.url) })) },
     empty,

@@ -1041,7 +1041,10 @@ describe("failed remote checks", () => {
     expect(unmeasured.text).not.toMatch(/%|0 of/);
     expect(unmeasured.m.label).not.toContain("0 of 20");
     expect(unmeasured.m.table.rows.slice(0, 5).map((row: unknown[]) => [row[1], row[3]])).toEqual(Array(5).fill(["not measured", "not measured"]));
+    const NOT_MEASURED_TITLE = "Remote checks were not measured in this period";
+    expect(unmeasured.m.endings).toMatchObject({ all: { title: NOT_MEASURED_TITLE }, passed_review: { title: NOT_MEASURED_TITLE } });
     const zero = shown(0);
+    expect(zero.m.endings.all.title).toBe("No remote check failed");
     expect(zero.text).toContain("0%");
     expect(zero.text).toContain("0 of 20 passed branch reviews");
     expect(zero.text).not.toContain("not measured");

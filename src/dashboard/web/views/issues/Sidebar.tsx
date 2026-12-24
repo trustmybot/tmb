@@ -1,5 +1,5 @@
 import { type IssueDetail, type IssueOptions, useApi, useIssueWrite } from '../../api/index.ts';
-import { actorText, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, repoRead, useRepoFilter } from '../../shared/index.ts';
+import { actorText, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, repoRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
@@ -75,7 +75,7 @@ export function Sidebar({ detail }: { detail: IssueDetail }) {
         </Section>
       )}
       <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
-      <Development tasks={tasks} pullRequests={detail.pull_requests} />
+      <Development tasks={tasks} pullRequests={detail.pull_requests} branches={listValues('linked_branches')(issue)} />
       <Section title="Participants">{participants.length > 0 ? <Names names={participants} /> : <None />}</Section>
       {issue['remote_url'] ? (
         <Section title="Remote">

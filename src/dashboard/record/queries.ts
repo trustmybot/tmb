@@ -1149,7 +1149,7 @@ export class RecordQueries {
     const comments = this.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
     const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
-      issue: shape(issue, { labels: [], assignees: [] }),
+      issue: shape(issue, { labels: [], assignees: [], linked_branches: [] }),
       repo: (this.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
       relationships: this.relationships(id),
       intent: workIntents(this.db).of({ issue: id }).find((intent) => intent.id !== id) ?? null,

@@ -20,6 +20,7 @@ import {
   matchesSearch,
   MUTED_DASH,
   NO_VALUE,
+  ONLY_BELOW_MD,
   pullRequestStatus,
   RemoteLink,
   statusLook,
@@ -96,7 +97,7 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
         <a href={hrefFor('pull_request', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={pullRequestTitle(r)} onClick={(e) => e.stopPropagation()}>
           {pullRequestTitle(r)}
         </a>
-        {r['title'] ? <span className="block truncate text-xs text-fg-muted">{pullRequestName(r)}</span> : null}
+        {r['title'] ? <span className={`block truncate text-xs text-fg-muted ${ONLY_BELOW_MD}`}>{pullRequestName(r)}</span> : null}
       </>
     ),
   },

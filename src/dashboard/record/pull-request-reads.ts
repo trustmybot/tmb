@@ -37,6 +37,8 @@ type Mirrored = {
   feature_name: string | null;
   milestone: string | null;
   review_decision: string | null;
+  /** The merge method it merges by itself with once it may; null when auto-merge is off or not recorded. */
+  auto_merge: string | null;
   head_commit: string | null;
   opened_at: string;
   /** When it merged on the remote; null when it did not, or no time is recorded. */
@@ -60,7 +62,7 @@ export type PullRequestDetail = {
 };
 
 const PULL_REQUEST_SQL = `
-SELECT p.id, p.url, p.title, p.head_branch, p.base_branch, p.link_source, p.remote_merged_at AS merged_at, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.checks, p.review_decision, p.head_commit, p.labels, p.closes, p.closes_read, p.remote_gone_at,
+SELECT p.id, p.url, p.title, p.head_branch, p.base_branch, p.link_source, p.remote_merged_at AS merged_at, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.checks, p.review_decision, p.auto_merge, p.head_commit, p.labels, p.closes, p.closes_read, p.remote_gone_at,
   p.task_id, t.title AS task_title, p.feature_id, f.name AS feature_name, m.title AS milestone,
   COALESCE(p.remote_created_at, p.created_at) AS opened_at, COALESCE(p.remote_updated_at, p.updated_at) AS updated_at,
   (SELECT count(*) FROM failed_checks c WHERE c.pull_request_id = p.id) AS failed_checks,

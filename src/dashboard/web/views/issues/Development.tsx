@@ -20,8 +20,8 @@ function PullRequest({ pullRequest: { id, url, state, draft, checks } }: { pullR
   );
 }
 
-/** The work on an issue: its feature branches, its tasks and its pull requests. */
-export function Development({ tasks, pullRequests }: { tasks: Row[]; pullRequests: IssuePullRequest[] }) {
+/** The work on an issue: its feature branches, its tasks, its pull requests and the branches linked to it on its remote. */
+export function Development({ tasks, pullRequests, branches }: { tasks: Row[]; pullRequests: IssuePullRequest[]; branches: string[] }) {
   const features = [...new Map(tasks.filter((t) => t['feature_id']).map((t) => [String(t['feature_id']), String(t['feature_name'] ?? t['feature_id'])]))];
   const done = tasks.filter((t) => t['state'] === 'done').length;
   return (
@@ -70,6 +70,18 @@ export function Development({ tasks, pullRequests }: { tasks: Row[]; pullRequest
           <None />
         )}
       </Group>
+      {branches.length > 0 && (
+        <Group title="Branches">
+          <ul className="space-y-1">
+            {branches.map((name) => (
+              <li key={name} className="flex items-start gap-1 font-mono text-fg">
+                <GitBranchIcon size={16} className="shrink-0 text-fg-muted" aria-hidden="true" />
+                <span className="min-w-0 break-all">{name}</span>
+              </li>
+            ))}
+          </ul>
+        </Group>
+      )}
     </Section>
   );
 }

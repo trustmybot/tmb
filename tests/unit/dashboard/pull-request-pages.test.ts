@@ -95,6 +95,16 @@ describe("the Pull Requests list", () => {
     expect(found("o/r#11")).toEqual([ids.task]);
   });
 
+  test("shows a titled row's repo and number once: in the Remote column, and under the title only while that column is hidden", () => {
+    const titled = pullRequest(20, { title: "Draw the burn-up chart" });
+    const row = queries.pullRequests().find((pull) => pull.id === titled)!;
+    const remote = PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "url");
+    expect(remote.hideBelow).toBe("md");
+    expect(cellWords(PULL_REQUEST_COLUMNS, "url", row)).toContain("o/r#20");
+    const title = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "title").cell(row));
+    expect(title).toMatch(/<span class="[^"]*@min-\[48rem\]:hidden[^"]*">o\/r#20<\/span>/);
+  });
+
   test("each filter keeps the right rows, alone and combined", () => {
     const kept = (choice: Record<string, string[]>) => applyFilters(queries.pullRequests(), PULL_REQUEST_FILTERS, choice).map((row: PullRequestRow) => row.id);
     for (const [state, id] of [["draft", ids.branch], ["merged", ids.issueOnly], ["closed", ids.nothing]]) expect(kept({ state: [state!] })).toEqual([id!]);
@@ -172,10 +182,16 @@ describe("a pull request's page", () => {
   test("says how it was linked to its work, and nothing when it is linked to none", () => {
     const byCommit = pullRequest(22, { task_id: ids.plainTask, link_source: "commit" });
     const byName = pullRequest(23, { feature_id: ids.feature, link_source: "branch_name" });
-    expect(page(ids.task)).toContain("Task, opened by tmb");
+    expect(page(ids.task)).toContain("Task, recorded by tmb");
     expect(page(byCommit)).toContain("Task, matched by commit");
     expect(page(byName)).toContain("Feature branch, matched by branch name");
     for (const id of [ids.nothing, ids.issueOnly]) expect(page(id)).not.toContain("Linked To");
+  });
+
+  test("says auto-merge is on with its method, and nothing when it is off or not stored", () => {
+    const on = pullRequest(24, { auto_merge: "squash" });
+    expect(words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(on) }))).toContain("Auto-merge|on (squash)|");
+    expect(page(ids.task)).not.toContain("Auto-merge");
   });
 
   test("offers no control that changes it: its only buttons sort the failed checks", () => {

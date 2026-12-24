@@ -26,6 +26,7 @@ import {
   IssueOpenedIcon,
   IssueTrackedByIcon,
   LawIcon,
+  LockIcon,
   ListUnorderedIcon,
   NoEntryIcon,
   NoteIcon,
@@ -104,6 +105,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   skipped: look('neutral', DashIcon, 'skipped'),
   stopped: look('neutral', SquareFillIcon, 'stopped'),
   ended: look('neutral', SquareIcon, 'ended'),
+  locked: look('neutral', LockIcon, 'locked'),
   note: look('neutral', NoteIcon, 'note'),
   decision: look('neutral', LawIcon, 'decision'),
 

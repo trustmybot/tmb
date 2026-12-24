@@ -80,7 +80,7 @@ function LinkedWork({ pull, tasks }: { pull: Row; tasks: TitledState[] }) {
   );
 }
 
-const LINK_SOURCE_WORDS: Readonly<Record<string, string>> = { tmb: 'opened by tmb', commit: 'matched by commit', branch_name: 'matched by branch name' };
+const LINK_SOURCE_WORDS: Readonly<Record<string, string>> = { tmb: 'recorded by tmb', commit: 'matched by commit', branch_name: 'matched by branch name' };
 
 function PullRequestSidebar({ pull }: { pull: Row }) {
   const labels = listValues('labels')(pull);
@@ -92,6 +92,7 @@ function PullRequestSidebar({ pull }: { pull: Row }) {
           { term: 'Draft', detail: pull['draft'] === true ? 'Yes' : 'No' },
           { term: 'Checks', detail: <ChecksCell row={pull} /> },
           { term: 'Review Decision', detail: pull['review_decision'] ? capitalized(String(pull['review_decision'])) : MUTED_DASH },
+          ...(pull['auto_merge'] ? [{ term: 'Auto-merge', detail: `on (${String(pull['auto_merge'])})` }] : []),
           { term: 'Author', detail: pull['author'] ? String(pull['author']) : MUTED_DASH },
           {
             term: 'Labels',
