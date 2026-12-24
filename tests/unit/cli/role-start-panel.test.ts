@@ -1,15 +1,20 @@
 // `tmb role start` hands a panel review's start, its review and its host, to the engine, which answers from the record.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync } from "node:fs";
+import type { HostAdapter } from "../../../src/adapters/index.ts";
+import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { RoleCommand } from "../../../src/cli/commands/role.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { git } from "../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
+import { openRecord, registerRoleCommand, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
 let record: TestRecord;
 
 beforeEach(() => {
-  record = openRecord({ host_roles: { "host-a": "planner" } });
+  record = openRecord({ host_roles: { "host-a": "planner", "host-b": "planner" } });
   record.store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: "a".repeat(40) });
 });
 
@@ -29,4 +34,25 @@ test("--host is taken with --review panel only, and names a host set up in the p
 
 test("a review of no such name is a usage error that names panel too", async () => {
   expect(start("--review", "light")).rejects.toThrow('--review takes standard or deep, or panel with --host, got "light"');
+});
+
+test("a start of a panel's reviewer ends the run its host left open, though no session of the new one claims a run", async () => {
+  const { store, dir } = record;
+  gitRepo(dir, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+  git(dir, "branch", "feat/x");
+  const brief: string[] = [];
+  await new FeatureCommand({ output: { out: (text) => brief.push(text), err: () => {} }, cwd: () => dir }).run(["brief", "feat/x", "--json"]);
+  mkdirSync(`${(JSON.parse(brief.join("\n")) as { worktree: string }).worktree}-host-a`);
+  const { id } = store.findFeature("feat/x")!;
+  store.updateFeature(HUMAN, id, { panel: { commit: git(dir, "rev-parse", "feat/x"), hosts: ["host-a", "host-b"], approval: "yes", at: new Date().toISOString() } });
+  const dead = store.appendRun({ kind: "agent", role: "reviewer", host: "host-a" }, { role: "reviewer", featureId: id });
+  // The host is not logged in: it ends at once and raises no hook of tmb's.
+  registerRoleCommand("host-a", () => ({ argv: ["false"] }));
+  const reader = { read: () => true, end: () => ({ report: { hostSessionId: null, error: null }, answer: null }) };
+  const host = { id: "host-a", name: "Host A", runReader: () => reader } as unknown as HostAdapter;
+  const err: string[] = [];
+  const command = new RoleCommand({ output: { out: () => {}, err: (text) => err.push(text) }, cwd: () => dir }, [host]);
+  expect(await command.run(["start", "reviewer", "feature=feat/x", "--review", "panel", "--host", "host-a"])).toBe(1);
+  expect(err.join("\n")).toContain("claimed the reviewer's run, so nothing was recorded of it");
+  expect(store.getRun(dead)).toMatchObject({ outcome: "stopped", endedAt: expect.any(String) });
 });

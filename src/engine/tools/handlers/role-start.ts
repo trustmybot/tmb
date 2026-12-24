@@ -6,7 +6,7 @@ import { IN_PROGRESS, REVIEWER, type Store, WORKER } from "../../record/index.ts
 import { readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
-import { reviewFolderOn } from "./panel-review.ts";
+import { endReplacedRuns, reviewFolderOn } from "./panel-review.ts";
 import { reviewLine, featureNameInPrompt, takesReview } from "./review-brief.ts";
 import { agentNameInPrompt, agentStartLine, roleHostOf } from "./start-on.ts";
 import { taskIdInPrompt, taskStartLine } from "./task-brief.ts";
@@ -64,4 +64,11 @@ export function hostStartPlan(store: Store, projectDir: string, request: RoleSta
   if (run === undefined) throw refused(`this project has no role ${role}`);
   const folder = folderOf(store, projectDir, host, request);
   return { host, ...roleCommandOf(host)!(run, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder, projectDir), folder };
+}
+
+/** hostStartPlan for a start that is about to run: a reviewer's first ends the runs of its host it replaces in a panel review. */
+export function beginHostStart(store: Store, projectDir: string, request: RoleStartRequest): HostStartPlan {
+  const plan = hostStartPlan(store, projectDir, request);
+  if (request.role === REVIEWER) endReplacedRuns(store, projectDir, store.findFeature(featureNameInPrompt(request.prompt)!)!, plan.host);
+  return plan;
 }

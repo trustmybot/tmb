@@ -3,14 +3,14 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { registerRoleCommand, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
+import { handleEvent, registerRoleCommand, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import { reviewHolding } from "../../../../../src/engine/hooks/task-folder.ts";
 import { type Actor, PANEL_REPORT } from "../../../../../src/engine/record/index.ts";
-import { coveredCommits, endedReviewWorktrees, featureBrief, featureDrop, history, hostStartPlan, reviewRecord, reviewWorktreePath, reviewWorktreesOf, runList, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import { beginHostStart, coveredCommits, endedReviewWorktrees, featureBrief, featureDrop, featureWaive, history, hostStartPlan, reviewRecord, reviewWorktreePath, reviewWorktreesOf, runList, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { PanelRole, PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
-import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, PLANNER, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, PLANNER, passFeature, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -128,9 +128,9 @@ describe("the starts of a panel", () => {
     await report(A);
     expect(status().starts.map((each) => ("startOn" in each ? each.startOn.host : each.host))).toEqual([B]);
     await report(B);
-    expect(status()).toMatchObject({ starts: [], waitsFor: `the reviewer still running on ${C}`, missing: [{ host: C, why: expect.stringContaining(`${running} is still running`) }] });
+    expect(status()).toMatchObject({ starts: [], waitsFor: `the reviewer still running on ${C}`, missing: [{ host: C, why: expect.stringContaining(`${running} is still running`) }], replacements: [{ part: "report", startOn: { host: C }, runs: [running] }] });
     stop(C, running, "stopped");
-    expect(status()).toMatchObject({ waitsFor: null, starts: [{ part: "report", startOn: { host: C } }, { part: "last", ...own }], missing: [{ host: C, why: expect.stringMatching(/ended, stopped, at .* with no report/u) }] });
+    expect(status()).toMatchObject({ waitsFor: null, replacements: [], starts: [{ part: "report", startOn: { host: C } }, { part: "last", ...own }], missing: [{ host: C, why: expect.stringMatching(/ended, stopped, at .* with no report/u) }] });
   });
 
   test("give the last reviewer to role_hosts' host when it reported, else to a host that did", async () => {
@@ -258,6 +258,7 @@ describe("a panel reviewer's report", () => {
 describe("the last reviewer", () => {
   const found = (host: string, text: string) => `Reproduced by a scenario that ran, or shown not to happen (found by ${host}, ${host}-model): ${text}`;
 
+
   test("reads every report, with one checklist item per blocking finding, and its verdict is refused while one is unmarked", async () => {
     await opened();
     await report(A, { blocking: ["one", "two"], notes: ["a nit"] });
@@ -317,5 +318,179 @@ describe("a panel reviewer's folder", () => {
     store.updateFeature(HUMAN, feature().id, { state: "open" });
     featureDrop(store, PLANNER, { feature: FEATURE, reason: "not needed" }, context());
     expect(reviewWorktreesOf(project, feature())).toEqual([]);
+  });
+});
+
+/** Starts a session of `host` that opens with the branch's start line, as `tmb role start` does; returns its open run. */
+function claim(host: string, hostSessionId = `${host}-session`) {
+  const event = { projectDir: project, host, hostSessionId, folder: project };
+  handleEvent({ type: "session-start", unattended: false, ...event });
+  handleEvent({ type: "planner-turn", prompt: LINE, ...event });
+  const run = store.openRuns("reviewer").find((each) => each.featureId === feature().id && each.host === host);
+  return run === undefined ? null : run.id;
+}
+const earlier = {
+  pass: () => passFeature(tip()),
+  fail: () => store.appendReview(reviewer(A), { featureId: feature().id, commitSha: tip(), verdict: "fail", findings: [{ text: "x", blocking: true }] }),
+  waiver: () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "a typo" }, context()),
+};
+
+describe("a panel at a tip that has a verdict already", () => {
+  for (const [name, before] of Object.entries(earlier)) {
+    test(`a ${name}: each other host's session claims its run and reports, and the last verdict settles the panel`, async () => {
+      await featureWithWork();
+      await before();
+      for (const run of store.openRuns("reviewer")) stop(A, run.id);
+      const covered = planner().covered;
+      expect(claim(B, "too-early")).toBeNull();
+      planner(ASK);
+      expect(planner().covered).toBe(covered);
+      for (const host of [B, C]) {
+        const run = claim(host);
+        expect(run).not.toBeNull();
+        await hand(host, { blocking: [`${host} saw it`] });
+        stop(host, run!);
+      }
+      expect(planner().covered).toBe(covered);
+      expect(status()).toMatchObject({ settled: null, waitsFor: null });
+      const last = claim(B, "last");
+      const { review } = await hand(B, { blocking: ["it is wrong (found by host-b)"] });
+      stop(B, last!);
+      expect(planner().reviews.at(-1)!.id).toBe(review.id);
+      expect(status()).toMatchObject({ settled: expect.stringContaining(`the fail ${review.id}`), waitsFor: null, starts: [], replacements: [] });
+      expect(claim(C, "too-late")).toBeNull();
+    });
+  }
+
+  test("a pass: a host set up as the reviewer is told that the branch waits for a review", async () => {
+    await featureWithWork();
+    await earlier.pass();
+    writeSetting(store, HUMAN, "host_roles", { [A]: "planner", [B]: "reviewer" });
+    const told = (hostSessionId: string) => handleEvent({ type: "session-start", unattended: false, projectDir: project, host: B, hostSessionId, folder: project }).context;
+    expect(told("s1")).not.toContain(`- ${LINE} at`);
+    planner(ASK);
+    expect(told("s2")).toContain(`- ${LINE} at`);
+  });
+
+  test("a pass there before the panel stands until the last verdict, which replaces it", async () => {
+    await featureWithWork();
+    await earlier.pass();
+    for (const run of store.openRuns("reviewer")) stop(A, run.id);
+    planner(ASK);
+    await report(B, { blocking: ["b"] });
+    await report(C);
+    expect(coveredCommits(store)).toEqual([tip()]);
+    start(B);
+    await hand(B, { blocking: ["b"] });
+    expect(coveredCommits(store)).toEqual([]);
+  });
+});
+
+describe("a settled panel", () => {
+  test("has no part for anyone, however it is asked, until the planner ends it", async () => {
+    await opened();
+    await report(A);
+    await report(B);
+    await report(A);
+    const brief = planner();
+    expect(brief).toMatchObject({ checklist: [], worktree: null, panel: { starts: [], replacements: [], waitsFor: null } });
+    expect(reviewWorktreesOf(project, feature())).toEqual([]);
+    for (const host of [A, B, C]) expect(refusal(() => read(host)).message).toContain("takes no more reviewers: its last verdict, the pass");
+    start(B);
+    expect((await asyncRefusal(() => reviewRecord(store, reviewer(B), { feature: FEATURE, commit: tip(), verdict: "pass" }, context()))).message).toContain('review "standard" or "deep"');
+    expect(refusal(() => hostStartPlan(store, project, { role: "reviewer", prompt: LINE, review: "panel", host: B })).message).toContain("is settled");
+    stop(B, store.openRuns("reviewer")[0]!.id);
+    planner({ feature: FEATURE, review: "standard" });
+    start(B);
+    await hand(B);
+    expect(store.listFeatureReviews(feature().id)).toHaveLength(2);
+  });
+});
+
+describe("a panel, its base and the branch's open tasks", () => {
+  const moveBase = () => commitFile(project, "base.txt");
+
+  test("does not open behind its base or with an open task, and says what an ordinary verdict would", async () => {
+    await featureWithWork();
+    const task = startTask(["b.txt"], { feature: FEATURE });
+    expect(refusal(() => planner(ASK)).message).toContain(`1 task(s) on ${FEATURE} are not done or abandoned (${task.id} in_progress), so no panel review of it opens`);
+    commitFile(task.worktree, "b.txt");
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+    moveBase();
+    expect(refusal(() => planner(ASK)).message).toMatch(/does not hold the tip of its base branch main .*, so no panel review of it opens\. Merge main/u);
+    expect(feature().panel).toBeNull();
+  });
+
+  test("takes a report with either, and refuses the last verdict for each", async () => {
+    await opened();
+    const task = startTask(["b.txt"], { feature: FEATURE });
+    await report(A);
+    moveBase();
+    await report(B);
+    expect(store.listPanelReports(feature().id)).toHaveLength(2);
+    start(A);
+    expect((await asyncRefusal(() => hand(A))).message).toContain(`(${task.id} in_progress), so the verdict was not recorded`);
+    taskDrop(store, PLANNER, { id: task.id, reason: "not needed" }, context());
+    expect((await asyncRefusal(() => hand(A))).message).toContain("does not hold the tip of its base branch main");
+  });
+});
+
+describe("a panel reviewer's run left open for good", () => {
+  const restart = (host: string) => beginHostStart(store, project, { role: "reviewer", prompt: LINE, review: "panel", host });
+
+  test("has a start that replaces it, only for a dead one, which ends it though the new session claims nothing", async () => {
+    await opened([A, B, C]);
+    const [own, dead] = [start(A), start(B)];
+    const elsewhere = start(C);
+    const kept = read(B).worktree!;
+    writeFileSync(path.join(kept, "probe.txt"), "a run at work wrote this\n");
+    expect(status().starts).toEqual([]);
+    const [onA, onB] = status().replacements;
+    expect(onA).toMatchObject({ part: "report", host: A, startLine: LINE, runs: [own], when: expect.stringContaining(`Only when run ${own} is dead`) });
+    expect(onB).toMatchObject({ part: "report", startOn: { host: B, folder: kept, argv: ["tmb", "role", "start", "reviewer", LINE, "--review", "panel", "--host", B] }, runs: [dead] });
+    expect(existsSync(path.join(kept, "probe.txt"))).toBe(true);
+
+    expect(restart(B).folder).toBe(kept);
+    expect(store.getRun(dead)).toMatchObject({ outcome: "stopped", endedAt: expect.any(String) });
+    for (const run of [own, elsewhere]) expect(store.getRun(run)!.endedAt).toBeNull();
+    expect(status().starts).toMatchObject([{ part: "report", startOn: { host: B } }]);
+    expect(status().missing).toContainEqual({ host: B, why: expect.stringContaining(`its last reviewer run ${dead} ended, stopped`) });
+  });
+
+  test("once replaced lets the panel go on to its last reviewer, or end", async () => {
+    await opened([A, B, C]);
+    start(C);
+    await report(A);
+    await report(B);
+    expect(refusal(() => planner({ feature: FEATURE, review: "deep" })).message).toContain("start that host's reviewer again");
+    restart(C);
+    expect(status()).toMatchObject({ waitsFor: null });
+    planner({ feature: FEATURE, review: "deep" });
+    expect(feature().panel).toBeNull();
+  });
+
+  test("on a host taken out of the project holds neither the last reviewer nor the panel's end", async () => {
+    await opened([A, B, C]);
+    const gone = start(C);
+    await report(A);
+    await report(B);
+    writeSetting(store, HUMAN, "host_roles", { [A]: "planner", [B]: "planner" });
+    expect(status()).toMatchObject({ waitsFor: null, replacements: [], missing: [{ host: C, why: "it is no longer set up in the project" }] });
+    expect(role(A).part).toBe("last");
+    planner({ feature: FEATURE, review: "deep" });
+    expect(feature().panel).toBeNull();
+    expect(store.getRun(gone)!.endedAt).toBeNull();
+  });
+
+  test("whose report is in holds no end of the panel, and an ordinary start ends no run", async () => {
+    await opened();
+    const done = start(A);
+    await hand(A);
+    planner({ feature: FEATURE, review: "deep" });
+    expect(feature().panel).toBeNull();
+    const ordinary = start(B);
+    writeSetting(store, HUMAN, "role_hosts", { reviewer: B });
+    beginHostStart(store, project, { role: "reviewer", prompt: LINE });
+    for (const run of [done, ordinary]) expect(store.getRun(run)!.endedAt).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import { type Feature, type Review, type Store, featureDependencies } from "../.
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { holdsPush } from "./fold.ts";
-import { ABANDONED, APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN, REVIEW_STRATEGIES } from "./common.ts";
+import { ABANDONED, APPROVED, docOf, DONE, FEATURE_OPEN, type OperationContext, PR_OPEN, REVIEW_STRATEGIES } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 import { shortTaskId, specOf, WORKTREES_DIR } from "./task-brief.ts";
@@ -139,6 +139,19 @@ export function requireTipHoldsBase(store: Store, dir: string, feature: Feature,
   throw new HandlerError(
     "refused",
     `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. Merge ${feature.baseBranch} into ${feature.name}${holdsPush(store, feature) ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}, then the branch is reviewed at its new tip`,
+  );
+}
+
+/**
+ * Refuses a review of `feature` while a task on it is not done or abandoned: the reviewer reads the
+ * whole branch once, when its work is done, never mid-way. `doing` names what was refused, and `then` what the planner does after.
+ */
+export function refuseReviewWithOpenTasks(store: Store, feature: Feature, doing: string, then: string): void {
+  const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
+  if (open.length === 0) return;
+  throw new HandlerError(
+    "refused",
+    `${open.length} task(s) on ${feature.name} are not done or abandoned (${open.map((task) => `${task.id} ${task.state}`).join(", ")}), so ${doing}: the branch is reviewed once its work is done, never mid-way. The planner closes or abandons each one, then ${then}`,
   );
 }
 

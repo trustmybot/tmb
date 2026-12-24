@@ -64,13 +64,13 @@ function featureLine(feature: FeatureSummary): string {
   return `${feature.name}  ${feature.state.padEnd(6)}${repo}  from ${feature.baseBranch} at ${feature.baseCommit}\n  ${tasks}${ready}${ended}`;
 }
 
-/** The panel review open at the tip: who reported, who did not and why, and what the last reviewer waits for. */
-function panelLines({ hosts, approval, reports, missing, waitsFor }: PanelStatus): string[] {
+/** The panel review open at the tip: who reported, who did not and why, and what the last reviewer waits for, or that its verdict is recorded. */
+function panelLines({ hosts, approval, reports, missing, settled, waitsFor }: PanelStatus): string[] {
   return [
     `Panel review on ${hosts.join(", ")}  (approved: ${approval})`,
     ...reports.map(({ host, model, blocking }) => `  ${host} (${model ?? "model not known"}) reported ${blocking} blocking`),
     ...missing.map(({ host, why }) => `  ${host} has not reported: ${why}`),
-    `  the last reviewer ${waitsFor === null ? "may start" : `waits for ${waitsFor}`}`,
+    settled !== null ? `  ${settled}` : `  the last reviewer ${waitsFor === null ? "may start" : `waits for ${waitsFor}`}`,
   ];
 }
 

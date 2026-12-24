@@ -1,16 +1,17 @@
 // A panel review of a feature branch: one reviewer on each host set up judges the whole branch at one tip
 // without seeing the others' reports, then a last reviewer, a fresh run, reproduces what they found and gives
 // the verdict that alone counts. Which part a reviewer has follows from the record, never from its word or its prompt.
+import { existsSync } from "node:fs";
 import type { Actor, Feature, Panel, Review, Run, Store } from "../../record/index.ts";
 import { PANEL_REPORT, panelAt, PLANNER_ROLE, REVIEWER } from "../../record/index.ts";
-import { isReviewerHost, openRunsOf, roleCommandOf } from "../../team/index.ts";
+import { isReviewerHost, openRunsOf, roleCommandOf, STOPPED } from "../../team/index.ts";
 import { hostsSetUp, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
-import { openReviewWorktree, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
+import { openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
 import { firstReviewItems, type ReviewItem } from "./review-checklist.ts";
-import { type Finding, findingsOf, type MissingReport, type PanelPart, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus } from "./review-inputs.ts";
+import { type Finding, findingsOf, type MissingReport, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus } from "./review-inputs.ts";
 import { hostStartOf, startOnOf } from "./start-on.ts";
 
 /** The fewest hosts a panel needs, set up at its opening and reported before its last reviewer. */
@@ -24,8 +25,14 @@ const LAST_MEANS =
 /** One report with the host and model of the run that wrote it. */
 type HostReport = { host: string; model: string | null; review: Review; run: Run | null };
 
-/** A panel at its tip, as the record stands: who reported, who did not, and which of those still runs. */
-type PanelState = { feature: Feature; panel: Panel; reports: HostReport[]; reported: string[]; missing: MissingReport[]; running: string[] };
+/** The open reviewer runs of one host at work on the branch, oldest first. */
+type RunningHost = { host: string; runs: Run[] };
+
+/**
+ * A panel at its tip, as the record stands: who reported, who did not, and which of those still runs. `settled` is its
+ * last verdict, null until one is recorded.
+ */
+type PanelState = { feature: Feature; panel: Panel; settled: Review | null; reports: HostReport[]; reported: string[]; missing: MissingReport[]; running: RunningHost[] };
 
 const refused = (why: string): HandlerError => new HandlerError("refused", why);
 
@@ -36,47 +43,79 @@ const reviewerRunsOf = (store: Store, feature: Feature): Run[] => store.listFeat
 /** The hosts set up in the project that tmb can start a reviewer on, in the settings' order. */
 const panelHosts = (store: Store): string[] => hostsSetUp(readSettings(store)).filter((host) => roleCommandOf(host) !== null);
 
-export function panelStateOf(store: Store, feature: Feature, panel: Panel): PanelState {
-  const reports = store.listPanelReports(feature.id).flatMap((review): HostReport[] => {
-    if (review.commitSha !== panel.commit) return [];
-    const run = review.runId === null ? null : store.getRun(review.runId);
-    const host = (run === null ? null : hostOfRun(run)) ?? (review.createdBy.kind === "agent" ? review.createdBy.host : null);
-    return host === null || !panel.hosts.includes(host) ? [] : [{ host, model: run?.model ?? run?.requestedModel ?? null, review, run }];
-  });
-  const reported = panel.hosts.filter((host) => reports.some((report) => report.host === host));
-  const runs = reviewerRunsOf(store, feature);
-  const missing = panel.hosts.filter((host) => !reported.includes(host));
-  return {
-    feature,
-    panel,
-    reports,
-    reported,
-    missing: missing.map((host) => ({ host, why: whyMissing(runs.filter((run) => hostOfRun(run) === host), panel) })),
-    running: missing.filter((host) => runs.some((run) => run.endedAt === null && hostOfRun(run) === host)),
-  };
+/** The branch's open reviewer runs still at work: one that handed in its report or its verdict has nothing left to do. */
+const runsAtWork = (store: Store, feature: Feature): Run[] => reviewerRunsOf(store, feature).filter((run) => run.endedAt === null && store.listRunReviews(run.id).length === 0);
+
+/** Whether a panel waits for a reviewer on `host`: one on a host taken out of the project since holds nothing. */
+const holdsPanel = (startable: readonly string[], host: string | null): boolean => host === null || startable.includes(host);
+
+/** The panel's last verdict: the pass or fail recorded at its commit since it opened; null while it has none. */
+const lastVerdictOf = (store: Store, feature: Feature, panel: Panel): Review | null =>
+  store.listFeatureReviews(feature.id).findLast((review) => review.commitSha === panel.commit && review.createdAt >= panel.at) ?? null;
+
+/** Whether a panel at `tip` still waits for its last verdict, whatever verdict or waiver the tip had before it opened. */
+export function panelWaitsAt(store: Store, feature: Feature, tip: string): boolean {
+  const panel = panelAt(feature, tip);
+  return panel !== null && lastVerdictOf(store, feature, panel) === null;
 }
 
-/** Why a host has no report, from its reviewer `runs` on the branch, oldest first; one that ended before the panel opened says nothing of it. */
-function whyMissing(runs: readonly Run[], panel: Panel): string {
-  const open = runs.findLast((run) => run.endedAt === null);
+/** The host and model of the run that wrote a report; the host is null when the record names none. */
+function writerOf(store: Store, review: Review): { host: string | null; model: string | null; run: Run | null } {
+  const run = review.runId === null ? null : store.getRun(review.runId);
+  const host = (run === null ? null : hostOfRun(run)) ?? (review.createdBy.kind === "agent" ? review.createdBy.host : null);
+  return { host, model: run?.model ?? run?.requestedModel ?? null, run };
+}
+
+export function panelStateOf(store: Store, feature: Feature, panel: Panel): PanelState {
+  // A panel opened again at one tip starts over: what an earlier one there was handed is not its own.
+  const reports = store.listPanelReports(feature.id).flatMap((review): HostReport[] => {
+    if (review.commitSha !== panel.commit || review.createdAt < panel.at) return [];
+    const { host, model, run } = writerOf(store, review);
+    return host === null || !panel.hosts.includes(host) ? [] : [{ host, model, review, run }];
+  });
+  const reported = panel.hosts.filter((host) => reports.some((report) => report.host === host));
+  const missing = panel.hosts.filter((host) => !reported.includes(host));
+  const startable = panelHosts(store);
+  const all = reviewerRunsOf(store, feature);
+  const atWork = runsAtWork(store, feature);
+  const running = missing
+    .filter((host) => holdsPanel(startable, host))
+    .map((host) => ({ host, runs: atWork.filter((run) => hostOfRun(run) === host) }))
+    .filter(({ runs }) => runs.length > 0);
+  const whyOf = (host: string): string =>
+    holdsPanel(startable, host) ? whyMissing(all.filter((run) => hostOfRun(run) === host), running.find((each) => each.host === host)?.runs.at(-1), panel) : "it is no longer set up in the project";
+  return { feature, panel, settled: lastVerdictOf(store, feature, panel), reports, reported, missing: missing.map((host) => ({ host, why: whyOf(host) })), running };
+}
+
+/** Why a host has no report, from its newest run at work, `open`, else its reviewer `runs` on the branch, oldest first; one that started before the panel opened says nothing of it. */
+function whyMissing(runs: readonly Run[], open: Run | undefined, panel: Panel): string {
   if (open !== undefined) return `its reviewer run ${open.id} is still running, since ${open.startedAt}`;
-  const last = runs.findLast((run) => run.startedAt >= panel.at);
+  const last = runs.findLast((run) => run.endedAt !== null && run.startedAt >= panel.at);
   if (last === undefined) return "no reviewer run of it is recorded at this tip";
   const detail = last.stopDetail === null ? "" : `: ${last.stopDetail.replace(/\s+/gu, " ").trim()}`;
   return `its last reviewer run ${last.id} ended, ${last.outcome ?? "with no outcome"}, at ${last.endedAt} with no report${detail}`;
 }
 
-/** What the last reviewer waits for; null once one may start. */
-function waitsForOf({ reported, missing, running }: PanelState): string | null {
-  const which = missing.map(({ host, why }) => `${host} (${why})`).join(", ");
-  if (reported.length < MIN_HOSTS) return `reports from at least ${MIN_HOSTS} hosts, and ${reported.length} reported; no report yet from ${which}`;
-  return running.length === 0 ? null : `the reviewer still running on ${running.join(", ")}`;
+/** That the panel had its last verdict, and what another review at its tip takes; null while it has none. */
+function settledOf({ settled }: PanelState): string | null {
+  if (settled === null) return null;
+  return `its last verdict, the ${settled.verdict} ${settled.id} at ${settled.createdAt}, is recorded, so it is settled: no reviewer has a part in it and none starts. Another review at this tip needs the panel ended first: the planner calls feature_brief with review "standard" or "deep"`;
 }
 
-/** The part a reviewer on `host` has in the panel. Refuses a host with none now, saying what the panel waits for. */
+/** What the last reviewer waits for; null once one may start, and in a settled panel. */
+function waitsForOf({ settled, reported, missing, running }: PanelState): string | null {
+  if (settled !== null) return null;
+  const which = missing.map(({ host, why }) => `${host} (${why})`).join(", ");
+  if (reported.length < MIN_HOSTS) return `reports from at least ${MIN_HOSTS} hosts, and ${reported.length} reported; no report yet from ${which}`;
+  return running.length === 0 ? null : `the reviewer still running on ${running.map(({ host }) => host).join(", ")}`;
+}
+
+/** The part a reviewer on `host` has in the panel. Refuses a host with none now, saying what the panel waits for, and every host once it is settled. */
 export function partOf(state: PanelState, host: string): PanelPart {
   const { feature, panel, reported } = state;
   const at = `the panel review of ${feature.name} at ${panel.commit}`;
+  const settled = settledOf(state);
+  if (settled !== null) throw refused(`${at} takes no more reviewers: ${settled}`);
   const waits = waitsForOf(state);
   if (!panel.hosts.includes(host)) throw refused(`${at} names the hosts ${panel.hosts.join(", ")}, not ${host}, so a reviewer on ${host} has no part in it; it waits for ${waits ?? `its last reviewer, on ${reported.join(" or ")}`}`);
   if (!reported.includes(host)) return "report";
@@ -141,36 +180,61 @@ export function panelNote({ panel, reports, missing }: PanelState): Finding {
   return { text: `Panel review at ${panel.commit.slice(0, 12)}: reports from ${names}; ${without}.`, blocking: false };
 }
 
-/** The panel as the planner reads it, with the `starts` it may make now. */
-export function panelStatusOf(state: PanelState, starts: PanelStart[]): PanelStatus {
+/** What an agent may start in a panel now, and what it may start in place of a run that is dead. */
+type PanelStarts = Pick<PanelStatus, "starts" | "replacements">;
+
+/** The panel as the planner reads it, with what it may start now: nothing, for a reader that starts none. */
+export function panelStatusOf(state: PanelState, { starts, replacements }: PanelStarts = { starts: [], replacements: [] }): PanelStatus {
   const { panel, reports, missing } = state;
-  return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, waitsFor: waitsForOf(state), starts };
+  return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, settled: settledOf(state), waitsFor: waitsForOf(state), starts, replacements };
 }
 
 /**
  * The starts an agent may make now: one per missing host with no run open, and the last reviewer's, with the
- * `review` the branch's tasks picked, once that part is open. The folder each command runs in is made here.
+ * `review` the branch's tasks picked, once that part is open; and apart, one per missing host with a run open, for
+ * when that run is dead, which tmb cannot tell. The folder each command runs in is made here. A settled panel has none.
  */
-export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, context: OperationContext, state: PanelState, review: string): PanelStart[] {
+export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, context: OperationContext, state: PanelState, review: string): PanelStarts {
   const { feature, panel, missing, running } = state;
+  if (state.settled !== null) return { starts: [], replacements: [] };
   const line = reviewLine(feature.name);
   const folderOf = (reportHost?: string) => openReviewWorktree(store, context.projectDir, feature, panel.commit, reportHost).worktree;
+  // The run to replace may be alive and at work in its folder, so one that stands is left as it is; the new reviewer's own brief cleans it.
+  const folderKept = (host: string): string => {
+    const folder = reviewWorktreePath(context.projectDir, feature, host);
+    return existsSync(folder) ? folder : folderOf(host);
+  };
   const spawnName = context.spawnName === undefined ? {} : { spawnName: context.spawnName("feature", feature.id) };
-  const on = (part: PanelPart, host: string): PanelStart =>
+  const on = (part: PanelPart, host: string, folder: () => string): PanelStart =>
     host === actor.host
       ? { part, host, startLine: line, ...spawnName }
-      : { part, startOn: startOnOf(host, REVIEWER, line, folderOf(part === "report" ? host : undefined), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand) };
+      : { part, startOn: startOnOf(host, REVIEWER, line, folder(), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand) };
   // A host taken out of the project since the panel opened starts nothing.
   const startable = panelHosts(store);
-  const starts = missing.filter(({ host }) => !running.includes(host) && startable.includes(host)).map(({ host }) => on("report", host));
-  if (waitsForOf(state) !== null) return starts;
+  const starts = missing.filter(({ host }) => !running.some((each) => each.host === host) && startable.includes(host)).map(({ host }) => on("report", host, () => folderOf(host)));
+  const replacements = running.map(({ host, runs }): PanelReplacement => {
+    const which = runs.map((run) => run.id);
+    return { ...on("report", host, () => folderKept(host)), runs: which, when: `Only when ${which.length === 1 ? `run ${which[0]} is` : `runs ${which.join(", ")} are`} dead: this start ends ${which.length === 1 ? "it" : "them"}, and a reviewer still at work there could no longer hand in its report` };
+  });
+  if (waitsForOf(state) !== null) return { starts, replacements };
   // The last reviewer starts as any does, unless the host it would run on wrote no report and so has no last part.
   const usual = readSettings(store).role_hosts?.[REVIEWER] ?? actor.host;
   const reported = state.reported.filter((host) => startable.includes(host));
   const host = [usual, actor.host].find((each) => reported.includes(each)) ?? reported[0];
-  if (host === undefined) return starts;
+  if (host === undefined) return { starts, replacements };
   const start = host === usual ? hostStartOf(store, actor, REVIEWER, context.tmbCommand) : null;
-  return [...starts, start === null ? on("last", host) : { part: "last", startOn: start(line, folderOf(), review) }];
+  return { starts: [...starts, start === null ? on("last", host, folderOf) : { part: "last", startOn: start(line, folderOf(), review) }], replacements };
+}
+
+/**
+ * Ends the runs a reviewer started on `host` replaces, those still at work on a branch with a panel at its tip, as the
+ * new session's claim would: it may never claim one, as on a host that is not logged in, and the panel would wait for good.
+ */
+export function endReplacedRuns(store: Store, projectDir: string, feature: Feature, host: string): void {
+  if (feature.panel === null || panelAt(feature, featureTip(featureDir(store, projectDir, feature), feature)) === null) return;
+  store.transaction(() => {
+    for (const run of runsAtWork(store, feature)) if (hostOfRun(run) === host) store.endRun({ kind: "tmb", source: "lifecycle" }, run.id, { outcome: STOPPED, cost: null });
+  });
 }
 
 /** What the planner asks of the panel with feature_brief's `review` and `approval`. */
@@ -181,7 +245,7 @@ export type PanelRequest = { review?: string; approval?: string };
  * planner, or the Human, does either; a reviewer that names a review changes nothing at a tip that holds a panel.
  * `closed` is why the branch takes no review now, when it takes none.
  */
-export function settlePanel(store: Store, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Feature {
+export function settlePanel(store: Store, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Feature {
   if (approval !== undefined && review !== PANEL_REVIEW) throw new HandlerError("invalid_input", `approval is the Human's yes to a panel review, so it goes with review ${JSON.stringify(PANEL_REVIEW)}`);
   const holds = takesReview(feature) && panelAt(feature, tip) !== null;
   if (review === undefined || (review === PANEL_REVIEW) === holds) return feature;
@@ -189,19 +253,23 @@ export function settlePanel(store: Store, actor: Actor, feature: Feature, tip: s
   if (!settles && holds) return feature;
   if (!holds) {
     if (!settles) throw refused(`no panel review of ${feature.name} is open at ${tip}, and only the planner opens one, with the Human's yes`);
-    store.updateFeature(actor, feature.id, { panel: newPanel(store, feature, tip, approval, closed) });
+    store.updateFeature(actor, feature.id, { panel: newPanel(store, projectDir, feature, tip, approval, closed) });
   } else {
-    const running = reviewerRunsOf(store, feature).filter((run) => run.endedAt === null);
+    const startable = panelHosts(store);
+    const running = runsAtWork(store, feature).filter((run) => holdsPanel(startable, hostOfRun(run)));
     if (running.length > 0) {
-      throw refused(`the panel review of ${feature.name} at ${tip} cannot end for a ${review} review while a reviewer runs on the branch: ${running.map((run) => `run ${run.id} on ${hostOfRun(run) ?? "an unnamed host"}`).join(", ")}. Wait for each to end, then ask again`);
+      throw refused(`the panel review of ${feature.name} at ${tip} cannot end for a ${review} review while a reviewer runs on the branch: ${running.map((run) => `run ${run.id} on ${hostOfRun(run) ?? "an unnamed host"}`).join(", ")}. Wait for each to end, then ask again; when one is dead, start that host's reviewer again, which ends it`);
     }
     store.updateFeature(actor, feature.id, { panel: null });
   }
   return store.getFeature(feature.id)!;
 }
 
-function newPanel(store: Store, feature: Feature, tip: string, approval: string | undefined, closed: string | undefined): Panel {
+function newPanel(store: Store, projectDir: string, feature: Feature, tip: string, approval: string | undefined, closed: string | undefined): Panel {
   if (closed !== undefined) throw refused(`no panel review of ${feature.name} opens: ${closed}`);
+  // Its last verdict would be refused for either, once every reviewer had done its work.
+  refuseReviewWithOpenTasks(store, feature, "no panel review of it opens", "asks for the panel again");
+  requireTipHoldsBase(store, featureDir(store, projectDir, feature), feature, tip, "no panel review of it opens");
   if (approval === undefined) {
     throw refused(`a panel review of ${feature.name} runs a reviewer on every host set up and then a last one, so it opens only once the Human said yes to it: ask the Human first, then call feature_brief again with review ${JSON.stringify(PANEL_REVIEW)} and approval, their yes in one line`);
   }

@@ -62,8 +62,14 @@ export type MissingReport = { host: string; why: string };
 /** One start of the panel: on another host its command, on the caller's own host the line its subagent's prompt carries. */
 export type PanelStart = { part: PanelPart; startOn: StartOn } | { part: PanelPart; host: string; startLine: string; spawnName?: string };
 
-/** The panel as whoever is no reviewer reads it; `waitsFor` says what the last reviewer waits for, null once one may start. */
-export type PanelStatus = { hosts: string[]; approval: string; at: string; reports: PanelReportCount[]; missing: MissingReport[]; waitsFor: string | null; starts: PanelStart[] };
+/** The start that takes the place of `runs`, open runs of a host with no report; `when` says it is only for dead ones. */
+export type PanelReplacement = PanelStart & { runs: string[]; when: string };
+
+/**
+ * The panel as whoever is no reviewer reads it. `settled` says that its last verdict is recorded, null until then;
+ * `waitsFor` what the last reviewer waits for, null once one may start and in a settled panel.
+ */
+export type PanelStatus = { hosts: string[]; approval: string; at: string; reports: PanelReportCount[]; missing: MissingReport[]; settled: string | null; waitsFor: string | null; starts: PanelStart[]; replacements: PanelReplacement[] };
 /** The panel as a reviewer reads it: its part, and for the last one what each report holds beside the blocking findings of its checklist. */
 export type PanelRole = { part: "report"; means: string } | { part: "last"; means: string; reports: (PanelReportCount & { notes: string[] })[]; missing: MissingReport[] };
 
