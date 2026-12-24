@@ -1,6 +1,6 @@
 // The input schemas and result types of the feature branch review operations, and summaryOf,
 // which turns a recorded review into the summary a result shows.
-import type { Actor, FeatureDependency, Review } from "../../record/index.ts";
+import { type Actor, type FeatureDependency, PANEL_REPORT, type Review } from "../../record/index.ts";
 import type { Finding as DocFinding } from "../../rules/index.ts";
 import { type LocalMerge, PR_OPEN, REVIEW_STRATEGIES, type ReviewPick, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
@@ -8,8 +8,10 @@ import type { StartOn } from "./start-on.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
 
+/** What a reviewer settles a branch with, and all feature_review takes; a review row may also hold PANEL_REPORT, one panel reviewer's report. */
 export const VERDICTS = ["pass", "fail"] as const;
 export type Verdict = (typeof VERDICTS)[number];
+export { PANEL_REPORT };
 
 /** The state of a feature branch once its pull request is linked. */
 export { PR_OPEN };

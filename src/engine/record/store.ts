@@ -399,6 +399,7 @@ export class Store {
   appendReview(actor: Actor, review: NewReview): string { return this.reviews.appendReview(actor, review); }
   listRunReviews(runId: string): Review[] { return this.reviews.listRunReviews(runId); }
   listFeatureReviews(featureId: string): Review[] { return this.reviews.listFeatureReviews(featureId); }
+  listPanelReports(featureId: string): Review[] { return this.reviews.listPanelReports(featureId); }
   listTaskReviews(taskId: string): Review[] { return this.reviews.listTaskReviews(taskId); }
   listCommitReviews(commitSha: string): Review[] { return this.reviews.listCommitReviews(commitSha); }
   getReview(id: string): Review | null { return this.reviews.getReview(id); }

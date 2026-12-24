@@ -173,7 +173,7 @@ export { DAY_MS, MINUTE_MS } from "./platform/index.ts";
 export { GH_TIMEOUT_MS } from "./platform/index.ts";
 export { isObject, messageOf } from "./platform/index.ts";
 export { HUMAN, REVIEWER, WORKER } from "./record/index.ts";
-export { IN_PROGRESS, IN_REVIEW } from "./record/index.ts";
+export { IN_PROGRESS, IN_REVIEW, PANEL_REPORT } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";
 export { SYNTHETIC_MODEL } from "./record/index.ts";
 export { BUSY_TIMEOUT_MS } from "./record/index.ts";
