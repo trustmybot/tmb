@@ -70,7 +70,7 @@ test("a v51 record keeps its rows and events, a pull request's title and branche
       expect(row).toMatchObject(before);
       const filled = Object.fromEntries(Object.entries(row).filter(([column, value]) => !(column in before) && value !== null));
       // Version 59's column is 0, not NULL, on every row of the three tables that have it.
-      expect(filled).toEqual({ ...(row.remote_id === "P2" ? added : {}), ...("mentioned" in row ? { mentioned: 0, mentioned_teams: null } : {}) });
+      expect(filled).toEqual({ ...(row.remote_id === "P2" ? added : {}), ...("mentioned" in row ? { mentioned: 0 } : {}) });
     }
   }
   store.rebuildProjections();

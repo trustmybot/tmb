@@ -194,12 +194,12 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 | `sync.preset` | `all-activity`, `participating`, `ignore`, `custom` | `all-activity` |
 | `sync.mentions_from` | `anyone`, `members` | `anyone` |
 | `sync.issues.enabled` | `true`, `false` | `true` |
-| `sync.issues.filter` | a list of `assigned`, `authored`, `commented`, `mentioned` | `[]` |
+| `sync.issues.filter` | a list of `assigned`, `authored`, `commented`, `mentioned`, `team-mentioned` | `[]` |
 | `sync.issues.state` | `open`, `closed`, `all` | `open` |
 | `sync.issues.direction` | `pull`, `bidirectional` | `pull` |
 | `sync.issues.push` | a list of `fields` | `[]` |
 | `sync.pull_requests.enabled` | `true`, `false` | `true` |
-| `sync.pull_requests.filter` | a list of `assigned`, `authored`, `commented`, `mentioned`, `review-requested` | `[]` |
+| `sync.pull_requests.filter` | a list of `assigned`, `authored`, `commented`, `mentioned`, `review-requested`, `team-mentioned` | `[]` |
 | `sync.pull_requests.state` | `open`, `closed`, `all` | `all` |
 | `sync.pull_requests.direction` | `pull` | `pull` |
 | `sync.labels.enabled` | `true`, `false` | `true` |
@@ -234,8 +234,10 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: every preset, `ignore` included, leaves the table as it is.
 - **`authored`** matches an item one of the logins in `account` opened.
 - **`commented`** matches an item one of the logins in `account` commented on or, for a pull request, reviewed, a review with only a verdict included ([TRAJECTORY.md](TRAJECTORY.md#a-comment-or-a-review-by-the-projects-account)).
-- **`review-requested`** matches a review asked of the account itself, not of a team it is in.
-- **`mentioned`** matches an item whose text, or a comment on it, mentions a login in `account`, not a team it is in ([TRAJECTORY.md](TRAJECTORY.md#a-mention-of-the-projects-account)).
+- **`review-requested`** matches a review asked of a login in `account`, or of [a team it is in](TRAJECTORY.md#a-team-of-the-projects-account).
+- **`mentioned`** matches an item whose text, or a comment on it, mentions a login in `account` ([TRAJECTORY.md](TRAJECTORY.md#a-mention-of-the-projects-account)). A team it is in has a value of its own.
+- **`team-mentioned`** matches an item whose text, or a comment on it, mentions a team the account is in, as `@owner/team` ([TRAJECTORY.md](TRAJECTORY.md#a-team-of-the-projects-account)).
+- **Teams need a scope.** `review-requested` and `team-mentioned` count the teams of the repo's own organization that the account is in, which `gh`'s sign-in reads with the scope `read:org`. While they cannot be read, the sync goes on with those last read; the planner's session start says so once and `tmb doctor` each time, with the command that grants the scope, `gh auth refresh -s read:org`.
 - **GitHub Projects need a scope.** While `gh`'s sign-in lacks `read:project`, the sync leaves the issues' Projects out, and `tmb doctor` warns and names the command that grants it ([GITHUB_FIELDS.md](GITHUB_FIELDS.md#github-projects)). A session start does not count that warning.
 - **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
 - **Older builds:** a tmb from before `sync` refuses a config file that has it, and one from before `enabled`, `preset` and `mentions_from` a file that has any of them, so update every tmb on the project before setting it.
@@ -269,7 +271,8 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
   # ignore still brings in your own pull requests and the issues tmb works on.
   sync.preset = "custom" # all-activity | participating | ignore | custom
   sync.issues.enabled = true # true | false
-  sync.issues.filter = ["assigned"] # assigned | authored | commented | mentioned
+  # assigned | authored | commented | mentioned | team-mentioned
+  sync.issues.filter = ["assigned"]
 
   # The preset never changes the keys in this group.
   sync.mentions_from = "anyone" # anyone | members
@@ -286,7 +289,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 | `preset` | GitHub's option | What comes in |
 |---|---|---|
 | `all-activity`, the default | All Activity | Every issue and pull request, by anyone: the four kinds on, no filter |
-| `participating` | Participating and @mentions | What involves the `account`: the four kinds on, issues by `assigned`, `authored`, `commented` and `mentioned`, pull requests by those and `review-requested` |
+| `participating` | Participating and @mentions | What involves the `account`: the four kinds on, issues by `assigned`, `authored`, `commented`, `mentioned` and `team-mentioned`, pull requests by those and `review-requested` |
 | `ignore` | Ignore | The least: the pull requests the `account` or tmb's own work opened, with their failed checks, reviews and comments, and the issues tmb is asked to work on, with their open parents and blockers. Labels and milestones are off |
 | `custom` | Custom | What each kind's own `enabled` and `filter` say |
 
@@ -294,7 +297,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **`ignore` needs no `account`.** With none set it takes tmb's own pull requests alone. An issue comes in when a tool names it, never by itself, and what the record already holds keeps following the remote.
 - **Separate keys.** `state`, `direction`, `push`, `mentions_from` and the releases table hold under every preset, and changing one leaves the preset as it is. So `participating` still takes only open issues until `sync.issues.state` says otherwise.
 - **No preset in the file** reads as `custom` when one of the four kinds is off or a filter is not empty, else as `all-activity`: what comes in is what the tables say.
-- **`mentions_from`** says whose mentions count when a mention brings an item in: `anyone`, or `members`, the `account` itself and the repo's owners, members and collaborators, by the role the remote gives the writer. A role the remote does not name is no member's. The writer is the author of the issue or pull request for its own text, and the comment's author for a comment. It limits only a mention, since anyone can write one, while assigning or asking for a review needs rights on the repo, and a comment that `commented` counts is the account's own.
+- **`mentions_from`** says whose mentions count when a mention of the account, or of a team it is in, brings an item in: `anyone`, or `members`, the `account` itself and the repo's owners, members and collaborators, by the role the remote gives the writer. A role the remote does not name is no member's. The writer is the author of the issue or pull request for its own text, and the comment's author for a comment. It limits only a mention, since anyone can write one, while assigning or asking for a review needs rights on the repo, and a comment that `commented` counts is the account's own.
 
 #### What brings an item in, in order
 
@@ -305,15 +308,16 @@ An issue or a pull request the record does not hold yet is judged by these rules
 3. `state` does not take it: it stays out.
 4. The preset is `ignore`: a pull request the account opened comes in, anything else stays out.
 5. No filter applies, as under `all-activity` or an empty filter: it comes in.
-6. The filter has `authored`, `assigned` or `review-requested`, and the item matches one: it comes in, whoever wrote it.
+6. The filter has `authored`, `assigned` or `review-requested`, and the item matches one, a review asked of a team the account is in included: it comes in, whoever wrote it.
 7. The filter has `commented`, and the account commented on the item or reviewed it: it comes in, whatever `mentions_from` says.
-8. The filter has `mentioned`, and the item mentions the account: it comes in, unless `mentions_from` is `members` and someone else wrote the mention.
+8. The filter has `mentioned` and the item mentions the account, or it has `team-mentioned` and the item mentions a team the account is in: it comes in, unless `mentions_from` is `members` and someone else wrote the mention.
 9. Anything else stays out.
 
 Every comment comes in with its item, whoever wrote it, and what the record holds stays whatever is set later.
 
 - **Example.** `account` is `ann`, with `preset = "participating"` and `mentions_from = "members"`. A stranger's bug report that a maintainer assigned to ann comes in, with every comment. A stranger's issue that says "@ann" and is assigned to no one stays out; it comes in once a collaborator mentions ann in a comment on it.
 - **Example of a comment.** With the same settings, ann writes "I can take this" on a stranger's open issue. The next poll brings the issue in with its earlier comments, and the stranger's answer reaches the record though it does not mention her.
+- **Example of a team.** `ann` is in the team `core` of `octo`, with `preset = "participating"`. A pull request in `octo/shop` whose review a CODEOWNERS file asks of `core` comes in, and so does an issue that says "@octo/core". One that asks `docs`, or says "@acme/core", does not.
 - **Edge case 1.** The same stranger's issue is already held when `members` is set. It stays, and its new comments come in.
 - **Edge case 2.** `account` is `ann`, with `preset = "ignore"`. A stranger's issue assigned to ann that says "@ann" stays out, and so does a pull request that asks her review. The Human asks the planner to work on the issue: naming it to a tool brings it in, and the next poll its open parent and blockers.
 - **Edge case 3.** `mentions_from` changes from `members` to `anyone`, or the preset to one that takes more. The next poll reads whole once and brings in what was skipped ([Widening the setting](TRAJECTORY.md#widening-the-setting)).
@@ -324,7 +328,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 - **Through `settings_set`,** a named preset drops the covered keys written before and keeps the separate ones. A covered key given under a named preset, or in the same call as one, writes `custom` with every value that was in force and the change on top; choosing `custom` writes those values alone.
 - **By hand in the file,** a covered key beside a named preset wins for that key and the rest comes from the preset. tmb reads and names the result `custom`, and its next write of any setting writes the file so.
-- **Example.** From `participating`, the Human asks to leave mentions out of the issues, so the planner sets `sync.issues.filter = ["assigned", "authored", "commented"]`. The preset is now `custom`, and pull requests keep their five values.
+- **Example.** From `participating`, the Human asks to leave mentions out of the issues, so the planner sets `sync.issues.filter = ["assigned", "authored", "commented"]`. The preset is now `custom`, and pull requests keep their six values.
 - **Edge case 1.** The covered key says what the preset says already, such as `sync.labels.enabled = true` beside `all-activity`. It was set by itself, so the preset is `custom` all the same.
 - **Edge case 2.** `ignore` becomes `custom`. The keys have no word for the issues tmb is asked to work on, so it starts from the nearest: issues off, pull requests by `authored`, labels and milestones off. With `sync.issues.enabled = true` written beside `ignore`, every issue `state` takes comes in, and the other kinds stay so.
 - **Edge case 3.** The issue sync card is answered. Its answer is stored as `settings_set` stores a named preset. `custom` is on the card only while it is in force, and picking it changes no value but a `sync.enabled = false`, which it drops. The card does not ask for `sync.issues.state`, which keeps its value, `open` by default.

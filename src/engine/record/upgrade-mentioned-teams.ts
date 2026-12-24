@@ -7,5 +7,5 @@ import type { Database } from "bun:sqlite";
 
 /** Adds the nullable `mentioned_teams` to `issues`, `pull_requests` and `comments`. */
 export function upgradeMentionedTeams(db: Database): void {
-  for (const table of ["issues", "pull_requests", "comments"]) db.run(`ALTER TABLE ${table} ADD COLUMN mentioned_teams TEXT;`);
+  for (const table of ["issues", "pull_requests", "comments"]) db.run(`ALTER TABLE ${table} ADD COLUMN mentioned_teams TEXT CHECK (mentioned_teams IS NULL OR json_valid(mentioned_teams));`);
 }
