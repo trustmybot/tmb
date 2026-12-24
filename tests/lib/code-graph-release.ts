@@ -85,8 +85,17 @@ export function layOutCodeGraphOffering(dir: string, body: string, without?: str
  * compiled tmb runs a downloaded one. Returns what undoes both.
  */
 export function chooseCodeGraph(chosen: string, loaded: string = chosen): () => void {
+  return useCodeGraph({ version: chosen, newestWhenChosen: "0.1.0-dev.33.gh105" }, loaded);
+}
+
+/** As `chooseCodeGraph`, with `version` in the place of a newer one tmb refused instead of chosen. */
+export function replaceRefusedCodeGraph(version: string): () => void {
+  return useCodeGraph({ version, replacedRefused: "0.1.0-dev.33.gh105" }, version);
+}
+
+function useCodeGraph(inUse: Pick<copy.CodeGraphInUse, "version" | "newestWhenChosen" | "replacedRefused">, loaded: string): () => void {
   const stateDir = programStateDir(runningName());
-  copy.putCodeGraphInUse(stateDir, { version: chosen, newestWhenChosen: "0.1.0-dev.33.gh105", left: {}, checkedBy: "", files: {} });
+  copy.putCodeGraphInUse(stateDir, { ...inUse, left: {}, checkedBy: "", files: {} });
   const running = spyOn(copy, "loadedCodeGraph").mockReturnValue(loaded);
   return () => {
     running.mockRestore();

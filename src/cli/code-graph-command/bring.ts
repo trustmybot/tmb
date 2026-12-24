@@ -290,19 +290,23 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, { newes
 
 /**
  * Makes `version`, asked for by name, the code-graph in use: older or newer, in this program's range or not, refused
- * before or not. Returns what it did in one line. Throws, saying why, when it cannot; the one in use then stays.
+ * before or not. The one in use already is recorded as chosen, with no download. Returns what it did in one line. Throws, saying why, when it cannot; the one in use then stays.
  * Call it in `whileAlone`.
  */
 export async function bringNamed(install: Install, ports: CodeGraphPorts, version: string): Promise<string> {
   const platform = ports.platform ?? process.platform;
   const current = codeGraphInUse(install.stateDir);
   const flaw = flawOf(install, current, platform);
-  if (flaw === null && current!.version === version) return `code-graph ${version} is in use already`;
+  const inUse = flaw === null && current!.version === version;
   const url = codeGraphUrl(ports.env ?? process.env);
   const tagged = await taggedVersions(url);
-  if (!tagged.includes(version)) throw new Error(`${url} has no code-graph release ${version}`);
+  if (!inUse && !tagged.includes(version)) throw new Error(`${url} has no code-graph release ${version}`);
   // Only what was out by now is passed over: a tag may be there before its files.
   const newest = await firstReleased(url, tagged.filter((other) => takes(install, other)), platform);
+  if (inUse) {
+    putCodeGraphInUse(install.stateDir, { ...current!, newestWhenChosen: newest ?? version });
+    return `code-graph ${version} is in use already; recorded it as chosen by name`;
+  }
   const tried = await tryVersion(install, ports, version, current, flaw, newest ?? version);
   if (tried === null) throw new Error(`the code-graph release ${version} at ${url} has no files for this machine, or not yet`);
   if (tried.refused !== null) throw new Error(`code-graph ${version} does not work with ${programNameOf(install)} ${install.version}: ${tried.refused}`);
@@ -318,7 +322,7 @@ async function tryVersion(install: Install, ports: CodeGraphPorts, version: stri
   const dir = path.join(codeGraphDir(install.stateDir), version);
   const refused = await checkOf(ports)(dir);
   if (refused === null) {
-    putCodeGraphInUse(install.stateDir, { version, newestWhenChosen, left: leftFor(install, current, version), checkedBy: install.version, files });
+    putCodeGraphInUse(install.stateDir, { version, newestWhenChosen, replacedRefused: replacedRefusedBy(install, current, version), left: leftFor(install, current, version), checkedBy: install.version, files });
     // One asked for by name may have been refused before.
     if (refusals(install).some((refusal) => refusal.version === version)) writeJson(refusedFile(install), refusals(install).filter((refusal) => refusal.version !== version));
     return { refused, done: `installed code-graph ${version} in ${dir}` };
@@ -343,6 +347,14 @@ async function bringVersion(install: Install, url: string, version: string, plat
   } finally {
     discard(partial);
   }
+}
+
+/** `CodeGraphInUse.replacedRefused` once `version` takes the place of `current`: the newest one refused, over later changes too, while `version` is older. */
+function replacedRefusedBy(install: Install, current: CodeGraphInUse | null, version: string): string | undefined {
+  if (current === null) return undefined;
+  const refused = refusals(install).some((refusal) => refusal.version === current.version) ? [current.version] : [];
+  if (current.replacedRefused !== undefined) refused.push(current.replacedRefused);
+  return refused.filter((other) => compareVersions(other, version) > 0).sort(compareVersions).at(-1);
 }
 
 /** `CodeGraphInUse.left` once `version` takes the place of `current`. */

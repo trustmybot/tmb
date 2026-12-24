@@ -155,7 +155,7 @@ Planned:
    | Codex, still wired in the project's own files | Nothing changes until its own init. |
 
    To move the entry back, run `tmb init` in a project on it: every project's Codex then runs `tmb`.
-2. **One build at a time.** Every tmb call in a project runs the installed build, and a running session's tool server moves to it at its next tool call, whatever tasks are open. The host files are refreshed at the next session start ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). Until a session has moved, a code graph that a newer reader wrote is never rebuilt by the older build: it answers from it as it is and says so. Only a code-graph [chosen by name](../flows/1_INSTALL.md#the-code-graph-command) rebuilds it.
+2. **One build at a time.** Every tmb call in a project runs the installed build, and a running session's tool server moves to it at its next tool call, whatever tasks are open. The host files are refreshed at the next session start ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). Until a session has moved, a code graph that a newer reader wrote is never rebuilt by the older build: it answers from it as it is and says so. Only a code-graph [chosen by name, or put in the place of a newer one tmb refused](../flows/1_INSTALL.md#the-code-graph-command), rebuilds it.
 3. **One engine.** Every way in asks the same engine.
 
 One host event, answered ([Gates fail closed](#gates-fail-closed) has every case):
@@ -203,7 +203,7 @@ flowchart TD
 - **Example 1.** A TypeScript repo's compiler was never installed. Every answer opens with the warning until `tmb tools install` has run and a lookup has rebuilt the graph.
 - **Example 2.** Two Java files in a Rust repo, and no JDK: no warning anywhere; `tmb tools` and `tmb doctor` list it.
 - **Edge case 1.** A session start and a read judge from what the graph stores, and start no tool's process; only `tmb doctor` looks for the tools now.
-- **Edge case 2.** A graph that a newer code-graph built is left as it is, so the fix is to update or restart, never a lookup or a build. When the code-graph in use was chosen by name, the next lookup rebuilds the graph with it instead, if both have the same graph schema; a graph of a newer schema is refused ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)).
+- **Edge case 2.** A graph that a newer code-graph built is left as it is, so the fix is to update or restart, never a lookup or a build. When the code-graph in use was chosen by name, or took the place of a newer one tmb refused, the next lookup rebuilds the graph with it instead, if both have the same graph schema; a graph of a newer schema is refused ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)).
 - **Edge case 3.** `tmb tools install` ends with status 0 when all it left out is a language whose own toolchain is missing, and 1 when an install it tried failed or the language named cannot be installed.
 
 ### A missing tool is installed without a command

@@ -1,14 +1,16 @@
 // Two tmb builds share one graph file: a layer a newer reader wrote is never rebuilt by this build,
-// unless its own code-graph was chosen by name, and an older reader's layer is rebuilt once.
+// unless its own code-graph was chosen by name or replaced a newer one tmb refused, and an older reader's layer is rebuilt once.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as copy from "../../../../src/engine/graph/copy.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { baseLayerState, indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { resolveRepo } from "../../../../src/engine/workspace/repos.ts";
-import { chooseCodeGraph } from "../../../lib/code-graph-release.ts";
+import { bringCheckedCodeGraph } from "../../../lib/bring-code-graph.ts";
+import { chooseCodeGraph, CodeGraphReleases } from "../../../lib/code-graph-release.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
@@ -73,6 +75,16 @@ async function builds(run: () => Promise<unknown>): Promise<number> {
   }
 }
 
+/** The base layer and its stored parses as a newer reader leaves them, each symbol under a name only it gives. */
+function leaveNewerLayer(): void {
+  withGraph((db) => {
+    db.run("UPDATE layers SET extractor = ?", [NEWER]);
+    db.run("UPDATE OR REPLACE parsed SET extractor = ?, extraction = replace(extraction, 'hello', 'misread')", [NEWER]);
+    db.run("UPDATE symbols SET name = 'misread', qualified_name = 'misread' WHERE name = 'hello'");
+  });
+}
+const functions = () => withGraph((db) => (db.query("SELECT name FROM symbols WHERE layer = 'base' AND kind = 'function' ORDER BY name").all() as { name: string }[]).map(({ name }) => name));
+
 describe("a layer a newer reader wrote", () => {
   test("is answered from unchanged after the base branch moved, and the freshness says so and names its commit", async () => {
     setExtractor(NEWER);
@@ -120,16 +132,6 @@ describe("a layer a newer reader wrote, once an older code-graph was chosen by n
     undo = () => {};
   });
 
-  /** The base layer and its stored parses as a newer reader leaves them, each symbol under a name only it gives. */
-  function leaveNewerLayer(): void {
-    withGraph((db) => {
-      db.run("UPDATE layers SET extractor = ?", [NEWER]);
-      db.run("UPDATE OR REPLACE parsed SET extractor = ?, extraction = replace(extraction, 'hello', 'misread')", [NEWER]);
-      db.run("UPDATE symbols SET name = 'misread', qualified_name = 'misread' WHERE name = 'hello'");
-    });
-  }
-  const functions = () => withGraph((db) => (db.query("SELECT name FROM symbols WHERE layer = 'base' AND kind = 'function' ORDER BY name").all() as { name: string }[]).map(({ name }) => name));
-
   test("is rebuilt whole by the next read, at the base branch's newest commit, with nothing the newer reader parsed", async () => {
     leaveNewerLayer();
     expect(functions()).toEqual(["misread"]);
@@ -164,6 +166,46 @@ describe("a layer a newer reader wrote, once an older code-graph was chosen by n
     undo = chooseCodeGraph(OLDER, "0.1.0-dev.31.gh102");
     expect(await builds(async () => expect((await read()).newerReader).toEndWith(NOTE))).toBe(0);
     expect(layer().extractor).toBe(NEWER);
+  });
+});
+
+describe("a layer a newer reader wrote, once tmb refused that code-graph and put an older one in use", () => {
+  let releases: CodeGraphReleases;
+  let undo = () => {};
+  beforeEach(async () => {
+    releases = new CodeGraphReleases("0.1.1", "0.1.2");
+    const stateDir = path.join(scratch, "state");
+    await bringCheckedCodeGraph(releases, stateDir, "1.0.0", []);
+    expect(graph.codeGraphInUse()?.version).toBe("0.1.2");
+    leaveNewerLayer();
+    commitFiles(project, { "other.ts": "export function other() {}\n" });
+    await bringCheckedCodeGraph(releases, stateDir, "2.0.0", ["0.1.2"]);
+    expect(graph.codeGraphInUse()?.version).toBe("0.1.1");
+  });
+  afterEach(() => {
+    undo();
+    undo = () => {};
+    releases.stop();
+  });
+  /** Has this process run code-graph `version`, as a compiled tmb runs a downloaded one. */
+  function load(version: string): void {
+    const running = spyOn(copy, "loadedCodeGraph").mockReturnValue(version);
+    undo = () => running.mockRestore();
+  }
+
+  test("is rebuilt by the next read with the older one, at the base branch's newest commit, and no choice is claimed", async () => {
+    load("0.1.1");
+    expect(await read()).toMatchObject({ newerReader: null, commit: head(), readerChanged: true });
+    expect(layer()).toMatchObject({ extractor: graph.EXTRACTOR_VERSION, commit_sha: head() });
+    expect(functions()).toEqual(["hello", "other"]);
+    expect(graph.runsChosenCodeGraph()).toBe(false);
+  });
+
+  test("is left by a process that runs another version than the one in use", async () => {
+    load("0.1.0");
+    const held = layer();
+    expect((await read()).newerReader).toEndWith(NOTE);
+    expect(layer()).toEqual(held);
   });
 });
 
