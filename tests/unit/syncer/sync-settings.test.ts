@@ -870,7 +870,7 @@ describe("two repos of one workspace, each by its own settings", () => {
         await pollShared(items);
         const { sent, refused } = await assign();
         expect(sent).toEqual([]);
-        expect(refused).toContain(`no repo whose sync is on has its origin on ${REMOTE}`);
+        expect(refused).toContain(`no repo whose sync is on takes its issues from ${REMOTE}`);
         expect(refused).toContain("the repo api's sync.issues.direction = \"pull\"");
         for (const name of ["api", "web"]) pointAt(name, `https://${REMOTE}.git`);
         const known = await assign();

@@ -53,9 +53,9 @@ import {
   labelsInForce,
   loginsByRepo,
   loginsOf,
-  type MustAllow,
   mustAllow,
   readSettings,
+  renameSteps,
   type Settings,
   settingsByRepo,
   settingsOf,
@@ -118,11 +118,12 @@ function fieldsNotPushed(settings: Settings, repo: string | null, named = false)
 }
 
 /**
- * Why tmb does not send those fields of an issue on `remote`, and the ways to have it do so; null when every repo that must allow it
+ * Why tmb does not send those fields of an issue of `own` on `remote`, and the ways to have it do so; null when every repo that must allow it
  * (mustAllow) does. The issue's own settings are a limit no other repo lifts, and the remote is read by the deciding repo's, so a field that
  * repo does not send would drift.
  */
-function fieldsNotSent(settings: Settings, { own, others, decider }: MustAllow, remote: string): { why: string; ways: string } | null {
+function fieldsNotSent(projectDir: string, settings: Settings, own: string | null, remote: string): { why: string; ways: string } | null {
+  const { others, decider } = mustAllow(projectDir, settings, own, remote);
   const inForce = settingsOf(settings, own);
   // While the sync of the issue's own repo is off, that alone is said: it holds the write whoever decides.
   const ownOff = inForce !== settings && inForce.sync?.enabled === false;
@@ -130,15 +131,27 @@ function fieldsNotSent(settings: Settings, { own, others, decider }: MustAllow, 
   const otherStops = ownOff ? [] : others.flatMap((repo) => fieldsNotPushed(settings, repo, true) ?? []);
   if (otherStops.length === 0) return ownStop === null ? null : { why: ownStop.why, ways: `set ${ownStop.needs}` };
   const stops = [...(ownStop === null ? [] : [ownStop]), ...otherStops];
-  const why = stops.map((stop) => stop.why.replace(/,$/, "")).join(", and ");
-  // One change of a workspace's value can serve several repos.
-  const set = `set ${[...new Set(stops.map((stop) => stop.needs))].join(", and ")}`;
+  // Repos with the same to change are all held by the workspace's value, as a repo's own names the repo: it is said once, with no repo listed.
+  const needs = [...new Set(stops.map((stop) => stop.needs))];
+  const whys = needs.map((need) => {
+    const [stop, another] = stops.filter((each) => each.needs === need);
+    return (another === undefined ? stop! : (fieldsNotPushed(settings, null) ?? stop!)).why.replace(/,$/, "");
+  });
+  const why = whys.join(", and ");
+  const set = `set ${needs.join(", and ")}`;
+  // One value of the workspace's that holds the issue's own repo too holds the write whoever decides.
+  if (ownStop !== null && needs.length === 1) return { why, ways: set };
   if (decider !== null) return { why: `${why}, as ${decider} decides for the remote,`, ways: set };
-  return {
-    why: `no repo whose sync is on has its origin on ${remote}, so tmb cannot tell which repo decides for it, and ${why},`,
-    // Once the deciding repo is known, the issue's own settings still count.
-    ways: `if the repository was renamed or moved, point the origin of each of its clones at the new name (\`git remote set-url origin <address>\`)${ownStop === null ? "" : ` and set ${ownStop.needs}`}, or ${set}`,
-  };
+  const steps = renameSteps(projectDir, settings, remote);
+  const renamed = `if the repository was renamed or moved, point each repo that takes its issues from it at the new name (${steps.join("; ")})`;
+  // Once the deciding repo is known, the issue's own settings still count, so they are to change either way.
+  const ways =
+    steps.length === 0
+      ? set
+      : ownStop === null
+        ? `${renamed}, or ${set}`
+        : `set ${ownStop.needs}, and then either, ${renamed}, or set ${needs.filter((need) => need !== ownStop.needs).join(", and ")}`;
+  return { why: `no repo whose sync is on takes its issues from ${remote}, so tmb cannot tell which repo decides for it, and ${why},`, ways };
 }
 
 /** Whether two lists of names say the same, whatever their order and letter case, as GitHub reads a label's name and a login. */
@@ -761,7 +774,7 @@ export class IssueService {
     if (remoteOnly.length > 0) {
       const settings = readSettings(this.store);
       const repo = this.store.repoNameById(String(mirrored.repo_id));
-      const blocked = fieldsNotSent(settings, mustAllow(path.dirname(this.store.folder), settings, repo, String(mirrored.remote)), String(mirrored.remote));
+      const blocked = fieldsNotSent(path.dirname(this.store.folder), settings, repo, String(mirrored.remote));
       if (blocked !== null) {
         throw new HandlerError(
           "refused",

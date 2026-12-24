@@ -36,18 +36,48 @@ function comparedRemotes(projectDir: string, settings: Settings): (repo: string)
 const compared = (remote: string | null): string | null => remote?.toLowerCase() ?? null;
 
 /** The repos whose settings must all allow a change that is sent: the issue's own, null for the project folder, then the `others`. `decider` is the one that decides for the remote, null when none is known. */
-export type MustAllow = { own: string | null; others: string[]; decider: string | null };
+type MustAllow = { own: string | null; others: string[]; decider: string | null };
 
 /**
  * Which repos must allow a change sent to an issue of `own` on `remote`, a `host/owner/name`: always `own`, and the first repo by path on
- * that remote whose sync is on. When none is on it, every repo whose sync is on: a clone's origin keeps the old name of a repository renamed
- * or moved on GitHub, while its issues carry the new one, so any of them may be the one that decides. A single-repo project has `own` alone.
+ * that remote whose sync is on. When none is on it, every repo whose sync is on: a clone's origin, or its issue_remote, keeps the old
+ * name of a repository renamed or moved on GitHub, while its issues carry the new one, so any of them may be the one that decides. A single-repo project has `own` alone.
  */
 export function mustAllow(projectDir: string, settings: Settings, own: string | null, remote: string): MustAllow {
   const syncing = syncingRepos(settings);
   const remoteOf = comparedRemotes(projectDir, settings);
   const decider = syncing.find((repo) => remoteOf(repo) === compared(remote)) ?? null;
   return { own, others: (decider === null ? syncing : [decider]).filter((repo) => repo !== own), decider };
+}
+
+/**
+ * What to change once the repository of `remote`, a `host/owner/name`, was renamed or moved there, so that the repos whose sync is on take their
+ * issues from it: one step for each way those repos' remote is set (issueRepoOf), as tmb cannot tell which of them are its clones. A repo that no
+ * such step would put on `remote` has none: one with no such git remote, or an `owner/name` read on another host.
+ */
+export function renameSteps(projectDir: string, settings: Settings, remote: string): string[] {
+  const host = remote.slice(0, remote.indexOf("/"));
+  const name = remote.slice(host.length + 1);
+  const syncing = syncingRepos(settings).map((repo) => ({ repo, ...listsSource(projectDir, settings, repo) }));
+  const oneSource = new Set(syncing.map((each) => each.issueRemote)).size === 1;
+  const gitSteps = new Set<string>();
+  /** The repos that set an `owner/name` themselves, by it; none under one of the workspace's. */
+  const named = new Map<string, string[]>();
+  for (const { repo, issueRemote, remote: now } of syncing) {
+    if (now === null) continue;
+    if (issueRemote?.includes("/")) {
+      if (compared(now.slice(0, now.indexOf("/"))) !== compared(host)) continue;
+      const own = settings.repos?.[repo]?.issue_remote !== undefined;
+      const change = `issue_remote = "${name}" in place of "${issueRemote}"`;
+      const step = own ? `set ${change}` : `set the workspace's ${change}`;
+      named.set(step, [...(named.get(step) ?? []), ...(own ? [repo] : [])]);
+      continue;
+    }
+    const where = oneSource ? "its clone" : `the clone of a repo with ${issueRemote === null ? "no issue_remote" : `issue_remote = "${issueRemote}"`}`;
+    gitSteps.add(`\`git remote set-url ${issueRemote ?? "origin"} <address>\` in ${where}`);
+  }
+  const settingSteps = [...named].map(([step, repos]) => (repos.length === 0 ? step : `${step} for the repo${repos.length === 1 ? "" : "s"} ${repos.join(", ").replace(/, ([^,]*)$/, " and $1")}`));
+  return [...gitSteps, ...settingSteps];
 }
 
 /**
