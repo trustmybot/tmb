@@ -15,11 +15,13 @@ import {
   type OnboardAnswers,
   onboardAnswers,
   onboardQuestionnaire,
+  onboardQuestionId,
   onboardQuestionOf,
   type OnboardRecommended,
   onboardRecommended,
   type Question,
   type Questionnaire,
+  refusedAnswer,
   remoteListsOf,
   sessionQuestions,
 } from "../../session/index.ts";
@@ -29,7 +31,9 @@ import {
   type HostRoleModels,
   keepRemoteLists,
   keptListsOf,
+  knownModelsOf,
   listsSource,
+  NOT_REPEATED,
   type RemoteListsReader,
   readSettings,
   reposWithNoLabels,
@@ -251,13 +255,15 @@ function writePreset(store: Store, actor: Actor, preset: SyncPreset): boolean {
  * answer its question takes. The record names the caller.
  */
 export function onboardAnswer(store: Store, actor: Actor, input: unknown, context: OperationContext): OnboardAnswerResult {
-  const { answers: given } = validateInput<{ answers: Record<string, unknown> }>("settings_answer", onboardAnswerSchema, input);
+  const { answers: given } = validateInput<{ answers: Record<string, unknown> }>("settings_answer", onboardAnswerSchema, input, {
+    answers: `answers must be an object, {<question's text or id>: <answer>}; ${NOT_REPEATED}. Nothing was stored.`,
+  });
   if (Object.keys(given).length === 0) throw new HandlerError("invalid_input", "settings_answer needs at least one answer; settings_questions gives the questions");
   const workflow = Object.keys(given).find(isWorkflowAnswer);
   if (workflow !== undefined) {
     throw new HandlerError(
       "invalid_input",
-      `${JSON.stringify(workflow)} is no question: there is nothing to choose. Nothing was stored.`,
+      `${workflow.split(":", 1)[0]} is no question: there is nothing to choose. Nothing was stored.`,
     );
   }
   const settings = readSettings(store);
@@ -271,7 +277,7 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
     for (const [id, answer] of Object.entries(read)) {
       const question = byId.get(id);
       if (question === undefined) {
-        throw new AnswerError(`${JSON.stringify(id)} is not one of the questions settings_questions gave; they are ${[...byId.keys()].join(", ")}`);
+        throw new AnswerError(`an answer is under an id that is not one of the questions settings_questions gave; they are ${[...byId.keys()].join(", ")}. The id given is not repeated here, as it may be a key pasted by mistake.`);
       }
       checked[id] = checkOnboardAnswer(question, answer);
     }
@@ -279,6 +285,9 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
   } catch (error) {
     if (error instanceof AnswerError) throw new HandlerError("invalid_input", `${error.message} Nothing was stored.`);
     throw error;
+  }
+  if (context.unattended === true && Object.keys(answers.host_billing).length > 0) {
+    throw new HandlerError("refused", "only the Human says how a host is billed, and no one can answer in this run. Nothing was stored.");
   }
   const stored: string[] = [];
   const unchanged: string[] = [];
@@ -291,6 +300,8 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       const host = context.host ?? "";
       if (roles.length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, host, answers.role_models));
       const after = readSettings(store).role_models;
+      // Only a host with no answer is asked about, so each answer here is a new one.
+      if (Object.keys(answers.host_billing).length > 0) writeSetting(store, actor, "host_billing", { ...readSettings(store).host_billing, ...answers.host_billing });
       const listsChanged = answers.lists === undefined ? false : writeLists(store, actor, listsGiven(settings, reads, answers.lists));
       const roleChanged = (role: string) => {
         const was = before?.[host]?.[role];
@@ -300,12 +311,19 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       for (const id of Object.keys(checked)) {
         const question = onboardQuestionOf(id)!;
         const wrote =
-          id === "issue_sync" ? writePreset(store, actor, answers.issue_sync!) : id === "mentions_from" ? writeSetting(store, actor, "sync", changedSync(readSettings(store).sync, { mentions_from: answers.mentions_from! })) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : false;
+          id === "issue_sync" ? writePreset(store, actor, answers.issue_sync!) : id === "mentions_from" ? writeSetting(store, actor, "sync", changedSync(readSettings(store).sync, { mentions_from: answers.mentions_from! })) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : question.kind === "host_billing";
         (wrote ? stored : unchanged).push(byId.get(id)!.topic);
       }
     });
   } catch (error) {
-    if (error instanceof SettingError) throw new HandlerError("invalid_input", `${error.message}. Nothing was stored.`);
+    if (error instanceof SettingError) {
+      // A model the host does not know is what the Human typed, so the refusal is the question's own.
+      const [setting, host, role] = error.keyPath ?? [];
+      const question = setting === "role_models" && role !== undefined ? byId.get(onboardQuestionId("role_model", role)) : undefined;
+      if (question === undefined) throw new HandlerError("invalid_input", `${error.message}. Nothing was stored.`);
+      const known = knownModelsOf(host!);
+      throw new HandlerError("invalid_input", `${refusedAnswer(question).message}${known === null ? "" : ` ${host} knows the models ${known.join(", ")}.`} Nothing was stored.`);
+    }
     throw error;
   }
   const askMentions = context.unattended !== true && answers.issue_sync === "participating" && readSettings(store).sync?.mentions_from === undefined;

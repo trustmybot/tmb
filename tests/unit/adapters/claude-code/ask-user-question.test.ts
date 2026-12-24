@@ -142,6 +142,26 @@ describe("reading AskUserQuestion's answers", () => {
     expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Branch 1/2")]: "Label a", [textOf("Branch 2/2")]: "Label e" })).toThrow("the question takes one answer");
     expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Topic one")]: 3 })).toThrow(expect.objectContaining({ name: "AnswerError" }));
   });
+
+  test("a refusal repeats neither an answer nor what it was under, and names the question or the ids", () => {
+    const message = (given: Record<string, unknown>): string => {
+      try {
+        askUserQuestion.readAnswers(LONG, given);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      throw new Error("the answer was not refused");
+    };
+    const key = "sk-made-up-0000";
+    const one = LONG.questions.find((question) => question.id === "one")!;
+    for (const given of [["Label a", key], { key }, [{ key }], [[key]]]) {
+      expect(message({ one: given })).not.toContain(key);
+      expect(message({ one: given })).toContain(`"${one.question}" Its answers are: Label a`);
+    }
+    expect(message({ one: ["Label a", key] })).toContain("takes one answer, and several were given");
+    expect(message({ [key]: "Label a" })).not.toContain(key);
+    expect(message({ [key]: "Label a" })).toContain("under its id: one, ");
+  });
 });
 
 describe("the adapter's ask-the-Human part", () => {

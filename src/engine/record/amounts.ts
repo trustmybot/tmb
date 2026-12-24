@@ -1,5 +1,6 @@
 // What a run's or session's tokens cost: its usage priced by the vendors' rows, per model and UTC day.
 import { hasTokens, type ModelUsage, type UsagePart } from "./usage.ts";
+import type { AmountSource, Billing } from "./values.ts";
 
 /**
  * One row of the published price file (docs/contributing/PRICE_LIST.md); `id` grows in the file's
@@ -56,6 +57,16 @@ export function storedAmountOf(text: string | null): Amount | null {
     return null;
   }
 }
+
+/** The source of a figure tmb works out itself, from tokens at list prices. */
+export type ListPriceSource = Exclude<AmountSource, "vendor_reported">;
+
+/** The source of a figure at list prices for use billed this way: only use billed by the token is computed; not known is an estimate. */
+export const listPriceSourceOf = (billing: Billing | null): ListPriceSource => (billing === "api" ? "computed" : "estimate");
+
+/** The source of a run's or session's amount; null when it has none, or one with nothing priced, so no figure to name a source of. */
+export const amountSourceOf = (amount: Amount | null, billing: Billing | null): ListPriceSource | null =>
+  amount === null || amount.lines.length === 0 ? null : listPriceSourceOf(billing);
 
 type ListedRow = PriceRow & { amount: number };
 /** Tokens of one kind; `cacheTtls` holds the lifetimes whose rows may price them, and undefined is any. */

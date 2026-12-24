@@ -31,8 +31,8 @@ test("a v59 record keeps its sessions and events and ends with a fresh record's 
   } finally {
     db.close();
   }
-  // Version 63 adds the launch folder, null on an older session.
-  const old = peek((v59) => ({ sessions: (sessions(v59) as object[]).map((row) => ({ ...row, launch_folder: null })), events: events(v59) }));
+  // Version 63 adds the launch folder and version 65 the billing and the provider, null on an older session.
+  const old = peek((v59) => ({ sessions: (sessions(v59) as object[]).map((row) => ({ ...row, launch_folder: null, billing: null, provider: null })), events: events(v59) }));
 
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
@@ -67,7 +67,7 @@ test("a v62 record keeps its sessions and events, with no launch folder, and a n
   store = result.store;
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
-    expect({ sessions: sessions(now), events: events(now) }).toEqual({ sessions: old.sessions.map((row) => ({ ...row, launch_folder: null })), events: old.events });
+    expect({ sessions: sessions(now), events: events(now) }).toEqual({ sessions: old.sessions.map((row) => ({ ...row, launch_folder: null, billing: null, provider: null })), events: old.events });
   });
   expect(store.getSession(id)!.launchFolder).toBeNull();
   store.openSession({ host: "host-a", hostSessionId: "s-2", role: "planner", launchFolder: "." });

@@ -97,6 +97,9 @@ tmb_files = "private" # private | shared
 # each host: planner | reviewer
 host_roles.claude-code = "planner"
 host_roles.codex = "planner"
+# each host: subscription | api | unknown
+host_billing.claude-code = "subscription"
+host_billing.codex = "api"
 role_hosts.worker = "codex" # each role: the id of the host that runs it
 
 # each role: a model, and an effort or none
@@ -249,7 +252,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **A file with tables stays valid.** One with `[sync]` and `[sync.<kind>]` tables, as tmb wrote before, reads the same, and tmb's next write turns the tables into dotted keys with the same values. Until that write, add a key inside its table, since a dotted key for the same table is refused too.
 - **An empty value** is written as `sync = {}`, or `sync.labels = {}` for one kind, and reads back as set and empty.
-- **Edge case.** The file holds `sync.issues.state = "all"` and you add a `[sync.issues]` table below it. TOML allows a table to be defined once, so tmb refuses the file, naming the table's line, such as `config.toml does not parse as TOML at line 12: Cannot redefine table 'issues'`. Write `sync.issues.enabled = true` beside the other dotted keys instead.
+- **Edge case.** The file holds `sync.issues.state = "all"` and you add a `[sync.issues]` table below it. TOML allows a table to be defined once, so tmb refuses the file, naming the table's line, such as `config.toml does not parse as TOML at line 12: Cannot redefine a table the file already sets`. Write `sync.issues.enabled = true` beside the other dotted keys instead.
 
 #### The parts of `sync` in the file
 
@@ -349,6 +352,14 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Default:** unset: a host not in it is the `planner`
 - **Set by:** `tmb init`, which keeps a host's stored role unless `--role` names another
 - **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The retired `host` key still loads and is removed by `tmb doctor --fix` ([Retired keys](#retired-keys)); a write tmb makes for another reason also drops it, once the host is in `host_roles`.
+
+### `host_billing`
+
+- **Type:** object: `{"<host id>": "subscription" | "api" | "unknown"}`, each host: `subscription` | `api` | `unknown`
+- **Default:** unset: a host not in it is not asked about yet and reads as `unknown`
+- **Set by:** the Human's answer alone: [onboarding's card](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), or the planner via `settings_set` on the Human's word, which keeps the answers of the hosts it leaves out. An unattended run sets none
+- **Effect:** Each run and session records the answer of the host it ran on when it starts ([TRAJECTORY.md](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)); a later answer changes no earlier one. The answer `unknown` is "Not sure", and is not asked again. Only a host set up in the project, a key of [`host_roles`](#host_roles), can be named.
+- **It holds no key.** tmb asks for no API key, reads none and writes one nowhere, and it looks at no login, credential file or environment variable to find out how a host is billed. A key belongs in the operating system's credential store, such as the macOS Keychain, or in an environment variable the host reads, never in `.tmb/config.toml` or another file of the project. A value or a host's name that tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake: a refusal of the file gives its line. A host tmb does not know, neither set up in the project nor one it supports, is refused when the file is read. Nor does any refusal of an answer to onboarding's cards repeat what was typed. A model typed on a role's card is another matter: a host that lists no models, such as Claude Code, takes any name as typed, so a key typed there is stored as the model's name.
 
 ### `role_hosts`
 
@@ -518,7 +529,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 - **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
 - **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values.
 - **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
-- **What a repo cannot set.** `host_roles`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, with one set of role models and one dashboard.
+- **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard.
 
 ### A repo's own `sync`
 

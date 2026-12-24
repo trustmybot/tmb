@@ -18,7 +18,7 @@ const ANSWER = "<final answer>";
 describe("a recorded run", () => {
   test("of Claude Code names its models, tokens by class, cost, calls, turns and times", () => {
     const { report, usage, ...rest } = readingOf("claude-code", hostRunLines("claude-code"));
-    expect(rest).toEqual({ answer: ANSWER, model: "claude-haiku-5-5", tools: { toolCalls: 1, tools: { Bash: { calls: 1, resultChars: 8 } } }, nestedTools: null });
+    expect(rest).toEqual({ answer: ANSWER, model: "claude-haiku-5-5", provider: "firstParty", tools: { toolCalls: 1, tools: { Bash: { calls: 1, resultChars: 8 } } }, nestedTools: null });
     expect(usage).toMatchObject([{ model: "claude-haiku-5-5", inputTokens: 4, outputTokens: 95, cacheReadTokens: 68279, cacheWriteTokens: 21784, parts: [{ tier: "standard", region: null, cacheWrites: { "1h": 21784 } }] }]);
     expect(report).toMatchObject({
       hostSessionId: hostRunSession("claude-code"),
@@ -41,7 +41,7 @@ describe("a recorded run", () => {
 
   test("of Codex names its tokens by class and counts its exec call once, not again as the command it ran, and no model or cost", () => {
     const { report, usage, ...rest } = readingOf("codex", hostRunLines("codex"));
-    expect(rest).toEqual({ answer: ANSWER, model: null, tools: { toolCalls: 1, tools: { exec: { calls: 1, resultChars: 0 } } }, nestedTools: null });
+    expect(rest).toEqual({ answer: ANSWER, model: null, provider: null, tools: { toolCalls: 1, tools: { exec: { calls: 1, resultChars: 0 } } }, nestedTools: null });
     expect(usage).toMatchObject([{ model: null, inputTokens: 4897, outputTokens: 72, cacheReadTokens: 27293, cacheWriteTokens: 0 }]);
     expect(report).toMatchObject({
       hostSessionId: hostRunSession("codex"),
@@ -58,7 +58,7 @@ describe("a recorded run", () => {
 
   test("of Antigravity names its model, tokens by class, calls, turns and duration, and no cost", () => {
     const { report, usage, ...rest } = readingOf("antigravity", hostRunLines("antigravity"));
-    expect(rest).toEqual({ answer: `${ANSWER}\n`, model: "gemini-4-hydrogen-low", tools: { toolCalls: 1, tools: { run_command: { calls: 1, resultChars: 8 } } }, nestedTools: null });
+    expect(rest).toEqual({ answer: `${ANSWER}\n`, model: "gemini-4-hydrogen-low", provider: null, tools: { toolCalls: 1, tools: { run_command: { calls: 1, resultChars: 8 } } }, nestedTools: null });
     expect(usage).toMatchObject([{ model: "gemini-4-hydrogen-low", inputTokens: 4180, outputTokens: 116, cacheReadTokens: 21835, cacheWriteTokens: 0 }]);
     expect(report).toMatchObject({
       hostSessionId: hostRunSession("antigravity"),

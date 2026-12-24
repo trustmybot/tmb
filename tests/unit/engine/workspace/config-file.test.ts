@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, SETTING_NAMES, SettingError, type Settings, settingsOf, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, registerHostName, SETTING_NAMES, SettingError, type Settings, settingsOf, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
@@ -376,6 +376,7 @@ describe("the comment of each key", () => {
       },
       tmb_files: "shared",
       host_roles: { "claude-code": "planner", codex: "reviewer" },
+      host_billing: { "claude-code": "subscription", codex: "api" },
       role_hosts: { worker: "codex", reviewer: "claude-code" },
       role_models: { "claude-code": { worker: { model: "m # 1", effort: "high" } }, codex: { worker: { model: "m2" } } },
       dashboard: { color_mode: "dark", background: "rain", font: "geist", docks: "shown" },
@@ -524,6 +525,62 @@ describe("a file that does not parse", () => {
     expect(() => readSettings(store)).toThrow(/line 1/);
     writeFileSync(configFilePath(tmbDir), 'base_branch = "main"\n');
     expect(readSettings(store).base_branch).toBe("main");
+  });
+});
+
+describe("a key pasted into the file by mistake (trustmybot/tmb#838)", () => {
+  const KEY = "sk-made-up-0000";
+  const refusalOf = (text: string): string => {
+    mkdirSync(tmbDir, { recursive: true });
+    writeFileSync(configFilePath(tmbDir), text);
+    try {
+      readSettings(store);
+    } catch (error) {
+      expect(error).toBeInstanceOf(SettingError);
+      expect(JSON.stringify((error as SettingError).keyPath)).not.toContain(KEY);
+      return (error as Error).message;
+    }
+    throw new Error(`the read was not refused: ${text}`);
+  };
+
+  test.each([
+    [`host_billing.codex = ${KEY}`, "a text must be in quotes"],
+    [`host_billing.codex = "${KEY}`, "Unterminated string; newlines must be escaped in basic strings"],
+    [`host_billing.codex = [${KEY}]`, "a text must be in quotes"],
+    [KEY, "Expected '=' after a key"],
+    [`${KEY} x`, "Expected '=' after a key"],
+    [`[[${KEY}`, "Expected ']]' to close an array-of-tables header"],
+    [`= ${KEY}`, "Expected a key"],
+    [`host_billing.codex = "\\q${KEY}"`, "Invalid escape sequence"],
+    [`host_billing.codex = "api" ${KEY}`, "Expected a newline or end of file after a key/value pair"],
+    [`"${KEY}" = 1\n"${KEY}" = 2`, "Cannot redefine a key the file already sets"],
+    [`[${KEY}]\n[${KEY}]`, "Cannot redefine a table the file already sets"],
+    [`host_billing.codex = """\n${KEY}\n`, "Unterminated string"],
+  ])("a file that does not parse at %j says the line and the cause, not the text", (lines, reason) => {
+    const message = refusalOf(`base_branch = "main"\n${lines}\n`);
+    expect(message).not.toContain(KEY);
+    expect(message).toMatch(/ does not parse as TOML at line \d+: /);
+    expect(message).toContain(`: ${reason}; fix that line`);
+  });
+
+  test("a host tmb does not know under host_billing is refused at its line, not shown", () => {
+    const hosts = 'host_roles.codex = "planner"\nhost_billing.codex = "api"\n';
+    for (const line of [`host_billing."${KEY}" = "api"`, `host_billing.${KEY} = "subscription"`, `host_billing.codex-2.${KEY} = "api"`, `host_billing."${KEY.toUpperCase()}" = "api"`, `host_billing.host-b = "${KEY}"`]) {
+      const message = refusalOf(`${hosts}${line}\n`);
+      expect(message).toStartWith(`${configFilePath(tmbDir)}:3: `);
+      expect(message.toLowerCase()).not.toContain(KEY);
+    }
+    expect(refusalOf(`${hosts}host_billing."${KEY}" = "api"\n`)).toBe(
+      `${configFilePath(tmbDir)}:3: host_billing names a host tmb does not know; it takes the hosts set up in the project, codex; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key`,
+    );
+    expect(refusalOf(`host_billing = { "${KEY}" = "api" }\n`)).toContain(":1: host_billing names a host tmb does not know; it takes a host set up in the project, and none is");
+  });
+
+  test("a host an adapter names keeps its answer after it is no longer set up", () => {
+    registerHostName("host-named", "Named");
+    mkdirSync(tmbDir, { recursive: true });
+    writeFileSync(configFilePath(tmbDir), 'host_billing.host-named = "api"\n');
+    expect(readSettings(store).host_billing).toEqual({ "host-named": "api" });
   });
 });
 
@@ -775,6 +832,7 @@ describe("TOML", () => {
   test("every shape tmb's settings take round-trips through the emitter and Bun's parser", () => {
     const settings: Settings = {
       host_roles: { "claude-code": "planner", "other host": "reviewer" },
+      host_billing: { "claude-code": "unknown" },
       role_hosts: { worker: "other host" },
       base_branch: "release/1.0",
       checks: ["bun run lint", 'echo "quoted" \\ back', "tab\there", "line\nbreak", "ünïcode", "del\x7f", ""],

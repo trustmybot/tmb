@@ -4,7 +4,7 @@
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { FROM_REMOTE, HOST_ROLES, PR_MERGERS, type PrTests, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, type PrTests, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { presetCovers } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
@@ -40,6 +40,7 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   attribution: ON_OR_OFF,
   tmb_files: oneOf(TMB_FILES_VALUES),
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
+  host_billing: `each host: ${oneOf(HOST_BILLINGS)}`,
   role_hosts: "each role: the id of the host that runs it",
   role_models: "each role: a model, and an effort or none",
   // Read when a line is written, not as this module loads: the list is undefined when code-graph did not
@@ -87,7 +88,7 @@ function commented(comment: string | null, lines: readonly string[]): string[] {
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
   { heading: "Remote", names: ["account", "attribution", "sync"] },
-  { heading: "Hosts", names: ["tmb_files", "host_roles", "role_hosts", "role_models"] },
+  { heading: "Hosts", names: ["tmb_files", "host_roles", "host_billing", "role_hosts", "role_models"] },
 ];
 
 /** The settings a group writes as tables after its scalar keys, so no key after them lands inside one. */

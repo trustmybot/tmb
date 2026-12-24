@@ -94,6 +94,7 @@ export class AntigravityRunReader {
       },
       answer: streamText(result.response) ?? streamText(this.answer),
       model,
+      provider: null,
       usage: tokens === null ? null : [usageOfTotals({ model, inputTokens: streamCount(tokens.input_tokens), outputTokens: streamCount(tokens.output_tokens), cacheReadTokens: streamCount(tokens.cache_read_tokens), cacheWriteTokens: 0 }, this.first!, this.last!)],
       tools: this.first === null ? null : toolCountsOf(this.calls.all()),
       nestedTools: null,

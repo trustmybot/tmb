@@ -3,7 +3,7 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
-import { registerRoleCommand } from "../engine/index.ts";
+import { registerHostName, registerRoleCommand } from "../engine/index.ts";
 import type { ActivityProbe, EndedUsage, SplitReader } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
@@ -20,7 +20,10 @@ export const SUPPORTED_HOST_IDS: readonly string[] = registry.supportedIds;
 export const DEFAULT_HOST_ID: string = registry.defaultId;
 
 // A planner on one host asks the engine for the command of another, so every adapter registers its own.
-for (const host of HOST_ADAPTERS) registerRoleCommand(host.id, (role, startLine, folder) => host.roleCommand(role, startLine, folder));
+for (const host of HOST_ADAPTERS) {
+  registerRoleCommand(host.id, (role, startLine, folder) => host.roleCommand(role, startLine, folder));
+  registerHostName(host.id, host.name);
+}
 
 /** The adapter with the id; throws, naming the hosts tmb knows, when there is none. */
 export function adapterById(id: string): HostAdapter {

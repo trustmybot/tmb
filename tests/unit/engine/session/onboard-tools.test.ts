@@ -5,6 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Question, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
+import { registerHostModels } from "../../../../src/engine/workspace/index.ts";
 import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -80,7 +81,7 @@ describe("settings_answer", () => {
       const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task", issue_sync: "ignore" } }, context({ ui: false })));
       expect(refused.code).toBe("invalid_input");
       expect(refused.message).toBe(
-        `${JSON.stringify(id)} is no question: there is nothing to choose. Nothing was stored.`,
+        `${id.split(":", 1)[0]} is no question: there is nothing to choose. Nothing was stored.`,
       );
     }
     expect(readSettings(store)).toMatchObject({ sync: null });
@@ -95,7 +96,8 @@ describe("settings_answer", () => {
   test("with one bad answer, stores none of them", () => {
     const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "sometimes" } }, context({ ui: false })));
     expect(refused.code).toBe("invalid_input");
-    expect(refused.message).toContain('"sometimes" is not an answer');
+    expect(refused.message).not.toContain("sometimes");
+    expect(refused.message).toStartWith('Issue sync: what was given is not an answer to "How much of the GitHub repo should tmb bring in?"');
     expect(refused.message).toContain("Its answers are: All activity, Participating, Ignore.");
     expect(refused.message).toEndWith("Nothing was stored.");
     expect(readSettings(store).sync).toBeNull();
@@ -300,5 +302,67 @@ describe("in a workspace", () => {
     const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
     expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
     expect(result.no_question).toBeUndefined();
+  });
+});
+
+describe("how each host is billed (trustmybot/tmb#838)", () => {
+  const setUp = (...hosts: string[]) => writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
+  const asked = async () => ((await onboardQuestions(store, PLANNER, {}, context({ ui: false }))).ask as Question[]).filter((question) => question.topic === "Billing");
+  const answer = (answers: Record<string, string>, more: { unattended?: boolean } = {}) => onboardAnswer(store, PLANNER, { answers }, context({ ui: false, ...more }));
+
+  test("asks once for each host set up, with Subscription, API key and Not sure and none recommended", async () => {
+    expect(await asked()).toEqual([]);
+    setUp("host-a", "host-b");
+    const cards = await asked();
+    expect(cards.map((question) => [question.id, question.question])).toEqual([
+      ["host_billing:host-a", "How is host-a billed?"],
+      ["host_billing:host-b", "How is host-b billed?"],
+    ]);
+    for (const question of cards) {
+      expect(question.options.map((option) => [option.value, option.label])).toEqual([["subscription", "Subscription"], ["api", "API key"], ["unknown", "Not sure"]]);
+      expect(question.options.some((option) => option.recommended)).toBe(false);
+    }
+  });
+
+  test("Not sure is an answer, so only a host set up later is asked about", async () => {
+    setUp("host-a", "host-b");
+    expect(answer({ "host_billing:host-a": "unknown" }).stored).toEqual(["Billing"]);
+    expect(readSettings(store).host_billing).toEqual({ "host-a": "unknown" });
+    expect((await asked()).map((question) => question.id)).toEqual(["host_billing:host-b"]);
+    answer({ "host_billing:host-b": "api" });
+    expect(await asked()).toEqual([]);
+    setUp("host-a", "host-b", "host-c");
+    expect((await asked()).map((question) => question.id)).toEqual(["host_billing:host-c"]);
+    answer({ "host_billing:host-c": "subscription" });
+    expect(readSettings(store).host_billing).toEqual({ "host-a": "unknown", "host-b": "api", "host-c": "subscription" });
+  });
+
+  test("an unattended run asks nothing and stores no answer", async () => {
+    setUp("host-a");
+    expect((await onboardQuestions(store, PLANNER, {}, context({ unattended: true }))).ask).toEqual([]);
+    expect(refusal(() => answer({ "host_billing:host-a": "api", issue_sync: "ignore" }, { unattended: true })).code).toBe("refused");
+    expect(readSettings(store)).toMatchObject({ host_billing: null, sync: null });
+  });
+
+  test("a model the host does not know is refused with the question, its answers and the models it knows, not what was typed", () => {
+    registerHostModels("host-listing", { knownModels: ["model-a", "model-b"] });
+    const listing = { ...context({ ui: false }), host: "host-listing", modelAdvice: ADVICE };
+    for (const typed of ["sk-made-up-0000", "sk-made-up-0000:high", ":sk-made-up-", "session:sk-made-up-"]) {
+      const { message } = refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": typed } }, listing));
+      expect(message).not.toContain("sk-made-up");
+      expect(message).toContain('"Model and effort for the worker?" Its answers are: Model A, mid effort, Model B, Same as this session, or a model, or model:effort.');
+    }
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "sk-made-up-0000" } }, listing)).message).toEndWith("host-listing knows the models model-a, model-b. Nothing was stored.");
+    expect(readSettings(store).role_models).toBeNull();
+    expect(store.listSettingChanges()).toEqual([]);
+  });
+
+  test("a key pasted in place of an answer is refused, not repeated and not stored", () => {
+    setUp("host-a");
+    const error = refusal(() => answer({ "host_billing:host-a": "sk-pasted-0123456789" }));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("tmb takes no API key");
+    expect(error.message).not.toContain("sk-pasted");
+    expect(readSettings(store).host_billing).toBeNull();
   });
 });

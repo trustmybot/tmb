@@ -173,6 +173,12 @@ export const TASK_MOVE_CAUSES = [
 export type TaskMoveCause = (typeof TASK_MOVE_CAUSES)[number];
 /** The causes of a move by hand, or a worker's stop, which carry a note saying why. */
 export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "abandoned"];
+/** How a run or a session was billed, as the Human answered for its host (trustmybot/tmb#838). One with none is unknown. */
+export const BILLINGS = ["subscription", "api"] as const;
+export type Billing = (typeof BILLINGS)[number];
+/** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
+export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;
+export type AmountSource = (typeof AMOUNT_SOURCES)[number];
 /** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
 export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
