@@ -9,7 +9,7 @@ type NamedPreset = Exclude<SyncPreset, "custom">;
 /** The filters each named preset sets: `participating` the items that involve the account, `ignore` the pull requests it opened. */
 const PRESET_FILTERS: Record<NamedPreset, Record<"issues" | "pull_requests", readonly SyncFilter[]>> = {
   "all-activity": { issues: [], pull_requests: [] },
-  participating: { issues: ["assigned", "authored", "mentioned"], pull_requests: ["assigned", "authored", "mentioned", "review-requested"] },
+  participating: { issues: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], pull_requests: ["assigned", "authored", "commented", "mentioned", "review-requested", "team-mentioned"] },
   ignore: { issues: [], pull_requests: ["authored"] },
 };
 

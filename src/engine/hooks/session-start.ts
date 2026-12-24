@@ -8,7 +8,7 @@ import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, unreadTeamsNote, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, hostRole, loginsOf, NAMED_PRESETS, readSettings, syncAnswered, syncPresetOf, type SyncSettings } from "../workspace/index.ts";
@@ -365,8 +365,8 @@ type SessionStartOptions = {
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
   private openedSession: string | null = null;
-  /** Marks the remote's new names the sent text holds as told; null when there are none. */
-  private markNewNames: ((store: Store, sent: string) => void) | null = null;
+  /** Marks what the sent text holds of the remote's new names and of the teams the sync could not read as told; null when there is none. */
+  private markRemoteNotes: ((store: Store, sent: string) => void) | null = null;
   /** The wired host's write markers, from its adapter; none when the start names no host. */
   private writeMarkers: readonly string[] = [];
 
@@ -405,18 +405,18 @@ class SessionStart {
       budget,
     );
     this.markToldNotice(told, sent);
-    this.markRemoteNames(sent);
+    this.markRemoteTold(sent);
     return sent;
   }
 
-  /** Marks the remote's new names as told where the text sent holds their line. Never throws. */
-  private markRemoteNames(sent: string): void {
-    const opened = this.markNewNames === null ? null : openProjectStore(this.options.projectDir, { create: false });
+  /** Marks what is said of the remote as told where the text sent holds its line. Never throws. */
+  private markRemoteTold(sent: string): void {
+    const opened = this.markRemoteNotes === null ? null : openProjectStore(this.options.projectDir, { create: false });
     if (opened === null || !opened.ok) return;
     try {
-      this.markNewNames!(opened.store, sent);
+      this.markRemoteNotes!(opened.store, sent);
     } catch {
-      // A session start must not fail; the names are then told again next time.
+      // A session start must not fail; the lines are then told again next time.
     } finally {
       opened.store.close();
     }
@@ -454,9 +454,9 @@ class SessionStart {
       const drift = taskDriftSection(opened.store, projectDir, runningName());
       const changed = drift === "" ? "" : `\n\n${drift}`;
       const settings = emptySettingsSection(opened.store, projectDir);
-      const newNames = newRemoteNames(opened.store, projectDir);
-      this.markNewNames = newNames.text === "" ? null : newNames.mark;
-      const fromRemote = newNames.text === "" ? "" : `\n\n${newNames.text}`;
+      const notes = [newRemoteNames(opened.store, projectDir), unreadTeamsNote(opened.store, projectDir)].filter(({ text }) => text !== "");
+      this.markRemoteNotes = notes.length === 0 ? null : (open, sent) => notes.forEach((note) => note.mark(open, sent));
+      const fromRemote = notes.map(({ text }) => `\n\n${text}`).join("");
       const missingData = backfillsSection(opened.store, projectDir);
       const backfills = missingData === "" ? "" : `\n\n${namingProgram(missingData)}`;
       // Last, as it changes most often: what changed outside the chat since the planner was last told.

@@ -199,7 +199,7 @@ describe("what comes in under each preset, in the order of the rules (trustmybot
     for (const id of anyway) folder.takeAnyway(id);
     folder.fold({ milestones: [], issues: items.filter((one) => one.remoteId.startsWith("I")) as never, pullRequests: items.filter((one) => one.remoteId.startsWith("P")) as never, comments });
     const held = withStore((store) => [...items.map((one) => one.remoteId), ...comments.map((one) => one.remoteId)].filter((id) => store.mirror.findMirrored(id.startsWith("I") ? "issue" : id.startsWith("P") ? "pull_request" : "comment", id) !== null));
-    return { held, asked: folder.mentionedOn.map((one) => one.number) };
+    return { held, asked: folder.itemsOwed.map((one) => one.number) };
   };
   const participating = { preset: "participating", issues: { state: "open" } } as const;
   const members = { ...participating, mentions_from: "members" } as const;
@@ -257,28 +257,36 @@ describe("what comes in under each preset, in the order of the rules (trustmybot
     expect(taken[2]).toEqual(expect.arrayContaining(taken[1]!));
   });
 
-  test("rule 5: authored, assigned and waiting for review come in under participating, whoever wrote them, with every comment", () => {
+  test("rule 6: authored, assigned and waiting for review come in under participating, whoever wrote them, with every comment", () => {
     const comments = [comment(1, "issue", 3), comment(2, "pull_request", 6, { body: "@zax" }), comment(3, "issue", 1)];
     expect(fold(members, everyone, comments)).toEqual({ held: ["I2", "I3", "P6", "P7", "P8", "C1", "C2"], asked: [] });
   });
 
-  test("rule 5 before 6: a stranger's item that mentions the account and is assigned to it, or waits for its review, comes in under members", () => {
+  test("rule 6 before 8: a stranger's item that mentions the account and is assigned to it, or waits for its review, comes in under members", () => {
     expect(fold(members, [issue(3, { assignees: ["zax"], body: "@zax" }), pull(6, { reviewers: ["zax"], body: "@zax" })]).held).toEqual(["I3", "P6"]);
   });
 
-  test("rule 6: a mention in an item's own text brings it in from anyone, or from a member alone under members", () => {
+  test("rule 8: a mention in an item's own text brings it in from anyone, or from a member alone under members", () => {
     const items = [issue(1, { body: "@zax" }), pull(2, { body: "@zax" }), ...["OWNER", "MEMBER", "COLLABORATOR"].map((role, at) => issue(at + 3, { body: "@zax", role })), issue(6, { body: "@zax", role: "CONTRIBUTOR" }), pull(7, { body: "@zax", role: null }), pull(8, { body: "@zax", role: "MEMBER" })];
     expect(fold(members, items).held).toEqual(["I3", "I4", "I5", "P8"]);
     expect(fold(participating, items).held).toEqual(items.map((one) => one.remoteId));
   });
 
-  test("rule 6: a mention in a comment asks for its item from anyone, or from a member alone under members", () => {
+  test("rule 8: a mention in a comment asks for its item from anyone, or from a member alone under members", () => {
     const comments = [comment(1, "issue", 1, { body: "@zax" }), comment(2, "issue", 2, { body: "@zax", role: null }), comment(3, "pull_request", 3, { body: "@zax", author: "mia", role: "MEMBER" })];
     expect(fold(members, [], comments).asked).toEqual([3]);
     expect(fold(participating, [], comments).asked).toEqual([1, 2, 3]);
   });
 
-  test("rule 7: anything else stays out under participating", () => {
+  test("rule 7: the account's own comment asks for its item under participating, whosever mentions count, but not for a kind that is off, under ignore, or a stranger's", () => {
+    const comments = [comment(1, "issue", 1, { author: "Zax" }), comment(2, "pull_request", 5, { author: "zax" }), comment(3, "issue", 2)];
+    expect(fold(members, [], comments).asked).toEqual([1, 5]);
+    expect(fold({ ...members, issues: { enabled: false } }, [], comments).asked).toEqual([5]);
+    expect(fold({ preset: "ignore" }, [], comments).asked).toEqual([]);
+    expect(fold({ preset: "all-activity" }, [], comments).asked).toEqual([]);
+  });
+
+  test("rule 9: anything else stays out under participating", () => {
     expect(fold(participating, everyone).held).toEqual(["I2", "I3", "I4", "P6", "P7", "P8", "P9"]);
   });
 

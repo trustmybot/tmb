@@ -16,7 +16,7 @@ const ALL_ACTIVITY_DETAILS: Record<SyncState, string> = {
 
 /** What each answer means, one short clause. */
 const PRESET_DETAILS: Record<Exclude<SyncPreset, "all-activity">, string> = {
-  participating: "What you opened, or where you are asked or named",
+  participating: "What you opened, joined, or were asked or named in",
   ignore: "Your pull requests, and the issues tmb works on",
   custom: "What you set yourself, kept as it is",
 };

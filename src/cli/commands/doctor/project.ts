@@ -6,11 +6,12 @@ import { accountCheck } from "./account-check.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
 import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
+import { accountTeamsCheck } from "./account-teams-check.ts";
 import { projectScopeCheck } from "./project-scope-check.ts";
 import { retiredKeysCheck } from "./retired-keys-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
 import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
-import { ACCOUNT_CHECK, type Check, type DoctorEnv, type Finding, PROJECT_SCOPE_CHECK, type ProjectPlace, type RecordContext } from "./types.ts";
+import { ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, type Check, type DoctorEnv, type Finding, PROJECT_SCOPE_CHECK, type ProjectPlace, type RecordContext } from "./types.ts";
 import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
 import { costCheck, pricesCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
@@ -48,6 +49,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
   { name: ACCOUNT_CHECK, run: ({ projectDir, store, settings }) => accountCheck(projectDir, store, settings) },
+  { name: ACCOUNT_TEAMS_CHECK, run: ({ projectDir, store, settings }) => accountTeamsCheck(projectDir, store, settings) },
   { name: PROJECT_SCOPE_CHECK, run: ({ projectDir, store, settings }) => projectScopeCheck(projectDir, store, settings) },
   // The rules only GitHub can enforce on a Feature branch base; a report only, never a failure.
   { name: GITHUB_GUARD_CHECK, run: ({ env, projectDir, settings }) => githubGuardCheck(env, projectDir, settings) },

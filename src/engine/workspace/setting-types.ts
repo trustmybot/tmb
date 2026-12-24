@@ -20,8 +20,8 @@ export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, in the order the file and the refusals name them, with the values each takes; a key in SYNC_LIST_KEYS takes a list of them. */
 export const SYNC_VALUES = {
-  issues: { filter: ["assigned", "authored", "mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields"] },
-  pull_requests: { filter: ["assigned", "authored", "mentioned", "review-requested"], state: SYNC_STATES, direction: ["pull"] },
+  issues: { filter: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields"] },
+  pull_requests: { filter: ["assigned", "authored", "commented", "mentioned", "review-requested", "team-mentioned"], state: SYNC_STATES, direction: ["pull"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
   releases: { direction: ["pull"] },
@@ -37,7 +37,7 @@ export const SYNC_PRESETS = ["all-activity", "participating", "ignore", "custom"
 export type SyncPreset = (typeof SYNC_PRESETS)[number];
 /** What a project with no preset and nothing narrowed reads as. */
 export const DEFAULT_SYNC_PRESET: SyncPreset = "all-activity";
-/** Whose mention of the account brings an item in: anyone's, or only one by the account, an owner, a member or a collaborator. */
+/** Whose mention of the account, or of a team it is in, brings an item in: anyone's, or only one by the account, an owner, a member or a collaborator. */
 export const MENTIONS_FROM = ["anyone", "members"] as const;
 export type MentionsFrom = (typeof MENTIONS_FROM)[number];
 /** The `sync` setting's own keys, beside the kinds' tables, with the values each takes. */

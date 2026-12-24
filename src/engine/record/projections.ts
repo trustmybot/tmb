@@ -89,8 +89,8 @@ type RecordShape = {
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
 /** What the syncer read from a post's attribution line (attribution.ts). */
 const ATTRIBUTION_COLUMNS = ["decided_by", "agent_family"] as const;
-/** Whether the syncer found the project's account mentioned in a post's text; once set it stays (trustmybot/tmb#952). */
-const MENTION_COLUMNS = ["mentioned"] as const;
+/** Whether the syncer found the project's account mentioned in a post's text (trustmybot/tmb#952), and which teams the account is in, by their slugs (trustmybot/tmb#1042); once set, each stays. */
+const MENTION_COLUMNS = ["mentioned", "mentioned_teams"] as const;
 /** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` with its `status_category` and `state` with its `state_reason`, which the record sets with them. */
 const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", "remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches", ...REMOTE_COLUMNS] as const;
 
