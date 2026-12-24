@@ -271,7 +271,7 @@ function cacheShareChart(read: InsightTokens, period: InsightPeriod): TokensMode
     ...plainFigure(read, period, {
       title: tokensFigureTitle('cacheShare'),
       series: 'cache_share',
-      how: 'Cache read tokens as a share of the input, cache read and cache write tokens',
+      how: 'Cache reads as a share of prompt tokens',
       view: { ...usageView('tokens', read.amount, read.minSample), format: percentWords, exact: percentWords },
       whole: promptOf(read.buckets).share,
       columns: ['Cache read share', 'Cache read tokens', 'Input, cache read and cache write tokens', 'Runs', 'Main sessions'],
@@ -856,6 +856,7 @@ export function reviewAttempts(read: InsightQuality): BarListModel {
 
 export function outcomesOverTime(read: InsightOutcomes, period: InsightPeriod, drill?: Drill): ColumnModel {
   const linkOf = (outcome: 'finished' | 'stopped', bucket: InsightOutcomes['buckets'][number]) => (drill && bucket[outcome] > 0 ? runsLink({ ...drill, period }, bucket[outcome], { values: { outcome }, bucket }) : undefined);
+  const endedLink = (bucket: InsightOutcomes['buckets'][number]) => (drill && bucket.finished + bucket.stopped > 0 ? runsLink({ ...drill, period }, bucket.finished + bucket.stopped, { values: { outcome: ['finished', 'stopped'] }, bucket }) : undefined);
   const finished = sum(read.buckets.map((b) => b.finished));
   const stopped = sum(read.buckets.map((b) => b.stopped));
   const series = [statusSeries('finished', 0), statusSeries('stopped', 1)];
@@ -869,7 +870,7 @@ export function outcomesOverTime(read: InsightOutcomes, period: InsightPeriod, d
     empty: finished + stopped === 0,
     label: finished + stopped === 0 ? `No run ended ${periodPhrase(period)}` : `${plural(finished + stopped, 'run')} ended ${periodPhrase(period)}: ${exactCount(finished)} finished and ${exactCount(stopped)} stopped.`,
     subtitle: `Agent runs that ended, finished or stopped, ${perWords(read.granularity)} they started`,
-    table: { columns: [GRANULARITY_NAME[read.granularity], 'Finished', 'Stopped'], rows: read.buckets.map((b) => [bucketCell(b), b.finished, b.stopped]) },
+    table: { columns: [GRANULARITY_NAME[read.granularity], 'Finished', 'Stopped'], rows: read.buckets.map((b) => [bucketCell(b), b.finished, b.stopped]), rowLinks: read.buckets.map(endedLink) },
     basis: sampleWords(finished + stopped, ENDED_RUNS, read.minSample),
     note: notMeasuredNote(read.notMeasured),
   };

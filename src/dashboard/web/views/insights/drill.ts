@@ -12,9 +12,9 @@ export type DrillScope = Pick<InsightScope, 'period' | 'filters' | 'today'>;
 
 type Span = { from: string; to: string };
 
-/** What a mark holds beside its card's scope: a value per field of the list, null for the rows that name none, and the column's own days or hour. */
+/** What a mark holds beside its card's scope: a value per field of the list, or several, null for the rows that name none, and the column's own days or hour. */
 export interface MarkGroup {
-  values?: Partial<Record<'role' | 'vendor' | 'family' | 'model' | 'host' | 'outcome' | 'stop_cause', string | null>>;
+  values?: Partial<Record<'role' | 'vendor' | 'family' | 'model' | 'host' | 'outcome' | 'stop_cause', string | null | readonly string[]>>;
   bucket?: Span;
 }
 
@@ -28,7 +28,7 @@ const opens = (count: number, noun: string, page: string) => `Opens ${count === 
 
 /** The runs a mark counts, `count` of them, on Runs & Gates. */
 export function runsLink(scope: DrillScope, count: number, { values = {}, bucket }: MarkGroup = {}): ChartLink {
-  const own = Object.entries(values).map(([field, value]): [string, string] => [field, value ?? NO_VALUE]);
+  const own = Object.entries(values).flatMap(([field, value]) => [value ?? NO_VALUE].flat().map((one): [string, string] => [field, one]));
   const kept = filterParams(scope.filters).filter(([field]) => !(field in values));
   return { href: pageHref('runs', [['kind', 'run'], ...kept, ...own, ...rangeParams('started', scope, bucket)]), name: opens(count, 'run', 'Runs & Gates') };
 }

@@ -388,6 +388,13 @@ describe("the runs and tasks behind a mark", () => {
     }
   });
 
+  test("a row of the outcomes' table opens every run that ended in its bucket", () => {
+    const [table] = drawn([{ hash: "#/insights/quality?days=7", texts: ["Finished"], press: ['[aria-label="Runs by outcome options"]', '[data-insights-card="run-outcomes"] [role="menuitem"]'] }]);
+    const rows = table!.links.filter(({ name }) => /^\d{4}-\d{2}-\d{2}\. Opens/.test(name));
+    expect(rows.map(({ name }) => name)).toEqual([`${dayBack(2)}. Opens this 1 run in Runs & Gates`, `${dayBack(1)}. Opens these 2 runs in Runs & Gates`, `${dayBack(0)}. Opens this 1 run in Runs & Gates`]);
+    expect(listed(rows.map(({ href }) => href))).toEqual([1, 2, 1]);
+  });
+
   test("a filtered card hands its filters on, and the period stays with a mark that covers all of it", () => {
     const marks = marksOn("#/insights/quality?days=7&role=worker", "Stop causes");
     const cause = marks.find(({ href }) => href.includes("stop_cause=max_turns"))!;
