@@ -28,8 +28,6 @@ export {
   type InsightTokens,
   type InsightTools,
   type InsightWorkMix,
-  ISSUE_SYNC_STATUSES,
-  type IssueSyncStatus,
   LIVE_ACTIVITY_ROWS,
   NEEDS_HUMAN_LABEL,
   RecordQueries,

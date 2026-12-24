@@ -100,11 +100,6 @@ describe("the Issues page's filters", () => {
     expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["local"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 2], ["Active", 0], ["Closed", 0]]);
   });
 
-  test("the Sync filter's choices are the sync statuses the Issues list's API read takes", async () => {
-    const { ISSUE_SYNC_STATUSES } = await import(path.join(WEB, "..", "record", "index.ts"));
-    expect(field("sync").order).toEqual([...ISSUE_SYNC_STATUSES]);
-  });
-
   test("each field filters alone", () => {
     expect(ids({ status: ["in_progress"] })).toEqual(["a"]);
     expect(ids({ state: ["closed"] })).toEqual(["c"]);

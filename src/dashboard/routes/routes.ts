@@ -8,7 +8,7 @@ import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, ISSUE_SYNC_STATUSES, type IssueSyncStatus, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
@@ -48,15 +48,6 @@ function offsetOf(req: Request): number {
   const offset = Number(raw);
   if (!Number.isSafeInteger(offset) || offset < 0) throw new HttpError(400, "invalid_input", `offset must be a whole number, 0 or above, got ${JSON.stringify(raw)}`);
   return offset;
-}
-
-/** The sync status the Issues list's read narrows to, from the `sync` parameter; none reads every issue. One that is no sync status is refused, never ignored. */
-function syncStatusOf(req: Request): IssueSyncStatus | undefined {
-  const named = param(req, "sync");
-  if (named === null || named === "") return undefined;
-  const status = ISSUE_SYNC_STATUSES.find((candidate) => candidate === named);
-  if (status === undefined) throw new HttpError(400, "invalid_input", `sync must be one of ${ISSUE_SYNC_STATUSES.join(", ")}, got ${JSON.stringify(named)}`);
-  return status;
 }
 
 /** What the New issue form sends to issue_create. */
@@ -117,7 +108,7 @@ export class DashboardRoutes {
       // it, and the page reads its data again once the poll has changed the record.
       "/api/version": this.read(() => ({ data_version: q.dataVersion() }), "start"),
       "/api/summary": this.read((req) => q.summary(this.repoOf(req))),
-      "/api/issues": this.read((req) => q.issues(this.repoOf(req), syncStatusOf(req))),
+      "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
       // What the New issue form offers for its repo, and the issue it saves, recorded as the Human's.
       "/api/issues/new": {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),

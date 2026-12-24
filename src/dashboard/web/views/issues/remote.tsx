@@ -23,7 +23,6 @@ const SYNC_LOOK = { local: { name: 'Local', icon: DeviceDesktopIcon }, synced: {
 
 type SyncStatusName = keyof typeof SYNC_LOOK;
 
-// The record's ISSUE_SYNC_STATUSES, which the web code may not import (a test keeps the two equal).
 export const SYNC_STATUS_ORDER = Object.keys(SYNC_LOOK) as SyncStatusName[];
 
 /** An issue's sync status: `local` while only the record holds it, `synced` once the record holds its address on the remote. */
