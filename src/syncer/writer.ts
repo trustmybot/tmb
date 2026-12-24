@@ -83,6 +83,9 @@ const stateOf = (issue: ReturnType<typeof toIssue>): RemoteIssueState => ({
   status: issue.status,
   statusCategory: issue.statusCategory,
   milestoneRemoteId: issue.milestoneRemoteId,
+  type: issue.type,
+  labels: issue.labels,
+  assignees: issue.assignees,
   remoteUpdatedAt: issue.remoteUpdatedAt,
 });
 
@@ -104,6 +107,10 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     fields.milestone = found.number;
   }
   if (edit.status !== undefined) fields.status = githubStatusName(edit.status);
+  // GitHub's "Update an issue" takes each list whole, replacing what the issue held, and the type by its name, null for none.
+  if (edit.labels !== undefined) fields.labels = [...edit.labels];
+  if (edit.assignees !== undefined) fields.assignees = [...edit.assignees];
+  if (edit.type !== undefined) fields.type = edit.type;
   const path = `repos/${repo.owner}/${repo.name}/issues/${number}`;
   let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;
   if (target.remoteUpdatedAt !== null || edit.onlyFrom !== undefined) {

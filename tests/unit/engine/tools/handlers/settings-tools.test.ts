@@ -299,11 +299,17 @@ describe("settings_set sync", () => {
     expect(readSettings(store).sync).toEqual({ issues: { enabled: false }, labels: { enabled: false } });
   });
 
+  test("takes bidirectional for the issues' direction", () => {
+    expect(settingsSet(store, PLANNER, { sync: { issues: { direction: "bidirectional" } } }, context()).changed).toEqual(["sync"]);
+    expect(readSettings(store).sync).toEqual({ issues: { direction: "bidirectional" } });
+  });
+
   test("refuses an unknown value or kind, naming what it takes, and writes nothing", () => {
     for (const [sync, message] of [
       [{ issues: { state: "some" } }, "open, closed or all"],
       [{ comments: {} }, "issues, pull_requests, labels, milestones and releases"],
-      [{ issues: { direction: "bidirectional" } }, "trustmybot/tmb#948"],
+      [{ issues: { direction: "push" } }, "sync.issues.direction must be pull or bidirectional"],
+      [{ pull_requests: { direction: "bidirectional" } }, "sync.pull_requests.direction must be pull"],
       [{ issues: { filter: ["assigned"] } }, "needs the account setting"],
     ] as const) {
       const error = refusal(() => settingsSet(store, PLANNER, { sync }, context()));

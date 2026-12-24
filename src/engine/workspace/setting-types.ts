@@ -34,7 +34,7 @@ export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, with the values each takes; a filter is a list of them. */
 export const SYNC_VALUES = {
-  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned"] },
+  issues: { direction: ["pull", "bidirectional"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned"] },
   pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned", "review-requested"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
@@ -46,7 +46,9 @@ export type SyncFilter = (typeof SYNC_VALUES)["pull_requests"]["filter"][number]
 /** One kind's table with every key filled in; labels, milestones and releases have no state or filter. */
 export type SyncKindInForce = { enabled: boolean; direction: "pull" };
 export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: SyncFilter[] };
-export type SyncInForce = { issues: SyncItemsInForce; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce; releases: SyncKindInForce };
+/** `bidirectional` lets the Human's change to a mirrored issue's labels, type or assignees be written to the remote; nothing else is sent by it. */
+export type IssueSyncDirection = (typeof SYNC_VALUES)["issues"]["direction"][number];
+export type SyncInForce = { issues: Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection }; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce; releases: SyncKindInForce };
 /** What a key left out reads as. */
 export const SYNC_DEFAULTS: SyncInForce = {
   issues: { enabled: true, direction: "pull", state: "open", filter: [] },

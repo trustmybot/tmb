@@ -218,12 +218,12 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Type:** object: one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`, in the file `[sync.<kind>]`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
 - **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the tables of the kinds it gives and keeps the others
-- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue is written to the remote first whatever these say.
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; `sync.issues.direction` decides whether a change to its labels, type or assignees is too.
 
 | Key | Values | Default |
 |---|---|---|
 | `sync.issues.enabled` | `true`, `false` | `true` |
-| `sync.issues.direction` | `pull` | `pull` |
+| `sync.issues.direction` | `pull`, `bidirectional` | `pull` |
 | `sync.issues.state` | `open`, `closed`, `all` | `open` |
 | `sync.issues.filter` | a list of `assigned`, `authored`, `mentioned` | `[]` |
 | `sync.pull_requests.enabled` | `true`, `false` | `true` |
@@ -237,7 +237,11 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.releases.enabled` | `true`, `false` | `false` |
 | `sync.releases.direction` | `pull` | `pull` |
 
-- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948). A filter that is not empty says whose items come in, so it needs `account`.
+- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. Only issues take `bidirectional`; the other kinds take `pull` alone. A filter that is not empty says whose items come in, so it needs `account`.
+- **`sync.issues.direction = "bidirectional"`** (trustmybot/tmb#948) lets the Human change a mirrored issue's labels, type or assignees from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Under `pull` such a change is refused, the record is unchanged, and the refusal names this value.
+    - **What it allows.** The change is written to the remote first, each list whole and the type by its name, and the record then holds what the remote answered. New labels are checked against the label list in force before anything is sent.
+    - **What it does not send.** Nothing else: no local issue, note or decision, and no priority. An agent's change to a mirrored issue stays refused. What comes in from the remote is the same as under `pull`, and the remote stays the truth: there is no merge rule.
+    - **Risk.** A change made here is public on the remote at once, under the account `gh` is signed in to, and tmb cannot take it back; a watcher of the issue may be notified.
 - **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: its answers open and all leave them as they are, and off turns them off too.
 - **`authored`** matches an item one of the logins in `account` opened.
 - **`review-requested`** matches a review asked of the account itself, not of a team it is in.
