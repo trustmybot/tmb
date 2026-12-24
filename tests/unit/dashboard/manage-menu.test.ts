@@ -11,7 +11,8 @@ setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const COMPONENT = path.join(WEB, "views", "issues", "ManageMenu.tsx");
-const { ManageButton, MANAGE_LABEL, MANAGE_BUTTON_ID, MANAGED_PAGES, managedPageOf, manageHref } = await import(COMPONENT);
+const { ManageButton, MANAGE_LABEL, MANAGE_BUTTON_ID, MANAGED_PAGES, managedPageOf, manageHref, manageCloseHref, MILESTONE_STATE_PARAM, milestoneTabParams, movedMilestonesHref } = await import(COMPONENT);
+const { ISSUE_TABS } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
 const read = (...file: string[]) => readFileSync(path.join(WEB, ...file), "utf8");
 
 const globals = globalThis as { window?: unknown };
@@ -76,11 +77,63 @@ describe("the Manage button", () => {
     expect(classes).not.toContain("tmb-glass");
   });
 
-  test("opens the drawer at the Milestones address, keeping the list's search and filters and the header's choices but not the list's tab", () => {
+  test("opens the drawer at the Milestones address, keeping the list's tab, search and filters and the header's choices", () => {
     at("#/issues?q=crash&label=bug&state=closed&repo=api");
-    expect(manageHref()).toBe("#/milestones?q=crash&label=bug&repo=api");
+    expect(manageHref()).toBe("#/milestones?q=crash&label=bug&state=closed&repo=api&milestone_state=open");
+    at("#/issues?q=crash&state=active");
+    expect(manageHref()).toBe("#/milestones?q=crash&state=active&milestone_state=open");
     at("#/issues");
     expect(manageHref()).toBe("#/milestones");
+  });
+});
+
+describe("the Issues list behind the Manage drawer", () => {
+  test("the Milestones card's tab has a parameter of its own, one named constant apart from the Issues list's", () => {
+    expect(MILESTONE_STATE_PARAM).toBe("milestone_state");
+    expect(MILESTONE_STATE_PARAM).not.toBe(ISSUE_TABS.key);
+    expect(readFileSync(COMPONENT, "utf8").match(/'milestone_state'/g)).toHaveLength(1);
+    for (const file of [["views", "milestones", "MilestonesView.tsx"], ["views", "milestones", "MilestoneView.tsx"], ["views", "manage", "ManageDrawer.tsx"]]) {
+      expect({ file, named: /'state'|\{ state:/.test(read(...file)) }).toEqual({ file, named: false });
+    }
+  });
+
+  test.each(["#/issues", "#/issues?state=closed", "#/issues?q=crash&label=bug&state=active&sort=title&repo=api"])("is at the same address after the drawer opens and closes: %s", (issues) => {
+    at(issues);
+    at(manageHref());
+    expect(manageCloseHref()).toBe(issues);
+  });
+
+  test("keeps its tab while the Milestones card changes its own, in each card's address", () => {
+    for (const card of ["milestones", "labels", "types"]) {
+      at(`#/${card}?q=crash&state=active`);
+      expect(milestoneTabParams("closed")).toEqual({ milestone_state: "closed" });
+      at(`#/${card}?q=crash&state=active&milestone_state=closed`);
+      expect(milestoneTabParams("open")).toEqual({ milestone_state: "open" });
+      expect(manageCloseHref()).toBe("#/issues?q=crash&state=active");
+    }
+  });
+
+  test("the card's Open tab is left out of an address with no tab of the Issues list", () => {
+    at("#/milestones?q=crash&milestone_state=closed");
+    expect(milestoneTabParams("open")).toEqual({ milestone_state: null });
+    expect(milestoneTabParams("closed")).toEqual({ milestone_state: "closed" });
+    expect(manageCloseHref()).toBe("#/issues?q=crash");
+  });
+
+  test("an address from before the card had its own parameter moves to the card's, and no other address moves", () => {
+    at("#/milestones?state=closed&q=beta&repo=api");
+    expect(movedMilestonesHref()).toBe("#/milestones?q=beta&repo=api&milestone_state=closed");
+    for (const hash of ["#/milestones", "#/milestones?state=active", "#/milestones?state=closed&milestone_state=open", "#/milestones?state=closed&milestone_state=closed", "#/labels?milestone_state=closed"]) {
+      at(hash);
+      expect({ hash, moved: movedMilestonesHref() }).toEqual({ hash, moved: null });
+    }
+  });
+
+  test("the drawer moves such an address when it opens, and one milestone's page goes back to the card's own parameter", () => {
+    const drawer = read("views", "manage", "ManageDrawer.tsx");
+    expect(drawer).toContain("page === 'milestones' ? movedMilestonesHref() : null");
+    expect(drawer).toContain("if (moved !== null) replaceHash(moved);");
+    expect(read("views", "milestones", "MilestoneView.tsx")).toContain("params={closed ? { [MILESTONE_STATE_PARAM]: 'closed' } : undefined}");
   });
 });
 
@@ -97,7 +150,7 @@ describe("the Manage drawer's cards", () => {
 
   test("the app draws the Issues page with the drawer over it at those addresses, and no page of their own", () => {
     const app = read("App.tsx");
-    expect(app).toMatch(/managed !== null\) return <TrajectoryArea page="issues"><IssuesView managing \/><ManageDrawer page=\{managed\} \/><\/TrajectoryArea>/);
+    expect(app).toMatch(/managed !== null \|\| tab === 'issues'\) return <TrajectoryArea page="issues"><IssuesView managing=\{managed !== null\} \/><ManageDrawer page=\{managed\} \/><\/TrajectoryArea>/);
     expect(app).not.toMatch(/<(?:MilestonesView|LabelsView|TypesView)\b/);
     expect(app).toMatch(/case 'milestones': return <TrajectoryArea page="issues"><MilestoneView id=\{id!\} \/>/);
   });

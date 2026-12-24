@@ -1,6 +1,6 @@
 // A drawer: a modal dialog that slides in from the right over the page, which stays behind a dimmed backdrop.
 import { XIcon } from '@primer/octicons-react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ICON_BUTTON } from './PageHelp.tsx';
@@ -13,15 +13,19 @@ export const DRAWER_FULL_WIDTH_BELOW_PX = 768;
 /** The drawer's width as CSS with no media query: the middle term is far above the range below the breakpoint and far below it from there on. */
 export const drawerWidth = (): string => `clamp(${DRAWER_VIEWPORT_SHARE * 100}vw, calc((${DRAWER_FULL_WIDTH_BELOW_PX}px - 100vw) * 9999), 100vw)`;
 
-const SLIDE = { initial: { x: '100%' }, animate: { x: 0 }, transition: { type: 'spring', stiffness: 380, damping: 40 } } as const;
-const NO_SLIDE = { initial: false } as const;
+const OFF_RIGHT = { x: '100%' } as const;
+const SLIDE = { initial: OFF_RIGHT, animate: { x: 0 }, exit: OFF_RIGHT, transition: { type: 'spring', stiffness: 380, damping: 40 } } as const;
+const FADE = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } } as const;
+const NO_MOTION = { initial: false } as const;
 
-/** How the drawer comes in: a slide from the right, or in place at once under reduced motion. */
-export const drawerSlide = (calm: boolean) => (calm ? NO_SLIDE : SLIDE);
+/** How the drawer comes in and leaves: a slide from the right and back out to it, or in place and gone at once under reduced motion. */
+export const drawerSlide = (calm: boolean) => (calm ? NO_MOTION : SLIDE);
+/** How the backdrop comes in and leaves, beside the drawer's slide. */
+export const backdropFade = (calm: boolean) => (calm ? NO_MOTION : FADE);
 
 const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-interface DrawerProps {
+interface SurfaceProps {
   /** The dialog's name, shown as its heading. */
   label: string;
   /** Asked to close by Escape, the close button or a click on the backdrop. */
@@ -31,8 +35,19 @@ interface DrawerProps {
   children: ReactNode;
 }
 
-export function Drawer({ label, onClose, returnFocus, children }: DrawerProps) {
+interface DrawerProps extends SurfaceProps {
+  /** Closed, the drawer leaves the page once its slide out has ended. */
+  open: boolean;
+}
+
+export function Drawer({ open, ...surface }: DrawerProps) {
+  return createPortal(<AnimatePresence>{open && <DrawerSurface {...surface} />}</AnimatePresence>, document.body);
+}
+
+/** While it slides out it is inert: the page behind is in use again, and the focus is already back. */
+function DrawerSurface({ label, onClose, returnFocus, children }: SurfaceProps) {
   const id = useId();
+  const present = useIsPresent();
   const panel = useRef<HTMLDivElement>(null);
   const calm = useReducedMotion() === true;
 
@@ -57,6 +72,7 @@ export function Drawer({ label, onClose, returnFocus, children }: DrawerProps) {
   const focusAfter = useEffectEvent((opener: Element | null) => (returnFocus ? returnFocus() : opener instanceof HTMLElement ? opener : null)?.focus());
 
   useEffect(() => {
+    if (!present) return;
     const opener = document.activeElement;
     const keyed = (e: KeyboardEvent) => onKey(e);
     if (!panel.current?.contains(opener)) panel.current?.focus({ preventScroll: true });
@@ -65,11 +81,11 @@ export function Drawer({ label, onClose, returnFocus, children }: DrawerProps) {
       document.removeEventListener('keydown', keyed);
       focusAfter(opener);
     };
-  }, []);
+  }, [present]);
 
-  return createPortal(
-    <div data-drawer="" className="fixed inset-0 z-[60]">
-      <div data-drawer-backdrop="" aria-hidden="true" className="absolute inset-0 bg-(--tmb-scrim) backdrop-blur-(--tmb-scrim-blur)" onClick={onClose} />
+  return (
+    <div data-drawer="" inert={!present} className="fixed inset-0 z-[60]">
+      <motion.div data-drawer-backdrop="" aria-hidden="true" className="absolute inset-0 bg-(--tmb-scrim) backdrop-blur-(--tmb-scrim-blur)" onClick={onClose} {...backdropFade(calm)} />
       <motion.div
         ref={panel}
         role="dialog"
@@ -91,7 +107,6 @@ export function Drawer({ label, onClose, returnFocus, children }: DrawerProps) {
         </div>
         <div className="min-h-0 flex-1">{children}</div>
       </motion.div>
-    </div>,
-    document.body,
+    </div>
   );
 }

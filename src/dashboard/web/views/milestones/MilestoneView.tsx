@@ -2,7 +2,7 @@ import { IssueOpenedIcon } from '@primer/octicons-react';
 import { type MilestoneDetail, useApi } from '../../api/index.ts';
 import { BackButton, Badge, DataTable, hrefFor, Loading } from '../../shared/index.ts';
 import { Blankslate } from '../../ui/index.ts';
-import { ISSUE_COLUMNS, issueTone } from '../issues/index.ts';
+import { ISSUE_COLUMNS, issueTone, MILESTONE_STATE_PARAM } from '../issues/index.ts';
 import { MilestoneDue } from './MilestoneDue.tsx';
 import { MilestoneProgress } from './MilestoneProgress.tsx';
 
@@ -13,7 +13,7 @@ export function MilestoneView({ id }: { id: string }) {
   const closed = q.data?.milestone.state === 'closed';
   return (
     <div className="space-y-6">
-      <BackButton page="milestones" params={closed ? { state: 'closed' } : undefined} />
+      <BackButton page="milestones" params={closed ? { [MILESTONE_STATE_PARAM]: 'closed' } : undefined} />
       <Loading q={q}>{(detail) => <MilestonePage detail={detail} />}</Loading>
     </div>
   );
@@ -22,7 +22,7 @@ export function MilestoneView({ id }: { id: string }) {
 function MilestonePage({ detail: { milestone, issues } }: { detail: MilestoneDetail }) {
   return (
     <>
-      <div data-tour="milestones" className="space-y-3 border-b border-(--borderColor-default) pb-4">
+      <div className="space-y-3 border-b border-(--borderColor-default) pb-4">
         <h2 className="text-2xl leading-tight wrap-anywhere text-fg md:text-[32px]">{milestone.title}</h2>
         <Badge value={milestone.state} size="medium">{milestone.state === 'open' ? 'Open' : 'Closed'}</Badge>
         <MilestoneDue milestone={milestone} />

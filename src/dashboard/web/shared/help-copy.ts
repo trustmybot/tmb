@@ -44,8 +44,11 @@ const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
 
 const TASK_USE = 'the work on a task, its reviews and the reviews of its whole feature branch. A branch review is counted in each task of its branch, so the tasks of a branch add up to more than the branch used.';
 
+/** The pages with no product tour of their own: the lists the Manage drawer shows over the Issues page, and one milestone's page. */
+type UntouredPage = 'milestones' | 'labels' | 'types';
+
 /** Each page's product tour, in the order its steps are shown. */
-export const HELP: Record<HelpKey, readonly HelpStep[]> = {
+export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> = {
   overview: [
     {
       target: 'page-dock',
@@ -69,23 +72,6 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
     { target: 'earlier-decision', title: 'Earlier decisions', text: 'An [Earlier decision] still counts unless a later one says it replaces it.' },
     { target: 'section-Development', title: 'Work on this issue', text: '[Development] lists the tasks and the pull requests that agents made for this issue.' },
     { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'A name in this column with this link is changed on GitHub, where the issue comes from. Press the link to change it there.' },
-  ],
-  milestones: [
-    { target: 'new-milestone', title: 'Make a milestone', text: 'Press [New milestone] to make one, with a due date if it has one. You can edit, close and reopen it from its row in the list.' },
-    { target: 'milestones', title: 'Put issues in it', text: 'To put an issue in a milestone, edit the issue and type the name as its [Milestone]. A new name there makes a new milestone.' },
-  ],
-  labels: [
-    { target: 'entry-buttons', title: 'Change a label', text: 'Your changes wait in a bar at the bottom of the page until you press [Save]. Issues that already have a label keep it.' },
-    { target: 'graph-label', title: 'Labels from the code', text: 'A label marked [From the code graph] is named after a part of the code, so it has no [Edit].' },
-    {
-      target: 'reset-defaults',
-      title: 'Start over',
-      text: "[Back to tmb's defaults] removes the project's own labels and brings back the ones tmb comes with. If the remote has issue lists of its own, the next session start asks again which to use, the remote's or tmb's.",
-    },
-  ],
-  types: [
-    { target: 'entry-buttons', title: 'Change a type', text: 'Your changes wait in a bar at the bottom of the page until you press [Save]. Issues that already have a type keep it.' },
-    { target: 'reset-defaults', title: 'Start over', text: "[Remove the project's list] removes the project's own list of types. tmb has no types of its own, so an issue takes any type again." },
   ],
   pulls: [
     { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, of a feature branch, and those that only close an issue. [Nothing] finds the ones tied to no work in this record.' },
@@ -157,5 +143,12 @@ export function helpKey(tab: string, id: string | undefined): HelpKey {
   if (id && tab === 'issues') return 'issue';
   if (id && tab === 'tasks') return 'task';
   if (id && tab === 'pulls') return 'pull';
-  return tab in HELP && !(tab in DETAIL_PAGE) ? (tab as HelpKey) : 'overview';
+  return tab in PAGE_NAME && !(tab in DETAIL_PAGE) ? (tab as HelpKey) : 'overview';
+}
+
+/** The tour the address's page has: the Issues page's under the Manage drawer, and none on one milestone's page. */
+export function tourAt(tab: string, id: string | undefined): readonly HelpStep[] | null {
+  const key = helpKey(tab, id);
+  if (key in HELP) return HELP[key as keyof typeof HELP];
+  return id ? null : HELP.issues;
 }

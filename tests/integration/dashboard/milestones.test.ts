@@ -138,6 +138,8 @@ describe("the pages", () => {
       { hash: "#/milestones?repo=api", texts: [NOTE, "Alpha"], selectors },
     ]);
     expect(open!.found[`${IN_MILESTONES} [role="radio"]`]).toEqual(["Open 3", "Closed 1"]);
+    // An address from before the card had its own parameter moves to it, and leaves the Issues list its Open tab.
+    expect(closed!.hash).toBe("#/milestones?milestone_state=closed");
     expect(open!.found[`${IN_MILESTONES} [aria-checked="true"]`]).toEqual(["Open 3"]);
     expect(open!.found[CARD]).toEqual(["AlphaapiNo due date0% complete1 open0 closedEditClose", "betashopNo due date66% complete1 open2 closedEditClose", "EmptyshopNo due dateShip **nothing** yet.No issuesChange it on GitHub"]);
     expect(open!.labels).toEqual(expect.arrayContaining(["0 of 1 issues closed", "2 of 3 issues closed", "No issues"]));
@@ -232,7 +234,7 @@ describe("the pages", () => {
     expect(list!.found[managed]).toEqual([]);
     expect(list!.found[menu]).toEqual([]);
     expect(list!.found[DRAWER]).toEqual([]);
-    expect(opened!.hash).toBe("#/milestones?q=milestone");
+    expect(opened!.hash).toBe("#/milestones?q=milestone&state=closed&milestone_state=open");
     expect(opened!.found[`${button}[aria-expanded="true"]`]).toHaveLength(1);
     expect(opened!.found[DRAWER]).toHaveLength(1);
     expect(opened!.found[menu]).toEqual([]);
@@ -267,6 +269,28 @@ describe("the pages", () => {
       expect(step.scrolledTo.filter((text) => text.startsWith(card))).toHaveLength(1);
       expect(step.hash).toBe(["#/milestones", "#/labels", "#/types"][at]!);
     }
+  });
+
+  test("opening and closing the drawer leaves the Issues list its tab and search, also after the Milestones card changed its own tab", async () => {
+    const gear = 'main button[data-tour="manage-issues"]';
+    const close = `${DRAWER} button[aria-label="Close ${MANAGE}"]`;
+    const issuesTab = 'main [role="radio"][aria-checked="true"]';
+    const cardTab = `${IN_MILESTONES} [role="radio"][aria-checked="true"]`;
+    const closedCardTab = `${IN_MILESTONES} [role="radio"][aria-checked="false"]`;
+    const [before, opened, switched, after] = await render([
+      { hash: "#/issues?q=beta&state=closed", texts: ["New issue"], selectors: [issuesTab] },
+      { hash: "#/issues?q=beta&state=closed", texts: ["New issue", NOTE], press: [gear], selectors: [issuesTab, cardTab] },
+      { hash: "#/milestones?q=beta&state=closed&milestone_state=open", texts: ["New issue", "Done"], press: [closedCardTab], selectors: [issuesTab, cardTab] },
+      { hash: "#/milestones?q=beta&state=closed&milestone_state=closed", texts: ["New issue"], press: [close], selectors: [issuesTab, DRAWER] },
+    ]);
+    expect(before!.found[issuesTab]).toHaveLength(1);
+    expect(before!.found[issuesTab]![0]).toMatch(/^Closed /);
+    expect(opened!.found[issuesTab]).toEqual(before!.found[issuesTab]!);
+    expect(opened!.found[cardTab]).toEqual(["Open 3"]);
+    expect(switched!.hash).toBe("#/milestones?q=beta&state=closed&milestone_state=closed");
+    expect(switched!.found[cardTab]).toEqual(["Closed 1"]);
+    expect(switched!.found[issuesTab]).toEqual(before!.found[issuesTab]!);
+    expect(after).toMatchObject({ hash: "#/issues?q=beta&state=closed", found: { [issuesTab]: before!.found[issuesTab]!, [DRAWER]: [] } });
   });
 
   test("the close button and a press on the backdrop close the drawer to the Issues list, keeping the list's search", async () => {

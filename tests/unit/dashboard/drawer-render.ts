@@ -2,8 +2,10 @@
 // opens it, and prints what a user would meet as JSON: the drawer opened by a press, where Tab goes at its
 // ends, and what Escape, an Escape a control inside already took, the close button and a press on the backdrop
 // leave; then a drawer that was open from the start, as from its address. With calm, the DOM prefers reduced motion.
+// With animated, the animations run in real time, and it prints a LeavingReport instead: the drawer straight after
+// Escape, and once it is gone.
 //
-// Usage: bun drawer-render.ts [calm]
+// Usage: bun drawer-render.ts [calm] [animated]
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -22,6 +24,8 @@ export type DrawerReport = {
   fromAddress: DrawerState;
   fromAddressClosed: DrawerState;
 };
+
+export type LeavingReport = { exit: unknown; atOnce: DrawerState & { inert: boolean }; gone: DrawerState; msToGo: number };
 
 type El = {
   id: string;
@@ -45,17 +49,20 @@ type Dom = {
 const OPENER = "opener";
 
 async function main(): Promise<void> {
-  const calm = process.argv[2] === "calm";
+  const calm = process.argv.includes("calm");
+  const animated = process.argv.includes("animated");
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const dom = globalThis as unknown as Dom;
   dom.matchMedia = (q: string) => ({ matches: calm && q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
-  const [{ Drawer }, { MotionGlobalConfig }, { createRoot }, react] = await Promise.all([
+  // Without the DOM's own animations motion runs them frame by frame: happy-dom's are timers that reject, unhandled, when one is cut short.
+  if (animated) delete (dom as unknown as { Element: { prototype: { animate?: unknown } } }).Element.prototype.animate;
+  const [{ Drawer, drawerSlide }, { MotionGlobalConfig }, { createRoot }, react] = await Promise.all([
     import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "Drawer.tsx")),
     import("motion/react"),
     import("react-dom/client"),
     import("react"),
   ]);
-  MotionGlobalConfig.skipAnimations = true;
+  MotionGlobalConfig.skipAnimations = !animated;
   const { act, createElement, useState } = react;
   dom.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -65,10 +72,9 @@ async function main(): Promise<void> {
       "div",
       null,
       createElement("button", { id: OPENER, onClick: () => setOpen(true) }, "Open"),
-      open &&
-        createElement(
+      createElement(
           Drawer,
-          { label: "Manage", onClose: () => setOpen(false), returnFocus: byId ? () => dom.document.getElementById(OPENER) : undefined },
+          { open, label: "Manage", onClose: () => setOpen(false), returnFocus: byId ? () => dom.document.getElementById(OPENER) : undefined },
           createElement("button", { id: "inner-first" }, "First"),
           createElement("input", { id: "inner-field", onKeyDown: (e: { key: string; preventDefault(): void }) => e.key === "Escape" && e.preventDefault() }),
           createElement("button", { id: "inner-last" }, "Last"),
@@ -114,6 +120,15 @@ async function main(): Promise<void> {
   const first = await mount({ startOpen: false, byId: false });
   const closed = state();
   await open();
+  if (animated) {
+    await key(dialog()!, "Escape");
+    const atOnce = { ...state(), inert: dom.document.body.querySelector("[data-drawer][inert]") !== null };
+    const left = Date.now();
+    while (dialog() !== null && Date.now() - left < 10_000) await act(async () => new Promise((done) => setTimeout(done, 10)));
+    const leaving: LeavingReport = { exit: drawerSlide(calm).exit ?? null, atOnce, gone: state(), msToGo: Date.now() - left };
+    process.stdout.write(JSON.stringify(leaving));
+    process.exit(0);
+  }
   const opened = state();
   const close = dialog()!.querySelector("button[aria-label]")!;
   const closeName = close.getAttribute("aria-label");

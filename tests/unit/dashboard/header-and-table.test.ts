@@ -33,7 +33,7 @@ describe("the header", () => {
 
   test("the app puts the page's help in the header, so no page reserves a column for it", () => {
     const app = readFileSync(path.join(WEB, "App.tsx"), "utf8");
-    expect(app).toMatch(/<AppHeader[^>]*help=\{<PageHelp /);
+    expect(app).toMatch(/<AppHeader[^>]*help=\{tour && <PageHelp /);
     const main = /<main\b[\s\S]*?<\/main>/.exec(app)?.[0] ?? "";
     expect(main).not.toBe("");
     expect(main).not.toContain("PageHelp");

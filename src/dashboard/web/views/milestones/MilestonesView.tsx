@@ -4,17 +4,15 @@ import { isStale, type Milestone, type MilestoneChange, useMilestoneWrite } from
 import { ENTITY_LINK, goQuery, inRepo, Loading, pageHref, RemoteLink, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
 import { Blankslate, Box, BoxRow, Button, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { WriteError } from '../issues/index.ts';
+import { MILESTONE_STATE_PARAM, type MilestoneTab, milestoneTabParams, WriteError } from '../issues/index.ts';
 import { MilestoneDue } from './MilestoneDue.tsx';
 import { EditMilestone, NewMilestone } from './MilestoneForm.tsx';
 import { MilestoneProgress } from './MilestoneProgress.tsx';
 
-/** Set in the address while the list shows the closed milestones. */
-export const MILESTONE_STATE_PARAM = 'state';
-const STATES = [
+const STATES: readonly { value: MilestoneTab; name: string }[] = [
   { value: 'open', name: 'Open' },
   { value: 'closed', name: 'Closed' },
-] as const;
+];
 
 type StateChange = Exclude<MilestoneChange['action'], 'edit'>;
 const DONE_WORDS: Readonly<Record<StateChange, string>> = { close: 'closed', reopen: 'reopened' };
@@ -27,17 +25,16 @@ export function MilestonesView() {
   const showCreated = (title: string) => {
     setCreating(false);
     setCreated(title);
-    goQuery({ [MILESTONE_STATE_PARAM]: null });
+    goQuery(milestoneTabParams('open'));
   };
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p data-tour="milestones" className="text-sm text-fg-muted">
+        <p className="text-sm text-fg-muted">
           A milestone is a group of issues to finish together. To put an issue in one, edit the issue.
         </p>
         {!creating && (
           <Button
-            data-tour="new-milestone"
             variant="primary"
             leadingVisual={PlusIcon}
             className="min-h-(--tmb-ctl-h)"
@@ -64,7 +61,7 @@ export function MilestonesView() {
 
 function MilestoneList({ milestones }: { milestones: Milestone[] }) {
   const repo = useChosenRepo();
-  const state = useHashParam(MILESTONE_STATE_PARAM) === 'closed' ? 'closed' : 'open';
+  const state: MilestoneTab = useHashParam(MILESTONE_STATE_PARAM) === 'closed' ? 'closed' : 'open';
   const change = useMilestoneWrite();
   /** By milestone id: true while its form is open, false once it closed. */
   const [editing, setEditing] = useState<Readonly<Record<string, boolean>>>({});
@@ -85,7 +82,7 @@ function MilestoneList({ milestones }: { milestones: Milestone[] }) {
         onChange={(next) => {
           setEditing({});
           change.reset();
-          goQuery({ [MILESTONE_STATE_PARAM]: next === 'open' ? null : next });
+          goQuery(milestoneTabParams(next));
         }}
       />
       <div role="status">

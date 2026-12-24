@@ -40,7 +40,7 @@ export function ResetToDefaults({ noun, names, isDefault, hasDefaults, after, un
         <Confirm label={hasDefaults ? "Confirm going back to tmb's defaults" : "Confirm removing the project's list"} noun={noun} names={names} after={after} busy={busy} onConfirm={remove} onCancel={() => setStep({ at: 'idle' })} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <Button data-tour="reset-defaults" leadingVisual={HistoryIcon} disabled={busy || reason !== null} aria-describedby={reason === null ? undefined : reasonId} onClick={() => setStep({ at: 'asking' })}>
+          <Button leadingVisual={HistoryIcon} disabled={busy || reason !== null} aria-describedby={reason === null ? undefined : reasonId} onClick={() => setStep({ at: 'asking' })}>
             {hasDefaults ? "Back to tmb's defaults" : "Remove the project's list"}
           </Button>
           {reason !== null && (

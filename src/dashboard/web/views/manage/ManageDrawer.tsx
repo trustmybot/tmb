@@ -1,9 +1,10 @@
 // The Manage drawer over the Issues page: Milestones, Labels and Types as three cards side by side, each scrolling on its own.
-import { type ReactNode, useEffect, useId, useRef } from 'react';
-import { Drawer, hrefWith, PAGE_NAME } from '../../shared/index.ts';
-import { MANAGE_BUTTON_ID, MANAGE_LABEL, MANAGED_PAGES, type ManagedPage } from '../issues/index.ts';
+// It stays in the Issues page while closed, so that it can slide out.
+import { type ReactNode, useEffect, useId, useRef, useSyncExternalStore } from 'react';
+import { Drawer, PAGE_NAME, replaceHash, subscribeHash } from '../../shared/index.ts';
+import { MANAGE_BUTTON_ID, MANAGE_LABEL, MANAGED_PAGES, type ManagedPage, manageCloseHref, movedMilestonesHref } from '../issues/index.ts';
 import { LabelsView, UNSAVED_MARK } from '../labels/index.ts';
-import { MILESTONE_STATE_PARAM, MilestonesView } from '../milestones/index.ts';
+import { MilestonesView } from '../milestones/index.ts';
 import { TypesView } from '../types/index.ts';
 
 const CARD_CONTENT: Readonly<Record<ManagedPage, () => ReactNode>> = {
@@ -20,11 +21,16 @@ const CARD =
 
 export const UNSAVED_QUESTION = 'Close Manage and discard your unsaved changes?';
 
-/** `page` is the card the address names: it is scrolled into view and takes the focus. */
-export function ManageDrawer({ page }: { page: ManagedPage }) {
+/** `page` is the card the address names, which is scrolled into view and takes the focus, or null while the address opens no card and the drawer is closed. */
+export function ManageDrawer({ page }: { page: ManagedPage | null }) {
   const id = useId();
   const cards = useRef<HTMLDivElement>(null);
+  const moved = useSyncExternalStore(subscribeHash, () => (page === 'milestones' ? movedMilestonesHref() : null), () => null);
   useEffect(() => {
+    if (moved !== null) replaceHash(moved);
+  }, [moved]);
+  useEffect(() => {
+    if (page === null) return;
     const card = cards.current?.querySelector<HTMLElement>(`[${CARD_ATTRIBUTE}="${page}"]`);
     card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     card?.focus({ preventScroll: true });
@@ -32,10 +38,10 @@ export function ManageDrawer({ page }: { page: ManagedPage }) {
   const close = () => {
     const unsaved = cards.current?.querySelector(`[${UNSAVED_MARK}]`) != null;
     if (unsaved && !window.confirm(UNSAVED_QUESTION)) return;
-    window.location.hash = hrefWith({ [MILESTONE_STATE_PARAM]: null }, 'issues');
+    window.location.hash = manageCloseHref();
   };
   return (
-    <Drawer label={MANAGE_LABEL} onClose={close} returnFocus={() => document.getElementById(MANAGE_BUTTON_ID)}>
+    <Drawer open={page !== null} label={MANAGE_LABEL} onClose={close} returnFocus={() => document.getElementById(MANAGE_BUTTON_ID)}>
       <div ref={cards} className="grid h-full auto-cols-[minmax(20rem,1fr)] grid-flow-col gap-4 overflow-x-auto p-4">
         {MANAGED_PAGES.map(({ page: card, icon: CardIcon }) => (
           <section key={card} {...{ [CARD_ATTRIBUTE]: card }} tabIndex={-1} aria-labelledby={`${id}-${card}`} className={CARD}>

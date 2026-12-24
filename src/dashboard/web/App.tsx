@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { ACCOUNT_PARAM, HELP, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, useHashParam } from './shared/index.ts';
+import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView } from './views/index.ts';
 
@@ -41,6 +41,7 @@ export function App() {
   useLiveRefresh();
   const [tab = 'overview', id] = useHashRoute();
   const help = helpKey(tab, id);
+  const tour = tourAt(tab, id);
   const page = PAGE_NAME[help];
   const trajectoryPage = trajectoryPageOf(tab);
   const tile = trajectoryPage ? TRAJECTORY_TAB : tab;
@@ -58,7 +59,7 @@ export function App() {
     <>
       <Backdrop />
       <div className="tmb-column">
-        <AppHeader home={pageHref('overview')} help={<PageHelp key={help} steps={HELP[help]} />} filter={<RepoFilter />} live={<ProjectIdentity />} />
+        <AppHeader home={pageHref('overview')} help={tour && <PageHelp key={help} steps={tour} />} filter={<RepoFilter />} live={<ProjectIdentity />} />
         <main ref={main} className="tmb-pane min-w-0 space-y-4">
           {tab === 'issues' && id ? (
             <IssueView id={id} />
@@ -79,9 +80,8 @@ export function App() {
 
 function TabView({ tab, id }: { tab: string; id: string | undefined }) {
   const managed = managedPageOf(tab, id);
-  if (managed !== null) return <TrajectoryArea page="issues"><IssuesView managing /><ManageDrawer page={managed} /></TrajectoryArea>;
+  if (managed !== null || tab === 'issues') return <TrajectoryArea page="issues"><IssuesView managing={managed !== null} /><ManageDrawer page={managed} /></TrajectoryArea>;
   switch (tab) {
-    case 'issues': return <TrajectoryArea page="issues"><IssuesView /></TrajectoryArea>;
     case 'milestones': return <TrajectoryArea page="issues"><MilestoneView id={id!} /></TrajectoryArea>;
     case 'live': return <LiveView />;
     case 'pulls': return <TrajectoryArea page="pulls"><PullRequestsView /></TrajectoryArea>;

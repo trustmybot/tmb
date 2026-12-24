@@ -11,9 +11,10 @@ setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const load = (...file: string[]) => import(path.join(WEB, ...file));
+const read = (...file: string[]) => readFileSync(path.join(WEB, ...file), "utf8");
 
 type Step = { target: string; title: string; text: string };
-const { HELP, stepParts } = (await load("shared", "help-copy.ts")) as { HELP: Record<string, Step[]>; stepParts: (step: string) => { text: string; control: boolean }[] };
+const { HELP, stepParts, tourAt } = (await load("shared", "help-copy.ts")) as { HELP: Record<string, Step[]>; stepParts: (step: string) => { text: string; control: boolean }[]; tourAt: (tab: string, id?: string) => Step[] | null };
 const { placePopover, POPOVER_EDGE, POPOVER_GAP } = await load("ui", "tourPlacement.ts");
 const { TRAJECTORY_PAGE_NAME, PAGE_NAME } = await load("shared", "help-copy.ts");
 const { MANAGE_LABEL, MANAGED_PAGES } = await load("views", "issues", "ManageMenu.tsx");
@@ -25,7 +26,6 @@ const { MAX_PERIODS } = await load("views", "insights", "period.ts");
 const { modelSummary } = await load("shared", "filters", "modelFilters.ts");
 
 const LIST = ["shared/DataTable.tsx", "shared/filters", "ui/ExpandingSearch.tsx"];
-const BACK_LINK = "shared/BackButton.tsx";
 const SIDE_NAV = "ui/SideNav.tsx";
 const TRAJECTORY_NAMES = Object.values(TRAJECTORY_PAGE_NAME) as string[];
 const MANAGED_NAMES = MANAGED_PAGES.map(({ page }: { page: string }) => PAGE_NAME[page]) as string[];
@@ -39,9 +39,6 @@ const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   live: { source: ["views/live"] },
   issues: { source: ["views/issues/ManageMenu.tsx", "views/manage", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
   issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`) },
-  milestones: { source: ["views/milestones", "views/issues/issueColumns.tsx", BACK_LINK] },
-  labels: { source: ["views/labels", BACK_LINK] },
-  types: { source: ["views/types", "views/labels/LabelGroup.tsx", "views/labels/SaveBar.tsx", "views/labels/ResetToDefaults.tsx", BACK_LINK] },
   pulls: { source: ["views/pulls/PullRequestsView.tsx", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, ...valueNames(PULL_REQUEST_FILTERS.find((f: { key: string }) => f.key === "linked_to"))] },
   pull: { source: ["views/pulls/PullRequestView.tsx", "views/tasks/Section.tsx"] },
   tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", SIDE_NAV, ...LIST], composed: TRAJECTORY_NAMES },
@@ -198,9 +195,17 @@ describe("the product tours' steps", () => {
     }
   });
 
-  test("the Labels tour says that going back to the defaults brings the issue lists question back", () => {
-    const step = textsOf("labels").find((text) => text.startsWith("[Back to tmb's defaults]"));
-    expect(step).toContain("the next session start asks again which to use, the remote's or tmb's");
+  test("Milestones, Labels and Types have no tour: their addresses hold the Issues tour under the Manage drawer, and one milestone's page holds none", () => {
+    const managed = MANAGED_PAGES.map(({ page }: { page: string }) => page) as string[];
+    expect(managed.filter((page) => page in HELP)).toEqual([]);
+    for (const page of managed) expect(tourAt(page)).toBe(HELP["issues"]!);
+    expect(tourAt("milestones", "01M")).toBeNull();
+    expect(tourAt("issues")).toBe(HELP["issues"]!);
+    expect(tourAt("issues", "01M")).toBe(HELP["issue"]!);
+    expect(tourAt("nowhere")).toBe(HELP["overview"]!);
+    const targets = sources("views").flatMap((file) => [...readFileSync(file, "utf8").matchAll(/data-tour="([^"{]+)"/g)].map(([, target]) => target));
+    expect(targets.filter((target) => ["milestones", "new-milestone", "entry-buttons", "graph-label", "reset-defaults"].includes(target!))).toEqual([]);
+    expect(read("App.tsx")).toContain("help={tour && <PageHelp key={help} steps={tour} />}");
   });
 
   test("no step tells a control by its colour", () => {
