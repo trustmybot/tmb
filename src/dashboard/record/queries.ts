@@ -2041,7 +2041,7 @@ export class RecordQueries {
            (SELECT e.at FROM events e WHERE e.record_id = p.id AND json_extract(e.data, '$.state') = 'merged' ORDER BY e.id LIMIT 1) AS merged_at
          FROM pull_requests p JOIN features f ON f.id = p.feature_id`,
         FEATURE_IN_REPO,
-        [],
+        ["p.link_source = 'tmb'"],
         "ORDER BY p.created_at, p.id",
       ),
     );
@@ -2460,7 +2460,7 @@ export class RecordQueries {
       `SELECT p.id, p.url, p.feature_id, p.task_id, COALESCE(f.name, t.title) AS name, CASE WHEN p.state = 'merged' THEN ${mergeOf("p.id")} ELSE ${mergeOf("f.id")} END AS at
        FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id`,
       PULL_REQUEST_IN_REPO,
-      ["(p.feature_id IS NOT NULL OR p.task_id IS NOT NULL)", `(p.state = 'merged' OR (${newestOfMerged}))`],
+      ["p.link_source = 'tmb'", `(p.state = 'merged' OR (${newestOfMerged}))`],
       "ORDER BY at, p.id",
     ).filter((pull) => typeof pull.at === "string");
     const ofFeature = Map.groupBy(this.allIn(repo, "SELECT t.id, t.feature_id FROM tasks t", TASK_IN_REPO, ["t.feature_id IS NOT NULL"], "ORDER BY t.id"), (task) => String(task.feature_id));

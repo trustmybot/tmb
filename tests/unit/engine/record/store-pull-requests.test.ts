@@ -155,6 +155,9 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     s.updateTask(WORKER, task, { prUrl: pr(8), prHeadCommit: "abc1234" });
     expect(s.getTask(task)).toMatchObject({ state: "done", prUrl: pr(8) });
     expect(peek(pullRequests)).toEqual([{ url: pr(8), feature_id: null, task_id: task, state: "open", author: null, head_commit: "abc1234", remote, remote_id: null }]);
+    // One linked by evidence is not one tmb's work opened, nor the task's own.
+    s.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "pull_request", { repo_id: s.getIssue(issue)!.repoId, url: pr(9), state: "open", task_id: task, link_source: "commit", remote: TMB, remote_id: "R9" });
+    expect(s.getTask(task)?.prUrl).toBe(pr(8));
     expect(s.pullRequestUrls()).toEqual([pr(8)]);
   });
 

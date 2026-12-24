@@ -183,7 +183,7 @@ export class Store {
 
   /** The pull requests tasks and feature branches opened, by their URLs. */
   pullRequestUrls(): string[] {
-    const rows = this.db.query("SELECT url FROM pull_requests WHERE feature_id IS NOT NULL OR task_id IS NOT NULL ORDER BY url").all() as { url: string }[];
+    const rows = this.db.query("SELECT url FROM pull_requests WHERE link_source = 'tmb' ORDER BY url").all() as { url: string }[];
     return rows.map((row) => row.url);
   }
 

@@ -63,6 +63,9 @@ beforeAll(async () => {
     run("worker", 80, null, failed);
 
     run("reviewer", 79, 5);
+    // Linked by its commit alone, it delivered nothing, so it carries none of the branch's tasks.
+    const syncer: Actor = { kind: "tmb", source: "syncer" };
+    store.backdated(hoursAgo(82), () => store.mirror.createMirrored(syncer, "pull_request", { repo_id: store.mirror.repoId(syncer, "."), url: prUrl(9), state: "merged", head_commit: COMMIT, feature_id: featureId, link_source: "commit", remote: "github.com/acme/shop", remote_id: "PR_9" }));
     merge(1, 78, 77);
   } finally {
     store.close();
