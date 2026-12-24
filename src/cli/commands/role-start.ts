@@ -13,6 +13,9 @@ import { cannotOpenLine } from "./record.ts";
 /** What a start uses of the process it runs in. */
 export type RoleStartPorts = {
   readonly env: NodeJS.ProcessEnv;
+  readonly stdin: { readonly isTTY?: boolean };
+  /** Reads all of stdin. */
+  readonly readStdin: () => Promise<string>;
   readonly once: (signal: NodeJS.Signals, listener: () => void) => void;
 };
 

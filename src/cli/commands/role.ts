@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
-import { type RoleChangeResult, type RoleStartRequest, type RoleView, REVIEW_STRATEGIES, type Store } from "../../engine/index.ts";
+import { type RoleChangeResult, type RoleStartRequest, type RoleView, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -14,13 +14,18 @@ function roleLine(view: RoleView): string {
   return `${view.role}${changed}\n  ${[...permissions, ...revoked].join(" ")}`;
 }
 
-function startRequest(args: readonly string[]): RoleStartRequest {
+/** The roles whose brief holds their work, so their start takes a start line and nothing after it. */
+const BRIEFED_ROLES: readonly string[] = [WORKER, REVIEWER];
+
+/** A start's request, its prompt the start line alone, and the instructions typed after the start line. */
+function startRequest(args: readonly string[]): { request: RoleStartRequest; instructions: string[] } {
   const { values, positionals } = parseArgs({ args: [...args], options: { review: { type: "string" } }, allowPositionals: true, strict: true });
-  const [role, prompt, ...extra] = positionals;
-  if (role === undefined || prompt === undefined || extra.length > 0) throw new UsageError("role start needs a role and its start line");
+  const [role, prompt, ...instructions] = positionals;
+  if (role === undefined || prompt === undefined) throw new UsageError("role start needs a role and its start line");
+  if (BRIEFED_ROLES.includes(role) && instructions.length > 0) throw new UsageError(`the ${role} starts with its start line alone, as its brief holds its work, got ${JSON.stringify(instructions.join(" "))} after it`);
   const review = REVIEW_STRATEGIES.find((strategy) => strategy === values.review);
   if (values.review !== undefined && review === undefined) throw new UsageError(`--review takes ${REVIEW_STRATEGIES.join(" or ")}, got ${JSON.stringify(values.review)}`);
-  return { role, prompt, ...(review === undefined ? {} : { review }) };
+  return { request: { role, prompt, ...(review === undefined ? {} : { review }) }, instructions };
 }
 
 export class RoleCommand extends RecordCommand {
@@ -33,7 +38,7 @@ export class RoleCommand extends RecordCommand {
     context: RecordContext,
     /** The hosts tmb knows; the project's own come from its settings. */
     private readonly adapters: readonly HostAdapter[] = HOST_ADAPTERS,
-    private readonly ports: RoleStartPorts = { env: process.env, once: (signal, listener) => void process.once(signal, listener) },
+    private readonly ports: RoleStartPorts = { env: process.env, stdin: process.stdin, readStdin: () => Bun.stdin.text(), once: (signal, listener) => void process.once(signal, listener) },
   ) {
     super(context);
   }
@@ -45,20 +50,29 @@ export class RoleCommand extends RecordCommand {
                             Give a role a permission (the Human only, on a terminal)
   tmb role revoke <role> <permission>
                             Take a permission away from a role (the Human only, on a terminal)
-  tmb role start <role> <start line> [--review <standard|deep>]
+  tmb role start <role> <start line> [<instructions>...] [--review <standard|deep>]
                             Run a role on the host role_hosts names for it, in the folder of its
                             work, and record what that host reports; prints its final answer and
                             exits with its exit code. A brief's startOn holds the whole command.
-                            The start line is the prompt's first line; for a role the project
-                            created, what it is to do follows on the lines after it, in that
-                            same argument
+                            The start line is the prompt's first line. For a role the project
+                            created, what it is to do comes after the start line, as further
+                            arguments or on standard input; tmb puts it on the lines after
+                            the start line, the arguments first
 ${JSON_NOTE}`;
   }
 
   override async run(args: readonly string[]): Promise<number> {
     const [action, ...rest] = args;
     if (action !== "start") return super.run(args);
-    return new RoleStarter(this.context.output, this.adapters, this.ports).start(this.context.cwd(), startRequest(rest));
+    const { request, instructions } = startRequest(rest);
+    const prompt = [request.prompt, instructions.join(" "), await this.pipedInstructions(request.role)].filter((part) => part.trim() !== "").join("\n");
+    return new RoleStarter(this.context.output, this.adapters, this.ports).start(this.context.cwd(), { ...request, prompt });
+  }
+
+  /** What standard input holds for a role that takes instructions; nothing from a terminal, which never ends. */
+  private async pipedInstructions(role: string): Promise<string> {
+    if (BRIEFED_ROLES.includes(role) || this.ports.stdin.isTTY) return "";
+    return (await this.ports.readStdin()).trim();
   }
 
   protected parse(args: readonly string[]): RecordRequest {

@@ -94,8 +94,31 @@ describe("tmb role grant and revoke, after the change is recorded", () => {
 });
 
 describe("tmb role's help", () => {
-  test("says a created role's instructions follow the start line, in the same argument", () => {
+  test("says a created role's instructions follow the start line, as further arguments or on standard input", () => {
     const usage = new RoleCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }, []).usage().replace(/\s+/gu, " ");
-    expect(usage).toContain("The start line is the prompt's first line; for a role the project created, what it is to do follows on the lines after it, in that same argument");
+    expect(usage).toContain("tmb role start <role> <start line> [<instructions>...]");
+    expect(usage).toContain("For a role the project created, what it is to do comes after the start line, as further arguments or on standard input; tmb puts it on the lines after the start line, the arguments first");
+  });
+});
+
+describe("tmb role start and standard input", () => {
+  /** Runs a start the record refuses, and says how often it read standard input. */
+  async function readsOf(args: string[], isTTY: boolean): Promise<number> {
+    let reads = 0;
+    const err: string[] = [];
+    const ports = { env: {}, stdin: { isTTY }, readStdin: async () => (reads += 1, "Count them."), once: () => {} };
+    const code = await new RoleCommand({ output: { out: () => {}, err: (line) => void err.push(line) }, cwd: () => project }, [], ports).run(["start", ...args]);
+    expect({ code, err }).toEqual({ code: 1, err: [expect.stringContaining("role_hosts names no host")] });
+    return reads;
+  }
+
+  test("is read for a role the project created, unless it is a terminal, which never ends", async () => {
+    expect(await readsOf(["counter", "agent=counter"], false)).toBe(1);
+    expect(await readsOf(["counter", "agent=counter"], true)).toBe(0);
+  });
+
+  test("is not read for a worker or a reviewer, whose brief holds their work", async () => {
+    expect(await readsOf(["worker", "task_id=01MAB0000000000000000000AB"], false)).toBe(0);
+    expect(await readsOf(["reviewer", "feature=x"], false)).toBe(0);
   });
 });

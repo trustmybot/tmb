@@ -41,16 +41,19 @@ const HOSTS: Host[] = [
 const withStore = <T>(use: Parameters<typeof withRecordAt<T>>[1]): T => withRecordAt(project, use);
 const settings = (hosts: Record<string, string>) => writeSettings(project, { host_roles: Object.fromEntries(HOSTS.map(({ id }) => [id, "planner"])), role_hosts: hosts });
 
-function roleStart(args: string[], env: Record<string, string | undefined>) {
-  const result = spawnSync(process.execPath, [CLI_ENTRY, "role", "start", ...args], { cwd: project, encoding: "utf8", env: withParentClimb(env) as NodeJS.ProcessEnv, input: "words the planner's shell pipes" });
+/** What a planner's shell may leave on the command's stdin, which no worker or reviewer is told. */
+const PIPED = "words the planner's shell pipes";
+
+function roleStart(args: string[], env: Record<string, string | undefined>, input = PIPED) {
+  const result = spawnSync(process.execPath, [CLI_ENTRY, "role", "start", ...args], { cwd: project, encoding: "utf8", env: withParentClimb(env) as NodeJS.ProcessEnv, input });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 /** Runs the role on the stand-in of `host`; returns the command's end and what the stand-in saw. */
-function onHost({ id, program, start, stop }: Host, args: string[], over: Partial<Replay> = {}) {
+function onHost({ id, program, start, stop }: Host, args: string[], over: Partial<Replay> = {}, input = PIPED) {
   const told = path.join(project, "told.json");
   const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, process.env);
-  const ended = roleStart(args, env);
+  const ended = roleStart(args, env, input);
   return { ...ended, seen: JSON.parse(readFileSync(told, "utf8")) as ReplayedStart };
 }
 
@@ -97,7 +100,7 @@ describe.skipIf(!POSIX)("a created role in the main folder", () => {
   test("gets its own prompt and none of the planner's session start", () => {
     withStore((store) => store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." }));
     settings({ designer: "claude-code" });
-    const { status, seen } = onHost(HOSTS[0]!, ["designer", "agent=designer\nDraw it."]);
+    const { status, seen } = onHost(HOSTS[0]!, ["designer", "agent=designer\nDraw it."], {}, "");
     expect(status).toBe(0);
     expect(seen.cwd).toBe(project);
     expect(seen.answers[0]).toContain("You draw screens.");
@@ -123,16 +126,56 @@ describe.skipIf(!POSIX)("a created role and the agent files of the host that sta
       const { startOn } = listed.find(({ role }) => role === "counter")!;
       expect(startOn).toMatchObject({ host: "claude-code" });
       expect(startOn!.argv.slice(-3)).toEqual(["start", "counter", "agent=counter"]);
-      expect(startOn!.instructions).toContain("on the lines after it");
+      expect(startOn!.instructions).toContain("as further words");
+      expect(JSON.stringify(startOn)).not.toMatch(/\$'|same word/u);
     } finally {
       session.close();
     }
     expect(readFileSync(path.join(project, ".claude", "agents", "counter.md"), "utf8")).toContain("You count lines.");
 
-    const { status, stderr, seen } = onHost(HOSTS[0]!, ["counter", "agent=counter\nCount them."]);
+    const { status, stderr, seen } = onHost(HOSTS[0]!, ["counter", "agent=counter\nCount them."], {}, "");
     expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
     expect(seen.args.slice(seen.args.indexOf("--agent"), seen.args.indexOf("--agent") + 2)).toEqual(["--agent", "counter"]);
     expect(seen.args).toContain("agent=counter\nCount them.");
+  });
+
+  describe("told what to do after its start line", () => {
+    const START = ["counter", "agent=counter"];
+    const WORDS = ["Count", "the", "lines", "of", "lines.txt."];
+    const TOLD = "agent=counter\nCount the lines of lines.txt.";
+    const prompted = (args: string[], input: string) => {
+      const { status, stderr, seen } = onHost(HOSTS[0]!, args, {}, input);
+      expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+      return seen.args;
+    };
+
+    beforeEach(() => {
+      withStore((store) => {
+        store.createRole(PLANNER, COUNTER);
+        hostsSetUp();
+        writeRoleFiles(store, project, HOST_ADAPTERS);
+      });
+    });
+
+    test("in words typed with no quoting, gets them on the line after its start line", () => {
+      expect(prompted([...START, ...WORDS], "")).toContain(TOLD);
+    });
+
+    test("on standard input, gets it after its start line, and after the words typed when both are given", () => {
+      expect(prompted(START, "Count the lines of lines.txt.\n")).toContain(TOLD);
+      expect(prompted([...START, ...WORDS], "Answer with one number.\n")).toContain(`${TOLD}\nAnswer with one number.`);
+    });
+
+    test("with nothing after its start line and an empty standard input, gets its start line alone", () => {
+      expect(prompted(START, "")).toContain("agent=counter");
+    });
+
+    test("is not started by a start line of no known form, and is told what was given and the forms one takes", () => {
+      const { status, stdout, stderr } = roleStart(["counter", "agent=counternCount", "the", "lines", "of", "lines.txt."], process.env, "");
+      expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+      expect(stderr).toContain('the counter starts with the line agent=counter, got "agent=counternCount"');
+      expect(stderr).toContain("A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for a role the project created");
+    });
   });
 
   test("a start that fails on a host with no agent file for the role names that cause and its fix, and no hooks", () => {
@@ -183,5 +226,8 @@ test("a start the record refuses says why, and a call with a word missing is a u
   expect(refused).toMatchObject({ status: 1, stdout: "" });
   expect(refused.stderr).toContain("role_hosts names no host for the worker");
   expect(roleStart(["worker"], process.env).status).toBe(2);
+  const extra = roleStart(["worker", "task_id=01MAB0000000000000000000AB", "and", "more"], process.env);
+  expect(extra.status).toBe(2);
+  expect(extra.stderr).toContain('the worker starts with its start line alone, as its brief holds its work, got "and more" after it');
   expect(roleStart(["reviewer", "feature=x", "--review", "light"], process.env).stderr).toContain("--review takes standard or deep");
 });
