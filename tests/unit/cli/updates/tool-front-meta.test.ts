@@ -45,6 +45,7 @@ describe("the front forwards a tool call's _meta", () => {
       onVersion: () => {},
       onMoveFailed: () => {},
       restartHost: "restart it",
+      reloadTools: "a new chat",
       program: "tmb",
       input,
       output,

@@ -21,6 +21,9 @@
 // which shows the host under which id it was opened; with STALL_ENGINE_LISTENS=1, or `listens` as
 // argv[4], it keeps it open until its input closes, as tmb's engine does. With STALL_ENGINE_LINGERS it ends that many
 // milliseconds after its input closes, and the file STALL_ENGINE_CLOSING names gets its version at once.
+// It answers `tools/list` with no tool, or with what the JSON file STALL_ENGINE_TOOLS names holds for the
+// code-graph it names, else for its version: the pages of its list, one an answer, or "silent" to never answer. Opened with
+// `server/discover`, it refuses a `tools/list` whose `_meta` lacks what the other requests need.
 // With STALL_ENGINE_CODE_GRAPH it names, as tmb's engine does, the code-graph that file held as it started.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -34,10 +37,14 @@ const version = process.argv[2];
 if (version === undefined) throw new Error("usage: stall-engine.ts <version> [protocol version [listens]]");
 
 const protocol = process.argv[3];
+const listed = (process.env.STALL_ENGINE_TOOLS ? JSON.parse(readFileSync(process.env.STALL_ENGINE_TOOLS, "utf8")) : {}) as Record<string, unknown[][] | "silent">;
+const pages = listed[codeGraph["trustmybot/code-graph"] ?? version] ?? listed[version] ?? [[]];
+/** Whether the host opened this engine as one of MCP 2026-07-28. */
+let discovered = false;
 const listens = process.argv[4] === "listens" || process.env.STALL_ENGINE_LISTENS === "1";
 
 type Arguments = { title?: string; ms?: number; gate?: string; size?: number; reads?: string; mark?: boolean };
-type Incoming = { id?: string | number; method?: string; result?: unknown; params?: { name?: string; arguments?: Arguments; protocolVersion?: string; requestId?: unknown; _meta?: Record<string, unknown> } };
+type Incoming = { id?: string | number; method?: string; result?: unknown; params?: { name?: string; cursor?: string; arguments?: Arguments; protocolVersion?: string; requestId?: unknown; _meta?: Record<string, unknown> } };
 
 const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const serverInfo = { "io.modelcontextprotocol/serverInfo": { name: "tmb", version } };
@@ -49,6 +56,18 @@ const say = (id: string | number, text: string, rest: { isError?: boolean; _meta
 const ENVELOPE = ["protocolVersion", "clientInfo", "clientCapabilities"].map((key) => `io.modelcontextprotocol/${key}`);
 const endListen = (id: string | number) => send({ id, result: { resultType: "complete", _meta: { "stand-in": version } } });
 const listening: (string | number)[] = [];
+const lacksEnvelope = (message: Incoming) => ENVELOPE.some((key) => message.params?._meta?.[key] === undefined);
+
+function listTools(id: string | number, message: Incoming): void {
+  if (pages === "silent") return;
+  if (discovered && lacksEnvelope(message)) {
+    send({ id, error: { code: -32602, message: "Invalid _meta envelope" } });
+    return;
+  }
+  const page = Number(message.params?.cursor ?? 0);
+  send({ id, result: { tools: pages[page], ...(page + 1 < pages.length ? { nextCursor: String(page + 1) } : {}) } });
+}
+
 /** The call waiting for the host's answer to this engine's own request. */
 let asking: string | number | null = null;
 
@@ -78,14 +97,17 @@ lines.on("line", (line) => {
     if (asking !== null && message.id === 1) say(asking, `${version} was told ${JSON.stringify(message.result)}`);
   } else if (message.method === "initialize") {
     send({ id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "tmb", version }, _meta: codeGraph } });
-  } else if (protocol !== undefined && (message.method === "server/discover" || message.method === "subscriptions/listen") && ENVELOPE.some((key) => message.params?._meta?.[key] === undefined)) {
+  } else if (protocol !== undefined && (message.method === "server/discover" || message.method === "subscriptions/listen") && lacksEnvelope(message)) {
     send({ id: message.id, error: { code: -32602, message: "Invalid _meta envelope" } });
   } else if (message.method === "server/discover" && protocol !== undefined && !(String(message.params?._meta?.["io.modelcontextprotocol/protocolVersion"]) > protocol)) {
+    discovered = true;
     send({ id: message.id, result: { supportedVersions: [protocol], capabilities: { tools: {} }, _meta: { ...serverInfo, ...codeGraph } } });
   } else if (message.method === "subscriptions/listen" && protocol !== undefined) {
     send({ method: "notifications/subscriptions/acknowledged", params: { notifications: {}, _meta: { "io.modelcontextprotocol/subscriptionId": message.id } } });
     if (listens) listening.push(message.id);
     else endListen(message.id);
+  } else if (message.method === "tools/list") {
+    listTools(message.id, message);
   } else if (message.method !== "tools/call") {
     send({ id: message.id, error: { code: -32601, message: "Method not found" } });
   } else if (message.params?.name === "meta") {

@@ -17,9 +17,13 @@ import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, type DiscoverResult
 import { CODE_GRAPH_KEY, RERUN_KEY } from "../../engine/index.ts";
 import type { FrontReplacement, HandOver, Successor } from "./hand-over.ts";
 import { HostInput } from "./host-input.ts";
+import { describeToolChanges } from "./tool-changes.ts";
 
-/** A line for the answer of a tool call: added to any answer, or only to a refusal (`isError`). */
-type Note = { text: string; onlyOnError: boolean };
+/**
+ * A line for the answer of a tool call: added to any answer, or only to a refusal (`isError`).
+ * `toolChanges` follows it when the call moved the session to an engine with other tools.
+ */
+type Note = { text: string; onlyOnError: boolean; toolChanges?: string };
 
 type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: unknown };
 
@@ -50,6 +54,8 @@ const INTERNAL_ERROR = -32603;
 const LAST_LINES_MS = 1_000;
 /** How long a new engine has to answer the opening exchange before the move counts as failed. */
 const MOVE_TIMEOUT_MS = 30_000;
+/** How long each engine of a move has to list its tools, every page together, before the call goes on without the comparison. */
+const TOOL_LIST_TIMEOUT_MS = 3_000;
 /** Why a session whose installed build cannot be asked for its version waits. */
 const NO_INSTALLED_VERSION = "the installed build did not say its version";
 /** Why a session cannot move at a call of an older protocol whose host sent no `initialize`. */
@@ -84,6 +90,8 @@ export type FrontOptions = {
   onMoveFailed: (reason: string) => void;
   /** What the Human does to restart this host, in the host's words. */
   restartHost: string;
+  /** What loads the full new tool definitions into a conversation of this host, in the host's words: the subject of "... loads the full new definitions". */
+  reloadTools: string;
   /** The program's name, for the lines the session reads. */
   program: string;
   /** How this front replaces its own process with the installed build; it never does unless given. */
@@ -245,6 +253,8 @@ export async function runFront(options: FrontOptions): Promise<number> {
   let engineRequestCount = takeOver?.engineRequestCount ?? 0;
   /** The replaced engines that still hold requests, each with the version it runs. */
   const draining = new Map<Engine, string>();
+  /** The replaced engine that is still asked for its tools, which keeps it from retiring. */
+  let listing: Engine | null = null;
   /** Every engine whose process has not ended, or whose last line is not read. */
   const alive = new Set<Engine>();
   let engineVersion: string | null = takeOver?.engineVersion ?? null;
@@ -287,7 +297,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   /** Retires a replaced engine once it holds no request of the host's. */
   const retireIfDone = (from: Engine | null) => {
-    if (from === null || !draining.has(from)) return;
+    if (from === null || from === listing || !draining.has(from)) return;
     for (const request of requests.values()) if (request.engine === from) return;
     draining.delete(from);
     from.retire();
@@ -300,7 +310,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     const { note } = request;
     if (note !== null && message.result && (!note.onlyOnError || message.result.isError === true)) {
       const content = Array.isArray(message.result.content) ? message.result.content : [];
-      message.result.content = [...content, { type: "text", text: note.text }];
+      message.result.content = [...content, { type: "text", text: note.toolChanges ? `${note.text} ${note.toolChanges}` : note.text }];
       toHost(message);
     } else toHost(line);
     retireIfDone(from);
@@ -449,6 +459,40 @@ export async function runFront(options: FrontOptions): Promise<number> {
   /** Whether the session's engine loaded another code-graph than `inUse`, the one the engine's own build has in use. */
   const isOtherCodeGraph = (inUse: string | null) => inUse !== null && codeGraphs.has(engine) && codeGraphs.get(engine) !== inUse;
 
+  /** Every tool an engine lists, asked in the protocol of the host's calls, whose `_meta` is `envelope`; null when it does not list them in time. */
+  const toolsOf = async (asked: Engine, envelope: Record<string, unknown> | null): Promise<unknown[] | null> => {
+    const deadline = Date.now() + TOOL_LIST_TIMEOUT_MS;
+    const tools: unknown[] = [];
+    let cursor: unknown;
+    try {
+      do {
+        const left = deadline - Date.now();
+        if (left <= 0) return null;
+        const params = { ...(envelope === null ? {} : { _meta: envelope }), ...(cursor === undefined ? {} : { cursor }) };
+        const { result } = await asked.request("tools/list", params, left);
+        if (!Array.isArray(result?.tools)) return null;
+        tools.push(...result.tools);
+        cursor = result.nextCursor;
+      } while (typeof cursor === "string");
+      return tools;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Says how the tools changed between the engine a move left and the one it opened; never throws, as the session has moved. */
+  const toolChangesBetween = async (old: Engine, next: Engine, envelope: Record<string, unknown> | null): Promise<string> => {
+    listing = old;
+    const [before, after] = await Promise.all([toolsOf(old, envelope), toolsOf(next, envelope)]);
+    listing = null;
+    try {
+      return describeToolChanges(before, after, options.reloadTools);
+    } catch {
+      // A schema the comparison cannot take, such as one nested too deep.
+      return describeToolChanges(null, null, options.reloadTools);
+    }
+  };
+
   /** Moves the session to the installed build when that is another than its own, or uses another code-graph; the engine it leaves drains. Returns the line for this call's answer, or null. */
   const maybeMove = async (call: Message): Promise<Note | null> => {
     if (options.installedEngine === null || over) return null;
@@ -497,9 +541,11 @@ export async function runFront(options: FrontOptions): Promise<number> {
       subscribeAgain([...requests.values()].filter((held) => held.engine === old && isListen(held.message)), true);
       behind = true;
       replacement?.onStays(null);
+      // Another code-graph can bring other tools too, as the engine serves its tools.
+      const toolChanges = await toolChangesBetween(old, next, envelope);
       retireIfDone(old);
       const change = otherBuild ? `${from} to ${engineVersion}` : `code-graph ${fromCodeGraph} to ${loaded ?? codeGraph}`;
-      return { text: `${options.program} moved this session from ${change}.`, onlyOnError: false };
+      return { text: `${options.program} moved this session from ${change}.`, onlyOnError: false, toolChanges };
     } catch (error) {
       next.child.kill();
       failedFor = { build: installed, codeGraph };
@@ -535,6 +581,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     request.note = {
       text: `${options.program} ran this call twice: an update landed while it ran, and the build it started on could not write the updated record. This is the answer of the second run, on ${engineVersion}; what the first run had already done stays.`,
       onlyOnError: false,
+      toolChanges: note?.toolChanges,
     };
     sendOn(request);
   };

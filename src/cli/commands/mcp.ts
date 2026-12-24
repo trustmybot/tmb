@@ -19,6 +19,8 @@ const PROJECT_FLAG = "--project";
 const END_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 /** What a host is told to do when it names no way to restart it. */
 const RESTART_HOST_FALLBACK = "restart the host";
+/** What loads a tool's new definition into a conversation that keeps the one it loaded before a move to another build. */
+const RELOAD_TOOLS = "`/compact`, or a subagent started now,";
 
 /**
  * How long a server whose session ended waits for a build of the background install that is under way:
@@ -277,6 +279,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
         onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
         restartHost: adapter?.restartHost ?? RESTART_HOST_FALLBACK,
+        reloadTools: RELOAD_TOOLS,
         program: updater.program.name,
         takeOver,
         replacement: replacementBy({
