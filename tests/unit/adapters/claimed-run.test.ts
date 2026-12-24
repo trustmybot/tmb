@@ -1,7 +1,7 @@
 // A main session that claimed a run, by each host's real hook shapes (trustmybot/tmb#802): the claim, the stop
 // raised twice, and every column of the run set that a subagent's run of the same host sets.
 import { Database } from "bun:sqlite";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
@@ -27,6 +27,9 @@ const HUMAN = { kind: "human" } as const;
 const SESSION = "07f3ccfe-cc3b-4716-9723-a1f35232b80e";
 const SUBAGENT = "03a43331-c922-4d29-a1fb-68fbcec0c83b";
 const AT = "2026-12-21T10:00:00.000Z";
+/** A time before any usage a transcript here names: a run that starts then keeps its usage times. */
+const BEFORE_USAGE = "2026-12-21T09:00:00.000Z";
+afterEach(() => void setSystemTime());
 
 type Hook = readonly [name: string, input: Record<string, unknown>];
 type Host = {
@@ -175,6 +178,8 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
     }
 
     test("sets every column a subagent's run sets, once, with none of its usage on the session", () => {
+      // Both runs start before the transcript's usage, so each keeps the times the transcript gives.
+      setSystemTime(new Date(BEFORE_USAGE));
       const file = transcript();
       const [task, other] = withStore((store) => [appendOpenTask(store, project, PLANNER), appendOpenTask(store, project, PLANNER)]);
       // One folder per task: the subagent's task leaves the shared one to the claimed task.
