@@ -36,7 +36,7 @@ import { askFailures } from "./failures.ts";
 import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, oweMentioned, takeLinked, takeMentioned, takeOwing } from "./late.ts";
+import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
@@ -393,7 +393,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       keepFailedChecksToAsk({ store, remote, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold]), poll: true, now: clock() });
       oweComments(store, remote, folder, kept);
       // A read of the comment lists alone asks for no item: it keeps its place, so the next whole poll reads the comment again.
-      if (!subset) oweMentioned(store, remote, folder);
+      if (!subset) {
+        oweItems(store, remote, folder);
+        const came = answer.pullRequests.some((pullRequest) => store.mirror.findMirrored("pull_request", pullRequest.remoteId) === null);
+        oweReviewSearch(store, remote, pulls && sync.pull_requests.filter.includes("commented") ? loginsOf(settings.account) : null, { came, whole: fullPass, now: started });
+      }
     });
     await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, lists, answer, iso(clock()), openOnly);
@@ -444,7 +448,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
         await takeLinked(late, details, askLater);
       }
       // Before the owed comments, so the comments of an item taken here are asked for by this poll.
-      await takeMentioned(late);
+      await searchReviewed(late, sync.pull_requests.state, options.pageLimit);
+      await takeOwedItems(late);
       await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
       await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     }

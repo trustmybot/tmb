@@ -1,7 +1,7 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
+import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, reviewedPath, SEARCH_RESULTS_MAX, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
@@ -380,6 +380,44 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
     }
   }
   return { ok: true, comments };
+}
+
+/**
+ * What a search for the pull requests a login reviewed found, by number. `left` is null once all was read, else the
+ * time the next search goes on from, whose `since` is null for the start. `refusal` says why it stopped, when the remote did.
+ */
+export type ReviewedAnswer = { numbers: number[]; left: { since: string | null } | null; refusal: Refusal | null };
+
+/** Searches for the pull requests of `repo` that `login` reviewed, changed at or after `since`, `pageLimit` pages at most. */
+export async function readReviewed(options: { repo: Repo; ask: Ask; login: string; state: "open" | "closed" | "all"; since: string | null; now: Date; pageLimit?: number }): Promise<ReviewedAnswer> {
+  const { repo, ask, now } = options;
+  const numbers: number[] = [];
+  let since = options.since;
+  const stopped = (refusal: Refusal | null): ReviewedAnswer => ({ numbers, left: { since }, refusal });
+  let path: string | null = reviewedPath(repo, options.login, options.state, since);
+  for (let pages = 0; path !== null; pages += 1) {
+    if (pages >= (options.pageLimit ?? PAGE_LIMIT)) return stopped(null);
+    let body: Raw | null;
+    let next: string | null;
+    try {
+      const answer = await ask({ host: repo.host, path });
+      const refusal = refusalOf(answer, repo, now);
+      if (refusal !== null) return stopped(refusal);
+      const sent = answer as Extract<Answer, { sent: true }>;
+      body = JSON.parse(sent.body) as Raw | null;
+      next = nextPage(sent.headers);
+    } catch (error) {
+      return stopped({ cannot: "failed", why: error instanceof Error ? error.message : String(error), waitUntil: null });
+    }
+    if (!Array.isArray(body?.items)) return stopped({ cannot: "failed", why: "the remote's answer was not a search's", waitUntil: null });
+    const items = body.items as Raw[];
+    numbers.push(...items.map((item) => Number(item.number)).filter((number) => Number.isInteger(number)));
+    // A search the remote gave up on may have left out any item, so its place does not move.
+    if (body.incomplete_results === true) return stopped({ cannot: "failed", why: "the remote's search ran out of time", waitUntil: null });
+    for (const { updated_at: at } of items) if (typeof at === "string" && (since === null || at > since)) since = at;
+    path = next;
+  }
+  return numbers.length >= SEARCH_RESULTS_MAX ? stopped(null) : { numbers, left: null, refusal: null };
 }
 
 /**

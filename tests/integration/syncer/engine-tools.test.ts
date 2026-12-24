@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { type Actor, projectDbPath, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { type Ask, Folder, foldPullRequest, remoteIssueReader, runBackfill, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { type Ask, Folder, foldPullRequest, remoteIssueReader, runBackfill, type Send, syncProject, writeIssue } from "../../../src/syncer/index.ts";
 import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
 import { runStepTo } from "../../lib/older-record.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -152,6 +152,28 @@ describe("the engine's tools with the syncer", () => {
     const later = takeOutsideChanges(store);
     expect(later).toContain(": body changed, opened by");
     expect(later).not.toContain("mentions the project's account");
+  });
+
+  test("a later reply on an issue that came in by the account's own comment is told to the planner", async () => {
+    const { store, dir } = record;
+    record.set("account", "carol");
+    record.set("sync", { issues: { filter: ["commented"] }, pull_requests: { enabled: false } });
+    const comment = (id: number, login: string, body: string, day: number) => ({ node_id: `C${id}`, html_url: `${URL}/issues/1#issuecomment-${id}`, body, user: { login }, author_association: "MEMBER", created_at: `2026-11-${day}T00:00:00Z`, updated_at: `2026-11-${day}T00:00:00Z` });
+    const comments = [comment(1, "carol", "I can take this", 27)];
+    const ask: Ask = async ({ path }) =>
+      path === "graphql" ? json({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] } }] } })
+      : path.includes("/comments") ? json(comments)
+      : path.includes("/issues?") ? json([rawIssue()])
+      : path.endsWith("/issues/1") ? json(rawIssue())
+      : json([]);
+    expect(await syncProject(dir, { askFor: () => ask, force: true })).toMatchObject([{ ok: true }]);
+    expect(store.listIssues()).toHaveLength(1);
+    takeOutsideChanges(store);
+
+    comments.push(comment(2, "octocat", "yes, please do", 28));
+    expect(await syncProject(dir, { askFor: () => ask, force: true })).toMatchObject([{ ok: true }]);
+    expect(takeOutsideChanges(store)).toContain('comment added: "yes, please do", by "octocat" (MEMBER)');
+    expect(takeOutsideChanges(store)).toBe("");
   });
 
   test("what a backfill fills tells the planner nothing: size, reviews, thread marks, a pin, and checks that finished since", async () => {

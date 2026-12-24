@@ -96,7 +96,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 | Answer | What comes in |
 |---|---|
 | All activity, the default and recommended | Every issue and pull request, by anyone |
-| Participating | What involves the Human's account: what it opened, is assigned or is mentioned in, and the reviews asked of it |
+| Participating | What involves the Human's account: what it opened, commented on, reviewed, is assigned or is mentioned in, and the reviews asked of it |
 | Ignore | The least: the pull requests the Human's account or tmb opened, with their failed checks, reviews and comments, and the issues tmb is asked to work on, with their open parents and blockers |
 | Custom, offered only while it is in force | What the file says, as it is: picking it changes no value but a `sync.enabled = false`, which it drops |
 
