@@ -41,4 +41,17 @@ describe("review worktrees", () => {
     expect(existsSync(worktree)).toBe(false);
     expect(of(runChecks(env()), "review worktrees").map((finding) => finding.status)).toEqual(["ok"]);
   });
+
+  test("a panel reviewer's own worktree is no unwired one while the branch is open, and a finding of its own once it ended", async () => {
+    const worktree = await briefedFeature();
+    const report = `${worktree}-host-b`;
+    git(project, "worktree", "add", "-q", "--detach", report, "main");
+    expect(of(runChecks(env()), "unwired sessions").flatMap((finding) => finding.details ?? []).some((line) => line.includes(report))).toBe(false);
+    withStore(project, (store) => store.updateFeature(HUMAN, store.findFeature(FEATURE)!.id, { state: "merged" }));
+    const left = of(runChecks(env()), "review worktrees").map((finding) => finding.summary);
+    expect(left).toHaveLength(2);
+    expect(left[1]).toContain(`its review worktree ${report} is still on disk`);
+    await runDoctorCommand(["--fix"], env(), io(answering("y", "y").ask).io);
+    expect([existsSync(worktree), existsSync(report)]).toEqual([false, false]);
+  });
 });
