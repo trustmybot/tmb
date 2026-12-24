@@ -1,7 +1,6 @@
 // The machine's name and the project's account as the dashboard's header shows them.
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { ALL_ACCOUNTS } from "../../../src/account-choice.ts";
-import { accountLogins, allAccountsChosen, chosenAccounts, machineName, selectedAccount, withAccounts } from "../../../src/dashboard/routes/identity.ts";
+import { accountLogins, ALL_ACCOUNTS, allAccountsChosen, chosenAccounts, machineName, selectedAccount, withAccounts } from "../../../src/dashboard/routes/identity.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

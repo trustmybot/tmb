@@ -3,6 +3,8 @@ import { ALL_ACCOUNTS } from "../../account-choice.ts";
 import { readSettings, type Settings, type Store } from "../../engine/index.ts";
 import { inEnginesWords } from "./setting-refusal.ts";
 
+export { ALL_ACCOUNTS };
+
 /** A host name as the page shows it: without the `.local` a Mac adds on its own network. */
 export const machineName = (hostname: string): string => hostname.replace(/\.local$/i, "");
 
