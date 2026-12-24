@@ -18,7 +18,7 @@ const MINUTE = 60_000;
 const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000).toISOString();
 const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
 
-const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], started_at: ago(180), ended_at: null, last_event_at: ago(1), ...extra });
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
   feature_id: "F1", feature_name: "feat/live", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
@@ -27,7 +27,7 @@ const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
   id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", feature_id: "F1", feature_name: "feat/live", repo: null,
   run_id: "1", run_role: "worker", run_host: "codex", run_outcome: null, run_ended_at: null, ...extra,
 });
-const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_progress: 1, open_features: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
+const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, open_features: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
 const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown }));
 
 describe("the Live page", () => {
@@ -64,6 +64,13 @@ describe("the Live page", () => {
     for (const words of ["Task 1", "in review", "The issue", "Reviewer · Codex", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
   });
 
+  test("the tasks tile and the tasks table share the name Open Tasks and the count of tasks in progress and in review", () => {
+    expect(text).toContain("3Open Tasks");
+    expect(text.split("Open Tasks")).toHaveLength(3);
+    expect(text).not.toContain("Tasks in Progress");
+    expect(html.slice(html.indexOf("<table")).match(/<tr\b/g)).toHaveLength(4);
+  });
+
   test("has no control but the table's sort buttons", () => {
     expect(html).not.toMatch(/<(form|input|select|textarea)\b/);
     expect([...html.matchAll(/<button\b[^>]*>/g)].every(([tag]) => tag.includes("data-sort-target"))).toBe(true);
@@ -80,6 +87,40 @@ describe("the Live page", () => {
     expect(textOf(idle)).toContain("Nothing is running now.");
     expect(textOf(idle)).toContain("Last recorded run: 2 hours ago");
     expect(textOf(render(work()))).toContain("No run is recorded yet.");
+  });
+});
+
+describe("the Live page's sessions", () => {
+  const html = render(work({
+    sessions: [session("A", "claude-code"), session("B", "antigravity", { live: false, last_event_at: ago(15 * 24 * 60) }), session("C", "codex", { live: false, last_event_at: ago(24 * 60) })],
+    runs: [run("1", "A", { host: "claude-code" })],
+  }));
+  const text = textOf(html);
+  const silentAt = html.indexOf("data-live-silent");
+
+  test("the tile counts only the live sessions", () => {
+    expect(text).toContain("1Live Sessions");
+    expect(text).not.toContain("Open Sessions");
+  });
+
+  test("a live session is listed above, and the others in a collapsed section named with their count", () => {
+    expect(html.indexOf("Claude Code · opus")).toBeLessThan(silentAt);
+    expect(html.indexOf("Antigravity · opus")).toBeGreaterThan(silentAt);
+    expect(html.indexOf("Codex · opus")).toBeGreaterThan(silentAt);
+    expect(text).toContain("No recent event (2)");
+    expect(html.slice(silentAt)).toMatch(/<details(?![^>]*\bopen\b)[^>]*>/);
+  });
+
+  test("a session with no recent event keeps the time of its last event", () => {
+    expect(textOf(html.slice(silentAt))).toContain("last event 15 days ago");
+  });
+
+  test("with every session live there is no such section, and with none live the page says so", () => {
+    expect(render(work({ sessions: [session("A", "codex")] }))).not.toContain("data-live-silent");
+    const none = textOf(render(work({ sessions: [session("B", "codex", { live: false })] })));
+    expect(none).toContain("0Live Sessions");
+    expect(none).toContain("No session is live.");
+    expect(none).toContain("No recent event (1)");
   });
 });
 

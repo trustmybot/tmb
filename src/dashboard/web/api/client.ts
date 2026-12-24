@@ -53,7 +53,7 @@ export type LiveRun = {
   stalled_at: string | null;
   last_event_at: string;
 };
-export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string };
+export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string; live: boolean };
 export type LiveTask = {
   id: string;
   title: string;
@@ -72,7 +72,6 @@ export type LiveTask = {
 export interface LiveWork {
   project: string;
   frozen: { reason: string; at: string } | null;
-  tasks_in_progress: number;
   open_features: number;
   sessions: LiveSession[];
   runs: LiveRun[];

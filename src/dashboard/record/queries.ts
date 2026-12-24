@@ -156,7 +156,7 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { type PullRequestCommits, pullRequestCommits } from "./pull-request-commits.ts";
-import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns } from "./live-work.ts";
+import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns, sessionLiveness } from "./live-work.ts";
 import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
@@ -3075,19 +3075,19 @@ export class RecordQueries {
   }
 
   /**
-   * The Live page: every open session, every run with no end judged by the engine's stale rule, and the
-   * tasks in progress or in review. Narrowed to a repo, a session is kept for the work it did there.
+   * The Live page: every open session, each judged live or without a recent event, every run with no end judged by the engine's
+   * stale rule, and the tasks in progress or in review. Narrowed to a repo, a session is kept for the work it did there.
    */
   liveWork(project: string, repo?: string, source?: ActivitySource): LiveWork {
-    const signsOf = runSigns(this.store, new Date(this.now()), source);
+    const now = new Date(this.now());
+    const signsOf = runSigns(this.store, now, source);
     const runs = this.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC").map((r) => ({ ...r, ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveRun);
     const freeze = this.store.activeFreeze();
     return {
       project,
       frozen: freeze && { reason: freeze.reason, at: freeze.createdAt },
-      tasks_in_progress: this.countIn(repo, "FROM tasks t", TASK_IN_REPO, [`t.state = '${IN_PROGRESS}'`]),
       open_features: this.countIn(repo, "FROM features f", FEATURE_IN_REPO, ["f.state = 'open'"]),
-      sessions: this.liveSessions(new Set(runs.flatMap((run) => run.session_id ?? [])), repo),
+      sessions: this.liveSessions(new Set(runs.flatMap((run) => run.session_id ?? [])), sessionLiveness(this.store, runs, now, source), repo),
       runs,
       tasks: this.allIn(repo, LIVE_TASK_SQL, TASK_IN_REPO, [`t.state IN ('${IN_PROGRESS}', '${IN_REVIEW}')`], "ORDER BY t.updated_at DESC, t.id DESC") as LiveTask[],
       last_run_at: (this.allIn(repo, `SELECT max(COALESCE(r.ended_at, r.started_at)) AS at${RUN_FROM}`, RUN_IN_REPO, [], "")[0]?.at ?? null) as string | null,
@@ -3095,7 +3095,7 @@ export class RecordQueries {
   }
 
   /** The open sessions and those `named` by a run without an end, newest activity first. */
-  private liveSessions(named: ReadonlySet<string>, repo?: string): LiveSession[] {
+  private liveSessions(named: ReadonlySet<string>, isLive: ReturnType<typeof sessionLiveness>, repo?: string): LiveSession[] {
     const rows = this.all("SELECT id, host, role, cost, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
     const ids = JSON.stringify(rows.map((s) => s.id));
     const lastEvents = new Map(this.all("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session", ids).map((e) => [e.id, String(e.at)]));
@@ -3103,7 +3103,8 @@ export class RecordQueries {
     return rows
       .map(({ cost, ...s }) => {
         const worked = (repos.get(s.id) ?? []).map((r) => String(r.path)).filter((path) => path !== PROJECT_FOLDER);
-        return { ...s, model: latestModel(cost), repos: worked, last_event_at: lastEvents.get(s.id) ?? s.started_at } as LiveSession;
+        const last_event_at = lastEvents.get(s.id) ?? String(s.started_at);
+        return { ...s, model: latestModel(cost), repos: worked, last_event_at, live: isLive({ id: String(s.id), last_event_at }) } as LiveSession;
       })
       .filter((s) => repo === undefined || named.has(s.id) || s.repos.includes(repo))
       .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at));

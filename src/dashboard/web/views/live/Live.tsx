@@ -1,31 +1,52 @@
 import { DeviceDesktopIcon, GitBranchIcon, PlayIcon, PulseIcon, TasklistIcon } from '@primer/octicons-react';
-import type { LiveWork } from '../../api/index.ts';
+import type { ReactNode } from 'react';
+import type { LiveSession, LiveWork } from '../../api/index.ts';
 import { Badge, inRepo, pageHref, type Stat, StatTiles, useChosenRepo } from '../../shared/index.ts';
-import { Blankslate, Box, RelativeTime, useMinute } from '../../ui/index.ts';
+import { Blankslate, Box, Disclosure, RelativeTime, useMinute } from '../../ui/index.ts';
 import { LiveTasks } from './LiveTasks.tsx';
 import { runningCount } from './runState.ts';
 import { NoSessionCard, SessionCard } from './SessionCard.tsx';
 
+const OPEN_TASKS_LABEL = 'Open Tasks';
+const NO_RECENT_EVENT_LABEL = 'No recent event';
+
 const liveStats = (work: LiveWork, now: number): Stat[] => [
-  { label: 'Open Sessions', value: work.sessions.filter((session) => session.ended_at === null).length, href: pageHref('runs'), icon: DeviceDesktopIcon, iconClass: 'text-fg-muted' },
+  { label: 'Live Sessions', value: work.sessions.filter((session) => session.live).length, href: pageHref('runs'), icon: DeviceDesktopIcon, iconClass: 'text-fg-muted' },
   { label: 'Runs Running', value: runningCount(work.runs, now), href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
-  { label: 'Tasks in Progress', value: work.tasks_in_progress, href: pageHref('tasks', { state: 'in_progress' }), icon: TasklistIcon, iconClass: 'text-fg-muted' },
+  { label: OPEN_TASKS_LABEL, value: work.tasks.length, href: pageHref('tasks'), icon: TasklistIcon, iconClass: 'text-fg-muted' },
   { label: 'Open Feature Branches', value: work.open_features, href: pageHref('tasks'), icon: GitBranchIcon, iconClass: 'text-(--fgColor-done)' },
 ];
+
+function SessionCards({ work, sessions, now, children }: { work: LiveWork; sessions: readonly LiveSession[]; now: number; children?: ReactNode }) {
+  return (
+    <div className="grid min-w-0 items-start gap-6 min-[861px]:grid-cols-2">
+      {sessions.map((session) => (
+        <SessionCard key={session.id} session={session} project={work.project} runs={work.runs.filter((run) => run.session_id === session.id)} now={now} />
+      ))}
+      {children}
+    </div>
+  );
+}
 
 function Sessions({ work, now }: { work: LiveWork; now: number }) {
   const known = new Set(work.sessions.map((session) => session.id));
   const unnamed = work.runs.filter((run) => run.session_id === null || !known.has(run.session_id));
+  const live = work.sessions.filter((session) => session.live);
+  const silent = work.sessions.filter((session) => !session.live);
   return (
     <section className="min-w-0 space-y-3" data-tour="live-sessions">
       <h2 className="text-xl font-normal text-fg">Sessions</h2>
-      {known.size === 0 && unnamed.length === 0 && <p className="text-sm text-fg-muted">No session is open.</p>}
-      <div className="grid min-w-0 items-start gap-6 min-[861px]:grid-cols-2">
-        {work.sessions.map((session) => (
-          <SessionCard key={session.id} session={session} project={work.project} runs={work.runs.filter((run) => run.session_id === session.id)} now={now} />
-        ))}
+      {live.length === 0 && unnamed.length === 0 && <p className="text-sm text-fg-muted">No session is live.</p>}
+      <SessionCards work={work} sessions={live} now={now}>
         {unnamed.length > 0 && <NoSessionCard runs={unnamed} now={now} />}
-      </div>
+      </SessionCards>
+      {silent.length > 0 && (
+        <div data-live-silent="">
+          <Disclosure summary={<h3 className="text-sm font-semibold text-fg">{`${NO_RECENT_EVENT_LABEL} (${silent.length})`}</h3>}>
+            <SessionCards work={work} sessions={silent} now={now} />
+          </Disclosure>
+        </div>
+      )}
     </section>
   );
 }
@@ -65,7 +86,7 @@ export function Live({ work }: { work: LiveWork }) {
         <>
           <Sessions work={work} now={now} />
           <section className="min-w-0 space-y-3">
-            <h2 className="text-xl font-normal text-fg">Tasks in Progress</h2>
+            <h2 className="text-xl font-normal text-fg">{OPEN_TASKS_LABEL}</h2>
             {work.tasks.length === 0 ? <p className="text-sm text-fg-muted">No task is in progress or in review.</p> : <LiveTasks tasks={work.tasks} runs={work.runs} now={now} />}
           </section>
         </>

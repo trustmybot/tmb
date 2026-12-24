@@ -48,7 +48,7 @@ afterEach(() => {
 
 describe("the Live read", () => {
   test("an empty record has nothing live and no last run", () => {
-    expect(live()).toEqual({ project: "shop", frozen: null, tasks_in_progress: 0, open_features: 0, sessions: [], runs: [], tasks: [], last_run_at: null });
+    expect(live()).toEqual({ project: "shop", frozen: null, open_features: 0, sessions: [], runs: [], tasks: [], last_run_at: null });
   });
 
   test("sessions of two hosts come together, each with its host, its latest model and its running run on a task", () => {
@@ -69,7 +69,8 @@ describe("the Live read", () => {
       ["codex", second.session, "two", "feat/two", false],
     ]);
     expect(read.runs.find((r) => r.host === "claude-code")).toMatchObject({ role: "worker", requested_model: "opus", effort: "high" });
-    expect(read).toMatchObject({ tasks_in_progress: 2, open_features: 2 });
+    expect(read).toMatchObject({ open_features: 2 });
+    expect(read.tasks).toHaveLength(2);
   });
 
   test("an ended session is left out, unless a run without an end still names it, which the rule holds quiet", () => {
@@ -98,6 +99,52 @@ describe("the Live read", () => {
     const seen = (minutesAgo: number): ActivitySource => ({ projectDir: "/shop", probe: () => new Date(clock - minutesAgo * MINUTE) });
     expect(live(undefined, seen(35)).runs[0]).toMatchObject({ stalled: true, last_event_at: new Date(clock - 35 * MINUTE).toISOString() });
     expect(live(undefined, seen(2)).runs[0]).toMatchObject({ stalled: false, last_event_at: new Date(clock - 2 * MINUTE).toISOString() });
+  });
+
+  test("a session with no end and no event in the window is not live, and one with an event in it is", () => {
+    const { session } = openSession("antigravity");
+    expect(live().sessions.map((s) => [s.id, s.live])).toEqual([[session, true]]);
+    clock += 30 * MINUTE - 1_000;
+    expect(live().sessions[0]!.live).toBe(true);
+    clock += LATER;
+    const silent = live().sessions;
+    expect(silent.map((s) => [s.id, s.live, s.ended_at])).toEqual([[session, false, null]]);
+    expect(Date.parse(silent[0]!.last_event_at)).toBeLessThan(clock - 30 * MINUTE);
+  });
+
+  test("a silent session is live again when its host shows it active in the window, and not when the host saw it before that", () => {
+    openSession("claude-code");
+    clock += LATER;
+    const seen = (minutesAgo: number): ActivitySource => ({ projectDir: "/shop", probe: () => new Date(clock - minutesAgo * MINUTE) });
+    expect(live(undefined, seen(2)).sessions[0]!.live).toBe(true);
+    expect(live(undefined, seen(35)).sessions[0]!.live).toBe(false);
+    expect(live(undefined, { projectDir: "/shop", probe: () => { throw new Error("no host"); } }).sessions[0]!.live).toBe(false);
+  });
+
+  test("a session with a run still running is live whatever its last event, and not once the rule holds its run stalled", () => {
+    const { worker } = openSession("claude-code");
+    const run = store.appendRun(worker, { role: "worker" });
+    store.bindRunAgent(worker, run, "agent-1");
+    const usual = store.usualDuration("worker", new Date(clock)).thresholdMs;
+    clock += Math.max(usual, LATER) - MINUTE;
+    const seen: ActivitySource = { projectDir: "/shop", probe: (_host, target) => (target.hostAgentId === undefined || target.hostAgentId === null ? null : new Date(clock - MINUTE)) };
+    const running = live(undefined, seen);
+    expect(running.runs[0]!.stalled).toBe(false);
+    expect(running.sessions[0]!.live).toBe(true);
+    clock += usual + LATER;
+    const stalled = live();
+    expect(stalled.runs[0]!.stalled).toBe(true);
+    expect(stalled.sessions[0]!.live).toBe(false);
+  });
+
+  test("the open tasks are those in progress and in review", () => {
+    const { planner } = openSession("codex");
+    const first = taskOf(planner, "one");
+    taskOf(planner, "two");
+    const writer = new Database(record.path);
+    writer.run("UPDATE tasks SET state = 'in_review' WHERE id = ?", [first]);
+    writer.close();
+    expect(live().tasks.map((t) => t.state).sort()).toEqual(["in_progress", "in_review"]);
   });
 
   test("a run that names no session keeps none, and a task shows its latest run", () => {
@@ -129,6 +176,6 @@ describe("the Live read", () => {
     expect(read.sessions.map((s) => [s.host, s.repos])).toEqual([["codex", ["api"]]]);
     expect(read.runs).toEqual([]);
     expect(read.tasks.map((t) => [t.title, t.repo])).toEqual([["two", "api"]]);
-    expect(read).toMatchObject({ tasks_in_progress: 1, open_features: 1, last_run_at: null });
+    expect(read).toMatchObject({ open_features: 1, last_run_at: null });
   });
 });
