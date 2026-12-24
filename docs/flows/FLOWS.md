@@ -65,7 +65,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and tells the Human. | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or the dashboard's Index button builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [@trustmybot/code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
-| 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Built | [3_TASKS.md](3_TASKS.md) |
+| 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch, after the Human's yes unless the project's account wrote them. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.9 | [Feature branch](#39-feature-branch) | Tasks close on their checks and are fast-forward merged into a feature branch. The branch is reviewed once and merges as one pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 4.1 | [Published extension lifecycle](#41-published-extension-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Built for a published skill from git; the rest Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the Human to approve. A consultant is such an agent: it advises, and the Human decides. | Built | [4_EXTENDING.md](4_EXTENDING.md) |
@@ -158,7 +158,8 @@ A later change reopens only the conclusions it touches: a governing requirement,
 ```mermaid
 flowchart LR
     A["Comments reach an open pull request of tmb's work"] --> B["Sync brings each into the record once"]
-    B --> C["Planner groups the task-worthy ones"]
+    B --> Y["Not written by the project's account: the planner tells the Human and waits for their yes"]
+    Y --> C["Planner groups the task-worthy ones"]
     C --> D["A fix task per group, on the pull request's branch"]
     D --> E["New tip reviewed, then pushed to the same pull request"]
 ```
