@@ -4,6 +4,8 @@ export type Cell = string | number;
 
 export interface ChartTable {
   columns: readonly string[];
+  /** The colour of what each column's header names, such as a period, shown as a mark before it on the page. */
+  columnColours?: readonly (string | undefined)[];
   rows: readonly (readonly Cell[])[];
 }
 

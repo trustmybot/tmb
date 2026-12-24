@@ -19,12 +19,12 @@ export type PresetRange = { group: ListedPresetGroup | null; key: string; label:
 /** `slots[i]` is Period i + 1, null while its days are not picked; `active` is the one being edited, and `pivot` the first day clicked of it. */
 export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null };
 
-/** Six colours in the skin, so a seventh period would repeat the first one's; its number still tells it apart. */
-const PERIOD_COLOURS = 6;
-export const periodColour = (slot: number) => (slot % PERIOD_COLOURS) + 1;
+/** Each period's colour by its slot, the one list the calendar, the charts and the tables take it from; a seventh period would repeat the first one's, its number still telling it apart. */
+export const PERIOD_COLOURS = ['var(--tmb-period-1)', 'var(--tmb-period-2)', 'var(--tmb-period-3)', 'var(--tmb-period-4)', 'var(--tmb-period-5)', 'var(--tmb-period-6)'] as const;
+export const periodColour = (slot: number) => PERIOD_COLOURS[slot % PERIOD_COLOURS.length]!;
 
-/** A period's look: the calendar's own colour, in the pattern the charts give a series of the same slot. */
-export const periodLook = (slot: number): SeriesLook => ({ ...seriesLook({ key: `period-${slot + 1}`, label: `Period ${slot + 1}`, slot }), colour: `var(--tmb-period-${periodColour(slot)})` });
+/** A period's look: its colour, in the pattern the charts give a series of the same slot. */
+export const periodLook = (slot: number): SeriesLook => seriesLook({ key: `period-${slot + 1}`, label: `Period ${slot + 1}`, slot, colour: periodColour(slot) });
 
 export const startPicking = (periods: readonly PickedPeriod[]): Picking =>
   periods.length === 0 ? { slots: [null], active: 0, pivot: null } : { slots: periods, active: periods.length - 1, pivot: null };

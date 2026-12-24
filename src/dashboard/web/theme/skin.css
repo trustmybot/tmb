@@ -137,8 +137,9 @@
   --tmb-chart-label: light-dark(#4d6166, #94a3b3);
   --tmb-chart-marker: light-dark(#1f2328, #e6edf3);
 
-  /* The range calendar's periods: teal, amber, violet, pink, blue, grey, none the red of a failure. White reads
-     on each at 4.5:1 or more, so an end day's numeral does; the period's number and pattern, not the hue, tell two apart. */
+  /* The periods, in the order PERIOD_COLOURS lists them: teal, amber, violet, pink, blue, grey, none the red of a failure.
+     White reads on each at 4.5:1 or more, so an end day's numeral does, and each stands off a card at 3:1 or more;
+     the period's number and pattern, not the hue, tell two apart. */
   --tmb-period-1: light-dark(#0f766e, #0d7d74);
   --tmb-period-2: light-dark(#a85a00, #b06000);
   --tmb-period-3: light-dark(#5a2ea6, #7f56e0);
@@ -506,6 +507,14 @@ html[data-tmb-reveal]::view-transition-new(root) {
     width: 0.625rem;
     height: 0.625rem;
     flex: none;
+    border-radius: calc(var(--radius-chip) * 0.4);
+  }
+  .tmb-colour-mark {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    flex: none;
+    margin-inline-end: 0.375rem;
     border-radius: calc(var(--radius-chip) * 0.4);
   }
   .tmb-lang-0 {
@@ -1487,42 +1496,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     }
   }
 
-  .tmb-calendar [data-top="1"] {
-    --period: var(--tmb-period-1);
-  }
-  .tmb-calendar [data-top="2"] {
-    --period: var(--tmb-period-2);
-  }
-  .tmb-calendar [data-top="3"] {
-    --period: var(--tmb-period-3);
-  }
-  .tmb-calendar [data-top="4"] {
-    --period: var(--tmb-period-4);
-  }
-  .tmb-calendar [data-top="5"] {
-    --period: var(--tmb-period-5);
-  }
-  .tmb-calendar [data-top="6"] {
-    --period: var(--tmb-period-6);
-  }
-  .tmb-calendar [data-bottom="1"] {
-    --period-below: var(--tmb-period-1);
-  }
-  .tmb-calendar [data-bottom="2"] {
-    --period-below: var(--tmb-period-2);
-  }
-  .tmb-calendar [data-bottom="3"] {
-    --period-below: var(--tmb-period-3);
-  }
-  .tmb-calendar [data-bottom="4"] {
-    --period-below: var(--tmb-period-4);
-  }
-  .tmb-calendar [data-bottom="5"] {
-    --period-below: var(--tmb-period-5);
-  }
-  .tmb-calendar [data-bottom="6"] {
-    --period-below: var(--tmb-period-6);
-  }
   .tmb-calendar {
     display: flex;
     flex-direction: column;

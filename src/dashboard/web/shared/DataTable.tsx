@@ -18,7 +18,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
-import { Blankslate, Box, ExpandingSearch, Flash, MoreCues, useOverflow } from '../ui/index.ts';
+import { Blankslate, Box, ColourMark, ExpandingSearch, Flash, MoreCues, useOverflow } from '../ui/index.ts';
 import type { TablePins } from './pins.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
 import type { Tone } from './status.ts';
@@ -32,6 +32,8 @@ export interface Column {
   key: string;
   header: string;
   title?: string;
+  /** The colour of what the header names, such as a period, shown as a mark before it. */
+  colour?: string;
   cell?: (row: Row) => ReactNode;
   truncate?: boolean | 'fill';
   /** The table's main text column: it takes the room left and keeps 40 characters, so the table scrolls inside its card before it squeezes. */
@@ -261,6 +263,7 @@ export function DataTable({
                 )}
                 {hg.headers.map((h) => {
                   const dir = h.column.getIsSorted();
+                  const colour = byKey.get(h.column.id)?.colour;
                   return (
                     <th
                       key={h.id}
@@ -283,6 +286,7 @@ export function DataTable({
                         title={byKey.get(h.column.id)?.title}
                         onClick={h.column.getToggleSortingHandler()}
                       >
+                        {colour && <ColourMark colour={colour} />}
                         {flexRender(h.column.columnDef.header, h.getContext())}
                         <SortIcon dir={dir} />
                       </button>

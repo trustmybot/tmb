@@ -3,7 +3,7 @@
 import type { InsightSummary, IntervalValue, MeasureChange, SummaryValue, UsageAmount } from '../../api/index.ts';
 import { queryHref } from '../../shared/index.ts';
 import type { KpiTileProps, SparklineProps } from '../../ui/index.ts';
-import { changeText, periodLabel, valueWords } from './compare.ts';
+import { changeText, periodLabel, valueWords, withPeriodColours } from './compare.ts';
 import { bucketCell, bucketName, bucketPhrase, durationWords, exactCount, intervalWords, percentWords, plural, shortCount, NOT_MEASURED } from './format.ts';
 import { coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, type UsageMeasure } from './measure.ts';
 import { type CardModel, perWords } from './mappings.ts';
@@ -97,7 +97,7 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
     empty: read.measures.every((m) => m.period.basis === 0 && (m.baseline?.basis ?? 0) === 0 && m.later.every((held) => held.basis === 0)),
     subtitle: compares ? `${later.length === 0 ? 'Period 2 and its change' : `Period 2, then ${later.join(', ')}, each with its change`} from Period 1, ${spanWords(read.baseline!.from, read.baseline!.to)}; each line ${perWords(read.granularity)}` : `The period's figures, each with its line ${perWords(read.granularity)}; press a name to see what is behind it`,
     label: tiles.map((t) => `${t.title}: ${t.value}`).join('; '),
-    table: {
+    table: withPeriodColours({
       columns: ['Measure', 'Value', 'Rests on', 'Not measured', '95% interval', ...(compares ? ['Period 1', 'Period 1 rests on', later.length === 0 ? 'Change' : 'Period 2 change', ...later.flatMap((name) => [name, `${name} rests on`, `${name} change`])] : []), ...buckets.map(bucketCell)],
       rows: read.measures.flatMap((held): Shown[] => [held, ...[amountOf(held)].filter((shown) => shown !== null)]).map((m) => [
         m.name,
@@ -108,6 +108,6 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
         ...(compares ? [m.baseline === null ? '' : valueWords(m.baseline.value, m.unit, m.baseline.tally), m.baseline === null ? '' : `${basisOf(m, m.baseline.basis)}${coveredWords(m.baseline)}`, m.change === null ? '' : changeText(m.change), ...later.flatMap((_, i) => laterCells(m, i))] : []),
         ...buckets.map((_, b) => (m.series === null ? '' : m.series[b]!.value === null ? (m.unit === 'amount' ? valueWords(null, m.unit, m.series[b]!.tally) : NOT_MEASURED) : valueWords(m.series[b]!.value, m.unit, m.series[b]!.tally))),
       ]),
-    },
+    }),
   };
 }

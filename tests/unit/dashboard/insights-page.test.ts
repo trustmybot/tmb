@@ -23,6 +23,8 @@ const reads = await import(path.join(INSIGHTS, "reads.ts"));
 const period = await import(path.join(INSIGHTS, "period.ts"));
 const picking = await import(path.join(WEB, "ui", "rangePicking.ts"));
 const filters = { ...(await import(path.join(INSIGHTS, "..", "..", "shared", "filters", "modelFilters.ts"))), ...(await import(path.join(INSIGHTS, "filters.ts"))) };
+const { PeriodSummary } = await import(path.join(INSIGHTS, "PeriodMenu.tsx"));
+const { DataTable } = await import(path.join(WEB, "shared", "DataTable.tsx"));
 const { InsightCard } = await import(path.join(INSIGHTS, "InsightCard.tsx"));
 const compare = await import(path.join(INSIGHTS, "compare.ts"));
 const { seriesLooks } = await import(path.join(INSIGHTS, "..", "..", "ui", "charts", "series.ts"));
@@ -35,9 +37,10 @@ const hosts = await import(path.join(INSIGHTS, "hosts.ts"));
 const rework = await import(path.join(INSIGHTS, "rework.ts"));
 const { remoteFailures } = await import(path.join(INSIGHTS, "remoteFailures.ts"));
 const { EscapesToCi, RemoteFailureEndings, RemoteFailureRates } = await import(path.join(INSIGHTS, "RemoteFailuresCard.tsx"));
-const { ChangeCell, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
+const { ChangeCell, columnsOf, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
 const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
+const { ChartTip } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
 const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeCards.tsx"));
 const { RefusalList, StoppedRunList } = await import(path.join(INSIGHTS, "QualityCards.tsx"));
 const { WaitingList } = await import(path.join(INSIGHTS, "FlowCards.tsx"));
@@ -1576,7 +1579,7 @@ describe("compare periods", () => {
   });
 
   test("a third period has its series and pattern, its columns and its change from Period 1 in the legend, the chart, the table and the words", () => {
-    expect(compare.periodLegend(three)[2]).toEqual({ series: { key: "period3", label: "Period 3, 2 Nov 2026", slot: 2 }, value: "36 on 14 measured runs; from Period 1: +20% more" });
+    expect(compare.periodLegend(three)[2]).toEqual({ series: { key: "period3", label: "Period 3, 2 Nov 2026", slot: 2, colour: picking.PERIOD_COLOURS[2] }, value: "36 on 14 measured runs; from Period 1: +20% more" });
     expect(new Set(compare.periodSeries({ periods: Array(period.MAX_PERIODS).fill(period1) }).map((s: Parameters<typeof seriesLook>[0]) => seriesLook(s).pattern)).size).toBe(period.MAX_PERIODS);
     expect(compare.alignedBuckets(three)[0].values).toEqual({ period1: 10, period2: 0, period3: 36 });
     const { columns, rows } = compare.alignedTable(three);
@@ -1586,6 +1589,37 @@ describe("compare periods", () => {
     expect(rows.at(-1).slice(-2)).toEqual(["+20% more", ""]);
     expect(compare.alignedLabel(three)).toEndWith("Period 3 36 output tokens over 1 day on 14 measured runs.");
     expect(compare.notMeasuredWords(three)).toBe("Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2, 0 in Period 3.");
+  });
+
+  /** The colour of each mark with the words that stand beside it, in their order. */
+  const marked = (markup: string) => [...markup.matchAll(/data-colour-mark=""[^>]*style="background:([^"]+)"><\/span>([^<]*)/g)].map(([, colour, words]) => [colour, words]);
+  const named = (...names: [number, string][]) => names.map(([place, words]) => [picking.PERIOD_COLOURS[place], words]);
+
+  test("a period has the calendar's colour in the chart, its legend and tooltip, and beside its name in the table's headings, on a tile and on the period button", () => {
+    const calendar = renderToStaticMarkup(createElement(ui.RangeCalendar, { today, firstDay: null, presets: [], periods: [{ from: "2026-11-24", to: "2026-11-26" }, { from: "2026-12-01", to: "2026-12-03" }], max: 6, fullReason: "", onSave: () => {} }));
+    const band = /<button[^>]*data-day="2026-12-02"[^>]*>/.exec(calendar)![0];
+    const second = picking.PERIOD_COLOURS[1];
+    expect(band).toContain(`--period:${second}`);
+
+    const series = compare.periodSeries(both);
+    expect(series.map((s: Parameters<typeof seriesLook>[0]) => seriesLook(s).colour)).toEqual(picking.PERIOD_COLOURS.slice(0, 2));
+    const chart = renderToStaticMarkup(createElement(ui.ColumnChart, { label: "Output tokens", series, categories: [{ key: "1", label: "Day 1", values: { period1: 3, period2: 4 } }], grouped: true }));
+    expect(chart).toMatch(new RegExp(`aria-label="Day 1, Period 2[^>]*--series:${second.replace(/[()]/g, "\\$&")}|--series:${second.replace(/[()]/g, "\\$&")}[^>]*aria-label="Day 1, Period 2`));
+    expect(renderToStaticMarkup(createElement(ChartTip, { tip: { x: 0, y: 0, text: "Day 1, Period 2: 4", colour: second } }))).toContain(`background:${second}`);
+    expect(renderToStaticMarkup(createElement(ui.Legend, { entries: compare.periodLegend(both) })).split("data-series=")[2]).toContain(second);
+
+    const read = { ...both, overlaps: [], thresholds: { percent: 5, points: 1 } };
+    const table = renderToStaticMarkup(createElement(DataTable, { rows: [], columns: columnsOf(read), filter: false }));
+    expect(marked(table)).toEqual(named([0, "Period 1"], [1, "Period 2"]));
+    expect(marked(renderToStaticMarkup(createElement(ui.ChartTableView, { caption: "", table: compare.alignedTable(both) }))).slice(5, 8)).toEqual(named([0, "Period 1 amount covers"], [1, "Period 2 day"], [1, "Period 2 output tokens"]));
+
+    const parts = compare.periodSummaryParts({ preset: "7" }, [period.baselineOf(params(""), today), { preset: "7" }, { preset: "all" }], today, "day");
+    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts })))).toEqual(named([1, "last 7 days"], [2, "all time"], [0, "23 Oct to 21 Nov 2026 · by day"]));
+  });
+
+  test("one period alone has no mark, and its charts keep their usual colours", () => {
+    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts: compare.periodSummaryParts({ preset: "7" }, [], today, "day") })))).toEqual([]);
+    expect(seriesLook({ key: "a", label: "a", slot: 0 }).colour).toBe("var(--tmb-chart-series-0)");
   });
 
   test("a compared value and the not-measured line name main sessions apart from runs", () => {
@@ -1850,6 +1884,8 @@ describe("summary of three periods or more", () => {
     const m = summary.summaryTiles(read);
     const text = textOf(renderToStaticMarkup(createElement(SummaryTiles, { tiles: m.tiles })), " ").replace(/\s+/g, " ");
     for (const words of ["Period 1: 40% on 12 tasks", "Period 3: 80% on 30 tasks +40 pp better", "Period 4: No data on 0 tasks, too few to compare too few to compare"]) expect(text).toContain(words);
+    const marks = [...renderToStaticMarkup(createElement(SummaryTiles, { tiles: m.tiles })).matchAll(/data-colour-mark=""[^>]*background:([^"]+)"><\/span>(Period \d)/g)].map(([, colour, name]) => [colour, name]);
+    expect(marks).toEqual([[picking.PERIOD_COLOURS[0], "Period 1"], [picking.PERIOD_COLOURS[2], "Period 3"], [picking.PERIOD_COLOURS[3], "Period 4"]]);
     expect(m.subtitle).toStartWith("Period 2, then Period 3, Period 4, each with its change from Period 1");
     expect(m.table.columns.slice(5)).toEqual(["Period 1", "Period 1 rests on", "Period 2 change", "Period 3", "Period 3 rests on", "Period 3 change", "Period 4", "Period 4 rests on", "Period 4 change"]);
     expect(m.table.rows[0].slice(5)).toEqual(["40%", "12 tasks", "no clear difference", "80%", "30 tasks", "+40 pp better", "No data", "0 tasks", "too few to compare"]);

@@ -107,6 +107,9 @@ export function Swatch({ look }: { look: SeriesLook }) {
   );
 }
 
+/** A small square in the colour of the series or period whose name stands beside it in words, which alone is read aloud. */
+export const ColourMark = ({ colour }: { colour: string }) => <span aria-hidden="true" data-colour-mark="" className="tmb-colour-mark" style={{ background: colour }} />;
+
 /** A series' name as a reader sees it: a status series shows its status's icon before its word. */
 export function SeriesName({ look }: { look: SeriesLook }) {
   const Icon = look.icon;
@@ -183,6 +186,8 @@ export interface Tip {
   x: number;
   y: number;
   text: string;
+  /** The colour of the series the text names, shown as a mark before it. */
+  colour?: string;
 }
 
 export function useTip() {
@@ -211,6 +216,7 @@ export function ChartTip({ tip }: { tip: Tip | null }) {
       className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full w-max max-w-xs break-words rounded-chip border border-(--tmb-line-strong) bg-(--tmb-popover) px-2 py-1 text-xs text-fg tabular-nums shadow-(--tmb-shadow)"
       style={{ left: tip.x, top: tip.y - TOOLTIP_OFFSET }}
     >
+      {tip.colour && <ColourMark colour={tip.colour} />}
       {tip.text}
     </div>
   );

@@ -2,15 +2,25 @@
 // one calendar: a period saved there is the single period, two or more are Compare Periods with Period 1
 // as the baseline. Group by is the menu's other setting.
 import { CalendarIcon, GraphIcon } from '@primer/octicons-react';
+import { Fragment } from 'react';
 import type { InsightThroughput } from '../../api/index.ts';
 import { goQuery } from '../../shared/index.ts';
-import { ChoiceGroup, type MenuSetting, RangeCalendar, SettingsMenu } from '../../ui/index.ts';
-import { periodSummary, periodTitle } from './compare.ts';
+import { ChoiceGroup, ColourMark, type MenuSetting, periodColour, RangeCalendar, SettingsMenu } from '../../ui/index.ts';
+import { periodSummary, periodSummaryParts, periodTitle, type SummaryPart } from './compare.ts';
 import { NO_FILTERS } from './filters.ts';
 import { presetRanges, type InsightPeriod, MAX_PERIODS, periodName, periodOfPick, pickedOf, savedChanges } from './period.ts';
 import { GRANULARITY_CHOICES, GRANULARITY_PARAM, type InsightScope, useGranularity, useInsight } from './reads.ts';
 
 const CALENDAR = 'range';
+
+/** The period button's words, a period's colour before the name of each one compared. */
+export const PeriodSummary = ({ parts }: { parts: readonly SummaryPart[] }) =>
+  parts.map(({ words, place }, i) => (
+    <Fragment key={i}>
+      {place !== undefined && <ColourMark colour={periodColour(place)} />}
+      {words}
+    </Fragment>
+  ));
 
 export function PeriodMenu({ scope }: { scope: InsightScope }) {
   const { period, compared, today } = scope;
@@ -33,7 +43,7 @@ export function PeriodMenu({ scope }: { scope: InsightScope }) {
       choices: <ChoiceGroup label="Group by" choices={GRANULARITY_CHOICES} value={by} onPick={(next) => goQuery({ [GRANULARITY_PARAM]: next })} />,
     },
   ];
-  return <SettingsMenu name="Period" icon={CalendarIcon} summary={periodSummary(period, compared, today, by)} rows={rows} opensAt={CALENDAR} />;
+  return <SettingsMenu name="Period" icon={CalendarIcon} summary={periodSummary(period, compared, today, by)} summaryContent={<PeriodSummary parts={periodSummaryParts(period, compared, today, by)} />} rows={rows} opensAt={CALENDAR} />;
 }
 
 /** The first day of any row an All Time read counts; undefined until the read answers. */

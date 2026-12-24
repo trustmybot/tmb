@@ -90,10 +90,10 @@ describe("picking a range", () => {
     expect(picking.pickDay(picking.startPicking([{ preset: "last-week" }]), "2026-12-10", presets, 6)).toEqual({ slots: [{ preset: "last-week" }, null], active: 1, pivot: "2026-12-10" });
   });
 
-  test("while half picked, the pointed day previews the range either way, on the same day elements, and Save says why it waits", () => {
+  test("while half picked, the pointed day previews the range either way, on the same day elements, and Save waits with no hint", () => {
     expect(step("point at 7 Dec")).toMatchObject({ sameDays: true, days: ["2026-12-07: preview start", "2026-12-08: preview between", "2026-12-09: preview between", "2026-12-10: single 1, preview end"] });
     expect(step("point at 12 Dec")).toMatchObject({ sameDays: true, days: ["2026-12-10: single 1, preview start", "2026-12-11: preview between", "2026-12-12: preview end"] });
-    expect(step("click 10 Dec")).toMatchObject({ saveDisabled: true, note: "Pick the other end of Period 1 to save it, or 10 Dec 2026 again to cancel." });
+    expect(step("click 10 Dec")).toMatchObject({ saveDisabled: true, note: "" });
     expect(step("save half picked")).toMatchObject({ open: true, saved: [] });
   });
 
@@ -112,11 +112,13 @@ describe("several periods", () => {
     expect(both.days).toHaveLength(32);
   });
 
-  test("at the most periods, a click outside them changes nothing and the hint says why; below it, the hint says such a click starts another", () => {
+  test("a hint shows only after a click refused at the most periods, and goes with the next change", () => {
     const { days, rows } = step("complete elsewhere");
     expect(step("click a third at the most")).toMatchObject({ days, rows, note: "Two at most." });
     expect(step("click outside both").rows).toEqual(step("fill it with last month").rows);
-    expect(step("remove the first range").note).toBe("Press a day outside a range to add another period, or choose a preset to change Period 1.");
+    const firstRefused = steps.findIndex(({ note }) => note !== "");
+    expect(steps[firstRefused]!.step).toBe("click a third at the most");
+    expect(step("remove the first range").note).toBe("");
   });
 
   test("a preset replaces a whole period, and after a click outside it fills the new one, leaving the first, and Save hands both over", () => {
@@ -135,8 +137,8 @@ describe("several periods", () => {
     expect(picking.pickPreset(picking.startPicking([week, { preset: "30" }]), preset)).toEqual({ slots: [week, preset], active: 1, pivot: null });
   });
 
-  test("at the most periods a preset still replaces the one being edited, and the hint says why no other can be added", () => {
-    expect(step("choose Last month at the most")).toMatchObject({ rows: [step("All time").rows[0]!, "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"], wheelPicker: null, note: "Two at most." });
+  test("at the most periods a preset still replaces the one being edited", () => {
+    expect(step("choose Last month at the most")).toMatchObject({ rows: [step("All time").rows[0]!, "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"], wheelPicker: null, note: "" });
   });
 
   test("a range cleared while another stands leaves no empty row", () => {
@@ -308,6 +310,7 @@ describe("the period colours", () => {
     expect(new Set(colours).size).toBe(12);
     for (const colour of colours) expect({ colour, reads: 1.05 / (luminance(colour) + 0.05) >= 4.5 }).toEqual({ colour, reads: true });
     for (const red of pair("--tone-bad")) expect(colours).not.toContain(red);
+    expect(picking.PERIOD_COLOURS).toEqual([1, 2, 3, 4, 5, 6].map((n) => `var(--tmb-period-${n})`));
   });
 });
 
@@ -396,6 +399,14 @@ describe("the calendar's text over the page behind its glass", () => {
   test("every text reads at 4.5:1 or more whatever lies behind, by day and by night", () => {
     for (const mode of ["day", "night"] as const) {
       expect(texts(mode).map(([name, text, under]) => ({ mode, name, ratio: contrast(text, under) })).filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+    }
+  });
+
+  test("each period's colour stands off a card and the calendar's popover at 3:1 or more, by day and by night", () => {
+    for (const mode of ["day", "night"] as const) {
+      const { popover } = surfaces(mode);
+      const card = white("--tmb-surface", mode)(colour("--tmb-bg", mode));
+      for (const n of PERIODS) for (const under of [card, popover]) expect({ mode, n, standsOff: contrast(colour(`--tmb-period-${n}`, mode), under) >= 3 }).toEqual({ mode, n, standsOff: true });
     }
   });
 

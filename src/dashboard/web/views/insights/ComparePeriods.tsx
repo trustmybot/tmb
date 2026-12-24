@@ -5,7 +5,7 @@ import { ArrowDownIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@prime
 import type { ComparedMeasure, InsightCompare, MeasureChange } from '../../api/index.ts';
 import { useApi } from '../../api/index.ts';
 import { type Column, DataTable, useRepoFilter } from '../../shared/index.ts';
-import { Box, BoxHeader, Button, ColumnChart, Flash } from '../../ui/index.ts';
+import { Box, BoxHeader, Button, ColumnChart, Flash, periodColour } from '../../ui/index.ts';
 import {
   betterWords,
   changeLook,
@@ -72,7 +72,7 @@ const measureOf = (row: Record<string, unknown>) => row.measureRow as ComparedMe
 const periodCell = (periods: number) => `flex flex-col gap-1 ${periods > 3 ? 'w-40 whitespace-normal' : periods === 3 ? 'w-72 whitespace-normal' : ''}`;
 
 /** Two periods have their change in a column of its own, which sorts; more have each change under its period's value, so that the table keeps to its card. */
-const columnsOf = (read: InsightCompare): Column[] => [
+export const columnsOf = (read: InsightCompare): Column[] => [
   {
     key: 'measure',
     header: 'Measure',
@@ -88,6 +88,7 @@ const columnsOf = (read: InsightCompare): Column[] => [
     key: periodKey(place),
     header: periodLabel(place),
     title: periodTitle(place),
+    colour: periodColour(place),
     cell: (r) => (
       <span className={periodCell(read.periods.length)}>
         <ValueCell measure={measureOf(r)} place={place} minSample={read.minSample} tip={valueTip(read, measureOf(r), place)} />

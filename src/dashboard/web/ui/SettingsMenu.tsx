@@ -259,8 +259,8 @@ function Goo({ open, geometry, count, onClosed }: { open: boolean; geometry: Geo
   );
 }
 
-/** `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name; `problem` is shown under the open menu's tiles; `disabledReason` keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it; `opensAt` is the setting whose panel opens with the menu. */
-export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine = false, rows, problem, disabledReason, opensAt }: { name: string; icon: Icon; summary?: string; summaryOnOneLine?: boolean; rows: readonly MenuSetting[]; problem?: string | null; disabledReason?: string; opensAt?: string }) {
+/** `summaryContent` draws the words of `summary` with more than text, such as marks; `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name; `problem` is shown under the open menu's tiles; `disabledReason` keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it; `opensAt` is the setting whose panel opens with the menu. */
+export function SettingsMenu({ name, icon: MenuIcon, summary, summaryContent = summary, summaryOnOneLine = false, rows, problem, disabledReason, opensAt }: { name: string; icon: Icon; summary?: string; summaryContent?: ReactNode; summaryOnOneLine?: boolean; rows: readonly MenuSetting[]; problem?: string | null; disabledReason?: string; opensAt?: string }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
@@ -479,7 +479,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
         {summary !== undefined && (
           <span className="tmb-settings-menu-summary" data-one-line={summaryOnOneLine || undefined}>
             <span className="sr-only">{name}: </span>
-            {summary}
+            {summaryContent}
           </span>
         )}
       </button>

@@ -5,7 +5,7 @@ import { Group } from '@visx/group';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, groupSeriesIntoOther, type Series, seriesLooks, svgId, Y_TICKS } from './series.ts';
+import { defaultFormat, groupSeriesIntoOther, ownColour, type Series, seriesLooks, svgId, Y_TICKS } from './series.ts';
 
 const HEIGHT = 200;
 const MARGIN = { top: 8, right: 8, bottom: 22 };
@@ -135,7 +135,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                       order={order++}
                       style={barStyle(prefix, si, looks[si]!)}
                       label={text}
-                      tip={{ x: barX + barWidth / 2, y: base, text }}
+                      tip={{ x: barX + barWidth / 2, y: base, text, colour: ownColour(s) }}
                       onShow={show}
                       onHide={hide}
                     />

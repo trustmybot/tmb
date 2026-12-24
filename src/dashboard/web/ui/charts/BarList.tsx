@@ -202,7 +202,7 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
               </text>
               <line x1={0} x2={width} y1={top + BAR_TOP + BAR_HEIGHT / 2} y2={top + BAR_TOP + BAR_HEIGHT / 2} className="stroke-(--tmb-chart-grid)" />
               {item.value === 0 && (
-                <Mark words={tipText} tip={{ x: zero, y: top + BAR_TOP }} onShow={show} onHide={hide}>
+                <Mark words={tipText} tip={{ x: zero, y: top + BAR_TOP, colour: item.series?.colour }} onShow={show} onHide={hide}>
                   <rect x={1} y={top + BAR_TOP - 2} width={Math.max(width - 2, 0)} height={BAR_HEIGHT + 4} style={{ fill: 'transparent' }} />
                 </Mark>
               )}
@@ -217,7 +217,7 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
                 order={i}
                 style={barStyle(prefix, looks.findIndex(({ key }) => key === look.key), look)}
                 label={tipText}
-                tip={{ x: Math.min(Math.max(left + barWidth / 2, width / 4), (3 * width) / 4), y: top + BAR_TOP, text: tipText }}
+                tip={{ x: Math.min(Math.max(left + barWidth / 2, width / 4), (3 * width) / 4), y: top + BAR_TOP, text: tipText, colour: item.series?.colour }}
                 onShow={show}
                 onHide={hide}
               />

@@ -2,7 +2,7 @@
 // list of the periods picked. Nothing is applied before Save. A period is told by its number, on its first day and
 // in the list, and by its pattern, on its days and in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from '@primer/octicons-react';
-import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
 import { barStyle, SeriesPatterns, Swatch } from './charts/parts.tsx';
 import { type SeriesLook, svgId } from './charts/series.ts';
@@ -20,7 +20,7 @@ export interface RangeCalendarProps {
   periods: readonly PickedPeriod[];
   /** The most periods that can be picked; at that many, a click outside them changes nothing. */
   max: number;
-  /** Said once `max` periods are picked: why no other can be added. */
+  /** Said once a click is refused because `max` periods are picked: why no other can be added. */
   fullReason: string;
   onSave: (periods: PickedPeriod[]) => void;
 }
@@ -52,11 +52,8 @@ const dayMoves = (day: string): Record<string, string> => ({
 
 const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButtonElement>('[data-day]:not(:disabled)')?.dataset['day'] ?? null;
 
-function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: string): string {
-  if (pivot !== null) return `Pick the other end of ${periodName(active)} to save it, or ${dayWords(pivot)} again to cancel.`;
-  if (slots[active] === null) return 'Pick a first day, or press Days, Week, Month or Quarter.';
-  return slots.length >= max ? fullReason : `Press a day outside a range to add another period, or choose a preset to change ${periodName(active)}.`;
-}
+/** The skin's band colours of a day or a row: its period's, and below it that of a second period on the same day. */
+const bandColours = (slot: number, below = slot) => ({ '--period': periodColour(slot), '--period-below': periodColour(below) }) as CSSProperties;
 
 /** How far down a day a pattern's shape starts: half its stroke, so an outline runs along the band's head. */
 const BAND_HEAD = 0.75;
@@ -90,6 +87,7 @@ function DayPattern({ paint, prefix, lookOf, head }: { paint: readonly DayPaint[
 
 export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, onSave }: RangeCalendarProps) {
   const [picking, setPicking] = useState<Picking>(() => startPicking(periods));
+  const [refused, setRefused] = useState(false);
   const [pointed, setPointed] = useState<Pointed>(null);
   const { slots, active, pivot } = picking;
   const spans = slots.map((slot) => slot && spanOf(slot, presets));
@@ -101,7 +99,6 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
   const calendar = useRef<HTMLDivElement>(null);
   const months = useRef<HTMLDivElement>(null);
   const cursorTakesFocus = useRef(false);
-  const noteId = useId();
   const patterns = svgId(useId());
   const [onBand, onEnd] = [`${patterns}-band`, `${patterns}-end`];
 
@@ -127,10 +124,13 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
 
   const pick = (day: string) => {
     setCursor(day);
-    setPicking(pickDay(picking, day, presets, max));
+    const next = pickDay(picking, day, presets, max);
+    setRefused(next === picking);
+    setPicking(next);
   };
   const choose = (preset: PickedPeriod) => {
     closeWheelPicker(true);
+    setRefused(false);
     setPicking(pickPreset(picking, preset));
     const last = monthOf(spanOf(preset, presets).to);
     if (!shown.includes(last)) showLeft(addMonths(last, -1));
@@ -138,6 +138,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
   const remove = (slot: number) => {
     cursorTakesFocus.current = true;
     setPointed(null);
+    setRefused(false);
     setPicking(removePeriod(picking, slot));
   };
 
@@ -167,7 +168,6 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
     setWheelPickerAt(null);
   }, []);
 
-  const note = noteOn(picking, max, fullReason);
   const whole = wholePeriods(picking);
   const cannotSave = pivot !== null || whole.length === 0;
 
@@ -194,9 +194,8 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
         aria-label={[dayWords(day), ...said].join(', ')}
         aria-current={day === today ? 'date' : undefined}
         data-part={part}
-        data-top={first && periodColour(first.slot)}
-        data-bottom={second && periodColour(second.slot)}
         data-faded={first?.faded || undefined}
+        style={first && bandColours(first.slot, second!.slot)}
         data-preview={(preview && partOn(day, preview)) ?? undefined}
         onClick={() => pick(day)}
       >
@@ -286,7 +285,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
               key={slot}
               className="tmb-calendar-period"
               data-period-row={slot + 1}
-              data-top={periodColour(slot)}
+              style={bandColours(slot)}
               data-faded={(highlighted !== null && highlighted !== slot) || undefined}
               onPointerEnter={() => setPointed({ slot })}
               onPointerLeave={unpoint}
@@ -315,10 +314,10 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
               {label}
             </Button>
           ))}
-        <p id={noteId} role="status" className="tmb-calendar-note" data-calendar-note="">
-          {note}
+        <p role="status" className="tmb-calendar-note" data-calendar-note="">
+          {refused && fullReason}
         </p>
-        <Button size="small" variant="primary" aria-disabled={cannotSave || undefined} aria-describedby={noteId} data-calendar-save="" onClick={() => !cannotSave && onSave(whole)}>
+        <Button size="small" variant="primary" aria-disabled={cannotSave || undefined} data-calendar-save="" onClick={() => !cannotSave && onSave(whole)}>
           Save
         </Button>
       </div>

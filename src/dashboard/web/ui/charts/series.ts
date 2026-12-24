@@ -53,6 +53,8 @@ interface NamedSeries {
 export interface OrdinarySeries extends NamedSeries {
   label: string;
   kind?: 'ordinary';
+  /** A colour that names the series on the whole page, such as a period's; its tooltips show it too. The slot's own when left out. */
+  colour?: string;
 }
 
 /** The catch-all series, drawn in the neutral grey with the one pattern no slot takes. */
@@ -95,8 +97,11 @@ export function seriesLook(series: Series): SeriesLook {
   if (series.other) return { key: series.key, label: series.label, pattern: OTHER_PATTERN, colour: OTHER_COLOUR };
   const pattern = SLOT_PATTERNS[series.slot % SLOT_PATTERNS.length]!;
   if (series.kind === 'status') return { key: series.key, label: series.word, pattern, colour: `var(--tone-${series.tone})`, tone: series.tone, icon: series.icon };
-  return { key: series.key, label: series.label, pattern, colour: ORDINARY_COLOURS[series.slot % ORDINARY_COLOURS.length]! };
+  return { key: series.key, label: series.label, pattern, colour: series.colour ?? ORDINARY_COLOURS[series.slot % ORDINARY_COLOURS.length]! };
 }
+
+/** The colour a series brings with it, if any. */
+export const ownColour = (series: Series) => ('colour' in series ? series.colour : undefined);
 
 export const seriesLooks = (series: readonly Series[]) => series.map(seriesLook);
 

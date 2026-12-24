@@ -140,8 +140,10 @@ async function main(): Promise<void> {
       step,
       open: document.querySelector("[data-calendar]") !== null,
       months: all("[data-month-button]").map((e) => e.textContent ?? ""),
-      days: days.flatMap(({ dataset: d }) => {
-        const shown = [d["part"] && `${d["part"]} ${d["top"]}${d["bottom"] === d["top"] ? "" : `+${d["bottom"]}`}`, d["faded"] && "faded", d["preview"] && `preview ${d["preview"]}`].filter(Boolean);
+      days: days.flatMap((e) => {
+        const d = e.dataset;
+        const [above, below] = ["--period", "--period-below"].map((name) => new RegExp(`${name}:\\s*var\\(--tmb-period-(\\d)\\)`).exec(e.getAttribute("style") ?? "")?.[1]);
+        const shown = [d["part"] && `${d["part"]} ${above}${below === above ? "" : `+${below}`}`, d["faded"] && "faded", d["preview"] && `preview ${d["preview"]}`].filter(Boolean);
         return shown.length > 0 ? [`${d["day"]}: ${shown.join(", ")}`] : [];
       }),
       numbers: days.flatMap((e) => (e.querySelector(".tmb-day-period")!.textContent ? [`${e.dataset["day"]}: ${e.querySelector(".tmb-day-period")!.textContent}`] : [])),

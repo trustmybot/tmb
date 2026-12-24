@@ -6,7 +6,7 @@ import { Box, BoxHeader } from '../Box.tsx';
 import { buttonClass } from '../Button.tsx';
 import { MoreCues, useOverflow } from '../MoreCue.tsx';
 import { type ChartTable, csvFileName, downloadCsv } from './csv.ts';
-import { Legend, type LegendEntry } from './parts.tsx';
+import { ColourMark, Legend, type LegendEntry } from './parts.tsx';
 
 const MENU_ITEM =
   'flex w-full cursor-pointer items-center gap-2 rounded-inner px-2 py-1.5 text-left text-sm text-fg hover:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
@@ -64,8 +64,9 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
           </caption>
           <thead>
             <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
-              {table.columns.map((c) => (
+              {table.columns.map((c, i) => (
                 <th key={c} scope="col" className="px-2 py-1.5 font-semibold">
+                  {table.columnColours?.[i] && <ColourMark colour={table.columnColours[i]} />}
                   {c}
                 </th>
               ))}

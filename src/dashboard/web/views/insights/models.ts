@@ -3,7 +3,7 @@
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureChange, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
 import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, groupValuesIntoOther, MAX_SLICES } from '../../ui/index.ts';
-import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod } from './compare.ts';
+import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod, withPeriodColours } from './compare.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
 import { AMOUNT_COLUMNS, amountFigure, coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, periodsState, type UsageMeasure, usageView } from './measure.ts';
@@ -387,7 +387,7 @@ export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_
         : `${sectionTitle(top)}: ${modelName(top.name)} changed most, ${several ? `in ${periodLabel(top.place)}, ` : ''}${inTokens ? `${changeWords(top.by)} output tokens` : `${top.look.amount} ${top.look.word}`} per run than in Period 1.`,
     ...(read.baseline === null ? {} : { subtitle: `Median ${noun} per run in ${after.map((_, i) => periodLabel(i + 1)).join(', ')} against Period 1, ${spanWords(read.baseline.from, read.baseline.to)}` }),
     ...(several ? { legend: after.map((span, i) => ({ series: seriesOfPeriod(span, i + 1) })) } : {}),
-    table: {
+    table: withPeriodColours({
       columns: [
         'Role', 'Host', 'Model',
         ...titles.flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), ...changeTitles('Change'),
@@ -400,7 +400,7 @@ export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_
         const amountCells = ({ value, interval, tally }: ModelChange['amount']['before']) => [amountFigure(value, tally), interval === null ? NO_INTERVAL : `${amountFigure(interval.low, tally)} to ${amountFigure(interval.high, tally)}`, coverageWords(tally)];
         return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...ofPeriods.flatMap(({ after }) => cells(after)), ...ofPeriods.map(({ change }, i) => changeText(change, i + 1)), ...amountCells(held.amount.before), ...ofPeriods.flatMap(({ amount }) => amountCells(amount.after)), ...ofPeriods.map(({ amount }, i) => changeText(amount.change, i + 1))];
       }),
-    },
+    }),
     remarks: [`A model with fewer than ${read.minSample} ${inTokens ? 'measured' : 'priced'} runs in ${several ? 'Period 1 or the period compared' : 'either period'} shows ${TOO_FEW}; one whose 95% intervals of the median overlap shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. ${inTokens ? 'More or fewer tokens' : 'A larger or smaller amount'} is neither better nor worse.`],
     note: notMeasuredNote(read.notMeasured, 'run of Period 2', 'runs of Period 2'),
     ...(inTokens || read.baseline === null ? {} : periodsState([read.baseline.amount, ...after.map(({ amount }) => amount)])),

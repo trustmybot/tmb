@@ -22,7 +22,7 @@ export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './Page
 export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
-export { type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
+export { periodColour, type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
 export { CHIP_RADIUS } from './charts/series.ts';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, MENU_ITEM, RepoMenu } from './RepoMenu.tsx';
@@ -45,7 +45,7 @@ export { Donut, type DonutProps, type DonutSlice, MAX_SLICES } from './charts/Do
 export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
 export { KpiTile, type KpiTileProps } from './charts/KpiTile.tsx';
-export { Legend, type LegendEntry } from './charts/parts.tsx';
+export { ColourMark, Legend, type LegendEntry } from './charts/parts.tsx';
 export { LineChart, type LineChartProps, type LinePoint, shortNames } from './charts/LineChart.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
 export {
