@@ -3,7 +3,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { HandlerError, notWritableParts, runningName, unwritableOf, DAMAGED } from "../platform/index.ts";
-import { GRAPH_SCHEMA_VERSION, graphDbPath, loadedCodeGraph, newerGraphRefusal, openGraphDb } from "../graph/index.ts";
+import { GRAPH_SCHEMA_VERSION, graphDbPath, loadedCodeGraph, newerGraphRefusal, openGraphDb, runsChosenCodeGraph } from "../graph/index.ts";
 
 /** The refusal of a repo whose graph cannot be built; `reason` and `fix` are its two parts, the message the whole line. */
 export class GraphUnusable extends HandlerError {
@@ -59,9 +59,17 @@ function newerSchema(repo: string | null, file: string, said: string): GraphUnus
   const schema = /\(schema \d+\)/.exec(said)?.[0];
   const inUse = loadedCodeGraph();
   const install = `${runningName()} code-graph install`;
+  const written = `its graph file ${file}${schema === undefined ? "" : ` ${schema}`} was written by a code-graph newer than`;
+  if (runsChosenCodeGraph()) {
+    return new GraphUnusable(
+      repo,
+      `${written} ${inUse}, which was chosen by name and cannot read it`,
+      `use a later one: \`${install}\` returns to the newest, or name a release after ${inUse}: \`${install} <version>\``,
+    );
+  }
   return new GraphUnusable(
     repo,
-    `its graph file ${file}${schema === undefined ? "" : ` ${schema}`} was written by a code-graph newer than ${inUse === null ? "the one in use" : `${inUse}, the one in use`}`,
+    `${written} ${inUse === null ? "the one in use" : `${inUse}, the one in use`}`,
     `run \`${install}\`; if the one it installs is still older, name the version that wrote the graph: \`${install} <version>\``,
   );
 }

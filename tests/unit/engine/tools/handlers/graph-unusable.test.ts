@@ -8,6 +8,7 @@ import { indexProject, writeSetting } from "../../../../../src/engine/index.ts";
 import { issueCreate, issueGet, issueUpdate, OPERATIONS, runTool, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { graphFault } from "../../../../../src/engine/workspace/index.ts";
 import { resolveRepo } from "../../../../../src/engine/workspace/repos.ts";
+import { chooseCodeGraph } from "../../../../lib/code-graph-release.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitWork, context, expectNothingWritten, FEATURE, HUMAN, issueId, PLANNER, project, REVIEWER, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
 
@@ -93,6 +94,19 @@ test("a graph file of a newer schema is refused and not changed by a byte", asyn
   expect((await asyncRefusal(lookup)).message).toContain("code-graph install");
   await asyncRefusal(() => indexProject(project, store, { rebuild: true }));
   expect(readFileSync(graphFile()).equals(before)).toBe(true);
+});
+
+test("a graph file of a newer schema, with the code-graph in use chosen by name: the refusal says so, and that a later one reads it", async () => {
+  await indexProject(project, store, { rebuild: false });
+  newerSchema();
+  const undo = chooseCodeGraph("0.1.0-dev.30.gh101");
+  try {
+    expect((await asyncRefusal(lookup)).message).toContain(
+      `${graphFile()} (schema 999) was written by a code-graph newer than 0.1.0-dev.30.gh101, which was chosen by name and cannot read it. To fix it, use a later one: \`tmb code-graph install\` returns to the newest, or name a release after 0.1.0-dev.30.gh101: \`tmb code-graph install <version>\`. Until then`,
+    );
+  } finally {
+    undo();
+  }
 });
 
 describe("what refuses nothing", () => {

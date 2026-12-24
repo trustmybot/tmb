@@ -19,7 +19,8 @@ import { fakeClaudeFolder, privateTmbEntry } from "../lib/fake-host.ts";
 import { CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion } from "../lib/code-graph-release.ts";
 import { writeSettings } from "../lib/config.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
-import { gitRepo } from "../lib/project.ts";
+import { git } from "../lib/git.ts";
+import { commitFiles, gitRepo } from "../lib/project.ts";
 import { buildTmb, cleanup, installedVersion, movesOnceCodeGraphIsThere, openTask, prepareInstall, runUpdate, type Scenario, startSession, updatesItself } from "../install/update-scenario.ts";
 import { projectDbPath } from "../../src/engine/workspace/project.ts";
 import { SCHEMA_VERSION } from "../../src/engine/record/index.ts";
@@ -361,24 +362,36 @@ describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
     expect(readInUse(scenario).version).toBe(FIRST);
     await other.end();
 
-    // A graph file that a newer code-graph upgraded: the refusal names the version this program loaded.
     gitRepo(scenario.project, { ".gitignore": ".tmb/\n", "a.md": "# A\n" });
     writeSettings(scenario.project, { base_branch: "main" });
     expect(await runInstalled(scenario, ["dashboard", "--build-graph"])).toMatchObject({ status: 0 });
     const graph = path.join(scenario.project, ".code-graph", "graph.db");
-    const schema = (version?: number): number => {
+    const inGraph = <T>(use: (db: Database) => T): T => {
       const db = new Database(graph);
       try {
-        if (version !== undefined) db.run(`PRAGMA user_version = ${version}`);
-        return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+        return use(db);
       } finally {
         db.close();
       }
     };
+    const schema = (version?: number): number =>
+      inGraph((db) => {
+        if (version !== undefined) db.run(`PRAGMA user_version = ${version}`);
+        return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+      });
     const own = schema();
+    // A layer that a newer reader wrote at the same schema: once an older one was chosen by name, the next lookup rebuilds it.
+    const baseLayer = () => inGraph((db) => db.query("SELECT extractor, commit_sha FROM layers WHERE layer = 'base'").get() as { extractor: number; commit_sha: string });
+    const { extractor } = baseLayer();
+    inGraph((db) => db.run("UPDATE layers SET extractor = extractor + 1"));
+    commitFiles(scenario.project, { "added.py": "def added():\n    return 1\n" });
+    expect(await session.call("code_graph_symbol", { name: "added" })).toContain("added.py");
+    expect(baseLayer()).toEqual({ extractor, commit_sha: git(scenario.project, "rev-parse", "HEAD").trim() });
+
+    // A graph file that a newer code-graph upgraded: the refusal names the version this program loaded.
     schema(999);
     const refused = await runInstalled(scenario, ["dashboard", "--build-graph"]);
-    expect(refused.stderr).toContain(`(schema 999) was written by a code-graph newer than ${FIRST}, the one in use. To fix it, run \`tmb code-graph install\``);
+    expect(refused.stderr).toContain(`(schema 999) was written by a code-graph newer than ${FIRST}, which was chosen by name and cannot read it. To fix it, use a later one: \`tmb code-graph install\` returns to the newest, or name a release after ${FIRST}: \`tmb code-graph install <version>\``);
     expect(schema()).toBe(999);
     schema(own);
 

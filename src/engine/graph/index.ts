@@ -15,7 +15,7 @@ import path from "node:path";
 import type * as CodeGraph from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { isCompiledEntry, PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
-import { loadCodeGraphInUse } from "./copy.ts";
+import { codeGraphInUse, loadCodeGraphInUse, loadedCodeGraph } from "./copy.ts";
 import { withBuiltinRuntime } from "./typescript-runtime.ts";
 
 export { checkCodeGraph, makeCodeGraphSample } from "./check-copy.ts";
@@ -158,6 +158,17 @@ export function openOldGraphDb(projectDir: string, repo: string | null): Databas
   }
 }
 export const newerGraphRefusal = (file: string, version: number): string => cg.newerGraphRefusal(file, version, runningName());
+/** Whether the code-graph this process loaded is the one in use and was chosen by name. A process that loaded another one before the choice is not to act on it. */
+export function runsChosenCodeGraph(): boolean {
+  const inUse = codeGraphInUse();
+  return inUse?.newestWhenChosen !== undefined && inUse.version === loadedCodeGraph();
+}
+/**
+ * Whether a layer is left as it is, stale or not, because a newer reader than this build's wrote it: two builds
+ * would else rebuild it in turns. Not when the code-graph loaded was chosen by name: the Human went back to its
+ * answers. code-graph only raises the number, so comparing it is enough.
+ */
+export const isLeftToNewerReader = (layer: Pick<CodeGraph.LayerRow, "extractor">): boolean => layer.extractor > EXTRACTOR_VERSION && !runsChosenCodeGraph();
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: CodeGraph.BuildOptions = {}): Promise<CodeGraph.BuildStats> {
   return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: withBuiltinRuntime(options.places ?? machinePlaces()) });
 }

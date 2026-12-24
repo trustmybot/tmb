@@ -9,6 +9,7 @@ import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { warnedLanguages } from "../../../src/cli/commands/code-languages.ts";
 import { buildGraphs } from "../../../src/cli/commands/graph-build.ts";
 import { runToolsCommand } from "../../../src/cli/commands/tools.ts";
+import { chooseCodeGraph } from "../../lib/code-graph-release.ts";
 import { restoreEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
 import { machineWithoutTools, MOSTLY_RUST } from "../../lib/no-tools.ts";
@@ -95,6 +96,18 @@ describe("tmb doctor", () => {
     expect(warning!.summary).toContain("behind main");
     expect(warning!.fix?.say).toBe("this tmb is older than the graph's writer: `tmb update`, or restart the session");
     expect(warning!.fix?.say).not.toContain("index");
+  });
+
+  test("says that the next lookup rebuilds such a layer once the code-graph in use was chosen by name", () => {
+    const undo = chooseCodeGraph("0.1.0-dev.30.gh101");
+    try {
+      writtenByNewerReader();
+      const [warning] = doctor();
+      expect(warning!.summary).toContain("built by a newer code-graph than the one chosen by name");
+      expect(warning!.fix?.say).toBe("the next lookup of the code graph brings it up to date; run `tmb tools install`; the next lookup of the code graph rebuilds it");
+    } finally {
+      undo();
+    }
   });
 });
 

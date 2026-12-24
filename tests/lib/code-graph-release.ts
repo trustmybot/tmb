@@ -1,11 +1,13 @@
 // A local stand-in for code-graph's releases: the tags `git ls-remote` reads and each version's
 // tarballs and SHA256SUMS, on 127.0.0.1. Hand its `env` to a tmb and nothing reaches the network. A version
 // holds made-up files, whose command prints the version and its arguments, unless `files` gives others.
+import { spyOn } from "bun:test";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CODE_GRAPH_MCP_NAMES, CODE_GRAPH_NAMES } from "../../src/engine/graph/names.ts";
-import { codeGraphAddonFile, codeGraphInUse, codeGraphTarget } from "../../src/engine/index.ts";
+import * as copy from "../../src/engine/graph/copy.ts";
+import { codeGraphAddonFile, codeGraphInUse, codeGraphTarget, programStateDir, runningName } from "../../src/engine/index.ts";
 
 // For the tests of src/cli, which import nothing of the engine themselves.
 export { codeGraphAddonFile, codeGraphInUse, codeGraphTarget };
@@ -76,6 +78,20 @@ export function layOutCodeGraphOffering(dir: string, body: string, without?: str
     const kept = (names as readonly string[]).filter((name) => name !== without);
     writeFileSync(module, [body, ...kept.map((name) => `export const ${name} = () => ({ close() {}, cards: [] });`), ""].join("\n"));
   }
+}
+
+/**
+ * Makes `chosen` the code-graph in use, chosen by name, and has this process run the version `loaded`, as a
+ * compiled tmb runs a downloaded one. Returns what undoes both.
+ */
+export function chooseCodeGraph(chosen: string, loaded: string = chosen): () => void {
+  const stateDir = programStateDir(runningName());
+  copy.putCodeGraphInUse(stateDir, { version: chosen, newestWhenChosen: "0.1.0-dev.33.gh105", left: {}, checkedBy: "", files: {} });
+  const running = spyOn(copy, "loadedCodeGraph").mockReturnValue(loaded);
+  return () => {
+    running.mockRestore();
+    rmSync(path.join(copy.codeGraphDir(stateDir), "in-use.json"));
+  };
 }
 
 export class CodeGraphReleases {
