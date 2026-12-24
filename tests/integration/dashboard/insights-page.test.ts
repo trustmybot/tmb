@@ -247,7 +247,7 @@ describe("the Insights page", () => {
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
-    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "tokens", "work-mix"], ["models", "time", "tools"], ["cost"], ["hosts"], ["prompts"], ["outcomes"], ["checks", "throughput"]]);
+    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "tokens", "work-mix"], ["models", "time", "tools"], ["cost"], ["hosts"], ["prompts"], ["outcomes"], ["checks", "throughput"], ["change-impact", "explore"]]);
     for (const name of READS) {
       const urls = insightReads(flow, name);
       expect(urls.length).toBeGreaterThan(0);

@@ -122,17 +122,19 @@ export function PivotCard({ scope }: { scope: InsightScope }) {
   const q = useExploreRead<InsightExplore>('explore', scope, pivotParams(pivot));
   return (
     <Wide>
-      <InsightCard title={pivotTitle(pivot)} subtitle="Over the agent runs; main sessions are not counted" q={q} scope={scope} model={pivotModel} footer={(m) => <Remarks remarks={m.remarks} />}>
-        {(m) => (
-          <div className="space-y-4">
-            {m.items === null ? (
-              <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.format} tipFormat={m.exact} grouped fitLabels fractionalTicks={m.pivot.measure === 'amount' && m.pivot.aggregate !== 'count'} />
-            ) : (
-              <BarList label={m.label} items={m.items} format={m.format} tipFormat={m.exact} />
-            )}
-            <PivotTable model={m} />
-          </div>
-        )}
+      <InsightCard title={pivotTitle(pivot)} subtitle="Over the agent runs; main sessions are not counted" q={q} scope={scope} model={pivotModel} footer={(m) => (
+        <div className="space-y-4">
+          <Remarks remarks={m.remarks} />
+          <PivotTable model={m} />
+        </div>
+      )}>
+        {(m) =>
+          m.items === null ? (
+            <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.format} tipFormat={m.exact} grouped fitLabels fractionalTicks={m.pivot.measure === 'amount' && m.pivot.aggregate !== 'count'} />
+          ) : (
+            <BarList label={m.label} items={m.items} format={m.format} tipFormat={m.exact} />
+          )
+        }
       </InsightCard>
     </Wide>
   );
