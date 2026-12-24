@@ -25,6 +25,7 @@ import { upgradeAuthorAssociation } from "./upgrade-author-association.ts";
 import { upgradeIssueLinkStage } from "./upgrade-issue-link-stage.ts";
 import { upgradePrDiscussions } from "./upgrade-pr-discussions.ts";
 import { upgradePrices } from "./upgrade-prices.ts";
+import { upgradePullRequestCommits } from "./upgrade-pull-request-commits.ts";
 import { upgradePullRequests } from "./upgrade-pull-requests.ts";
 import { upgradeRemotes } from "./upgrade-remotes.ts";
 import { upgradeRepoId } from "./upgrade-repo-id.ts";
@@ -62,6 +63,7 @@ export const PROJECTION_TABLES = [
   "issue_links",
   "failed_checks",
   "pull_request_reviews",
+  "pull_request_commits",
   "pull_requests",
   "check_runs",
   "reviews",
@@ -156,12 +158,14 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // start as its events left them; the next poll reads every list again; upgrade-github-fields.ts.
 // Version 53: a pull request linked to a feature branch or a task says how the link was made in `link_source`, `tmb` on
 // each row linked before, NULL with no link; upgrade-link-source.ts.
+// Version 54: a `pull_request_commits` table holds the ids of a pull request's commits in order, and `commits_cut` says whether
+// the remote has more, both empty until read; upgrade-pull-request-commits.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);
 
 /** The step to each version, in order: the step at index i takes a database from version i to version i + 1. */
-export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea, upgradeIssueMilestone, upgradeIssueLinkStage, upgradeRepoRequired, upgradeRepoRoot, upgradeRequestedModel, upgradeAuthorAssociation, upgradeIssueStatus, upgradePrices, upgradeRequiredReads, upgradeRunEffortSource, upgradeFailedChecks, upgradeRunModels, upgradeIssueStatusCategory, upgradeMilestoneDueOn, upgradeAttribution, upgradeGithubFields, upgradeLinkSource];
+export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea, upgradeIssueMilestone, upgradeIssueLinkStage, upgradeRepoRequired, upgradeRepoRoot, upgradeRequestedModel, upgradeAuthorAssociation, upgradeIssueStatus, upgradePrices, upgradeRequiredReads, upgradeRunEffortSource, upgradeFailedChecks, upgradeRunModels, upgradeIssueStatusCategory, upgradeMilestoneDueOn, upgradeAttribution, upgradeGithubFields, upgradeLinkSource, upgradePullRequestCommits];
 
 /** Runs one schema step on `db`. */
 export function runStep(db: Database, step: SchemaStep): void {

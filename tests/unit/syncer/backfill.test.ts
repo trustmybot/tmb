@@ -44,7 +44,7 @@ const run = async ({ ask }: Remote, options: BackfillOptions = {}, folder = dir)
   return outcome;
 };
 const owed = async (): Promise<number> => ((await listBackfills(dir, dir)) as { owed: number }[])[0]!.owed;
-const held = () => ({ issues: queryRecord("SELECT * FROM issues ORDER BY id"), pulls: queryRecord("SELECT * FROM pull_requests ORDER BY id"), comments: queryRecord("SELECT * FROM comments ORDER BY id"), reviews: queryRecord("SELECT * FROM pull_request_reviews ORDER BY id") });
+const held = () => ({ issues: queryRecord("SELECT * FROM issues ORDER BY id"), pulls: queryRecord("SELECT * FROM pull_requests ORDER BY id"), comments: queryRecord("SELECT * FROM comments ORDER BY id"), reviews: queryRecord("SELECT * FROM pull_request_reviews ORDER BY id"), commits: queryRecord("SELECT * FROM pull_request_commits ORDER BY pull_request_id, position") });
 const syncRows = () => queryRecord("SELECT * FROM sync_state ORDER BY list");
 const waitKept = (): string | null => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === GITHUB_FIELDS_ROW)!.waitUntil);
 /** A clock past the hour that `limited` asks for. */
@@ -88,6 +88,7 @@ describe("a run", () => {
       pulls: [{ commit_count: 3, additions: 182, deletions: 24, changed_files: 6, reviews_cut: 0, review_threads_cut: 0 }],
       comments: [{ thread_resolved: 1 }],
       reviews: [{ state: "commented" }],
+      commits: SAVED.pull_request.commitIds.nodes.map(({ commit }: Raw, index: number) => ({ position: index + 1, commit_sha: commit.oid })),
     });
     const events = eventCount();
     expect(await run(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
@@ -97,6 +98,20 @@ describe("a run", () => {
     expect(eventCount()).toBe(events);
     withStore((store) => store.rebuildProjections());
     expect(held()).toEqual(filled);
+  });
+
+  test("reads the commit list of a pull request whose other fields were read before, once, also when the list is empty", async () => {
+    mine();
+    hold([], [PULL]);
+    withStore((store) => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "pull_request", held().pulls[0]!.id as string, { commit_count: 0 }));
+    const asks = remote([], [PULL], graphqlStandIn({ [PULL.node_id]: { ...SAVED.pull_request, commits: { totalCount: 0, nodes: [] }, commitIds: { totalCount: 0, nodes: [] } } }));
+    await poll(asks);
+    expect(batchedAsks(asks.asked)).toEqual([]);
+    expect(await owed()).toBe(1);
+    expect(await run(asks)).toMatchObject({ read: 1, requests: 1, owed: 0 });
+    expect(held()).toMatchObject({ pulls: [{ commits_cut: 0 }], commits: [] });
+    expect(withStore((store) => store.mirror.detailsUnread(store.findRepo(".")!))).toEqual([]);
+    expect(await run(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
   });
 
   test("covers the user's account and each author named, whatever the case, and leaves the rest", async () => {

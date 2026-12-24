@@ -290,7 +290,7 @@ describe("the fields the syncer keeps of GitHub's lists and batched ask", () => 
   /** A row's new columns as the syncer reads them the first time. */
   const READ = {
     issue: { remote_author: "octocat", author_association: "NONE", locked: false, reactions: {}, sub_issues: { total: 0, completed: 0 }, pinned: false, linked_branches: [] },
-    pull_request: { title: "Two", body: "words", base_branch: "dev", head_branch: "feat/two", locked: false, requested_reviewers: [], requested_teams: [], commit_count: 1, additions: 2, deletions: 3, changed_files: 4, mergeable: "unknown", merge_state: "unknown", in_merge_queue: false, reactions: {}, reviews_cut: false, review_threads_cut: false },
+    pull_request: { title: "Two", body: "words", base_branch: "dev", head_branch: "feat/two", locked: false, requested_reviewers: [], requested_teams: [], commit_count: 1, additions: 2, deletions: 3, changed_files: 4, mergeable: "unknown", merge_state: "unknown", in_merge_queue: false, reactions: {}, reviews_cut: false, review_threads_cut: false, commits: ["abc1234"], commits_cut: false },
     comment: { url: `https://${REMOTE}/issues/1#issuecomment-7`, review_comment: false, reactions: {} },
     review_comment: { url: `https://${REMOTE}/pull/2#discussion_r8`, review_comment: true, path: "a.ts", line: 3, side: "RIGHT", commit_sha: "abc1234", diff_hunk: "@@", reactions: {}, minimized: false, thread_resolved: false, thread_outdated: false },
   };
@@ -373,6 +373,7 @@ describe("the fields the syncer keeps of GitHub's lists and batched ask", () => 
     ["pull_request", "pull", { mergeable: "mergeable", merge_state: "clean" }],
     ["pull_request", "pull", { in_merge_queue: true, merge_queue_position: 1 }],
     ["pull_request", "pull", { reviews_cut: true, review_threads_cut: true }],
+    ["pull_request", "pull", { commits: ["def5678", "abc1234"], commits_cut: true }],
     ["pull_request", "pull", { requested_reviewers: null }],
     ["comment", "comment", { reactions: { eyes: 1 } }],
     ["comment", "review", { line: null, commit_sha: "def5678", diff_hunk: "@@ -1", thread_outdated: true }],

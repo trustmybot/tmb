@@ -362,7 +362,7 @@ export class Folder {
   }
 
   /**
-   * Writes a held pull request's reviews as the remote reports them, and what its threads say of the
+   * Writes a held pull request's reviews and commit ids as the remote reports them, and what its threads say of the
    * comments the record holds. A list the answer left out changes nothing, and one it cut changes only
    * what was read: a held review past the cut stays, never marked gone.
    */
@@ -374,6 +374,7 @@ export class Folder {
       this.count.created += created;
       this.count.updated += updated;
     }
+    if (found.commits !== undefined && this.store.pullRequestCommits.recordCommits(syncerActor(null), held.id, found.commits.items, found.commits.cut)) this.count.updated += 1;
     for (const [commentId, columns] of threadColumns(found)) {
       this.threadMarks.set(commentId, columns);
       const comment = this.store.mirror.findMirrored("comment", commentId);

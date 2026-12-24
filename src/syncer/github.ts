@@ -271,6 +271,8 @@ export const DETAILS_BATCH = 100;
 export const REVIEWS_PAGE = 50;
 export const THREADS_PAGE = 30;
 export const THREAD_COMMENTS_PAGE = 20;
+/** How many of a pull request's commits one batched ask reads the ids of, from its first: a full page. Past them its list is marked cut. */
+export const COMMIT_IDS_PAGE = 100;
 
 /**
  * The fields a GitHub Enterprise Server may not have, in groups: a group is asked for or left out whole. A server
@@ -307,7 +309,7 @@ const GROUPS = Object.entries(FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
 /**
  * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an issue or merged
  * or closed a pull request, the issues a pull request closes, its review decision and the state of the checks on its
- * head commit, and the field groups but those `without` names. With `linkState` it also reads each linked issue's
+ * head commit, the ids of its first commits, and the field groups but those `without` names. With `linkState` it also reads each linked issue's
  * number, state and repository, which taking one by itself needs: asked only where the `sync` setting leaves open issues out.
  * `viewer` is the login the ask is signed in as (signed-in.ts).
  */
@@ -329,7 +331,8 @@ export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupN
       timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }
       closingIssuesReferences(first: 100) { nodes { number } }
       reviewDecision
-      commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state } } } }${groups("PullRequest")}
+      commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state } } } }
+      commitIds: commits(first: ${COMMIT_IDS_PAGE}) { totalCount nodes { commit { oid } } }${groups("PullRequest")}
     }
   }
 }`;
@@ -459,6 +462,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
     reviewDecision: word(raw.reviewDecision),
     checks: word(head?.commit?.statusCheckRollup?.state),
     ...(Number.isInteger(raw.commits?.totalCount) ? { commitCount: raw.commits.totalCount as number } : {}),
+    ...given("commits", pageOf(raw.commitIds, (one) => textOrNull(one.commit?.oid))),
     ...pullRequestMarks(raw),
   };
 }

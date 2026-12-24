@@ -29,6 +29,7 @@ import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
 import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./failed-checks.ts";
+import { PullRequestCommitRepository } from "./pull-request-commits.ts";
 import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
@@ -109,6 +110,8 @@ export class Store {
   readonly failedChecks: FailedCheckRepository;
   /** The reviews of pull requests on the remote; tmb's own reviewer's are elsewhere. */
   readonly pullRequestReviews: PullRequestReviewRepository;
+  /** The commit ids of pull requests on the remote: the syncer writes them. */
+  readonly pullRequestCommits: PullRequestCommitRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
@@ -135,6 +138,7 @@ export class Store {
     this.mirror = new MirrorRepository(this.log);
     this.failedChecks = new FailedCheckRepository(this.log);
     this.pullRequestReviews = new PullRequestReviewRepository(this.log);
+    this.pullRequestCommits = new PullRequestCommitRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);

@@ -210,6 +210,8 @@ export type RemoteDetails = {
   checks?: string | null;
   /** How many commits a pull request holds, so the ask for its checks is no larger than it. */
   commitCount?: number;
+  /** The ids of a pull request's first commits, oldest first; `cut` when it has more than were read. */
+  commits?: { items: string[]; cut: boolean };
   /** A pull request's size. */
   additions?: number;
   deletions?: number;

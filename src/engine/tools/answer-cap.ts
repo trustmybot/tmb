@@ -11,7 +11,7 @@ export const ANSWER_CUT_FIELD = "answer_cut";
 const PAGING_FIELDS = ["offset", "limit", "k"] as const;
 
 /** The top-level lists of issue_get an answer over the cap loses first, in this order, so they never push out the issue's own comments. */
-const CUT_FIRST_FIELDS = ["pullRequestComments", "pullRequestReviews", "pullRequests"] as const;
+const CUT_FIRST_FIELDS = ["pullRequestCommits", "pullRequestComments", "pullRequestReviews", "pullRequests"] as const;
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Step = string | number;

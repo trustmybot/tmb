@@ -243,18 +243,18 @@ export class MirrorRepository {
    * The issues and pull requests of one repo, not gone from their remote, whose fields that only the syncer's
    * batched ask gives were never read, the newest pull requests first and then the newest issues, each with who
    * wrote it; `ours` is a pull request of tmb's own work, whose row names no author. Every GitHub answers a pull
-   * request's commit count; an older GitHub Enterprise Server gives no pin, so there an issue asked for stays here.
+   * request's commit count and commit list; an older GitHub Enterprise Server gives no pin, so there an issue asked for stays here.
    */
   detailsUnread(repoId: string): { kind: "issue" | "pull_request"; remoteId: string; author: string | null; ours: boolean }[] {
-    const unread = (kind: "issue" | "pull_request", columns: string, unreadColumn: string) =>
+    const unread = (kind: "issue" | "pull_request", columns: string, neverRead: string) =>
       (
         this.log.db
-          .query(`SELECT remote_id AS remoteId, ${columns} FROM ${tableOf(kind)} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL AND ${unreadColumn} IS NULL ORDER BY id DESC`)
+          .query(`SELECT remote_id AS remoteId, ${columns} FROM ${tableOf(kind)} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL AND ${neverRead} ORDER BY id DESC`)
           .all(repoId) as { remoteId: string; author: string | null; ours: number }[]
       ).map((row) => ({ ...row, kind, ours: row.ours === 1 }));
     return [
-      ...unread("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours", "commit_count"),
-      ...unread("issue", "remote_author AS author, 0 AS ours", "pinned"),
+      ...unread("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours", "(commit_count IS NULL OR commits_cut IS NULL)"),
+      ...unread("issue", "remote_author AS author, 0 AS ours", "pinned IS NULL"),
     ];
   }
 

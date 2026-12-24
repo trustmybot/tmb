@@ -99,7 +99,7 @@ function keepAnswered(scope: BackfillScope, asked: ReadonlySet<string>, missed: 
 
 const GITHUB_FIELDS: BackfillKind = {
   name: "github-fields",
-  what: "the size, merge state, reactions, reviews and resolved review threads of held pull requests, and the pin, linked branches and duplicate of held issues",
+  what: "the commit ids, size, merge state, reactions, reviews and resolved review threads of held pull requests, and the pin, linked branches and duplicate of held issues",
   beforeFold(scope, now) {
     const row = fieldsRow(scope);
     if (row !== undefined && row.fullPassAt !== null) return;

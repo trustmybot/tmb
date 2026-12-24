@@ -84,7 +84,7 @@ const ATTRIBUTION_COLUMNS = ["decided_by", "agent_family"] as const;
 const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", "remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches", ...REMOTE_COLUMNS] as const;
 
 /** What the syncer keeps of a pull request beside its state: each follows the remote. */
-const PULL_REQUEST_FIELDS = ["title", "body", "base_branch", "head_branch", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason", "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "reactions", "reviews_cut", "review_threads_cut"] as const;
+const PULL_REQUEST_FIELDS = ["title", "body", "base_branch", "head_branch", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason", "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "reactions", "reviews_cut", "review_threads_cut", "commits_cut"] as const;
 /** What the syncer keeps of a comment beside its text; the ones from `path` to `subject_type`, and its thread's, are a review comment's. */
 const COMMENT_FIELDS = ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized", "minimized_reason", "thread_resolved", "thread_resolved_by", "thread_outdated"] as const;
 /** What the syncer keeps of a review of a pull request beside its id and its pull request. */
@@ -326,7 +326,7 @@ export const RETIRED_RECORD_KINDS: readonly string[] = ["audit"];
 
 /** The names the record's schema defines: every record kind, its table and the columns its events fill or change. */
 export function recordSchemaNames(): Set<string> {
-  return new Set(RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]));
+  return new Set([...RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]), "pull_request_commits", "position"]);
 }
 
 export function tableOf(kind: RecordKind): ProjectionTable {
@@ -401,6 +401,15 @@ function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): voi
   if (result.changes !== 1) throw new Error(`no ${event.recordKind} ${event.recordId}`);
 }
 
+/** Puts the commit ids a pull request's event carries in `commits` in the place of the rows held; an event without them changes none. */
+function replaceCommits(db: Database, event: StoredEvent): void {
+  const { commits } = event.data;
+  if (!Array.isArray(commits)) return;
+  db.query("DELETE FROM pull_request_commits WHERE pull_request_id = ?").run(event.recordId);
+  const insert = db.query("INSERT INTO pull_request_commits (pull_request_id, position, commit_sha) VALUES (?, ?, ?)");
+  commits.forEach((commit, index) => insert.run(event.recordId, index + 1, commit as string));
+}
+
 /** Keeps the full-text index in step with the issue, comment, task or doc the event changed. */
 function syncSearch(db: Database, event: StoredEvent): void {
   if (event.recordKind === "doc") {
@@ -466,5 +475,6 @@ export function applyEvent(db: Database, event: StoredEvent): void {
   if (event.type === "created") applyCreated(db, shape, event);
   else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, event);
   else throw new Error(`a ${event.recordKind} has no ${JSON.stringify(event.type)} event`);
+  if (event.recordKind === "pull_request") replaceCommits(db, event);
   if (shape.searchable) syncSearch(db, event);
 }

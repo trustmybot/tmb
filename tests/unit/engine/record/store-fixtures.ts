@@ -83,7 +83,7 @@ export function snapshot(db: Database): Record<string, unknown[]> {
   const tables: Record<string, unknown[]> = {};
   for (const table of PROJECTION_TABLES) {
     // A record turned back into an older version has no table a later one adds.
-    if (db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== null) tables[table] = db.query(`SELECT * FROM ${table} ORDER BY id`).all();
+    if (db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== null) tables[table] = db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all();
   }
   // An upgrade from before version 43 sets each local issue's status, and so its category, from its tasks as they are then, which a
   // record built at the current version need not equal; store-issue-status-upgrade.test.ts compares it.
@@ -124,18 +124,32 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`. */
+/** What the upgrade to version 54 adds to a record of the version before: no commit of a pull request read. */
+export const NO_COMMITS = { pull_request_commits: [] };
+
+/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`, and as version 54 does, its commits not read. */
 export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]): Record<string, unknown>[] {
   const added = Object.fromEntries((kind === "pull_request" ? [...V52_COLUMNS[kind], ...V52_FROM_EVENTS] : V52_COLUMNS[kind]).map((column) => [column, null]));
   return (rows as Record<string, unknown>[]).map((row) => ({
     ...row,
     ...added,
-    ...(kind === "pull_request" ? { link_source: (row.feature_id ?? null) === null && (row.task_id ?? null) === null ? null : "tmb" } : {}),
+    ...(kind === "pull_request" ? { link_source: (row.feature_id ?? null) === null && (row.task_id ?? null) === null ? null : "tmb", commits_cut: null } : {}),
   }));
+}
+
+/** Turns a current database back into what version 53 stored: no commits of pull requests, in rows or in events. The caller sets the user_version. */
+export function downgradeCommitsToV53(db: Database): void {
+  db.run("DROP TABLE pull_request_commits");
+  db.run("ALTER TABLE pull_requests DROP COLUMN commits_cut");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.commits', '$.commits_cut') WHERE record_kind = 'pull_request'");
+    db.run("DELETE FROM events WHERE record_kind = 'pull_request' AND type = 'updated' AND data = '{}'");
+  });
 }
 
 /** Turns a current database back into what version 52 stored: a pull request has no `link_source`, in its row or in the events that wrote it. The caller sets the user_version. */
 export function downgradeLinkSourceToV52(db: Database): void {
+  downgradeCommitsToV53(db);
   db.run("ALTER TABLE pull_requests DROP COLUMN link_source");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_remove(data, '$.link_source') WHERE record_kind = 'pull_request'");
