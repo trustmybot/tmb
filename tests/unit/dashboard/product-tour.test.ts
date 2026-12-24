@@ -23,7 +23,7 @@ const { MAX_PERIODS } = await load("views", "insights", "period.ts");
 const { modelSummary } = await load("shared", "filters", "modelFilters.ts");
 
 const LIST = ["shared/DataTable.tsx", "shared/filters", "ui/ExpandingSearch.tsx"];
-const BACK_LINK = "shared/BackToIssues.tsx";
+const BACK_LINK = "shared/BackButton.tsx";
 const MODEL_BUTTON = modelSummary({}) as string;
 /** The words a field shows for each value it orders. */
 const valueNames = (field: { order: string[]; name: (value: string) => string }) => field.order.map(field.name);

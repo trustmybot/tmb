@@ -1,7 +1,7 @@
 // The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
 export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
 export { Avatar } from './Avatar.tsx';
-export { BackToIssues } from './BackToIssues.tsx';
+export { BackButton } from './BackButton.tsx';
 export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
 export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';

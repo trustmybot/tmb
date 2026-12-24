@@ -1,6 +1,6 @@
-import { ArrowLeftIcon, IssueOpenedIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon } from '@primer/octicons-react';
 import { type MilestoneDetail, useApi } from '../../api/index.ts';
-import { Badge, DataTable, hrefFor, Loading, pageHref } from '../../shared/index.ts';
+import { BackButton, Badge, DataTable, hrefFor, Loading } from '../../shared/index.ts';
 import { Blankslate } from '../../ui/index.ts';
 import { ISSUE_COLUMNS, issueTone } from '../issues/index.ts';
 import { MilestoneDue } from './MilestoneDue.tsx';
@@ -13,10 +13,7 @@ export function MilestoneView({ id }: { id: string }) {
   const closed = q.data?.milestone.state === 'closed';
   return (
     <div className="space-y-6">
-      <a href={pageHref('milestones', closed ? { state: 'closed' } : {})} className="tmb-link inline-flex items-center gap-1 text-sm">
-        <ArrowLeftIcon size={16} aria-hidden="true" />
-        All milestones
-      </a>
+      <BackButton page="milestones" params={closed ? { state: 'closed' } : undefined} />
       <Loading q={q}>{(detail) => <MilestonePage detail={detail} />}</Loading>
     </div>
   );

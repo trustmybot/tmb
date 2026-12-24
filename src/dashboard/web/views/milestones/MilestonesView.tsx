@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MilestoneIcon, PlusIcon } from '@primer/octicons-react';
 import { isStale, type Milestone, type MilestoneChange, useMilestoneWrite } from '../../api/index.ts';
-import { BackToIssues, ENTITY_LINK, goQuery, inRepo, Loading, pageHref, RemoteLink, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
+import { BackButton, ENTITY_LINK, goQuery, inRepo, Loading, pageHref, RemoteLink, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
 import { Blankslate, Box, BoxRow, Button, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { WriteError } from '../issues/index.ts';
@@ -30,7 +30,7 @@ export function MilestonesView() {
   };
   return (
     <div className="space-y-4">
-      <BackToIssues />
+      <BackButton page="issues" />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div data-tour="milestones" className="space-y-1">
           <h2 className="text-xl font-normal text-fg">Milestones</h2>

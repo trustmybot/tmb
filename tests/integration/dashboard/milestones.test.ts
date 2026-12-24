@@ -166,10 +166,10 @@ describe("the pages", () => {
     expect(beta!.found[TONED("neutral")]).toEqual([rows[0]!]);
     expect(beta!.found[TONED("ok")]).toEqual(rows.slice(1));
     expect(beta!.found["main th"]).toEqual(["Priority", "Status", "Title", "Remote", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
-    expect(beta!.found['main a[href="#/milestones"]']).toEqual(["Milestones", "All milestones"]);
+    expect(beta!.found['main a[href="#/milestones"]']).toEqual(["Milestones", "Milestones"]);
     expect(beta!.found["main button:not([data-sort-target], .tmb-dock-handle)"]).toEqual([]);
     expect(empty!.text).toContain("Ship **nothing** yet.No issues");
-    expect(missing!.found['main a[href="#/milestones"]']).toEqual(["Milestones", "All milestones"]);
+    expect(missing!.found['main a[href="#/milestones"]']).toEqual(["Milestones", "Milestones"]);
   });
 
   test("the Issues list, Milestones, a milestone, Labels and Types show one dock with four links, the current one marked, and none named Pinned or Recent activity", async () => {
