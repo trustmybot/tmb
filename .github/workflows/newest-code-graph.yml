@@ -43,7 +43,3 @@ jobs:
       # Every test file with graph in its path, and the folders that serve and refresh the graph. Not the
       # scripts' tests: they judge the release package.json names, which this run changed.
       - run: bun test --parallel --path-ignore-patterns='tests/unit/scripts/**' graph tests/unit/engine/tools tests/unit/engine/workspace tests/lint/prompt-tool-names.test.ts
-        env:
-          # A tool or an optional input this code-graph adds breaks nothing, so only a break fails the
-          # comparison with tool-inputs.json (tests/unit/engine/tools/tool-input-compatibility.ts).
-          TMB_TOOL_INPUTS_BREAKS_ONLY: "1"

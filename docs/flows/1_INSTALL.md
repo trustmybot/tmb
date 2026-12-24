@@ -226,7 +226,7 @@ A front that stays passes messages on as before: the session has the new build's
 | A tool's description alone | The tool, as one whose description changed |
 | The tools themselves | Each tool only the new engine has, and each only the old one had |
 
-The line then says that the host may still show the old definition, that a call may use the inputs named there at once, and how to load the full new definitions, in the host's own words: in Claude Code `/compact`, or a subagent started after the move; in a host with no such way, a new session. A long list is shortened to tool names and a count, so the answer stays small. In the other direction, each build takes the call forms of the build before it, so a session that still calls a tool the old way is answered: a test guards it ([RELEASE.md](../contributing/RELEASE.md)).
+The line then says that the host may still show the old definition, that a call may use the inputs named there at once, and how to load the full new definitions, in the host's own words: in Claude Code `/compact`, or a subagent started after the move; in a host with no such way, a new session. A long list is shortened to tool names and a count, so the answer stays small. When the call that moved the session is answered with an error, or the host cancels it, the next answered tool call carries the line.
 
 **A session moves the same way to a new [code-graph](#the-code-graph-command).** The installed build is the same and uses another code-graph than the session's engine loaded: the next tool call moves, and its line names the two code-graph versions. A session stays where it is while the installed build has not checked the one in use.
 
