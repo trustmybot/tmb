@@ -79,13 +79,11 @@ describe("the Trajectory side navigation", () => {
     expect(found.filter(({ current }) => current).map(({ href }) => href)).toEqual([`#/${page}`]);
   });
 
-  test("lists a page's own nested pages right under it, and marks the nested one that is current", () => {
+  test("lists only the four on a page under Issues, whatever else it is handed", () => {
     const [, , icon] = TABS[0];
-    const nested = { tabs: [["milestones", "Milestones", icon], ["labels", "Labels", icon]], active: "labels", hrefOf: (key: string) => `#/nested-${key}` };
-    const found = render("issues", nested);
-    expect(found.map(({ name }) => name)).toEqual(["Issues", "Milestones", "Labels", "Pull Requests", "Tasks", "Runs & Gates"]);
-    expect(found.map(({ href }) => href)).toEqual(["#/issues", "#/nested-milestones", "#/nested-labels", "#/pulls", "#/tasks", "#/runs"]);
-    expect(found.filter(({ current }) => current).map(({ name }) => name)).toEqual(["Labels"]);
+    const found = render("issues", { tabs: [["milestones", "Milestones", icon]], active: "milestones", hrefOf: (key: string) => `#/${key}` });
+    expect(found.map(({ name }) => name)).toEqual(NAMES);
+    expect(found.filter(({ current }) => current).map(({ name }) => name)).toEqual(["Issues"]);
   });
 });
 

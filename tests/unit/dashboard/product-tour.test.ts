@@ -15,7 +15,8 @@ const load = (...file: string[]) => import(path.join(WEB, ...file));
 type Step = { target: string; title: string; text: string };
 const { HELP, stepParts } = (await load("shared", "help-copy.ts")) as { HELP: Record<string, Step[]>; stepParts: (step: string) => { text: string; control: boolean }[] };
 const { placePopover, POPOVER_EDGE, POPOVER_GAP } = await load("ui", "tourPlacement.ts");
-const { TRAJECTORY_PAGE_NAME } = await load("shared", "help-copy.ts");
+const { TRAJECTORY_PAGE_NAME, PAGE_NAME } = await load("shared", "help-copy.ts");
+const { MANAGE_LABEL, MANAGED_PAGES } = await load("views", "issues", "ManageMenu.tsx");
 const { ISSUE_TABS } = await load("views", "issues", "IssueList.tsx");
 const { RUN_FILTERS } = await load("views", "runs", "RunsView.tsx");
 const { PULL_REQUEST_FILTERS } = await load("views", "pulls", "PullRequestsView.tsx");
@@ -27,6 +28,7 @@ const LIST = ["shared/DataTable.tsx", "shared/filters", "ui/ExpandingSearch.tsx"
 const BACK_LINK = "shared/BackButton.tsx";
 const SIDE_NAV = "ui/SideNav.tsx";
 const TRAJECTORY_NAMES = Object.values(TRAJECTORY_PAGE_NAME) as string[];
+const MANAGED_NAMES = MANAGED_PAGES.map(({ page }: { page: string }) => PAGE_NAME[page]) as string[];
 const MODEL_BUTTON = modelSummary({}) as string;
 /** The words a field shows for each value it orders. */
 const valueNames = (field: { order: string[]; name: (value: string) => string }) => field.order.map(field.name);
@@ -35,7 +37,7 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
   live: { source: ["views/live"] },
-  issues: { source: ["shared/IssuesArea.tsx", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...valueNames(ISSUE_TABS)] },
+  issues: { source: ["views/issues/ManageMenu.tsx", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
   issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`) },
   milestones: { source: ["views/milestones", "views/issues/issueColumns.tsx", BACK_LINK] },
   labels: { source: ["views/labels", BACK_LINK] },
@@ -163,9 +165,17 @@ describe("the product tours' steps", () => {
     const steps = HELP[page]!.filter(({ target }) => target === "sections-dock");
     expect(steps).toHaveLength(1);
     const named = stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text);
-    expect(named.slice(0, 3)).toEqual(TRAJECTORY_NAMES.filter((name) => name !== TRAJECTORY_PAGE_NAME[page]));
+    expect(named).toEqual(TRAJECTORY_NAMES.filter((name) => name !== TRAJECTORY_PAGE_NAME[page]));
     expect(steps[0]!.text).toMatch(/side navigation.*hidden.*left edge/);
     expect(HELP[page]!.length).toBeLessThanOrEqual(MOST_STEPS);
+  });
+
+  test("on Issues, one step points at the Manage button and names it and the three pages its menu opens", () => {
+    const steps = HELP["issues"]!.filter(({ target }) => target === "manage-issues");
+    expect(steps).toHaveLength(1);
+    expect(stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text)).toEqual([MANAGE_LABEL, "Milestones", "Labels", "Types"]);
+    expect(tourTargets(sources("views/issues/ManageMenu.tsx"))("manage-issues")).toBe(true);
+    expect(HELP["issues"]!.length).toBeLessThanOrEqual(MOST_STEPS);
   });
 
   test("no step explains a common pattern: creating, searching, sorting or clearing filters", () => {

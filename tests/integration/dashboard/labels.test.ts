@@ -126,7 +126,7 @@ describe("the page", () => {
   test("shows tmb's default list by group with counts, marks the code graph's areas, and offers them no edit", async () => {
     const [view] = await page([{ wait: "theme/tech-debt" }]);
     expect(view!.title).toBe("Labels · TMB Dashboard");
-    expect(view!.dock).toEqual(["Labels", "Trajectory"]);
+    expect(view!.dock).toEqual(["Issues", "Trajectory"]);
     expect(view!.text).toContain("This is tmb's default list.");
     expect(view!.rows["theme/tech-debt"]).toContain("Code that works but costs more to change than it should.2 open issues");
     expect(view!.rows["theme/regression"]).toContain("1 open issue");
@@ -298,7 +298,7 @@ describe("back to tmb's defaults", () => {
   });
 });
 
-test("the dock of the Issues pages links Labels, Types and Milestones, and Milestones links back", async () => {
+test("the Issues page links Labels, Types and Milestones from its Manage menu, and Milestones links back", async () => {
   const [issues] = await page([{ wait: "Open 3" }], "#/issues");
   expect(issues!.links).toMatchObject({ Labels: "#/labels", Types: "#/types", Milestones: "#/milestones" });
   const [milestones] = await page([{ wait: "New milestone" }], "#/milestones");

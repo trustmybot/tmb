@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { GitPullRequestIcon, type Icon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
-import { type NavTab, SideNav, type TabHref } from '../ui/index.ts';
+import { type NavTab, SideNav } from '../ui/index.ts';
 import { TRAJECTORY_PAGE_NAME, type TrajectoryPage } from './help-copy.ts';
 import { pageHref } from './route.ts';
 
@@ -46,15 +46,11 @@ export function rememberTrajectoryPage(page: TrajectoryPage): void {
   }
 }
 
-type NestedNav = { tabs: readonly NavTab[]; active: string; hrefOf: TabHref };
-
-/** One Trajectory page beside the side navigation that links all four, with `nested` listed under the current page. */
-export function TrajectoryArea({ page, nested, children }: { page: TrajectoryPage; nested?: NestedNav; children: ReactNode }) {
-  const tabs = PAGE_TABS.flatMap((tab) => (tab[0] === page && nested ? [tab, ...nested.tabs] : [tab]));
-  const hrefOf: TabHref = (key) => (isTrajectoryPage(key) || !nested ? pageHref(key) : nested.hrefOf(key));
+/** One Trajectory page, or a page under one, beside the side navigation that links all four. */
+export function TrajectoryArea({ page, children }: { page: TrajectoryPage; children: ReactNode }) {
   return (
     <div className="tmb-beside-side-dock min-w-0 space-y-4">
-      <SideNav label="Trajectory pages" tabs={tabs} active={nested?.active ?? page} hrefOf={hrefOf} />
+      <SideNav label="Trajectory pages" tabs={PAGE_TABS} active={page} hrefOf={(key) => pageHref(key)} />
       {children}
     </div>
   );

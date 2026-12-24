@@ -33,13 +33,13 @@ export type TrajectoryPage = keyof typeof TRAJECTORY_PAGE_NAME;
 
 const listed = (names: readonly string[]) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
-/** The step, on one Trajectory page, for the side navigation that opens the other three, and `more` when the page nests pages of its own there. */
-const trajectoryStep = (page: TrajectoryPage, more = ''): HelpStep => ({
+/** The step, on one Trajectory page, for the side navigation that opens the other three. */
+const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
   target: 'sections-dock',
   title: 'More pages',
   text: `This side navigation opens ${listed(
     Object.entries(TRAJECTORY_PAGE_NAME).flatMap(([key, name]) => (key === page ? [] : [`[${name}]`])),
-  )}${more}. When it is hidden, move the pointer to the left edge of the window to bring it out.`,
+  )}. When it is hidden, move the pointer to the left edge of the window to bring it out.`,
 });
 
 const TASK_USE = 'the work on a task, its reviews and the reviews of its whole feature branch. A branch review is counted in each task of its branch, so the tasks of a branch add up to more than the branch used.';
@@ -61,7 +61,8 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
     pinStep('an issue'),
-    trajectoryStep('issues', ', and [Milestones], [Labels] and [Types] for the issues'),
+    { target: 'manage-issues', title: 'Milestones, labels and types', text: '[Manage] opens a menu of [Milestones], [Labels] and [Types], the lists an issue takes its milestone, labels and type from.' },
+    trajectoryStep('issues'),
   ],
   issue: [
     { target: 'record-as', title: 'Note or decision', text: 'Pick [Decision] for something the work must follow, or [Note] for anything else. The planner reads both the next time it looks at this issue.' },

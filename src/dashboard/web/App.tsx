@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { ACCOUNT_PARAM, HELP, helpKey, IssuesArea, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, useHashParam } from './shared/index.ts';
+import { ACCOUNT_PARAM, HELP, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, LiveView, MilestonesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
 
@@ -79,10 +79,10 @@ export function App() {
 
 function TabView({ tab, id }: { tab: string; id: string | undefined }) {
   switch (tab) {
-    case 'issues': return <IssuesArea page="issues"><IssuesView /></IssuesArea>;
-    case 'milestones': return <IssuesArea page="milestones">{id ? <MilestoneView id={id} /> : <MilestonesView />}</IssuesArea>;
-    case 'labels': return <IssuesArea page="labels"><LabelsView /></IssuesArea>;
-    case 'types': return <IssuesArea page="types"><TypesView /></IssuesArea>;
+    case 'issues': return <TrajectoryArea page="issues"><IssuesView /></TrajectoryArea>;
+    case 'milestones': return <TrajectoryArea page="issues">{id ? <MilestoneView id={id} /> : <MilestonesView />}</TrajectoryArea>;
+    case 'labels': return <TrajectoryArea page="issues"><LabelsView /></TrajectoryArea>;
+    case 'types': return <TrajectoryArea page="issues"><TypesView /></TrajectoryArea>;
     case 'live': return <LiveView />;
     case 'pulls': return <TrajectoryArea page="pulls"><PullRequestsView /></TrajectoryArea>;
     case 'tasks': return <TrajectoryArea page="tasks"><TasksView /></TrajectoryArea>;
