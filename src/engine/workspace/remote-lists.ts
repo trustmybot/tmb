@@ -14,6 +14,8 @@ export type RemoteLists = {
   /** The issue fields; a single-select field's options, any other kind's none. */
   fields: { name: string; options: string[] }[] | null;
   openMilestone: boolean | null;
+  /** The login the read was signed in as, and whether it belongs to the repo's project; left out when the remote did not say. */
+  viewer?: { login: string; belongs: boolean };
 };
 
 /** A read of one repo's lists: the lists, or why they could not be read. */

@@ -10,7 +10,7 @@ import { ISSUE_SYNC_BEFORE_TABLE, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUT
 import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
-import { settledSync, withIssueSync } from "./sync-preset.ts";
+import { settledSync } from "./sync-preset.ts";
 import { SettingError, validateLegacyHost, validateRepoPolicies, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
@@ -84,8 +84,7 @@ export function normalisedSettings(storedFile: Record<string, unknown>): Setting
     const roles = (settings.host_roles ?? {}) as HostRoles;
     settings.host_roles = { [host]: roles[host] ?? DEFAULT_HOST_ROLE, ...roles };
   }
-  const oldSync = issueSyncBeforeTable(stored[ISSUE_SYNC_BEFORE_TABLE]);
-  if (settings.sync === null && oldSync !== null) settings.sync = withIssueSync(null, oldSync);
+  settings.sync ??= issueSyncBeforeTable(stored[ISSUE_SYNC_BEFORE_TABLE]);
   settings.graph_resolution = resolutionRenamed(settings.graph_resolution);
   if (settings.repos !== null) {
     const repos = settings.repos as Record<string, Record<string, unknown>>;

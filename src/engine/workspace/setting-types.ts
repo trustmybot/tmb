@@ -14,20 +14,6 @@ export type SettingName = (typeof SETTING_NAMES)[number];
 export const REPO_DEFAULTS_KEY = "repo_defaults";
 export const REPO_DEFAULT_NAMES = ["graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required"] as const satisfies readonly SettingName[];
 
-/**
- * The answers to onboard's issue sync card: the open issues, all of them, or nothing from the
- * remote. Also the values of the setting before the `[sync]` table. Unanswered reads as open.
- */
-export const ISSUE_SYNC_MODES = ["open", "all", "off"] as const;
-export type IssueSync = (typeof ISSUE_SYNC_MODES)[number];
-export const DEFAULT_ISSUE_SYNC: IssueSync = "open";
-/** One line on what each choice copies and costs, as the questions show it. */
-export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
-  open: "only the issues open on the remote, and those that close later; fast, and a small record",
-  all: "open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record",
-  off: "no issues from the remote; the record holds only local ones",
-};
-
 /** The kinds the `sync` setting has a table for, in the file's order. */
 export const SYNC_KINDS = ["issues", "pull_requests", "labels", "milestones", "releases"] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];
@@ -49,6 +35,8 @@ export function isSyncList(key: string): boolean {
 /** How much of the remote comes in, named as GitHub names a repository's watch options (trustmybot/tmb#1040); sync-preset.ts says what each covers. */
 export const SYNC_PRESETS = ["all-activity", "participating", "custom", "ignore"] as const;
 export type SyncPreset = (typeof SYNC_PRESETS)[number];
+/** What a project with no preset and nothing narrowed reads as. */
+export const DEFAULT_SYNC_PRESET: SyncPreset = "all-activity";
 /** Whose mention of the account brings an item in: anyone's, or only one by the account, an owner, a member or a collaborator. */
 export const MENTIONS_FROM = ["anyone", "members"] as const;
 export type MentionsFrom = (typeof MENTIONS_FROM)[number];

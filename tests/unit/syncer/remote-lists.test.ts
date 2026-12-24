@@ -113,6 +113,35 @@ test("a label's color and id, and a type's color, are read by the same one query
   });
 });
 
+describe("who the read was signed in as, and whether they belong to the project", () => {
+  const viewerOf = async (role: Record<string, unknown>, rest: Record<string, unknown> = {}, login: string | null = "octo") =>
+    (await listsOf(() => said({ data: { viewer: { login }, repository: repository(["a"], role) }, ...rest }))).viewer;
+  const org = (viewerIsAMember: boolean) => ({ __typename: "Organization", viewerIsAMember });
+
+  test("comes with the lists' one query: a permission beyond reading, the organization's membership or a private repo", async () => {
+    for (const viewerPermission of ["ADMIN", "MAINTAIN", "WRITE", "TRIAGE"]) expect(await viewerOf({ viewerPermission, isPrivate: false, owner: org(false) })).toEqual({ login: "octo", belongs: true });
+    expect(await viewerOf({ viewerPermission: "READ", isPrivate: false, owner: org(true) })).toEqual({ login: "octo", belongs: true });
+    expect(await viewerOf({ viewerPermission: "READ", isPrivate: true, owner: org(false) })).toEqual({ login: "octo", belongs: true });
+    expect(await viewerOf({ viewerPermission: "READ", isPrivate: false, owner: org(false) })).toEqual({ login: "octo", belongs: false });
+    expect(await viewerOf({ viewerPermission: "READ", isPrivate: false, owner: { __typename: "User" } })).toEqual({ login: "octo", belongs: false });
+  });
+
+  test("is left out when the remote does not say, never read as an outsider", async () => {
+    expect(await viewerOf({})).toBeUndefined();
+    expect(await viewerOf({ viewerPermission: "WRITE" }, {}, null)).toBeUndefined();
+    const errors = [{ type: "FORBIDDEN", path: ["repository", "owner", "viewerIsAMember"], message: "no" }];
+    expect(await viewerOf({ viewerPermission: "READ", isPrivate: false, owner: null }, { errors })).toBeUndefined();
+  });
+
+  test("a server without the field still gives the rest", async () => {
+    const lists = await listsOf((request) =>
+      request.graphql!.query.includes("viewerIsAMember") ? said({ errors: [{ message: "Field 'viewerIsAMember' doesn't exist on type 'Organization'" }] }) : said({ data: { repository: repository(["a"]) } }),
+    );
+    expect(lists.viewer).toBeUndefined();
+    expect(lists.types).toEqual([{ name: "Bug", description: "Broken." }]);
+  });
+});
+
 describe("the kept row", () => {
   const lists = { labels: [{ name: "a", description: null }], types: null, fields: [], openMilestone: true };
 

@@ -97,7 +97,7 @@ describe("the questions on each role's model", () => {
 
   test("settings_answer with one bad answer stores none of them", () => {
     const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
-    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "all", "role_model:worker": "model-a:" } }, ui));
+    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore", "role_model:worker": "model-a:" } }, ui));
     expect(refused.code).toBe("invalid_input");
     expect(readSettings(store)).toMatchObject({ sync: null, role_models: null });
     expect(store.listSettingChanges()).toEqual([]);
@@ -111,7 +111,7 @@ describe("the questions on each role's model", () => {
       expect(told).toHaveLength(1);
       expect(told[0]!.find((role) => role.name === "worker")).toMatchObject({ model: "model-b" });
       await session.call("settings_set", { role_models: { "host-a": { worker: { model: "model-b" } } } });
-      await session.call("settings_answer", { answers: { issue_sync: "all" } });
+      await session.call("settings_answer", { answers: { issue_sync: "ignore" } });
       expect(told).toHaveLength(1);
       await session.call("settings_answer", { answers: { "role_model:reviewer": "model-a:mid" } });
       expect(told).toHaveLength(2);

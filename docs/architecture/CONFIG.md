@@ -217,7 +217,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 - **Type:** object: `preset` and `mentions_from`, in the file under `[sync]`, and one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`, in the file `[sync.<kind>]`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
-- **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the two keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
+- **Set by:** the Human, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the Human's word, which replaces the two keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
 - **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled, as under `preset = "ignore"`, is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type or assignees is too only with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
 
 | Key | Values | Default |
@@ -258,7 +258,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
     - **What `fields` allows.** The change is written to the remote first, each list whole and the type by its name, and the record then holds what the remote answered. New labels are checked against the label list in force before anything is sent.
     - **What `fields` does not send.** Nothing else: no local issue, note or decision, and no priority. An agent's change to a mirrored issue stays refused. What comes in from the remote is the same as under `pull`, and the remote stays the truth: there is no merge rule.
     - **Risk.** A change made here is public on the remote at once, under the account `gh` is signed in to, and tmb cannot take it back; a watcher of the issue may be notified.
-- **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: its answers open and all leave them as they are, and off turns them off too.
+- **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: a preset leaves the table as it is, and under `ignore` they are off too.
 - **`authored`** matches an item one of the logins in `account` opened.
 - **`review-requested`** matches a review asked of the account itself, not of a team it is in.
 - **`mentioned`** matches an item whose text, or a comment on it, mentions a login in `account`, not a team it is in ([TRAJECTORY.md](TRAJECTORY.md#a-mention-of-the-projects-account)).
@@ -309,7 +309,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Example.** From `participating`, the Human asks to leave mentions out of the issues, so the planner sets `sync.issues.filter = ["authored", "assigned"]`. The preset is now `custom`, and pull requests keep their four values.
 - **Edge case 1.** The covered key says what the preset says already, such as `sync.labels.enabled = true` beside `all-activity`. It was set by itself, so the preset is `custom` all the same.
 - **Edge case 2.** `sync.issues.enabled = true` stands beside `ignore`. Issues alone come in; the other kinds, releases too, stay off.
-- **Edge case 3.** The issue sync card is answered under a named preset. Off makes it `custom` with the kinds off and its filters kept. Open and all set the issues' `state` and keep the preset, but they drop `ignore`, under which nothing would come in.
+- **Edge case 3.** The issue sync card is answered. Its answer is stored as `settings_set` stores a named preset. `custom` is on the card only while it is in force, and picking it changes no value. The card does not ask for `sync.issues.state`, which keeps its value, `open` by default.
 
 ## Dashboard
 

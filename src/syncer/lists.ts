@@ -1,4 +1,4 @@
-// A repo's labels, issue types, issue fields and whether it has an open milestone, read from its
+// A repo's labels, issue types, issue fields, whether it has an open milestone and the sign-in's role, read from its
 // remote with GraphQL queries alone (the engine keeps the last read of each remote). Nothing here writes to the remote, and nothing here throws on a remote's answer.
 import path from "node:path";
 import { keepRemoteLists, keptRemoteLists, issueRepoOf, listsReadDue, listsReadFailed, type RemoteLists, type Store } from "../engine/index.ts";
@@ -17,15 +17,17 @@ const OPTIONAL = {
   issueTypes: "issueTypes(first: 100) { nodes { name description color isEnabled } }",
   issueFields: "issueFields(first: 100) { nodes { ... on IssueFieldCommon { name } ... on IssueFieldSingleSelect { options { name } } } }",
   milestones: "milestones(states: OPEN, first: 1) { totalCount }",
+  role: "viewerPermission isPrivate owner { __typename ... on Organization { viewerIsAMember } }",
 } as const;
 type Optional = keyof typeof OPTIONAL;
 
 /** What an error that names each part says: its field, or its type. */
-const NAMES: Record<Optional, RegExp> = { issueTypes: /issueTypes|IssueType\b/, issueFields: /issueFields|IssueField/, milestones: /milestones/i };
+const NAMES: Record<Optional, RegExp> = { issueTypes: /issueTypes|IssueType\b/, issueFields: /issueFields|IssueField/, milestones: /milestones/i, role: /viewerPermission|viewerIsAMember/ };
 
 const LABELS = "labels(first: 100, after: $after) { nodes { id name description color } pageInfo { hasNextPage endCursor } }";
 
 const listsQuery = (parts: readonly Optional[], labels: boolean): string => `query($owner: String!, $name: String!${labels ? ", $after: String" : ""}) {
+  ${parts.includes("role") ? "viewer { login }" : ""}
   repository(owner: $owner, name: $name) {
     ${labels ? LABELS : "id"}
     ${parts.map((part) => OPTIONAL[part]).join("\n    ")}
@@ -33,7 +35,7 @@ const listsQuery = (parts: readonly Optional[], labels: boolean): string => `que
 }`;
 
 type Raw = Record<string, any>;
-type Page = { repository: Raw; errors: Raw[] } | { refusal: Refusal; errors: Raw[]; rejected: boolean };
+type Page = { repository: Raw; viewer: Raw | null; errors: Raw[] } | { refusal: Refusal; errors: Raw[]; rejected: boolean };
 
 const failed = (why: string): Refusal => ({ cannot: "failed", why, waitUntil: null });
 
@@ -54,20 +56,32 @@ function pageOf(answer: Answer, repo: Repo, now: Date): Page {
     return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, errors, rejected: false };
   }
   const repository = body?.data?.repository;
-  if (repository !== null && typeof repository === "object") return { repository, errors };
+  if (repository !== null && typeof repository === "object") return { repository, viewer: body!.data.viewer ?? null, errors };
   const said = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter((message) => message !== "").join("; ").slice(0, 200);
   const rejected = errors.length > 0 && body?.data?.repository !== null;
   return { refusal: failed(`the remote's GraphQL answer held no repository${said === "" ? "" : `: ${said}`}`), errors, rejected };
 }
 
 /** The nodes of one part, or null when it was not read whole: an error on it, or no list of nodes. */
-function nodesOf(repository: Raw, errors: readonly Raw[], part: Optional): Raw[] | null {
+function nodesOf(repository: Raw, errors: readonly Raw[], part: "issueTypes" | "issueFields"): Raw[] | null {
   if (errors.some((error) => Array.isArray(error?.path) && error.path[1] === part)) return null;
   // A null with no error is the remote saying the repo has no issue types or fields; an error that
   // names no path may be about any part, so a null beside one says nothing.
-  if (repository[part] === null && part !== "milestones" && errors.every((error) => Array.isArray(error?.path))) return [];
+  if (repository[part] === null && errors.every((error) => Array.isArray(error?.path))) return [];
   const nodes = repository[part]?.nodes;
   return Array.isArray(nodes) && nodes.every((node) => typeof node?.name === "string") ? nodes : null;
+}
+
+/** What a role on the repo beyond reading is, in the remote's words. */
+const BEYOND_READING: readonly unknown[] = ["ADMIN", "MAINTAIN", "WRITE", "TRIAGE"];
+
+/** Who the read was signed in as, and whether they belong to the repo's project; null when the answer does not say. Anyone can read a public repo, so READ there says nothing without the owner. */
+function viewerOf({ viewer, repository }: { viewer: Raw | null; repository: Raw }): NonNullable<RemoteLists["viewer"]> | null {
+  const { viewerPermission, isPrivate, owner } = repository;
+  if (typeof viewer?.login !== "string" || typeof viewerPermission !== "string") return null;
+  const { login } = viewer;
+  if (BEYOND_READING.includes(viewerPermission) || isPrivate === true || owner?.viewerIsAMember === true) return { login, belongs: true };
+  return owner?.__typename === "User" || owner?.viewerIsAMember === false ? { login, belongs: false } : null;
 }
 
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -117,6 +131,7 @@ export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; no
     const types = nodesOf(repository, errors, "issueTypes");
     const fields = nodesOf(repository, errors, "issueFields");
     const open = repository.milestones?.totalCount;
+    const viewer = viewerOf(first);
     return {
       ok: true,
       lists: {
@@ -124,6 +139,7 @@ export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; no
         types: types === null ? null : types.filter((node) => node.isEnabled !== false).map((node) => ({ name: node.name, description: textOrNull(node.description), ...colorOf(node) })),
         fields: fields === null ? null : fields.map((node) => ({ name: node.name, options: Array.isArray(node.options) ? node.options.map((option: Raw) => String(option.name)) : [] })),
         openMilestone: typeof open === "number" ? open > 0 : null,
+        ...(viewer === null ? {} : { viewer }),
       },
     };
   } catch (error) {

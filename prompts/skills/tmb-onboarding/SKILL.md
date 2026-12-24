@@ -7,14 +7,14 @@ metadata:
 
 # Onboarding the project
 
-The base branch, the checks and the shared folders are yours to recommend and apply; you tell the Human what you applied and why, and ask nothing about them. Issue sync decides how much of a big repo's history the record brings in, and the issue lists decide which labels, types and fields the project files its issues with, so both are the Human's choice: tmb writes their cards, you show them.
+The base branch, the checks and the shared folders are yours to recommend and apply; you tell the Human what you applied and why, and ask nothing about them. Issue sync decides how much of the GitHub repo the record brings in, under participating a second card decides whose mentions count, and the issue lists decide which labels, types and fields the project files its issues with, so all are the Human's choice: tmb writes their cards, you show them.
 
 ## Instructions
 
 ### Step 1: Read the questions
 Call MCP tool: `settings_questions`
 Parameters: none
-Wait for: the cards for the Human (issue sync, the issue lists, and each role's model), tmb's `recommended` values for what has no card, how to name the shared folders, and `unread_lists`, the repos whose lists could not be read.
+Wait for: the cards for the Human (issue sync, whose mentions count while participating is in force, the issue lists, and each role's model), what `then` says to do with them, tmb's `recommended` values for what has no card, how to name the shared folders, and `unread_lists`, the repos whose lists could not be read.
 
 ### Step 2: Work out your values
 From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. From the project's install step: the shared folders, such as `node_modules` or `.venv`. In a workspace of several repos, each repo has its own.
@@ -30,7 +30,8 @@ Wait for: the stored settings. Then install the dependencies in the main folder,
 
 | The run | What you do |
 |---|---|
-| Attended | Show every card through your host's question tool, exactly as `settings_questions` laid it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the Human's answers, in one call). Never answer for them. |
+| Attended | Show every card through your host's question tool, exactly as `settings_questions` laid it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the Human's answers, in one call). Never answer for them. When its answer holds `next`, call `settings_questions` again and ask the question it now adds. |
+| Attended, and the Human picks participating with no `account` set | Before `settings_answer`: Call MCP tool: `settings_get`, offer the login under `detected.account`, or ask for theirs when it is null. Set `account` with `settings_set` on the Human's word, then store the answers. |
 | Unattended | Ask nothing and store no answer. Say in your answer that issue sync, the issue lists and the models read as their defaults until the Human answers. |
 
 ### Step 5: Report
@@ -45,7 +46,8 @@ User says: "I just installed it here, set the project up"
 Actions:
 1. `settings_questions`; the CI runs `npm test` and `npm run lint` on pull requests into `main`.
 2. `settings_set` with base_branch `main`, checks `npm test`, `npm run lint`; `npm ci` in the main folder.
-3. The issue sync card → `settings_answer` with the Human's pick.
+3. The issue sync card → the Human picks participating → `settings_get` finds the login `ann`, the Human confirms it → `settings_set` with account `ann` → `settings_answer`.
+4. Its `next` → `settings_questions` → the card on whose mentions count → `settings_answer`.
 Result: `task_start` works, and the Human has read what you applied and why.
 
 Example 2: a project with its own labels
@@ -67,6 +69,10 @@ Solution: fix that value and call again.
 Error: `settings_answer` says an answer `is not an answer` or `is not one of the questions settings_questions gave`
 Cause: the answer is not one its card takes, or the cards differ from the ones shown; nothing was stored.
 Solution: ask the Human again with the card's options.
+
+Error: `settings_answer` says `sync.preset = "participating" needs the account setting`
+Cause: the Human picked participating and no login is set; nothing was stored.
+Solution: settle the login as Step 4 says, then pass all the answers again.
 
 Error: `"workflow" is no question: there is nothing to choose. …`
 Cause: an answer to an old card; under `review_mode` the refusal says `"review_mode"`.

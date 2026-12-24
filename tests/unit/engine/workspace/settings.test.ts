@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, loginsOf, issueSyncAnswerOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { configFilePath, configFileText, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncPresetOf, type SyncSettings, withIssueSync } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, configFileText, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -677,11 +677,8 @@ describe("sync", () => {
     expect(sync).toEqual({ issues: { direction: "bidirectional", push: ["fields"] } });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(["# pull | bidirectional", 'direction = "bidirectional"', "# a list of fields", 'push = ["fields"]'].join("\n"));
     expect(settingLines(readSettings(store))).toContain("sync: issues open (push: fields), pull requests all, labels on, milestones on, releases off");
-    for (const mode of ["open", "all", "off"] as const) {
-      writeSetting(store, HUMAN, "sync", withIssueSync(sync, mode));
-      expect(syncOf(readSettings(store)).issues).toMatchObject({ enabled: mode !== "off", direction: "bidirectional", push: ["fields"] });
-    }
-    expect(settingLines(readSettings(store)).find((one) => one.startsWith("sync:"))).toContain("issues off (push: fields)");
+    writeSetting(store, HUMAN, "sync", changedSync(sync, { preset: "all-activity" }));
+    expect(syncOf(readSettings(store)).issues).toMatchObject({ enabled: true, direction: "bidirectional", push: ["fields"] });
   });
 
   test("only issues or pull requests that take more are a widening; labels and milestones turned on, and narrowing, are not", () => {
@@ -825,23 +822,6 @@ describe("sync", () => {
       expect(more({ issues: { filter: ["assigned"] }, mentions_from: "members" }, { issues: { filter: ["assigned"] } })).toBe(false);
     });
 
-    test("the issue sync card's answers keep the preset, but open and all end ignore, and each writes a file that reads back", () => {
-      account();
-      for (const preset of SYNC_PRESETS) {
-        for (const mode of ["open", "all", "off"] as const) {
-          const sync: SyncSettings = { preset, mentions_from: "members", ...(preset === "custom" ? { issues: { filter: ["assigned"] } } : {}) };
-          writeSetting(store, HUMAN, "sync", withIssueSync(sync, mode));
-          const read = readSettings(store);
-          expect(read.sync).toMatchObject({ mentions_from: "members" });
-          expect(read.sync!.preset).toBe(mode === "off" ? "custom" : preset === "ignore" ? undefined : preset);
-          expect(issueSyncAnswerOf(read)).toBe(mode);
-          expect(syncerRuns(read)).toBe(mode !== "off");
-          // Off keeps what the preset filtered by, as it keeps every other key.
-          if (preset === "participating") expect(filters(read.sync)).toEqual(ALL as never);
-        }
-      }
-    });
-
     test("the settings line says the preset and whose mentions count when they are set, and the filters in force", () => {
       account();
       const line = () => settingLines(readSettings(store)).find((one) => one.startsWith("sync:"));
@@ -852,18 +832,16 @@ describe("sync", () => {
     });
   });
 
-  test("a table without sync.issues leaves the issue sync card unanswered", () => {
-    writeSetting(store, HUMAN, "sync", { labels: { enabled: false } });
-    expect(issueSyncAnswerOf(readSettings(store))).toBeNull();
+  test("a preset or an issues table answers the issue sync card, and nothing else does", () => {
+    for (const sync of [{ preset: "custom" }, { preset: "all-activity" }, { issues: { state: "open" } }, { issues: { enabled: false } }] as SyncSettings[]) expect(syncAnswered(sync)).toBe(true);
+    for (const sync of [null, {}, { labels: { enabled: false } }, { mentions_from: "members" }] as (SyncSettings | null)[]) expect(syncAnswered(sync)).toBe(false);
   });
 
-  test("releases are off until switched on, and the issue sync card leaves them on unless its answer is off", () => {
+  test("releases are off until switched on, and stay on when a preset is chosen", () => {
     const releases = (sync: SyncSettings) => syncOf({ ...readSettings(store), sync }).releases.enabled;
     expect(releases({})).toBe(false);
-    expect(releases(withIssueSync(null, "all"))).toBe(false);
     const on = { releases: { enabled: true } };
-    expect(releases(withIssueSync(on, "open"))).toBe(true);
-    expect(releases(withIssueSync(on, "off"))).toBe(false);
+    expect(releases(changedSync(on, { preset: "all-activity" }))).toBe(true);
     writeSetting(store, HUMAN, "sync", on);
     expect(readFileSync(configFilePath(dir), "utf8")).toContain("[sync.releases]\n# true | false\nenabled = true");
     expect(readSettings(store).sync).toEqual(on);

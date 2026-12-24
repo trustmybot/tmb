@@ -7,7 +7,7 @@ import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type SyncSettings } from "./setting-types.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type SyncSettings } from "./setting-types.ts";
 import { PARTICIPATING_FILTERS, settledSync } from "./sync-preset.ts";
 import { roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
@@ -189,14 +189,6 @@ export function syncOf(settings: Pick<Settings, "sync">): SyncInForce {
 export function syncerRuns(settings: Settings): boolean {
   const sync = syncOf(settings);
   return SYNC_KINDS.some((kind) => sync[kind].enabled);
-}
-
-/** The card's answer the `sync` setting matches: null when it says nothing of issues or matches none. */
-export function issueSyncAnswerOf(settings: Settings): IssueSync | null {
-  if (settings.sync?.issues === undefined) return null;
-  const { issues, pull_requests } = syncOf(settings);
-  if (!issues.enabled && !pull_requests.enabled) return "off";
-  return issues.enabled && issues.state !== "closed" ? issues.state : null;
 }
 
 /** Whether `after` takes an issue or a pull request `before` did not: a kind enabled, a state that takes more, a filter loosened or emptied, mentions from anyone after members alone. */

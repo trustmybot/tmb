@@ -2,13 +2,16 @@
 // choosing a preset drops what was written of them, and changing one of them makes the preset
 // `custom`, from the values it had. A preset covers `enabled` and `filter` of the kinds on by
 // default; every other key is separate and changes no preset.
-import { type IssueSync, SYNC_DEFAULTS, SYNC_KINDS, type SyncFilter, type SyncKind, type SyncPreset, type SyncSettings } from "./setting-types.ts";
+import { DEFAULT_SYNC_PRESET, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, type SyncFilter, type SyncKind, type SyncPreset, type SyncSettings } from "./setting-types.ts";
 
 /** What `participating` takes of each kind: the items that involve the account. */
 export const PARTICIPATING_FILTERS = {
   issues: ["assigned", "authored", "mentioned"],
   pull_requests: ["assigned", "authored", "mentioned", "review-requested"],
 } as const satisfies Partial<Record<SyncKind, readonly SyncFilter[]>>;
+
+/** The presets that decide the covered keys themselves, every one but `custom`: the choices a question starts from. */
+export const NAMED_PRESETS = SYNC_PRESETS.filter((preset) => preset !== "custom");
 
 const COVERED_KINDS = SYNC_KINDS.filter((kind) => SYNC_DEFAULTS[kind].enabled);
 type KindTable = Record<string, unknown>;
@@ -49,14 +52,19 @@ export function settledSync(sync: SyncSettings): SyncSettings {
 
 /** The preset in force: the one set, else `custom` when a covered kind is off or a filter is not empty, else `all-activity`. */
 export function syncPresetOf(sync: SyncSettings | null): SyncPreset {
-  if (sync === null) return "all-activity";
+  if (sync === null) return DEFAULT_SYNC_PRESET;
   const { preset } = settledSync(sync);
   if (preset !== undefined) return preset;
   const narrowed = COVERED_KINDS.some((kind) => {
     const { enabled, filter } = tableOf(sync, kind);
     return enabled === false || (Array.isArray(filter) && filter.length > 0);
   });
-  return narrowed ? "custom" : "all-activity";
+  return narrowed ? "custom" : DEFAULT_SYNC_PRESET;
+}
+
+/** Whether the Human answered how much comes in: a preset is set, or the issues table, which the card before the presets always wrote. */
+export function syncAnswered(sync: SyncSettings | null): boolean {
+  return sync?.preset !== undefined || sync?.issues !== undefined;
 }
 
 /**
@@ -70,29 +78,5 @@ export function changedSync(current: SyncSettings | null, given: SyncSettings): 
   if (!isNamed(start) || !(given.preset === "custom" || setsCovered(given))) return { ...start, ...given };
   const next: Record<string, unknown> = { ...asCustom(start), ...(given.mentions_from === undefined ? {} : { mentions_from: given.mentions_from }) };
   for (const kind of SYNC_KINDS) if (given[kind] !== undefined) next[kind] = { ...(next[kind] as KindTable | undefined), ...given[kind] };
-  return next as SyncSettings;
-}
-
-/**
- * `current` with the card's answer applied: off disables every kind, and open and all enable them
- * and set which issues come in. Every other key is kept. A kind off by default, as releases are, is
- * no part of the question: open and all leave it as it is, and off disables one switched on. Off is a
- * change of what a named preset covers, so it makes it `custom`; open and all keep a preset, but
- * `ignore`, under which nothing comes in, goes.
- */
-export function withIssueSync(current: SyncSettings | null, mode: IssueSync): SyncSettings {
-  const start = current !== null && mode === "off" && isNamed(current) ? asCustom(current) : (current ?? {});
-  const next: Record<string, unknown> = {};
-  if (start.preset !== undefined && start.preset !== "ignore") next.preset = start.preset;
-  if (start.mentions_from !== undefined) next.mentions_from = start.mentions_from;
-  for (const kind of SYNC_KINDS) {
-    const { enabled, ...rest } = tableOf(start, kind);
-    if (!SYNC_DEFAULTS[kind].enabled) {
-      if (start[kind] !== undefined) next[kind] = enabled === true && mode === "off" ? { ...rest, enabled: false } : { ...start[kind] };
-      continue;
-    }
-    const table = mode === "off" ? { enabled: false, ...rest } : kind === "issues" ? { ...rest, state: mode } : rest;
-    if (Object.keys(table).length > 0) next[kind] = table;
-  }
   return next as SyncSettings;
 }
