@@ -4,7 +4,7 @@
 import { Group } from '@visx/group';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { useId } from 'react';
-import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
+import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { defaultFormat, groupSeriesIntoOther, ownColour, type Series, seriesLooks, svgId, Y_TICKS } from './series.ts';
 
 const HEIGHT = 200;
@@ -45,6 +45,8 @@ export interface ColumnChartProps {
   axisRoom?: number;
   /** Lets the axis count in parts of one though every value is whole, as for money or a rate; otherwise whole values get whole-number ticks. */
   fractionalTicks?: boolean;
+  /** Cuts a label under a column in the middle to the room it has, for names as long as a branch's; the tooltips keep it whole. */
+  fitLabels?: boolean;
 }
 
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
@@ -77,7 +79,7 @@ function yAxisOf(totals: readonly number[], height: number, format: (value: numb
 /** The room a chart's own axis labels take left of its columns. */
 export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT, fractionalTicks = false }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format, !fractionalTicks && allWhole(series, categories)).room;
 
-function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, fractionalTicks = false, width }: ColumnChartProps & { width: number }) {
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, fractionalTicks = false, fitLabels = false, width }: ColumnChartProps & { width: number }) {
   const { series, categories } = groupCategoriesIntoOther(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
@@ -88,6 +90,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
   const left = Math.max(room, axisRoom);
   const x = scaleBand<string>({ domain: categories.map((c) => c.key), range: [left, width - MARGIN.right], padding: BAND_PADDING });
   const step = labelStep(categories.length, width - left - MARGIN.right);
+  const axisText = ({ axis, label: name }: ColumnCategory) => (fitLabels ? fitText(axis?.text ?? name, step * x.step() - TICK_GAP) : (axis?.text ?? name));
   const stacked = series.length > 1;
   const inner = scaleBand<string>({ domain: series.map((s) => s.key), range: [0, x.bandwidth()], padding: grouped ? 0.1 : 0 });
   const height = plotHeight + (categories.some((c) => c.axis?.note) ? NOTE_LINE : 0);
@@ -143,7 +146,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                 })}
               {i % step === 0 && (
                 <text x={bx + x.bandwidth() / 2} y={plotHeight - 6} textAnchor="middle" className={LABEL_CLASS}>
-                  {c.axis?.text ?? c.label}
+                  {axisText(c)}
                 </text>
               )}
               {c.axis?.note && (

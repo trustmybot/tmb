@@ -46,6 +46,7 @@ import {
 } from "../../engine/index.ts";
 import { type HeldAmount, heldAmountOf, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
+import { type ChangeImpact, changeImpactOf, type ExploredRun, type Pivot, type PivotMeasure, pivotOf, type PivotResult } from "./explore.ts";
 import { type FailedRemoteCheck, failedRemoteCheckCount, failedRemoteChecks, type LinkedTask } from "./failed-checks.ts";
 import {
   addDays,
@@ -742,6 +743,8 @@ type PeriodAmount = DaySpan & { amount: UsageAmount };
 export type InsightCost = Sampled & WithSessions & { perTokens: number; amount: UsageAmount; models: ModelCost[]; tasks: TaskCosts; pullRequests: PullRequestCosts; rework: ReworkCosts; roles: RoleCosts };
 /** GET /api/insights/hosts: the period's runs, each role apart, by the host they ran on, and the first check runs of tasks by the host of the worker run they judged; notChecked tasks have a first check run with no result, and withoutWorker ones no worker run before it. */
 export type InsightHosts = Sampled & HostsMix & { notChecked: number; withoutWorker: number };
+/** GET /api/insights/explore: the pivot over the agent runs of each period, main sessions left out, and each period's days. */
+export type InsightExplore = PivotResult & { periods: Array<{ from: string; to: string }> };
 /** GET /api/insights/checks: per command, slowest median first, over its runs with both times. */
 export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>; notMeasured: number };
 
@@ -2558,6 +2561,49 @@ export class RecordQueries {
       sessionsNotMeasured: sessions.length - measured.length,
       ...(compared === undefined ? { baseline: null, compared: [] } : changesOver(compared)),
     };
+  }
+
+  /** The pivot over the runs the filters keep, in the period or, when `compared` is given, in each period, Period 1 first. */
+  insightExplore(scope: InsightScope, pivot: Pivot, compared?: ComparedWith): InsightExplore {
+    const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period }));
+    const issues = this.issuesById();
+    const runs = windows.map((window) => this.exploredRuns(window, scope.repo, issues));
+    return { periods: windows.map(({ buckets }) => ({ from: buckets[0]!.from, to: buckets.at(-1)!.to })), ...pivotOf(this.db, runs, pivot) };
+  }
+
+  /** How the median of `measure` over the runs the filters keep moved at each tmb version's first run in the period. */
+  insightChangeImpact(scope: InsightScope, measure: PivotMeasure): ChangeImpact {
+    const window = this.insightWindow({ ...scope, filters: NO_FILTERS });
+    return changeImpactOf(this.db, this.exploredRuns(window, scope.repo, this.issuesById()), measure, (run) => passesFilters(run.dimensions, scope.filters));
+  }
+
+  /** Every issue, whichever repo it is in, as a run may be for an issue of another repo. */
+  private issuesById(): ReadonlyMap<string, WorkIssue> {
+    return new Map(this.workIssues(undefined).map((issue) => [issue.id, issue]));
+  }
+
+  private exploredRuns(window: InsightWindow, repo: string | undefined, issues: ReadonlyMap<string, WorkIssue>): ExploredRun[] {
+    const columns = `r.task_id, r.host, r.tmb_version, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, f.name AS feature_name, vt.id AS reviewed_task_id,
+      COALESCE(t.issue_id, vt.issue_id) AS issue_id, (SELECT path FROM repos WHERE id = COALESCE(t.repo_id, vt.repo_id, f.repo_id)) AS repo_path`;
+    return this.runsInWindow(window, repo, columns).map((run): ExploredRun => {
+      const tokens = tokensOf(measuredCost(run));
+      const dimensions = dimensionValues(run);
+      return {
+        day: run.day,
+        startedAt: String(run.started_at),
+        dimensions,
+        host: (run.host as string | null) || null,
+        repo: run.repo_path as string | null,
+        feature: run.feature_name as string | null,
+        issue: issues.get(String(run.issue_id)) ?? null,
+        work: run.task_id !== null || run.reviewed_task_id !== null ? "task" : dimensions.role === REVIEWER ? "branch_review" : "no_task",
+        version: (run.tmb_version as string | null) || null,
+        tokens: tokens && { output: tokens.output, total: allTokens(tokens), cacheRead: tokens.cacheRead },
+        durationMs: durationMs(run.started_at, run.ended_at),
+        toolCalls: typeof run.tool_calls === "number" ? run.tool_calls : null,
+        amount: runAmount(run),
+      };
+    });
   }
 
   /** The runs the filters keep by host, and how often the tasks each host's workers built passed their first check run. */

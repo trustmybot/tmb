@@ -23,7 +23,7 @@ export const labelGroupName = capitalized;
 export const typeName = (type: string | null) => (type === null ? NO_TYPE : capitalized(type));
 export const labelName = (label: string | null, group: string) => (label === null ? `no ${group}` : label);
 /** A label where its group is already named: "dashboard" for area/dashboard. */
-const markName = (label: string | null, group: string) => (label === null ? `no ${group}` : label.slice(group.length + 1));
+export const markName = (label: string | null, group: string) => (label === null ? `no ${group}` : label.slice(group.length + 1));
 const keyOf = (name: string | null) => name ?? UNNAMED;
 const isAre = (count: number) => (count === 1 ? 'is' : 'are');
 

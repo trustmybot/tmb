@@ -6,7 +6,7 @@ import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { fieldsChangedOnRemote } from "./remote-fields.ts";
@@ -145,6 +145,11 @@ export class DashboardRoutes {
         const scope = this.insightScopeOf(req);
         return q.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
       }),
+      "/api/insights/explore": this.read((req) => {
+        const scope = this.insightScopeOf(req);
+        return q.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
+      }),
+      "/api/insights/change-impact": this.read((req) => q.insightChangeImpact(this.insightScopeOf(req), this.chosenOf(req, parsePivotMeasure))),
       "/api/insights/hosts": this.read((req) => q.insightHosts(this.insightScopeOf(req))),
       "/api/insights/cost": this.read((req) => q.insightCost(this.insightScopeOf(req))),
       "/api/insights/summary": this.read((req) => {
@@ -223,14 +228,19 @@ export class DashboardRoutes {
     return parseFilters((name) => params.getAll(name));
   }
 
-  /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
-  private comparedWith(req: Request, tzOffset: number): ComparedWith {
+  /** What `parse` reads of the request's parameters, a name it does not allow refused with 400. */
+  private chosenOf<T>(req: Request, parse: (params: URLSearchParams) => T): T {
     try {
-      return parseComparedWith(new URL(req.url).searchParams, this.queries.today(tzOffset));
+      return parse(new URL(req.url).searchParams);
     } catch (error) {
       if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
       throw error;
     }
+  }
+
+  /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
+  private comparedWith(req: Request, tzOffset: number): ComparedWith {
+    return this.chosenOf(req, (params) => parseComparedWith(params, this.queries.today(tzOffset)));
   }
 
   /** The same for a read that compares only when its parameters name a period to compare with. */

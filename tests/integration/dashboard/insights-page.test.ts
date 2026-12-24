@@ -44,8 +44,8 @@ const PERIOD_ROWS = "[data-period-row]";
 const PRESSED_RANGE = '[data-preset-group][aria-pressed="true"]';
 const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-settings-menu-item:nth-of-type(${nth})`;
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
-const SECTIONS = ["Summary", "Work mix", "Models", "Cost", "Hosts", "Prompts", "Quality", "Flow"];
-const SECTION_KEYS = ["summary", "work-mix", "models", "cost", "hosts", "prompts", "quality", "flow"];
+const SECTIONS = ["Summary", "Work mix", "Models", "Cost", "Hosts", "Prompts", "Quality", "Flow", "Explore"];
+const SECTION_KEYS = ["summary", "work-mix", "models", "cost", "hosts", "prompts", "quality", "flow", "explore"];
 const SECTION_NAV = 'nav[aria-label="Insights sections"]';
 const SECTION_LINKS = `${SECTION_NAV} a`;
 const CURRENT_SECTION = `${SECTION_NAV} a[aria-current="page"]`;
@@ -160,12 +160,13 @@ describe("the Insights page", () => {
         { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days", "Issues closed against all issues of the milestone", "Agent runs by the weekday and hour"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/explore?by=day", texts: ["Median output tokens by model", "Change impact on output tokens by tmb version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
       ]),
     );
     [models, quality, flow] = [steps[2]!, steps[6]!, steps[7]!];
   });
 
-  test("the dock lists Insights right after Overview, and the section dock names its eight sections, each open at its own address", () => {
+  test("the dock lists Insights right after Overview, and the section dock names its nine sections, each open at its own address", () => {
     const text = steps[0]!.text;
     const dock = text.slice(text.lastIndexOf("Overview"));
     const order = ["Overview", "Insights", "Issues", "Tasks", "Runs & Gates", "Code Graph"].map((name) => dock.indexOf(name));
@@ -173,7 +174,7 @@ describe("the Insights page", () => {
     expect(steps[0]!.found[SECTION_LINKS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CURRENT_SECTION])).toEqual(SECTIONS.map((title) => [title]));
-    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 13, 7, 4, 4, 15, 9]);
+    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 13, 7, 4, 4, 15, 9, 2]);
   });
 
   test("the period is one collapsed button that says the choice in words and shows no option until it opens", () => {

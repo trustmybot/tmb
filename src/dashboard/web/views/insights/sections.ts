@@ -1,6 +1,6 @@
 // The Insights page's sections, each at an address of its own, with its icon and the cards it
 // holds. A card stands on exactly one section.
-import { CommandPaletteIcon, CpuIcon, MeterIcon, ServerIcon, ShieldCheckIcon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
+import { CommandPaletteIcon, CpuIcon, MeterIcon, ServerIcon, ShieldCheckIcon, StackIcon, TableIcon, WorkflowIcon } from '@primer/octicons-react';
 import { CircleDollarSign } from 'lucide-react';
 
 export const INSIGHT_SECTIONS = [
@@ -24,6 +24,7 @@ export const INSIGHT_SECTIONS = [
     cards: ['first-checks', 'rework-rates', 'remote-failures', 'reopen-causes', 'task-runs', 'rerun-tasks', 'review-failures', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
   },
   { key: 'flow', title: 'Flow', icon: WorkflowIcon, cards: ['closed-tasks', 'backlog', 'status-today', 'burn-up', 'closes-per-day', 'run-hours', 'slowest-checks', 'lead-time', 'waiting'] },
+  { key: 'explore', title: 'Explore', icon: TableIcon, cards: ['pivot', 'change-impact'] },
 ] as const;
 
 /** The cards only Compare Periods shows. */

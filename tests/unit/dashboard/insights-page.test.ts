@@ -117,7 +117,7 @@ describe("the sections", () => {
   const at = (path?: string, param: string | null = null) => sections.openSection(path, sections.linkedCard(param)).key;
 
   test("eight, in order, each at its own address", () => {
-    expect(all.map((s) => [s.key, s.title])).toEqual([["summary", "Summary"], ["work-mix", "Work mix"], ["models", "Models"], ["cost", "Cost"], ["hosts", "Hosts"], ["prompts", "Prompts"], ["quality", "Quality"], ["flow", "Flow"]]);
+    expect(all.map((s) => [s.key, s.title])).toEqual([["summary", "Summary"], ["work-mix", "Work mix"], ["models", "Models"], ["cost", "Cost"], ["hosts", "Hosts"], ["prompts", "Prompts"], ["quality", "Quality"], ["flow", "Flow"], ["explore", "Explore"]]);
     for (const { key } of all) expect(at(key)).toBe(key);
     expect(at()).toBe("summary");
     expect(at("nonsense")).toBe("summary");
@@ -135,6 +135,7 @@ describe("the sections", () => {
       prompts: ["prompt-pass-rate", "prompt-tokens", "prompt-durations", "prompt-reviews"],
       quality: ["first-checks", "rework-rates", "remote-failures", "reopen-causes", "task-runs", "rerun-tasks", "review-failures", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
       flow: ["closed-tasks", "backlog", "status-today", "burn-up", "closes-per-day", "run-hours", "slowest-checks", "lead-time", "waiting"],
+      explore: ["pivot", "change-impact"],
     });
   });
 

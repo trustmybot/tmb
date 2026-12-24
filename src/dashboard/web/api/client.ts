@@ -864,6 +864,48 @@ export interface InsightCost extends Sampled, WithSessions {
   roles: { amount: UsageAmount; roles: RoleCost[] };
 }
 
+export type PivotMeasure = 'outputTokens' | 'totalTokens' | 'cacheReadTokens' | 'durationMs' | 'toolCalls' | 'amount' | 'runs';
+export type PivotAggregate = 'sum' | 'average' | 'median' | 'p90' | 'max' | 'count';
+export type PivotDimension = 'role' | 'vendor' | 'family' | 'model' | 'effort' | 'host' | 'repo' | 'feature' | 'type' | 'area' | 'work' | 'week';
+
+/** What Explore's pivot aggregates, how, and the one or two dimensions it groups by. */
+export interface Pivot {
+  measure: PivotMeasure;
+  aggregate: PivotAggregate;
+  group: PivotDimension;
+  split: PivotDimension | null;
+}
+
+/** One group of runs in the period at place `period`: its value over the `measured` of its `runs`, null when none was measured or too few for the percentile. */
+export interface PivotCell {
+  period: number;
+  group: string | null;
+  split: string | null;
+  value: number | null;
+  measured: number;
+  runs: number;
+}
+
+/** GET /api/insights/explore: the pivot over the agent runs of each period. `bars` are what the chart draws, by period when there are several, else by the `splits` named and `other` for the rest; `groups` are in the chart's order. */
+export interface InsightExplore extends Sampled {
+  pivot: Pivot;
+  periods: Array<{ from: string; to: string }>;
+  amount: UsageAmount;
+  severalAreas: number;
+  groups: Array<string | null>;
+  splits: Array<string | null>;
+  cells: PivotCell[];
+  bars: Array<PivotCell & { other: boolean }>;
+}
+
+/** GET /api/insights/change-impact: the measure's median before each tmb version's first run in the period and from it on, oldest version first; no ratio on too few runs or from a median of zero. */
+export interface InsightChangeImpact extends Sampled {
+  measure: PivotMeasure;
+  runs: number;
+  amount: UsageAmount;
+  versions: Array<{ version: string; firstRunAt: string; before: { median: number | null; runs: number }; after: { median: number | null; runs: number }; ratio: number | null }>;
+}
+
 /** GET /api/insights/checks: per check command, slowest median first; its p90 is null on too few runs for one. */
 export interface InsightChecks extends Sampled {
   commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>;

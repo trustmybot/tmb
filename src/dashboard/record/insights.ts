@@ -163,7 +163,7 @@ export type TimeBucket = { from: string; to: string; partial: boolean };
 const DAYS_IN_WEEK = 7;
 
 /** The Monday of the week `day` falls in. */
-function mondayOf(day: string): string {
+export function mondayOf(day: string): string {
   const daysSinceMonday = (new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % DAYS_IN_WEEK;
   return addDays(day, -daysSinceMonday);
 }

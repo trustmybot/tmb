@@ -26,13 +26,13 @@ export const GRANULARITY_CHOICES: readonly { value: Granularity; label: string }
   { value: 'day', label: 'Day' },
 ];
 
-export type InsightName = 'summary' | 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'work-mix' | 'models' | 'hosts' | 'prompts' | 'cost' | 'filters';
+export type InsightName = 'summary' | 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'work-mix' | 'models' | 'hosts' | 'prompts' | 'cost' | 'explore' | 'change-impact' | 'filters';
 
 /** The reads that answer a chart over time, the only ones that take a granularity. */
 const TIMED_READS: ReadonlySet<InsightName> = new Set(['summary', 'tokens', 'flow', 'throughput', 'outcomes']);
 
 /** The reads that measure each period's change from Period 1 when the scope compares some. */
-const COMPARED_READS: ReadonlySet<InsightName> = new Set(['summary', 'models']);
+const COMPARED_READS: ReadonlySet<InsightName> = new Set(['summary', 'models', 'explore']);
 
 /** What every card reads over: the period, the filters and the granularity chosen, null for the period's own, and today in the browser's time zone, for the words. */
 export interface InsightScope {
