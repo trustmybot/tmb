@@ -182,17 +182,34 @@ describe("capAnswer", () => {
     expect(answer[ANSWER_CUT_FIELD]).not.toContain("items of");
   });
 
-  test("a page whose first item still passes the cap with its longest string emptied answers an empty page that skips it", () => {
+  test("a page whose first item passes the cap by its list keeps that item, shortens the list and moves the next offset past it", () => {
     const tags = Array.from({ length: 5_000 }, (_, index) => `tag-${index}`);
     const huge = { id: "huge", tags };
     const items = [huge, item(2), item(3)];
     const text = JSON.stringify({ issues: items, total: 6, more: "2 more open issues are not shown; list again with offset 6 for the next ones.", nextOffset: 6 });
     const capped = capAnswer(text, ["limit", "offset"], TOOL_ANSWER_CAP, { offset: 3 });
     expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
-    const answer = JSON.parse(capped) as { issues: unknown[]; total: number; more: string; nextOffset: number; [ANSWER_CUT_FIELD]: string };
-    expect(answer.issues).toEqual([]);
+    const answer = JSON.parse(capped) as { issues: { id: string; tags: string[] }[]; total: number; more: string; nextOffset: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.issues).toHaveLength(1);
+    const kept = answer.issues[0]!;
+    expect(kept.id).toBe("huge");
+    expect(kept.tags.length).toBeGreaterThan(0);
+    expect(kept.tags).toEqual(tags.slice(0, kept.tags.length));
     expect(answer.nextOffset).toBe(4);
     expect(answer.total).toBe(6);
+    expect(answer.more).toBe("2 more open issues are not shown; list again with offset 4 for the next ones.");
+    const note = answer[ANSWER_CUT_FIELD];
+    expect(note).toContain(`left out the last 2 of 3 items of "issues", and the last ${5_000 - kept.tags.length} of 5000 items of "issues[0].tags"`);
+    expect(note).toContain("ask again with offset 4 to read the next items.");
+  });
+
+  test("a page whose first item passes the cap however it is cut answers an empty page that skips it", () => {
+    const huge = Object.fromEntries(Array.from({ length: 3_000 }, (_, index) => [`field-${index}`, index]));
+    const text = JSON.stringify({ issues: [huge, item(2), item(3)], total: 6, more: "2 more open issues are not shown; list again with offset 6 for the next ones.", nextOffset: 6 });
+    const capped = capAnswer(text, ["limit", "offset"], TOOL_ANSWER_CAP, { offset: 3 });
+    const answer = JSON.parse(capped) as { issues: unknown[]; more: string; nextOffset: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.issues).toEqual([]);
+    expect(answer.nextOffset).toBe(4);
     expect(answer.more).toBe("2 more open issues are not shown; list again with offset 4 for the next ones.");
     const note = answer[ANSWER_CUT_FIELD];
     expect(note).toContain(`left out the last 3 of 3 items of "issues": the item at offset 3 alone passes the cap`);
@@ -200,13 +217,14 @@ describe("capAnswer", () => {
     expect(note).not.toContain("to read the rest");
   });
 
-  test("a one-item page whose item has no string and passes the cap answers an empty page that skips it", () => {
+  test("a one-item page whose item has no string is kept with its list shortened", () => {
     const text = JSON.stringify({ runs: [{ id: 1, counts: Array.from({ length: 5_000 }, (_, index) => index) }] });
     const capped = capAnswer(text, ["offset"], TOOL_ANSWER_CAP, { offset: 0 });
-    const answer = JSON.parse(capped) as { runs: unknown[]; nextOffset: number; [ANSWER_CUT_FIELD]: string };
-    expect(answer.runs).toEqual([]);
+    const answer = JSON.parse(capped) as { runs: { id: number; counts: number[] }[]; nextOffset: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.runs[0]?.id).toBe(1);
+    expect(answer.runs[0]?.counts.length).toBeGreaterThan(0);
     expect(answer.nextOffset).toBe(1);
-    expect(answer[ANSWER_CUT_FIELD]).toContain(`left out the last 1 of 1 items of "runs": the item at offset 0 alone passes the cap`);
+    expect(answer[ANSWER_CUT_FIELD]).toContain(`of 5000 items of "runs[0].counts"`);
   });
 
   test("an over-long first item is never cut inside a surrogate pair", () => {
@@ -228,6 +246,95 @@ describe("capAnswer", () => {
     expect(answer.nextOffset).toBeUndefined();
     expect(answer[ANSWER_CUT_FIELD]).toContain(`left out the last 2 of 2 items of "nodes"`);
     expect(answer[ANSWER_CUT_FIELD]).not.toContain("cut \"nodes[0]");
+  });
+
+  describe("an answer whose only item passes the cap", () => {
+    type Card = { symbol: { qualifiedName: string }; importers: unknown[]; callers: unknown[]; callees: unknown[]; tests: string[] };
+    type CardAnswer = { cards: Card[]; more: number; notes?: string[]; [ANSWER_CUT_FIELD]: string };
+    const row = (index: number) => ({ qualifiedName: `src/module-${index}.ts#run`, kind: "function", path: `src/module-${index}.ts`, lines: [index], moreLines: 0 });
+    const rows = (count: number) => Array.from({ length: count }, (_, index) => row(index));
+    const card: Card = {
+      symbol: { qualifiedName: "src/engine/index.ts" },
+      importers: rows(200),
+      callers: rows(150),
+      callees: rows(3),
+      tests: Array.from({ length: 300 }, (_, index) => `tests/unit/engine/module-${index}.test.ts`),
+    };
+
+    test("keeps the item with its longest lists shortened, each counted in the note", () => {
+      const capped = capAnswer(JSON.stringify({ cards: [card], more: 0 }), ["name", "path"]);
+      expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+      const answer = JSON.parse(capped) as CardAnswer;
+      expect(answer.cards).toHaveLength(1);
+      const kept = answer.cards[0] as Card;
+      expect(kept.symbol).toEqual(card.symbol);
+      expect(kept.callees).toEqual(card.callees);
+      for (const list of ["importers", "callers", "tests"] as const) {
+        expect(kept[list].length).toBeGreaterThan(0);
+        expect(kept[list]).toEqual(card[list].slice(0, kept[list].length));
+        expect(answer[ANSWER_CUT_FIELD]).toContain(`the last ${card[list].length - kept[list].length} of ${card[list].length} items of "cards[0].${list}"`);
+      }
+      expect(answer[ANSWER_CUT_FIELD]).toContain(`ask about one entry of "cards[0].importers" on its own`);
+      expect(answer[ANSWER_CUT_FIELD]).not.toContain("callees");
+    });
+
+    test("says to ask about one entry, not to lower k, which cannot shorten the one item", () => {
+      const answer = JSON.parse(capAnswer(JSON.stringify({ cards: [card] }), ["query", "k"])) as CardAnswer;
+      expect(answer.cards).toHaveLength(1);
+      expect(answer[ANSWER_CUT_FIELD]).toContain("ask about one entry of");
+      expect(answer[ANSWER_CUT_FIELD]).not.toContain("lower k");
+    });
+
+    test("keeps the first of several items when it alone passes the cap, and counts the others left out", () => {
+      const answer = JSON.parse(capAnswer(JSON.stringify({ cards: [card, card, card] }), ["name"])) as CardAnswer;
+      expect(answer.cards).toHaveLength(1);
+      expect(answer[ANSWER_CUT_FIELD]).toContain(`left out the last 2 of 3 items of "cards", and the last `);
+    });
+
+    test("cuts the list inside a list of one item, at any depth", () => {
+      const answer = JSON.parse(capAnswer(JSON.stringify({ areas: [{ files: [{ path: "a.ts", symbols: rows(400) }] }] }), ["name"])) as { areas: { files: { path: string; symbols: unknown[] }[] }[]; [ANSWER_CUT_FIELD]: string };
+      const file = answer.areas[0]?.files[0];
+      expect(file?.path).toBe("a.ts");
+      expect(file?.symbols.length).toBeGreaterThan(0);
+      expect(answer[ANSWER_CUT_FIELD]).toContain(`of 400 items of "areas[0].files[0].symbols"`);
+    });
+
+    test("keeps the item when another list beside it passes the cap too", () => {
+      const notes = Array.from({ length: 700 }, (_, index) => `note number ${index} beside the cards`);
+      const capped = capAnswer(JSON.stringify({ cards: [card], more: 0, notes }), ["name"]);
+      expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+      const answer = JSON.parse(capped) as CardAnswer;
+      expect(answer.cards[0]?.symbol).toEqual(card.symbol);
+    });
+
+    test("with no list inside it, keeps the item and cuts its longest string", () => {
+      const answer = JSON.parse(capAnswer(JSON.stringify({ comments: [{ id: "c", body: "b".repeat(25_000) }] }), ["id"])) as { comments: { id: string; body: string }[]; [ANSWER_CUT_FIELD]: string };
+      expect(answer.comments[0]?.id).toBe("c");
+      expect(answer.comments[0]?.body.length).toBeGreaterThan(19_000);
+      expect(answer[ANSWER_CUT_FIELD]).toContain(`cut "comments[0].body"`);
+      expect(answer[ANSWER_CUT_FIELD]).toContain(`read "comments[0].body" on its own`);
+    });
+  });
+
+  test("feature_brief's per-task lists are cut before its reviews, though those are longer", () => {
+    const brief = {
+      groups: Array.from({ length: 120 }, (_, index) => item(index)),
+      review: { value: "deep", tasks: Array.from({ length: 110 }, (_, index) => item(index)) },
+      reviews: Array.from({ length: 3 }, (_, index) => ({ id: index, findings: [{ text: "f".repeat(4_000) }] })),
+      reviewLine: "feature=fix/x",
+    };
+    const answer = JSON.parse(capAnswer(JSON.stringify(brief), ["feature"])) as typeof brief & { [ANSWER_CUT_FIELD]: string };
+    expect(answer.reviews).toEqual(brief.reviews);
+    expect(answer.reviewLine).toBe(brief.reviewLine);
+    expect(answer[ANSWER_CUT_FIELD]).toContain(`of 120 items of "groups"`);
+    expect(answer[ANSWER_CUT_FIELD]).not.toContain("reviews");
+  });
+
+  test("another tool's top-level groups list is not taken for feature_brief's: its one long group is shortened", () => {
+    const symbols = Array.from({ length: 700 }, (_, index) => item(index));
+    const answer = JSON.parse(capAnswer(JSON.stringify({ groups: [{ name: "run", symbols }] }), ["name"])) as { groups: { name: string; symbols: unknown[] }[] };
+    expect(answer.groups[0]?.name).toBe("run");
+    expect(answer.groups[0]?.symbols.length).toBeGreaterThan(0);
   });
 
   test("when emptying the largest array is not enough, the next largest is cut too and the note names both", () => {

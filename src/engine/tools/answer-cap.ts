@@ -13,6 +13,9 @@ const PAGING_FIELDS = ["offset", "limit", "k"] as const;
 /** The top-level lists of issue_get an answer over the cap loses first, in this order, so they never push out the issue's own comments. */
 const CUT_FIRST_FIELDS = ["pullRequestCommits", "pullRequestComments", "pullRequestReviews", "pullRequests"] as const;
 
+/** The per-task lists of feature_brief, the longest cut first, so they never push out its review state and next step. */
+const BRIEF_TASK_LISTS = [["review", "tasks"], ["groups"]] as const;
+
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Step = string | number;
 
@@ -32,25 +35,29 @@ export function capAnswer(
   input: Readonly<Record<string, unknown>> = {},
 ): string {
   if (text.length <= cap) return text;
-  const howToRest = restAdvice(inputFields);
   const pageOffset = inputFields.includes("offset") ? (typeof input.offset === "number" ? input.offset : 0) : null;
   let root: Json;
   try {
     root = JSON.parse(text) as Json;
   } catch {
-    return cutPlainText(text, howToRest, cap);
+    return cutPlainText(text, inputFields, cap);
   }
-  const arrays = cutArrays(root, howToRest, pageOffset, cap);
+  const arrays = cutArrays(root, inputFields, pageOffset, cap);
   if (typeof arrays === "string") return arrays;
   // The string is cut in the whole answer first, which keeps the small arrays; only then in the emptied one.
-  return cutString(root, howToRest, cap) ?? cutString(arrays.emptied, howToRest, cap, arrays.left) ?? cutPlainText(text, howToRest, cap);
+  return cutString(root, inputFields, cap) ?? cutString(arrays.emptied, inputFields, cap, arrays.left) ?? cutPlainText(text, inputFields, cap);
 }
 
-function restAdvice(inputFields: readonly string[]): string {
+/** How to read what was cut: the tool's paging or limit field when it has one, else `other`, which names the field that was cut. */
+function restAdvice(inputFields: readonly string[], other = "Narrow the query to read the rest."): string {
   const paging = PAGING_FIELDS.filter((field) => inputFields.includes(field));
   if (paging.includes("offset")) return "Ask again with a higher offset to read the rest, or narrow the query.";
   if (paging.length > 0) return `Narrow the query, or lower ${paging[0]}, to read the rest.`;
-  return "Narrow the query to read the rest.";
+  return other;
+}
+
+function listAdvice(path: readonly Step[]): string {
+  return `Narrow the query, or ask about one entry of ${fieldName(path)} on its own, to read the rest.`;
 }
 
 function header(cap: number): string {
@@ -82,6 +89,13 @@ function replaceAt(root: Json, path: readonly Step[], value: Json): Json {
   }
   const object = root as { [key: string]: Json };
   return { ...object, [step as string]: replaceAt(object[step as string] as Json, rest, value) };
+}
+
+/** The value at a path of field names; undefined when the answer has none. */
+function valueAt(root: Json, path: readonly string[]): Json | undefined {
+  let value: Json | undefined = root;
+  for (const step of path) value = value !== null && typeof value === "object" && !Array.isArray(value) ? value[step] : undefined;
+  return value;
 }
 
 /** Every value of the given kind in the answer, with its path. */
@@ -132,19 +146,29 @@ function correctPaging(root: Json, next: number): Json {
   return corrected;
 }
 
-/** The next array to cut: one of CUT_FIRST_FIELDS while any holds items, else the largest; null when none. */
-function nextArray(root: Json): { path: Step[]; items: Json[] } | null {
+/** An array to cut; `expendable` when it is one to lose before the rest, so it may be emptied rather than cut inside its first item. */
+type Found = { path: Step[]; items: Json[]; expendable?: true };
+
+/** The next array to cut: one of CUT_FIRST_FIELDS while any holds items, then feature_brief's per-task lists, else the largest; null when none. */
+function nextArray(root: Json): Found | null {
   if (root !== null && typeof root === "object" && !Array.isArray(root)) {
     for (const field of CUT_FIRST_FIELDS) {
       const items = root[field];
-      if (Array.isArray(items) && items.length > 0) return { path: [field], items };
+      if (Array.isArray(items) && items.length > 0) return { path: [field], items, expendable: true };
+    }
+    const lists = BRIEF_TASK_LISTS.map((path) => ({ path: [...path], items: valueAt(root, path) }));
+    // Another tool may have a list named groups: only a brief has both.
+    if (lists.every(({ items }) => Array.isArray(items))) {
+      const filled = (lists as Found[]).filter(({ items }) => items.length > 0);
+      const [longest] = filled.sort((a, b) => JSON.stringify(b.items).length - JSON.stringify(a.items).length);
+      if (longest !== undefined) return { ...longest, expendable: true };
     }
   }
   return largestArray(root);
 }
 
 /** The non-empty array with the longest JSON, with its path; the first in walk order on a tie, null when none. */
-function largestArray(root: Json): { path: Step[]; items: Json[] } | null {
+function largestArray(root: Json): Found | null {
   let largest: { path: Step[]; items: Json[]; size: number } | null = null;
   for (const { path, value } of walk(root)) {
     if (!Array.isArray(value) || value.length === 0) continue;
@@ -157,32 +181,95 @@ function largestArray(root: Json): { path: Step[]; items: Json[] } | null {
 /**
  * Drops items from the end of the answer's next array to cut until it fits, and when emptying it is not
  * enough, from the one after it too. When no cut of the arrays fits, returns the answer with them
- * emptied and what was left out of each. A paged answer has only its largest array cut, so its next
+ * emptied and what was left out of each. An array that would be emptied because its first item alone
+ * passes the cap keeps that item, cut inside, when that fits. A paged answer has only its largest array cut, so its next
  * offset stays true.
  */
-function cutArrays(root: Json, howToRest: string, pageOffset: number | null, cap: number): string | { emptied: Json; left: string[] } {
+function cutArrays(root: Json, inputFields: readonly string[], pageOffset: number | null, cap: number): string | { emptied: Json; left: string[] } {
   let current = root;
   const left: string[] = [];
   for (let found = nextArray(current); found !== null; found = nextArray(current)) {
-    const { path, items } = found;
+    const { path, items, expendable } = found;
     const paged = pageOffset !== null && isPageList(root, path);
     const leftOut = (kept: number): string => `the last ${items.length - kept} of ${items.length} items of ${fieldName(path)}`;
     const attempt = (kept: number): string => {
       const next = paged ? pageOffset + kept : 0;
-      const rest = paged ? `Ask again with offset ${next} to read the rest, or narrow the query.` : howToRest;
+      const rest = paged ? `Ask again with offset ${next} to read the rest, or narrow the query.` : restAdvice(inputFields, listAdvice(path));
       const note = `${header(cap)} left out ${[...left, leftOut(kept)].join(", and ")}. ${rest}`;
       return render(paged ? correctPaging(current, next) : current, path, items.slice(0, kept), note);
     };
     const kept = largestFitting(items.length - 1, (count) => attempt(count).length <= cap);
+    if (kept === 0 && !expendable) {
+      const inside = cutListsInside(current, path, items, left, paged ? pageOffset : null, cap);
+      if (inside !== null) return inside;
+      const string = items.length === 1 && !paged ? cutString(current, inputFields, cap, left) : null;
+      if (string !== null) return string;
+    }
     if (kept === 0 && paged) {
       const first = cutFirstItem(current, path, items, pageOffset, cap);
       if (first !== null) return first;
     } else if (kept >= 0) return attempt(kept);
     if (pageOffset !== null) break;
-    left.push(leftOut(0));
-    current = replaceAt(current, path, []);
+    // Another field passes the cap too: the one item stays while a list inside it can still be emptied.
+    const inner = items.length === 1 && !expendable ? largestArray(items[0] as Json) : null;
+    const emptied = inner === null ? { path, items } : { path: [...path, 0, ...inner.path], items: inner.items };
+    left.push(`the last ${emptied.items.length} of ${emptied.items.length} items of ${fieldName(emptied.path)}`);
+    current = replaceAt(current, emptied.path, []);
   }
   return { emptied: current, left };
+}
+
+/**
+ * The answer with only the first item of the array at `path`, its longest lists shortened from the end
+ * to one common length, the largest that fits; null when none fits. `left` names the arrays already
+ * cut; on a page, `pageOffset` is the offset it was asked at.
+ */
+function cutListsInside(root: Json, path: readonly Step[], items: Json[], left: readonly string[], pageOffset: number | null, cap: number): string | null {
+  const next = (pageOffset ?? 0) + 1;
+  const page = pageOffset === null ? root : correctPaging(root, next);
+  const attempt = (size: number): string | null => {
+    const cuts: ListCut[] = [];
+    const first = shortenLists(items[0] as Json, size, [...path, 0], cuts);
+    const [cut] = cuts;
+    if (cut === undefined) return null;
+    const outer = items.length > 1 ? [{ path, kept: 1, total: items.length }] : [];
+    const parts = [...outer, ...cuts].map(({ path: list, kept, total }) => `the last ${total - kept} of ${total} items of ${fieldName(list)}`);
+    const rest = pageOffset === null ? listAdvice(cut.path) : `To read what was cut, ask about one entry of ${fieldName(cut.path)} on its own; ask again with offset ${next} to read the next items.`;
+    return render(page, path, [first], `${header(cap)} left out ${[...left, ...parts].join(", and ")}. ${rest}`);
+  };
+  const size = largestFitting(cap, (candidate) => (attempt(candidate)?.length ?? Infinity) <= cap);
+  return size < 0 ? null : attempt(size);
+}
+
+type ListCut = { path: readonly Step[]; kept: number; total: number };
+
+/**
+ * `value` with each list whose JSON is longer than `size` shortened from its end, and each cut added to
+ * `cuts`. A list whose first item is itself too long keeps that item when a list inside it can be shortened.
+ */
+function shortenLists(value: Json, size: number, path: readonly Step[], cuts: ListCut[]): Json {
+  if (value === null || typeof value !== "object") return value;
+  if (!Array.isArray(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, shortenLists(child, size, [...path, key], cuts)]));
+  }
+  let length = 1; // The brackets, less the comma the first item does not have.
+  let kept = 0;
+  for (; kept < value.length; kept++) {
+    length += JSON.stringify(value[kept]).length + 1;
+    if (length > size) break;
+  }
+  if (kept === value.length) return value;
+  if (kept === 0) {
+    const inner: ListCut[] = [];
+    const first = shortenLists(value[0] as Json, size, [...path, 0], inner);
+    if (inner.length > 0) {
+      if (value.length > 1) cuts.push({ path, kept: 1, total: value.length });
+      cuts.push(...inner);
+      return [first];
+    }
+  }
+  cuts.push({ path, kept, total: value.length });
+  return value.slice(0, kept);
 }
 
 /**
@@ -217,10 +304,11 @@ function skipFirstItem(root: Json, path: readonly Step[], items: Json[], pageOff
 }
 
 /** Cuts the answer's longest string at a line boundary until it fits; null when no cut of it fits. `left` names the arrays already cut. */
-function cutString(root: Json, howToRest: string, cap: number, left: readonly string[] = []): string | null {
+function cutString(root: Json, inputFields: readonly string[], cap: number, left: readonly string[] = []): string | null {
   const longest = longestString(root);
   if (longest === null) return null;
   const { path, text } = longest;
+  const howToRest = restAdvice(inputFields, `Narrow the query, or read ${fieldName(path)} on its own, to read the rest.`);
   const arraysCut = left.length > 0 ? `left out ${left.join(", and ")}, and ` : "";
   const attempt = (end: number): string => render(root, path, text.slice(0, end), `${header(cap)} ${arraysCut}${stringNote(text, end, path, howToRest)}`);
   const end = cutPoint(text, (candidate) => attempt(candidate).length <= cap);
@@ -243,7 +331,8 @@ function stringNote(text: string, end: number, path: readonly Step[], howToRest:
 }
 
 /** A plain-text answer cut at a line boundary, with the note as its last line. */
-function cutPlainText(text: string, howToRest: string, cap: number): string {
+function cutPlainText(text: string, inputFields: readonly string[], cap: number): string {
+  const howToRest = restAdvice(inputFields);
   const attempt = (end: number): string => {
     const kept = text.slice(0, end);
     const left = lineCount(text) - lineCount(kept) + (end > 0 && text[end - 1] !== "\n" ? 1 : 0);

@@ -165,4 +165,15 @@ describe("feature_brief's cut answer", () => {
       expect(cut[ANSWER_CUT_FIELD]).toContain(`of ${count} items of "review.tasks", and the last `);
     });
   }
+
+  test("keeps the review state, the checks and the review line on a branch of 101 closed tasks", async () => {
+    const commits = Array.from({ length: 101 }, (_, index) => landedTask(index, index === 100));
+    for (const commit of commits.slice(0, 2)) failedReview(commit);
+    const brief = await featureBrief();
+    const text = capAnswer(JSON.stringify(brief), ["feature"]);
+    expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const cut = JSON.parse(text) as FeatureBrief;
+    expect(cut.reviews).toHaveLength(2);
+    for (const field of ["reviews", "covered", "coveredBy", "reviewLine", "reviewRange", "checks"] as const) expect(cut[field]).toEqual(brief[field]);
+  });
 });
