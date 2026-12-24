@@ -6,6 +6,7 @@
 // caption, ticks a box, waits for a text, or edits a milestone or an issue as another open page would; each is followed by a view of the page.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { contentOf } from "./manage-card.ts";
 
 export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string> };
 export type NewIssueView = { hash: string; text: string; alerts: string[]; statuses: string[]; buttons: string[]; milestones: Record<string, string>; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
@@ -36,14 +37,15 @@ async function main(): Promise<void> {
   dom.document.body.appendChild(root);
   createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, react.createElement(App)));
 
-  const all = (selector: string) => Array.from(root.querySelectorAll(selector));
+  const { page, within } = contentOf(hash, dom.document.body, root);
+  const all = (selector: string) => Array.from(page().querySelectorAll(within(selector)));
   const text = (el: El) => (el.textContent ?? "").trim();
   const until = async <T>(what: string, find: () => T | undefined | false | null): Promise<T> => {
     const deadline = Date.now() + 10_000;
     for (;;) {
       const found = find();
       if (found) return found;
-      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(root).slice(0, 1500)}`);
+      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(page()).slice(0, 1500)}`);
       await new Promise((resolve) => setTimeout(resolve, 30));
     }
   };
@@ -77,7 +79,7 @@ async function main(): Promise<void> {
       const [{ token }, held] = (await Promise.all(["/api/token", at].map(async (url) => (await fetch(url)).json()))) as [{ token: string }, Record<typeof kind, { updated_at: string }>];
       const res = await fetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: held[kind].updated_at, ...action.fields }) });
       if (!res.ok) throw new Error(`the other page's edit answered ${res.status}`);
-    } else await until(action.wait, () => text(root).includes(action.wait));
+    } else await until(action.wait, () => text(page()).includes(action.wait));
     await new Promise((resolve) => setTimeout(resolve, 60));
   };
 
@@ -86,7 +88,7 @@ async function main(): Promise<void> {
     await act(action);
     views.push({
       hash: dom.window.location.hash,
-      text: text(root),
+      text: text(page()),
       alerts: all("[role=alert]").map(text),
       statuses: all("[role=status]").map(text).filter((shown) => shown !== ""),
       buttons: all("main button").map((b) => b.getAttribute("aria-label") ?? text(b)),

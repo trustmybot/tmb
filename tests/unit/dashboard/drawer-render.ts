@@ -68,7 +68,7 @@ async function main(): Promise<void> {
       open &&
         createElement(
           Drawer,
-          { label: "Manage", onClose: () => setOpen(false), returnFocus: byId ? () => document.getElementById(OPENER) : undefined },
+          { label: "Manage", onClose: () => setOpen(false), returnFocus: byId ? () => dom.document.getElementById(OPENER) : undefined },
           createElement("button", { id: "inner-first" }, "First"),
           createElement("input", { id: "inner-field", onKeyDown: (e: { key: string; preventDefault(): void }) => e.key === "Escape" && e.preventDefault() }),
           createElement("button", { id: "inner-last" }, "Last"),

@@ -135,7 +135,8 @@ describe("the page", () => {
     expect(view!.buttons).toContain("Edit theme/tech-debt");
     expect(view!.buttons).not.toContain("Edit area/tests");
     expect(view!.buttons).not.toContain("Save");
-    expect(view!.links["Issues"]).toBe("#/issues");
+    // The card is in the Manage drawer over the Issues page, so it holds no link back to it.
+    expect(view!.links["Issues"]).toBeUndefined();
     expect(view!.selects).toBe(0);
   });
 
@@ -344,11 +345,13 @@ describe("back to tmb's defaults", () => {
   });
 });
 
-test("the Issues page links Labels, Types and Milestones from its Manage menu, and Milestones links back", async () => {
+test("the Issues page links none of Labels, Types and Milestones, which its Manage button opens in a drawer, and the Milestones card links no way back", async () => {
   const [issues] = await page([{ wait: "Open 3" }], "#/issues");
-  expect(issues!.links).toMatchObject({ Labels: "#/labels", Types: "#/types", Milestones: "#/milestones" });
+  expect(Object.values(issues!.links).filter((href) => /^#\/(?:labels|types|milestones)\b/.test(href))).toEqual([]);
+  expect(issues!.buttons).toContain("Manage");
   const [milestones] = await page([{ wait: "New milestone" }], "#/milestones");
-  expect(milestones!.links["Issues"]).toBe("#/issues");
+  expect(milestones!.links["Issues"]).toBeUndefined();
+  expect(milestones!.buttons).toContain("New milestone");
 });
 
 test("a list that follows the remote is answered as such, and a save leaves the word in the file", async () => {
