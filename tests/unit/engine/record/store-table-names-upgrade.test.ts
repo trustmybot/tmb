@@ -108,7 +108,8 @@ describe("an upgrade from v31 to the adopted table names", () => {
       expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(
         (v31.guards as { decision: string }[]).map((guard) => (guard.decision === "asked" ? { ...guard, decision: "pending" } : guard)),
       );
-      expect(snapshot(db)).toEqual(expected);
+      // The step to version 58 makes a row of the login the comment from the remote names.
+      expect(snapshot(db)).toEqual({ ...expected, accounts: [expect.objectContaining({ login: "octocat", role: null, own: 0 })] });
       expect(db.query(EVENTS_SQL).all()).toEqual(v31.events);
     });
 

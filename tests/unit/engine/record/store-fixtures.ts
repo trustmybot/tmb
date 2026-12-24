@@ -72,8 +72,10 @@ export const NOT_STATUS_UPGRADE =
 const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.effort_source') IS NOT NULL)";
 /** A WHERE condition that leaves out the events the upgrade to version 53 writes to say how a pull request's link was made. */
 const NOT_LINK_SOURCE_UPGRADE = "NOT (record_kind = 'pull_request' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.link_source') IS NOT NULL)";
-/** Every event but those the three conditions above leave out. */
-export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} AND ${NOT_LINK_SOURCE_UPGRADE} ORDER BY id`;
+/** A WHERE condition that leaves out the events the upgrade to version 58 writes to make a row of each login the record's rows name. */
+const NOT_ACCOUNT_UPGRADE = "NOT (record_kind = 'account' AND actor_source = 'upgrade')";
+/** Every event but those the four conditions above leave out. */
+export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} AND ${NOT_LINK_SOURCE_UPGRADE} AND ${NOT_ACCOUNT_UPGRADE} ORDER BY id`;
 /** The columns version 51 adds to issues, comments and pull requests, as it leaves a row it did not read. */
 export const UNREAD_ATTRIBUTION = { decided_by: null, agent_family: null };
 /** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
@@ -124,8 +126,8 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54, 56 and 57 add to a record of a version before: no commit of a pull request read, none linked to a task, no release and no passed check. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [] };
+/** What the upgrades to versions 54, 56, 57 and 58 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check and no account. */
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };
@@ -140,8 +142,15 @@ export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]):
   }));
 }
 
-/** Turns a current database back into what version 56 stored: no passed checks, and a failed check has no workflow, in rows or in events. The caller sets the user_version. */
+/** Turns a current database back into what version 57 stored: no accounts, in rows or in events. The caller sets the user_version. */
+export function downgradeAccountsToV57(db: Database): void {
+  db.run("DROP TABLE accounts");
+  rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'account'"));
+}
+
+/** Turns a current database back into what version 56 stored: no accounts, no passed checks, and a failed check has no workflow, in rows or in events. The caller sets the user_version. */
 export function downgradePassedChecksToV56(db: Database): void {
+  downgradeAccountsToV57(db);
   db.run("DROP TABLE passed_checks");
   db.run("ALTER TABLE failed_checks DROP COLUMN workflow");
   rewritingEvents(db, () => {

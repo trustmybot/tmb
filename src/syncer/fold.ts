@@ -7,7 +7,7 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type SeenAccount, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
@@ -242,12 +242,15 @@ export class Folder {
   private judged: string[] = [];
   /** The remote ids of the pull requests to link to their tasks, once their commits are written. */
   private readonly toLink = new Set<string>();
+  /** The logins the items folded so far name, not written yet. */
+  private readonly seen: SeenAccount[] = [];
   /** The issues and pull requests this folder made rows for. */
   readonly taken: Taken[] = [];
 
   /**
    * `repoPath` is the repo's path in the project, `.` for the project folder itself. `settings` say
-   * which items not held yet come in; without them, `openOnly` skips a closed issue.
+   * which items not held yet come in; without them, `openOnly` skips a closed issue. The accounts held take the settings'
+   * logins as the project's own first, so for as long as the folder is used their rows say what the setting does.
    */
   constructor(
     private readonly store: Store,
@@ -257,6 +260,7 @@ export class Folder {
   ) {
     this.sync = settings === null ? null : syncOf(settings);
     this.logins = loginsOf(settings?.account ?? null);
+    if (settings !== null) store.accounts.applyOwn(syncerActor(null), this.logins);
   }
 
   /** What the batched ask found, by remote id; empty until `fold` is given it. */
@@ -287,7 +291,7 @@ export class Folder {
     const state = chosen?.state ?? (kind === "issue" && this.openOnly ? "open" : "all");
     if (state !== "all" && (item.state === "open") !== (state === "open")) return false;
     const filter = chosen?.filter ?? [];
-    const names = (logins: readonly (string | null)[] | null | undefined): boolean => logins?.some((login) => login !== null && this.logins?.has(login.toLowerCase())) === true;
+    const names = (logins: readonly (string | null)[] | null | undefined): boolean => logins?.some((login) => login !== null && this.store.accounts.isOwn(this.store.findRepo(this.repoPath), login, this.logins)) === true;
     return filter.length === 0 || filter.some((value) => names(value === "assigned" ? item.assignees : value === "authored" ? [item.author] : (item as RemotePullRequest).requestedReviewers));
   }
 
@@ -350,6 +354,7 @@ export class Folder {
       this.labels([...changes.issues, ...changes.pullRequests]);
       if (changes.releases !== undefined) this.releases(changes.releases);
       this.linkToTasks();
+      this.keepSeen();
       for (const remote of new Set(changes.pullRequests.map((pullRequest) => pullRequest.remote))) keepJudged(this.store, remote, this.judged);
     });
     this.sendMarks(changes.pullRequests);
@@ -379,9 +384,11 @@ export class Folder {
         if (Object.keys(changed).length === 0 && account === null) continue;
         const data = Object.keys(changed).length > 0 ? changed : { remote_updated_at: held.remote_updated_at };
         this.store.mirror.updateMirrored(syncerActor(account), entry.kind, held.id, data);
+        if (account !== null) this.see(account, closer === null ? held.remote_updated_at : (held.remote_closed_at ?? held.remote_updated_at));
         this.count.updated += 1;
       }
       this.linkToTasks();
+      this.keepSeen();
     });
   }
 
@@ -394,9 +401,13 @@ export class Folder {
     const held = found === undefined ? null : this.store.mirror.findMirrored("pull_request", remoteId);
     if (found === undefined || held === null) return;
     if (found.reviews !== undefined) {
-      const { created, updated } = this.store.pullRequestReviews.recordReviews(syncerActor(null), held.id, found.reviews.items, !found.reviews.cut, syncerActor);
+      const { created, updated, news } = this.store.pullRequestReviews.recordReviews(syncerActor(null), held.id, found.reviews.items, !found.reviews.cut, syncerActor);
       this.count.created += created;
       this.count.updated += updated;
+      for (const review of found.reviews.items) {
+        const at = String(review.submittedAt ?? held.remote_created_at ?? held.remote_updated_at ?? held.created_at);
+        this.see(review.author, at, { role: review.authorAssociation, readAt: at, news: news.has(review.remoteId) });
+      }
     }
     if (found.commits !== undefined) this.toLink.add(remoteId);
     if (found.commits !== undefined && this.store.pullRequestCommits.recordCommits(syncerActor(null), held.id, found.commits.items, found.commits.cut)) this.count.updated += 1;
@@ -546,6 +557,7 @@ export class Folder {
     const account = accountOfChange(changed, details?.timeline, held.remote_updated_at, item.remoteUpdatedAt) ?? (closing ? (details?.closedBy ?? null) : null);
     this.store.mirror.updateMirrored(syncerActor(account), kind, held.id, { ...changed, ...edited, remote_updated_at: item.remoteUpdatedAt });
     if (closing && account !== null) this.named.add(item.remoteId);
+    if (account !== null) this.see(account, closing ? (next.remote_closed_at ?? item.remoteUpdatedAt) : item.remoteUpdatedAt);
     this.count.updated += 1;
     return true;
   }
@@ -573,6 +585,25 @@ export class Folder {
     return { body: read?.text ?? item.body, ...attributionColumns(read) };
   }
 
+  /** Notes a login an item names, for `keepSeen` to write. `at` is when the item was written, or ended by it; `said` is what the item says of its role. */
+  private see(login: string | null, at: unknown, said: Pick<SeenAccount, "role" | "readAt" | "news"> = { role: null, readAt: "", news: false }): void {
+    if (login === null || login === "") return;
+    this.seen.push({ login, at: typeof at === "string" && at !== "" ? at : new Date().toISOString(), ...said });
+  }
+
+  /** Notes who wrote an item, with their role there, and the others it names; `news` when the item is new or changed. */
+  private seeItem(item: RemoteItem, news: boolean, others: readonly string[] = []): void {
+    const at = item.createdAt === "" ? item.remoteUpdatedAt : item.createdAt;
+    this.see(item.author, at, { role: item.authorAssociation ?? null, readAt: item.remoteUpdatedAt, news });
+    for (const login of others) this.see(login, at);
+  }
+
+  /** Writes the accounts noted since the last time. */
+  private keepSeen(): void {
+    const seen = this.seen.splice(0);
+    if (seen.length > 0) this.store.accounts.recordSeen(syncerActor(null), this.repo(), seen, this.logins);
+  }
+
   private milestone(milestone: RemoteMilestone): void {
     const title = milestone.title.trim() === "" ? UNTITLED : milestone.title;
     // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
@@ -587,6 +618,7 @@ export class Folder {
       remote_closed_at: milestone.closedAt ?? null,
     };
     this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...numbers, ...openedOnRemote(milestone), ...remoteColumns(milestone) }, { repo_id: this.repo() }, undefined, held);
+    this.see(milestone.author, milestone.createdAt === "" ? milestone.remoteUpdatedAt : milestone.createdAt);
   }
 
   /**
@@ -649,6 +681,7 @@ export class Folder {
     const { created, updated } = this.store.releases.recordLists(syncerActor(null), place, lists, syncerActor);
     this.count.created += created;
     this.count.updated += updated;
+    for (const release of lists.releases?.items ?? []) this.see(release.author, release.publishedAt ?? release.createdAt);
   }
 
   private issue(issue: RemoteIssue): void {
@@ -662,7 +695,7 @@ export class Folder {
     const details = this.details.get(issue.remoteId);
     // With milestones off, one the record does not know says nothing, so the held one stays.
     const unknown = this.sync?.milestones.enabled === false && issue.milestoneRemoteId !== null && milestoneId === null;
-    this.put("issue", issue, {
+    const written = this.put("issue", issue, {
       title: issue.title.trim() === "" ? UNTITLED : issue.title,
       ...this.attributed(issue),
       state: issue.state,
@@ -686,6 +719,7 @@ export class Folder {
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
     }, { repo_id: this.repo() }, details);
+    this.seeItem(issue, written, issue.assignees);
     if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
@@ -727,7 +761,8 @@ export class Folder {
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    this.put("comment", comment, { ...post, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
+    const written = this.put("comment", comment, { ...post, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
+    this.seeItem(comment, written);
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
@@ -797,6 +832,7 @@ export class Folder {
       details,
       held,
     );
+    this.seeItem(pullRequest, written, [...pullRequest.assignees, ...(pullRequest.requestedReviewers ?? [])]);
     if (held === null) this.taken.push({ kind: "pull_request", remoteId: pullRequest.remoteId, number: pullRequest.number, createdAt: pullRequest.createdAt });
     if (written) {
       this.linkIfUnlinked(pullRequest);
@@ -824,6 +860,7 @@ export class Folder {
     if (task !== null && pullRequest.state === "merged" && matchesDelivery(this.store, task, task.branch, pullRequest)) {
       if (settleTaskByPullRequest(this.store, syncerActor(details?.closedBy ?? null), task.id, pullRequest.url, pullRequest.state)) {
         this.issuesToClose.add(task.issueId);
+        this.see(details?.closedBy ?? null, pullRequest.closedAt ?? pullRequest.remoteUpdatedAt);
       }
     }
   }

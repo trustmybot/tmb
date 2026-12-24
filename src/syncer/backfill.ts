@@ -176,11 +176,14 @@ const CHANGE_ACCOUNTS = readBackfill({
   row: CHANGE_ACCOUNTS_ROW,
   lacking: (store, repoId) => store.mirror.changesUnnamed(repoId, NAMED_COLUMNS),
   without: ALL_BUT_TIMELINE,
-  keep({ store }, batch, found) {
+  keep({ store, settings }, batch, found) {
     for (const { kind, remoteId } of batch) {
       const timeline = found.get(remoteId)?.timeline;
       const held = timeline === undefined ? null : store.mirror.findMirrored(kind, remoteId);
-      if (held !== null) nameHeldChanges(store, kind, held.id, timeline!);
+      if (held === null) continue;
+      const readAt = String(held.remote_updated_at);
+      const seen = nameHeldChanges(store, kind, held.id, timeline!).map(({ login, at }) => ({ login, role: null, at: at ?? readAt, readAt, news: false }));
+      store.accounts.recordSeen(syncerActor(null), String(held.repo_id), seen, loginsOf(settings.account));
     }
   },
 });

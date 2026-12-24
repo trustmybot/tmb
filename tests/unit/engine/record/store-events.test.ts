@@ -95,6 +95,7 @@ describe("events", () => {
     s.pullRequestReviews.recordReviews(synced, pullRequestId, [{ remoteId: "R1", state: "approved", body: "", author: "ann", authorAssociation: "MEMBER", commit: "abc1234", submittedAt: null, url: null }], true, () => synced);
     s.labels.recordLabels(synced, repoId, s.mirror.remoteOf(synced, remote.remote), [{ remoteId: "LA_1", name: "bug", color: "d73a4a", description: null }]);
     s.releases.recordLists(synced, { repoId, remoteId: s.mirror.remoteOf(synced, remote.remote) }, { releases: null, tags: { items: [{ name: "v1.0", commit: "abc1234" }], whole: true } }, () => synced);
+    s.accounts.recordSeen(synced, repoId, [{ login: "Ann", role: "MEMBER", at: "2026-11-18T00:00:00Z", readAt: "2026-11-18T00:00:00Z", news: true }], new Set(["ann"]));
     s.pullRequestCommits.recordCommits(synced, pullRequestId, ["abc1234", "def5678"], false);
     s.pullRequestTasks.recordTasks(synced, pullRequestId, [{ task: taskId, linkSource: "commit" }]);
     s.passedChecks.recordPassedChecks(synced, pullRequestId, [{ remoteId: "CR2", name: "test", workflow: "CI", headCommit: "abc1234", conclusion: "success", suiteAttempt: 2, startedAt: null, endedAt: "2026-11-18T01:00:00Z", url: null }]);

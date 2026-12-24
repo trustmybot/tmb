@@ -216,6 +216,8 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   try {
     const settings = readSettings(store);
     if (!syncerRuns(settings)) return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }];
+    // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
+    store.accounts.applyOwn(syncerActor(null), loginsOf(settings.account));
     const policies = workspaceRepos(store);
     const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
     const outcomes: SyncOutcome[] = [];

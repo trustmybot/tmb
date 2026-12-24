@@ -71,6 +71,18 @@ describe("what the planner is told", () => {
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  test("a new or changed account tells nothing", () => {
+    takeOutsideChanges(store);
+    const repoId = store.mirror.repoId(SYNCER, ".");
+    for (const role of ["NONE", "MEMBER"]) {
+      store.accounts.recordSeen(SYNCER, repoId, [{ login: "ann", role, at: "2026-12-01T00:00:00Z", readAt: "2026-12-01T00:00:00Z", news: true }], null);
+      expect(store.recentEventKinds(1)).toEqual([role === "NONE" ? "account created" : "account updated"]);
+      expect(takeOutsideChanges(store)).toBe("");
+    }
+    store.accounts.applyOwn(SYNCER, new Set(["ann"]));
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("a new or changed release or tag tells nothing", () => {
     takeOutsideChanges(store);
     const place = { repoId: store.mirror.repoId(SYNCER, "."), remoteId: store.mirror.remoteOf(SYNCER, "github.com/o/r") };

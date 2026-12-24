@@ -3,6 +3,7 @@
 // come from the projections and return small pieces.
 import type { Database } from "bun:sqlite";
 import path from "node:path";
+import { AccountRepository } from "./accounts.ts";
 import type { Actor, Role, RoleName } from "./actor.ts";
 import {
   type ActiveFreeze,
@@ -67,6 +68,7 @@ import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
+export * from "./accounts.ts";
 export * from "./audit.ts";
 export * from "./cost-amounts.ts";
 export * from "./docs.ts";
@@ -125,6 +127,8 @@ export class Store {
   readonly pullRequestTasks: PullRequestTaskRepository;
   /** The releases and tags of the repos on their remotes: the syncer writes them. */
   readonly releases: ReleaseRepository;
+  /** The accounts on the remotes, by login: the syncer writes them. */
+  readonly accounts: AccountRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
@@ -156,6 +160,7 @@ export class Store {
     this.pullRequestCommits = new PullRequestCommitRepository(this.log);
     this.pullRequestTasks = new PullRequestTaskRepository(this.log);
     this.releases = new ReleaseRepository(this.log);
+    this.accounts = new AccountRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);

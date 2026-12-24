@@ -63,6 +63,7 @@ export {
   type FeatureChanges,
   type NewFailedCheck,
   type RemoteLabel,
+  type SeenAccount,
   type RemoteReview,
   type NewFeature,
   type GateAnswer,

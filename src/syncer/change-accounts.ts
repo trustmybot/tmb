@@ -37,8 +37,9 @@ export function accountOfChange(changed: Record<string, unknown>, timeline: read
   return newest?.account ?? null;
 }
 
-/** Names the login of each change the syncer folded into this row with none, where the timeline has a match, by the rule a fold uses. */
-export function nameHeldChanges(store: Store, kind: MirrorKind, id: string, timeline: readonly TimelineItem[]): void {
+/** Names the login of each change the syncer folded into this row with none, where the timeline has a match, by the rule a fold uses. Returns each login named, with the remote time its event carries. */
+export function nameHeldChanges(store: Store, kind: MirrorKind, id: string, timeline: readonly TimelineItem[]): { login: string; at: string | null }[] {
+  const named: { login: string; at: string | null }[] = [];
   const accounts: Record<string, string> = {};
   let held: unknown = null;
   let pinRead = false;
@@ -49,7 +50,10 @@ export function nameHeldChanges(store: Store, kind: MirrorKind, id: string, time
     pinRead ||= "pinned" in data;
     if (type !== "updated" || actor.kind !== "tmb" || actor.source !== "syncer" || actor.remote != null) continue;
     const account = accountOfChange(data, timeline, after, held ?? at);
-    if (account !== null) accounts[eventId] = account;
+    if (account === null) continue;
+    accounts[eventId] = account;
+    named.push({ login: account, at: typeof data.remote_updated_at === "string" ? data.remote_updated_at : null });
   }
   if (Object.keys(accounts).length > 0) store.mirror.nameAccounts(kind, id, accounts);
+  return named;
 }

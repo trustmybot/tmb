@@ -164,7 +164,8 @@ describe("the backfill", () => {
     expect(rows()).toEqual(before.rows);
     const events = queryRecord("SELECT * FROM events ORDER BY id");
     expect(events.slice(0, before.events.length)).toEqual(before.events);
-    expect(events.slice(before.events.length).map((event) => [event.type, event.record_kind])).toEqual([["accounts_named", "issue"]]);
+    // The names, and a row of `accounts` for each login named for the first time.
+    expect(events.slice(before.events.length).map((event) => [event.type, event.record_kind])).toEqual([["accounts_named", "issue"], ["created", "account"], ["created", "account"]]);
     withStore((store) => store.rebuildProjections());
     expect(rows()).toEqual(before.rows);
     expect(accounts()).toEqual(["ann", "bob", null, "carol"]);

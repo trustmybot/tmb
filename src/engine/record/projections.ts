@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { ACCOUNT_ROLES, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -35,6 +35,7 @@ export const RECORD_KINDS = [
   "label",
   "release",
   "passed_check",
+  "account",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -273,6 +274,15 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   // One release of a repo on the remote, or one tag no release is made for, which follows it.
   release: { table: "releases", columns: ["repo_id", ...RELEASE_FIELDS], updatable: RELEASE_FIELDS, hasUpdatedAt: true, searchable: false },
+  // One account on the remote, by its login in a repo.
+  account: {
+    table: "accounts",
+    columns: ["repo_id", "login", "login_key", "role", "own", "first_seen_at", "last_seen_at"],
+    updatable: ["login", "role", "own", "first_seen_at", "last_seen_at"],
+    hasUpdatedAt: true,
+    searchable: false,
+    mirroredLists: { role: ACCOUNT_ROLES },
+  },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
   session: {
     table: "sessions",
