@@ -2,11 +2,12 @@
 // writer here is a stand-in, so no remote and no sync.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { type RemoteIssueWriter, type Store, takeOutsideChanges, writeSetting } from "../../../../../src/engine/index.ts";
 import type { RemoteIssueEdit, RemoteIssueState } from "../../../../../src/engine/tools/handlers/common.ts";
 import { HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
-import type { SyncSettings } from "../../../../../src/engine/workspace/index.ts";
+import { configFilePath, readSettings, type SyncSettings } from "../../../../../src/engine/workspace/index.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -518,7 +519,7 @@ describe("a mirrored issue in a workspace follows its own repo's settings (trust
     });
 
     test.each(sides)("a field of the deciding repo's own issue goes by its own settings alone, with web %s", async (web) => {
-      const id = issueIn("api");
+      const id = issueIn("api", { remote: "github.com/o/web" });
       repos({ sync: SIDES[web].sync }, { sync: FIELDS });
       const { writer, edits } = taking({ assignees: ["octocat"] });
       await assign(id, writer);
@@ -549,6 +550,133 @@ describe("a mirrored issue in a workspace follows its own repo's settings (trust
       const { writer, edits } = taking({ assignees: ["octocat"] });
       await assign(web, writer);
       expect(edits).toHaveLength(1);
+    });
+  });
+
+  describe("on a remote whose deciding repo is not found through the issue's own repo", () => {
+    const PULL: SyncSettings = { issues: { direction: "pull" } };
+    const SHARED = "github.com/o/shared";
+    const both = 'sync.issues.direction = "bidirectional" and sync.issues.push = ["fields"]';
+    const policies = (value: Record<string, Record<string, unknown>>) => writeSetting(store, HUMAN, "repos", Object.fromEntries(Object.entries(value).map(([repo, policy]) => [repo, { base_branch: "main", ...policy }])));
+    const originOf = (repo: string, name: string) => spawnSync("git", ["-C", `${record.dir}/${repo}`, "remote", "set-url", "origin", `https://github.com/o/${name}.git`]);
+    const sharedIssue = (repo: string, remote = SHARED) => issueIn(repo, { remote });
+
+    beforeEach(() => {
+      for (const repo of ["web", "api", "shop"]) {
+        spawnSync("git", ["init", "-q", `${record.dir}/${repo}`]);
+        spawnSync("git", ["-C", `${record.dir}/${repo}`, "remote", "add", "origin", "https://github.com/o/shared.git"]);
+      }
+      writeSetting(store, HUMAN, "sync", FIELDS);
+    });
+
+    /** Refused with nothing sent and the record as it was; what stops it and what to set. */
+    async function held(id: string): Promise<string[]> {
+      const before = store.getIssue(id);
+      const { writer, edits } = taking({ assignees: ["hubot"] });
+      const { code, message } = await refusal(run("issue_update", HUMAN, { id, assignees: ["hubot"] }, writer));
+      expect(code).toBe("refused");
+      expect(edits).toEqual([]);
+      expect(store.getIssue(id)).toEqual(before);
+      return /changed: (.*?) tmb does not.*?, or (set .*?) to change them/.exec(message)!.slice(1);
+    }
+    async function sentOnce(id: string): Promise<void> {
+      const { writer, edits } = taking({ assignees: ["octocat"] });
+      await assign(id, writer);
+      expect(edits).toEqual([{ assignees: ["octocat"] }]);
+      expect(store.getIssue(id)!.assignees).toEqual(["octocat"]);
+    }
+    const stoppedBy = (repo: string) => [`under the repo ${repo}'s sync.issues.direction = "pull", as ${repo} decides for the remote,`, `set sync.issues.direction = "bidirectional" for the repo ${repo}`];
+
+    test("an exempt repo's issue is held by the pull of the repo that decides, and sent once when that one sends", async () => {
+      const id = sharedIssue("api");
+      policies({ api: { exempt: true }, web: { sync: PULL } });
+      expect(await held(id)).toEqual(stoppedBy("web"));
+      policies({ api: { exempt: true }, web: {} });
+      await sentOnce(id);
+    });
+
+    test("the issue of a repo taken out of repos is held by the pull of the repo that decides, and sent once when that one sends", async () => {
+      const id = sharedIssue("web");
+      policies({ api: { sync: PULL } });
+      expect(await held(id)).toEqual(stoppedBy("api"));
+      policies({ api: {} });
+      await sentOnce(id);
+    });
+
+    test("the issue of a repo renamed in config.toml is held by the pull of the first repo on its remote, and sent once when that one sends", async () => {
+      policies({ web: { sync: PULL }, api: { sync: PULL } });
+      const id = sharedIssue("web");
+      const file = configFilePath(store.folder);
+      const text = readFileSync(file, "utf8");
+      const renamed = text.replaceAll("repos.web", "repos.shop");
+      expect(renamed).not.toBe(text);
+      writeFileSync(file, renamed);
+      expect(Object.keys(readSettings(store).repos!).sort()).toEqual(["api", "shop"]);
+      expect(await held(id)).toEqual(stoppedBy("api"));
+      policies({ shop: { sync: PULL }, api: {} });
+      await sentOnce(id);
+    });
+
+    test("an older issue of a repo whose origin moved is held by the pull of the repo on the issue's remote, and sent once when that one sends", async () => {
+      const id = sharedIssue("web");
+      originOf("web", "elsewhere");
+      policies({ api: { sync: PULL }, web: { sync: FIELDS } });
+      expect(await held(id)).toEqual(stoppedBy("api"));
+      // An issue on the remote web moved to is web's alone to decide.
+      await sentOnce(issueIn("web", { remote: "github.com/o/elsewhere", remote_id: "I_moved", remote_url: "https://github.com/o/elsewhere/issues/1" }));
+      policies({ api: {}, web: { sync: FIELDS } });
+      await sentOnce(id);
+    });
+
+    test("the workspace's own pull holds an exempt or a missing repo's issue, though the deciding repo sends, and the refusal says why it is in force", async () => {
+      writeSetting(store, HUMAN, "sync", PULL);
+      const web = sharedIssue("web");
+      const why = (reason: string) => `under the workspace's sync.issues.direction = "pull", in force for the repo web as it ${reason},`;
+      policies({ api: { sync: FIELDS }, web: { exempt: true, sync: FIELDS } });
+      expect(await held(web)).toEqual([why("is exempt"), `set ${both}`]);
+      policies({ api: { sync: FIELDS } });
+      expect(await held(web)).toEqual([why("is not in repos"), `set ${both}`]);
+      policies({ api: { sync: PULL } });
+      expect(await held(web)).toEqual([
+        `${why("is not in repos")} and under the repo api's sync.issues.direction = "pull", as api decides for the remote,`,
+        `set ${both}, and ${both} for the repo api`,
+      ]);
+    });
+
+    test("an issue recorded under the project folder of a workspace is held by the deciding repo, and by the workspace's own pull", async () => {
+      const id = sharedIssue(".");
+      policies({ api: { sync: PULL } });
+      expect(await held(id)).toEqual(stoppedBy("api"));
+      writeSetting(store, HUMAN, "sync", PULL);
+      policies({ api: { sync: FIELDS } });
+      expect(await held(id)).toEqual([`under the workspace's sync.issues.direction = "pull", in force for the project folder,`, `set ${both}`]);
+    });
+
+    test("the issue's remote and a repo's are compared without letter case, as the sync does", async () => {
+      policies({ api: { sync: PULL }, web: { exempt: true } });
+      expect(await held(sharedIssue("web", "github.com/O/Shared"))).toEqual(stoppedBy("api"));
+    });
+
+    test("on a remote no repo syncs, the issue's own settings decide alone", async () => {
+      const id = sharedIssue("web");
+      // One repo is on the remote with its sync off, the other syncs another remote and is pull.
+      originOf("api", "elsewhere");
+      policies({ api: { sync: PULL }, shop: { sync: { enabled: false } } });
+      await sentOnce(id);
+      policies({ api: {}, web: { exempt: true } });
+      await sentOnce(sharedIssue("shop"));
+      writeSetting(store, HUMAN, "sync", PULL);
+      policies({ api: { sync: FIELDS } });
+      expect(await held(id)).toEqual(['under sync.issues.direction = "pull"', `set ${both}`]);
+    });
+
+    test("a single repo on its remote goes by its own settings alone", async () => {
+      originOf("api", "elsewhere");
+      const id = sharedIssue("web");
+      policies({ api: { sync: PULL }, web: {} });
+      await sentOnce(id);
+      policies({ api: {}, web: { sync: PULL } });
+      expect(await held(id)).toEqual([`under the repo web's sync.issues.direction = "pull"`, 'set sync.issues.direction = "bidirectional" for the repo web']);
     });
   });
 

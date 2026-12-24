@@ -586,6 +586,16 @@ describe("a key pasted into the file by mistake (trustmybot/tmb#838)", () => {
     }
   });
 
+  test("a key where repos or a repo's policy should be a table is refused at its line, not shown (trustmybot/tmb#1048)", () => {
+    for (const value of [`"${KEY}"`, `["${KEY}"]`]) {
+      const repos = refusalOf(`base_branch = "main"\nrepos = ${value}\n`);
+      expect(repos).toContain(":2: ");
+      const policy = refusalOf(`[repos]\nweb = ${value}\n`);
+      expect(policy).toContain(":2: the repo web's policy ");
+      expect(repos + policy).not.toContain(KEY);
+    }
+  });
+
   test("a host an adapter names keeps its answer after it is no longer set up", () => {
     registerHostName("host-named", "Named");
     mkdirSync(tmbDir, { recursive: true });

@@ -518,7 +518,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `attribution` | `true` \| `false` | Whether posts on the repo's remote end with an attribution line, as the workspace key [`attribution`](#attribution). |
 | `pr_merger` | `human` \| `planner` | Who merges the repo's pull requests, as the workspace key [`pr_merger`](#pr_merger). |
 | `sync` | object, as the workspace key `sync` | What comes in from the repo's remote, [over the workspace's key by key](#a-repos-own-sync). |
-| `exempt` | `true` | tmb does no work in the repo and wires nothing in it. Its own `account`, `attribution`, `pr_merger` and `sync` stay in the file with no effect, as its `checks` do: the workspace's are in force there. |
+| `exempt` | `true` | tmb does no work in the repo and wires nothing in it. Its own `account`, `attribution`, `pr_merger` and `sync` stay in the file with no effect, as its `checks` do: the workspace's are in force there. A change to one of its issues still needs [the repo that decides for the issue's remote](#a-repos-own-sync) to allow it. |
 | `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
 
 ### Which value wins
@@ -527,7 +527,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 
 - **Example.** The workspace has `account = ["ann"]` and `pr_merger = "planner"`, and `[repos.shop]` has `account = ["ann-work"]`. In `shop` the user is `ann-work` alone and the planner merges; in every other repo the user is `ann`.
 - **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
-- **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values.
+- **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values. What is sent to its remote needs [the repo that decides for that remote](#a-repos-own-sync) to allow it too.
 - **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
 - **What a repo cannot set.** `host_roles`, `host_billing`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, billed one way, with one set of role models and one dashboard.
 
@@ -550,10 +550,11 @@ What is in force for the repo is checked as the workspace's `sync` is: `push` ne
 - **Edge case.** The workspace's own `sync` is checked against the workspace's `account` alone. `participating` there needs an `account` there, though each repo has one.
 - **`sync` and `repos` in one `settings_set` call** are checked as the whole the call leaves behind. Setting the workspace's direction to `pull` and taking `shop`'s `push` out in one call is stored; a call whose result breaks a rule stores nothing.
 
-**Repos on one remote are read by the settings of one of them, the deciding repo: the first by path whose sync is on. Sending needs both that repo and the issue's own.** What the `sync` of the others says of reading has no effect, and `tmb doctor` and `tmb sync` say so in one line. Their `sync.issues.direction` and `sync.issues.push` still count: a change to an issue's labels, type or assignees is sent only when the settings in force for its own repo and for the deciding repo both allow it ([the rule](TRAJECTORY.md#repos-on-one-remote)).
+**Repos on one remote are read by the settings of one of them, the deciding repo: the first by path whose sync is on. Sending needs both that repo and the issue's own.** What the `sync` of the others says of reading has no effect, and `tmb doctor` and `tmb sync` say so in one line. Their `sync.issues.direction` and `sync.issues.push` still count: a change to an issue's labels, type or assignees is sent only when the settings in force for its own repo and for the deciding repo both allow it ([the rule](TRAJECTORY.md#repos-on-one-remote)). The deciding repo goes by the remote the issue is on, so it is asked for an issue of an exempt repo, of one not in `repos` and of one whose origin has moved as well. When no repo on that remote syncs, the settings in force for the issue's own repo decide alone.
 
 - **Example of reading.** `api` and `web` have the same origin, and only `web` sets `sync.issues.state = "all"`. The default in force for `api` decides, so no closed issue comes in. Set it for `api`, or for the workspace.
 - **Example of sending.** `api` has `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`, and `web` has `sync.issues.direction = "pull"`. A change to the labels of an issue of `web` is refused, naming `web`'s direction; one of `api` is sent.
+- **Example of an exempt repo.** `api` is `exempt`, `web` has `sync.issues.direction = "pull"`, and the workspace is `bidirectional` with `push = ["fields"]`. A change to the labels of an issue of `api` is refused, naming `web`'s direction.
 
 ```toml
 [repos.shop]

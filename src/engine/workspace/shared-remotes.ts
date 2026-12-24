@@ -23,18 +23,34 @@ function setsItsRead(settings: Settings, repo: string): boolean {
   return Object.keys(issues).length > 0 || Object.keys(others).length > 0;
 }
 
+/** The remote each repo's issues come from, in the letter case remotes are compared in; git is asked once per repo, and only when needed. */
+function comparedRemotes(projectDir: string, settings: Settings): (repo: string) => string | null {
+  const remotes = new Map<string, string | null>();
+  return (repo) => {
+    if (!remotes.has(repo)) remotes.set(repo, compared(listsSource(projectDir, settings, repo).remote));
+    return remotes.get(repo)!;
+  };
+}
+
+/** GitHub ignores case in a repository's name. */
+const compared = (remote: string | null): string | null => remote?.toLowerCase() ?? null;
+
+/**
+ * The repo that decides for `remote`, a `host/owner/name`: the first by path on it whose sync is on; null when no repo syncs it, or in a
+ * single-repo project. What is sent to a remote asks this, as the repo an item is recorded under may be exempt, renamed or moved elsewhere.
+ */
+export function deciderOfRemote(projectDir: string, settings: Settings, remote: string): string | null {
+  const remoteOf = comparedRemotes(projectDir, settings);
+  return syncingRepos(settings).find((repo) => remoteOf(repo) === compared(remote)) ?? null;
+}
+
 /**
  * The repo that decides for the remote a repo's issues come from: the first by path on that remote whose sync is on.
- * A repo whose sync is off, or on a remote of its own, is its own. Each remote is asked of git once, and only when needed.
+ * A repo whose sync is off, or on a remote of its own, is its own.
  */
 export function syncDeciders(projectDir: string, settings: Settings): (repo: string | null) => string | null {
   const syncing = syncingRepos(settings);
-  const remotes = new Map<string, string | null>();
-  const remoteOf = (repo: string): string | null => {
-    // GitHub ignores case in a repository's name.
-    if (!remotes.has(repo)) remotes.set(repo, listsSource(projectDir, settings, repo).remote?.toLowerCase() ?? null);
-    return remotes.get(repo)!;
-  };
+  const remoteOf = comparedRemotes(projectDir, settings);
   return (repo) => {
     if (repo === null || !syncing.includes(repo)) return repo;
     return syncing.find((each) => each === repo || (remoteOf(repo) !== null && remoteOf(each) === remoteOf(repo)))!;

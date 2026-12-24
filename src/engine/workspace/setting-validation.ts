@@ -14,6 +14,9 @@ const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** How a refusal ends whose value or name may be a key pasted by mistake, so it is left out (trustmybot/tmb#838). */
 export const NOT_REPEATED = "what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key";
 
+/** What `repos` must be, as a refusal of a value that is no object says it. */
+export const REPOS_SHAPE = "repos must be an object of each repo's policy, {<repo>: {...}}";
+
 export class SettingError extends Error {
   override name = "SettingError";
   /**
@@ -291,13 +294,13 @@ function ofRepo<T>(repo: string, keyPath: readonly string[], check: () => T): T 
  * list in the file that breaks the rules reads as the default rather than refusing its readers.
  */
 export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string, labels: unknown) => boolean = () => false): RepoPolicies {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`repos must map each repo to its policy, got ${JSON.stringify(value)}`);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`${REPOS_SHAPE}; ${NOT_REPEATED}`);
   const repos: RepoPolicies = {};
   for (const raw of Object.keys(value).sort()) {
     const at = ["repos", raw];
     const name = atKey(at, () => validateRepoName(raw));
     const given = (value as Record<string, unknown>)[raw];
-    if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the repo ${name}'s policy must be an object, got ${JSON.stringify(given)}`, at);
+    if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the repo ${name}'s policy must be an object; ${NOT_REPEATED}`, at);
     const fields = given as Record<string, unknown>;
     const unknown = Object.keys(fields).filter((key) => !(REPO_POLICY_FIELDS as readonly string[]).includes(key));
     if (unknown.length > 0) {

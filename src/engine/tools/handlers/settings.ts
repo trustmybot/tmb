@@ -29,6 +29,7 @@ import {
   type Settings,
   AREA_GROUP,
   NOT_REPEATED,
+  REPOS_SHAPE,
   SettingError,
   type SettingName,
   validateSetting,
@@ -384,6 +385,7 @@ export class SettingsService {
     }
     const values = validateInput<Partial<Record<SetName, unknown>>>("settings_set", settingsSetSchema, input, {
       host_billing: `host_billing must be an object of each host's billing, {<host id>: ${HOST_BILLINGS.join(" | ")}}; ${NOT_REPEATED}`,
+      repos: `${REPOS_SHAPE}; ${NOT_REPEATED}`,
     });
     const named = SET_NAMES.filter((name) => values[name] !== undefined);
     if (named.length === 0) throw new HandlerError("invalid_input", `settings_set needs at least one of ${SET_NAMES.join(", ")}`);
