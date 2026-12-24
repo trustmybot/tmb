@@ -1,6 +1,6 @@
 # The host adapter
 
-How tmb fits a host, the program that runs the agents: Claude Code, Codex or Antigravity (driven through its `agy` command line), each alone in a project. Planned: mixing hosts in one project (trustmybot/tmb#18). Antigravity's rows below rest on real runs of agy 1.6.1 and on Antigravity's own docs. The page says what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its gates and what it writes, is in [ENGINE.md](ENGINE.md).
+How tmb fits a host, the program that runs the agents: Claude Code, Codex or Antigravity (driven through its `agy` command line), each alone in a project today. Planned: one host's planner with another host's worker or reviewer ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). Antigravity's rows below rest on real runs of agy 1.6.1 and on Antigravity's own docs. The page says what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its gates and what it writes, is in [ENGINE.md](ENGINE.md).
 
 ```mermaid
 flowchart LR
@@ -179,6 +179,58 @@ Why this way:
 - **It runs on the Human's subscription.** The work is ordinary use of the host by its own user. Anthropic's terms do not allow a third-party program to route requests through a user's subscription login, so a design where tmb starts Claude itself would need an API key.
 - **It uses what the host already does well:** parallel subagents, a model and effort per role, isolation in worktrees that link the project's shared folders, and permission prompts shown to the Human.
 - **It works wherever the host runs.** Claude Code fires the same events in its command line and in its desktop app. Planned: tmb's own desktop program (trustmybot/tmb#79).
+
+## A worker or reviewer on another host
+
+**Planned (trustmybot/tmb#802): the planner starts another host for one role, as a command in its own shell, and tmb records that host's main session as the run.** Nothing in this section is built yet. Today the only mix is a host set up as the project's reviewer ([CONFIG.md](CONFIG.md#host_roles)).
+
+The rule of [the section above](#the-planner-starts-every-subagent) stays: the planner starts every agent, and tmb starts none and handles no login. The other host runs under its own user's login, like any command the planner runs.
+
+| Step | Who |
+|---|---|
+| Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`. Unset, each role is the planner's own subagent | The Human |
+| Prepare the task's branch, worktree and brief. When the role's host is not the planner's, the brief carries the command to run instead of the subagent start | Engine, from the adapter of the role's host |
+| Run that command in the task's worktree, in the background, and wait for it to exit | Planner |
+| Claim the task: the session's first prompt opens with the start line, `task_id=<id>` for a worker or `feature=<name>` for a reviewer | The started host's main agent |
+| Check the claim and open the run | Engine, asked by that host's adapter |
+| Do the work and close the task, or record the verdict, through tmb's tools | That main agent |
+| End the run when the session stops | Engine, asked by that host's adapter |
+
+**The command is the host's own run of one prompt:** `codex exec` for Codex, `claude -p` for Claude Code, `agy --print` for Antigravity. The adapter builds it with the role's model and effort from [`role_models`](#each-role-runs-on-its-own-model), and the start line as the prompt's first line.
+
+**The claim.** tmb makes a main session a worker only when all of these hold; otherwise the session stays what its host's role says:
+
+- The prompt is the session's first, and its first line is the start line.
+- For a worker: the task is in progress, and the session's folder is that task's worktree.
+- For a reviewer: the branch is waiting for a review.
+
+**What a claimed session is.**
+
+- It gets its role's prompt with the claim, and its tool calls default to that role, not to the host's.
+- A session that starts inside a task's worktree gets no planner prompt and none of the planner's session-start effects, such as taking the outside changes meant for the planner.
+- The rule on [a worker in its folder](ENGINE.md#gates-not-a-guard-on-every-write) holds for it as for a subagent.
+
+**What the record holds.**
+
+- The run names the host and the session that did the work, so a task planned on Claude Code and written on Codex says so ([TRAJECTORY.md](TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)).
+- A second claim on the same task ends the first run as stopped, as a second subagent start does.
+- The run ends when the session stops or ends. Its tokens, model and effort go on the run and not on the session's row, so nothing is counted twice.
+- **A host that exits closes nothing and passes nothing.** A task is done only by `task_close` with its checks passing, and a branch passes only by `feature_review`. A worker that exits without closing leaves its task in progress, for the planner to recover.
+
+What real runs showed (codex-cli 0.179.0 and Claude Code 2.1.353, 2026-12-23, in a linked worktree under `.tmb/worktrees`):
+
+| Question | Claude Code, `claude -p` | Codex, `codex exec` |
+|---|---|---|
+| Do the main agent's session start, prompt, stop and session end reach the hooks? | Yes | Yes |
+| Does the prompt hook carry the prompt in plain text, the session and the folder? | Yes | Yes |
+| Are tmb's hooks read in the worktree? | Yes, from the main checkout's private settings | Yes, from the user's Codex folder |
+
+Not run yet: Antigravity, and a whole task on either host.
+
+- **Example.** `role_hosts` has `worker = "codex"` and the planner is on Claude Code. `task_start` answers with a `codex exec` command; the planner runs it in the task's worktree; Codex's main agent claims the task, writes it and closes it; the run names Codex.
+- **Edge case 1.** The Human pastes the start line as the first prompt of a session they opened by hand in the task's worktree. The claim is the same, so that session is the worker.
+- **Edge case 2.** The prompt names a task, but the session is in the main folder. No run opens, and the session stays the planner.
+- **Edge case 3.** `role_hosts` names the planner's own host. The role is a subagent, as when it is unset.
 
 ## Cold start
 
