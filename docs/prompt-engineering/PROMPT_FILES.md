@@ -41,7 +41,7 @@ How large each file may be follows from how it loads:
 | A skill's `SKILL.md` | 500 lines | Anthropic's limit for a skill's main file. |
 | All rule files together | Under 200 lines | Each loads on every run of the roles it names. |
 
-- **Example 1.** "Record a stated goal as an issue right away" applies to every goal the planner hears. It loads with the planner: `prompts/roles/planner/ROLE.md`.
+- **Example 1.** "Plan with the Human and record each decision on its issue" applies to every decision the planner hears. It loads with the planner: `prompts/roles/planner/ROLE.md`.
 - **Example 2.** "What to do when a close is refused on a conflict" applies only after a refused close. It loads then: the recovery skill.
 - **Edge case.** A line is used in most sessions but not all. It is situational: it goes in a skill. The role keeps only the pointer that says when to load it.
 

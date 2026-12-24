@@ -149,7 +149,7 @@ A parallel session is one session with the work it took. The host starts session
 
 | tmb gives | Rule |
 |---|---|
-| **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue at once, and each decision on its issue, so every session sees them. |
+| **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue once the Human agrees its text, and each decision on its issue, so every session sees them. |
 | **The open work at session start** | Whichever session started it: open issues with their newest decision (shown for orientation; the decisions in force are read together with `issue_get`), tasks in progress with their issue, feature branch, worktree and the host session that started each, and pull requests that ended since the last session. |
 | **A check of the feature branches first** | The planner's prompt has it add to an open feature branch rather than cut a second one for the same work. Feature names are unique in the record. |
 | **Shared files named at task start** | When a file in the new task's spec is also in another open task's spec, the task still starts and the answer names those tasks. It is information, never a refusal. Only tasks in the same repo are compared. |
