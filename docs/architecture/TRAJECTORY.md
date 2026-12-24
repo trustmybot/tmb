@@ -186,7 +186,7 @@ flowchart LR
   - **What it owes.** The pull requests with no link held before the first poll that knew this kind, until the rule judges them, in a run or in a fold. Their ids wait in the `resume` of the `backfill_pull_request_links` row. One judged and left unlinked is off that list, and is owed again only once the rule, tried at each count, finds a link for it. A linked one is owed while it has no row in `pull_request_tasks` and the rule finds one.
   - **Again.** A run judges every pull request in its scope, so it can be run at any time: with nothing new it changes nothing and reports the same.
 - **`change-accounts`.** It names the login that made each change the record already held with none: a poll before this kind knew only the new value. It reads the 30 newest timeline items of each issue and pull request that held such a change when the items were listed, once, before the first poll that knew this kind. A change is matched by the rule a fold uses ([`events`](#events)): an item of the same kind, between the remote time held before the change and the one the change was read at. With no match the change keeps no login.
-  - **What it writes.** One `accounts_named` event for each issue or pull request with a match. No stored event, row or count of changes moves.
+  - **What it writes.** One `accounts_named` event for each issue or pull request with a match. It changes no stored event, count of changes or item, and a login named for the first time gets its row of [`accounts`](#accounts).
   - **Its cost.** One request for each 100 items, which leaves out what the timeline does not need.
   - **What it cannot name.** A change older than the item's 30 newest timeline items, and one whose timeline the remote does not give.
 - **Pull requests off.** While the `sync` setting takes no pull requests, no backfill touches one: `pull-request-links` says so, changes nothing and exits 1, and `github-fields` and `change-accounts` read the issues alone and say so.
@@ -708,14 +708,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 57` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 58` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -738,7 +738,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `remotes`, `sync_state`) stay empty without one.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -773,6 +773,7 @@ erDiagram
     remotes |o--o{ milestones : "mirrors"
     remotes |o--o{ labels : "mirrors"
     repos ||--o{ releases : "holds"
+    repos ||--o{ accounts : "names"
     remotes ||--o{ releases : "mirrors"
     remotes ||--o{ sync_state : "polled as"
     extensions |o--o{ runs : "ran"
@@ -812,7 +813,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1156,6 +1157,27 @@ On a tag's row, every column from `name` to `remote_updated_at` but `commit_sha`
 - **Example.** The tag `v1.0` is pushed, and a release is made for it a day later. The tag's row becomes the release's, with its id.
 - **Edge case.** A release is deleted and its tag stays. The release's row is marked gone, and the tag gets a row of its own.
 - **The upgrade to version 56** made the table empty and asked the remote for nothing.
+
+#### `accounts`
+
+**One row per login of a repo on its remote, with its role there and whether it is the project's own.** The syncer writes it from what it reads anyway, so it costs no request: who wrote an issue, a pull request, a comment, a review, a release or a milestone, who is assigned or asked to review, and who made a change, when [its event](#events) names one. Rows are never removed. Record kind `account`. A team is no account, and the record keeps no name, picture or organization of one.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `repo_id` | TEXT | NOT NULL | FK → `repos.id` |
+| `login` | TEXT | NOT NULL | As GitHub writes it |
+| `login_key` | TEXT | NOT NULL | The login in lower case, as GitHub's logins compare ignoring case. UNIQUE with `repo_id` |
+| `role` | TEXT | nullable | Its role in the repo as the newest read gave it ([ENUMS.md](../contributing/ENUMS.md#accountsrole--an-accounts-role-in-a-repo)). NULL while no read gave one, as for a login only ever assigned |
+| `own` | INTEGER | NOT NULL | 1 when the [`account`](CONFIG.md#account) setting names it, else 0 |
+| `first_seen_at`, `last_seen_at` | TEXT | NOT NULL | The remote's times, not the sync's: when the oldest and the newest item that names it was written, or was changed, closed or merged by it |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
+
+- **The role.** It changes only when an item that is new or changed gives one. Of two items read together, the one changed last on the remote says it. So a repeat read with nothing new writes nothing.
+- **The project's own.** `own` is set from the setting as it is at the read. A changed setting is applied to every row at the start of the next sync, by one event for each row that changes. Until then the rows say what the old setting did, so only the [sync filter](CONFIG.md#sync), which runs inside a sync, asks this table. Every other reader asks the setting.
+- **Example.** `Ann` opens an issue and `bo`, a member, comments on it. There are two rows, `Ann` with the role the issue gives and `bo` with `MEMBER`. With `account = "ann"`, the row of `Ann` is the project's own.
+- **Edge case.** `bo` is renamed `bob` on GitHub. The next item that names `bob` makes a new row, and the row of `bo` stays.
+- **The upgrade to version 58** made a row for each login the record's rows named then, and asked the remote for nothing. The setting is in `config.toml`, which the upgrade does not read, so `own` was 0 until the next sync.
 
 #### `failed_checks`
 
@@ -1620,6 +1642,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_pull_requests_repo`, `idx_pull_requests_feature`, `idx_pull_requests_task` | `pull_requests` | the column, then `id` | no |
 | `idx_failed_checks_pull_request` | `failed_checks` | `pull_request_id, id` | no |
 | `idx_passed_checks_commit` | `passed_checks` | `head_commit, name` | no |
+| `idx_accounts_login` | `accounts` | `repo_id, login_key` | yes |
 | `idx_pull_request_reviews_pull_request` | `pull_request_reviews` | `pull_request_id, id` | no |
 | `idx_pull_request_commits_commit` | `pull_request_commits` | `commit_sha, pull_request_id` | no |
 | `idx_pull_request_tasks_task` | `pull_request_tasks` | `task_id, pull_request_id` | no |

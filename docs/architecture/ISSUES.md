@@ -105,7 +105,7 @@ A value tmb has not read or cannot read is never named: a column still NULL, fie
 
 ## Who is assigned, and who is asked to review
 
-**An issue tmb works on is assigned to the Human's account, and that account is asked to review the pull request.** Roles have no account on the remote, so neither names one. The account is the [`account`](CONFIG.md#account) setting. When it is a list, the planner assigns an issue to, and asks a review from, the first login of the list, and every login of the list counts as the project's own when reading who opened, is assigned or wrote something. When it is unset, the planner asks the Human for their login once and stores it. The planner writes both on the remote with whatever tool it has, reads them back, and tells the Human when the remote did not keep one. The syncer brings the assignee into the record.
+**An issue tmb works on is assigned to the Human's account, and that account is asked to review the pull request.** Roles have no account on the remote, so neither names one. The account is the [`account`](CONFIG.md#account) setting. When it is a list, the planner assigns an issue to, and asks a review from, the first login of the list, and every login of the list counts as the project's own when reading who opened, is assigned or wrote something; the record's [`accounts`](TRAJECTORY.md#accounts) table marks them as own. When it is unset, the planner asks the Human for their login once and stores it. The planner writes both on the remote with whatever tool it has, reads them back, and tells the Human when the remote did not keep one. The syncer brings the assignee into the record.
 
 | What | When | Left alone when |
 |---|---|---|

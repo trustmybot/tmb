@@ -51,6 +51,7 @@ A vocabulary is owned in one of three places:
 | `label` | `labels` |
 | `release` | `releases` |
 | `passed_check` | `passed_checks` |
+| `account` | `accounts` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -59,7 +60,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, and a `release` the remote's release or tag; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 | `accounts_named` | The remote accounts that made earlier events of the record, by event id, learned later by a backfill. It changes no row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#events)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
@@ -239,6 +240,20 @@ GitHub's words in lowercase, as the syncer's last ask read them (`src/syncer/git
 | `pending` | GitHub | Begun and not submitted; only its author's account sees it |
 
 GitHub's words in lowercase (`src/syncer/github.ts`), and not `reviews.verdict`, which is tmb's own reviewer's. A word off this list is kept as it comes. No `CHECK`.
+
+### `accounts.role` — an account's role in a repo
+
+| Value | Source | Meaning |
+|---|---|---|
+| `OWNER` | GitHub | Owns the repo |
+| `MEMBER` | GitHub | A member of the organization that owns it |
+| `COLLABORATOR` | GitHub | Invited to work on it |
+| `CONTRIBUTOR` | GitHub | Has had a commit merged into it |
+| `FIRST_TIME_CONTRIBUTOR` | GitHub | Has had no commit merged into it before |
+| `FIRST_TIMER` | GitHub | Has had no commit merged on GitHub before |
+| `NONE` | GitHub | Has no tie to the repo |
+
+GitHub's words for an item's `author_association`, in its own capitals. Owned by the code (`src/engine/record/values.ts`). A word the remote gives off this list, such as `MANNEQUIN`, is kept as it wrote it. NULL while no read gave one. No `CHECK`.
 
 ### `failed_checks.conclusion` — how a failed check ended
 

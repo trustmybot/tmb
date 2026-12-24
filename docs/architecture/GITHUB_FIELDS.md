@@ -209,6 +209,17 @@ Comments on issues and pull requests, and review comments, which are on a line o
 | `progressPercentage` | Share of its issues closed | Not kept. Derived from the counts |
 | `id`, `url`, `labels_url` | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest are API addresses |
 
+## Accounts
+
+Each login an item names is also a row of the record's [`accounts`](TRAJECTORY.md#accounts) table. No request asks for a user.
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `login` of a `user`, `assignees`, `requested_reviewers`, `author`, `creator`, `mergedBy` or `closed_by` | The account's name | `accounts.login`, beside the item's own column |
+| `author_association` | Its role in the repo | `accounts.role`, the newest read |
+| `created_at`, `submitted_at`, `published_at`, `closed_at` of the item | When the item was written, or ended by the account | `accounts.first_seen_at`, `accounts.last_seen_at`: the oldest and the newest |
+| `name`, `avatar_url`, `type`, and a user's organizations | Its profile | Not kept. One request per user |
+
 ## Releases and tags
 
 Read only while [`sync.releases`](CONFIG.md#sync) is on. A tag with no release is a row with only its name and commit.
