@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -187,7 +187,7 @@ export function reviewWorktreeChecks(env: DoctorEnv, projectDir: string, store: 
 
 const LOOKUP_UPDATES = "the next lookup of the code graph brings it up to date";
 
-/** How a repo's graph is fixed: never by a lookup or a build when it is left to a newer reader. `newerReplaced`: the next lookup rebuilds a newer reader's graph, as an older code-graph was chosen by name. */
+/** How a repo's graph is fixed: never by a lookup or a build when it is left to a newer reader. `newerReplaced`: the next lookup rebuilds a newer reader's graph, as an older code-graph was chosen by name or took the place of a newer one. */
 function graphFix(program: string, projectDir: string, repo: string | null, gaps: LayerGaps, actionable: string | null, unparsed: boolean, newerReplaced: boolean): string {
   if (gaps.newer) return `this ${program} is older than the graph's writer: \`${program} update\`, or restart the session`;
   // A note's cause lies outside the graph, such as packages not installed: a build alone keeps it.
@@ -279,7 +279,7 @@ function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       if (head !== null && head !== layer.commit_sha) problems.push(`behind ${base}: indexed at ${layer.commit_sha.slice(0, 12)}, ${base} is at ${head.slice(0, 12)}`);
       if (layer.extractor < EXTRACTOR_VERSION) problems.push("built by an older indexer");
       const newerReplaced = layer.extractor > EXTRACTOR_VERSION && !isLeftToNewerReader(layer);
-      if (newerReplaced) problems.push("built by a newer code-graph than the one chosen by name");
+      if (newerReplaced) problems.push(`built by a newer code-graph than the one ${runsChosenCodeGraph() ? "chosen by name" : "in use"}`);
       // The languages built without their tool, and, as doctor may start processes, what is found now.
       // code-graph's functions read only a database it opened; the schema is current here, so this one migrates nothing.
       const graph = openGraphDbReadOnly(projectDir, name);

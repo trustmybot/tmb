@@ -98,7 +98,7 @@ export { createMilestone, editMilestone, type MilestoneChange, setMilestoneState
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./tools/handlers/index.ts";
 export { OPERATIONS, runTool, toolsOutOfReach, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef, type SpawnCandidate, startableSpawns } from "./hooks/index.ts";
-export { hasProject, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
+export { hasProject, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, pushGateNothingWritten, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
 export {
   ATTRIBUTION_HEADING,
   AWAITING_REVIEW_HEADING,
@@ -155,7 +155,7 @@ export { baseCommit, gitFailure, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FI
 export { keepOutOfGit, releaseFromGit, trackedTargets, type GitTarget } from "./platform/index.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl } from "./platform/index.ts";
 export { areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CallCounts, type CallState, codeGraphLoadFailure, countsOf, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, isLeftToNewerReader, type LanguageCount, LANGUAGES, languageCounts, languageNamed, layerNoteText, layerRow, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadSummary, openGraphDb, openGraphDbReadOnly, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
-export { checkCodeGraph, CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, forgetLoadFailure, loadedCodeGraph, makeCodeGraphSample, putCodeGraphInUse, whyNotLoaded } from "./graph/index.ts";
+export { checkCodeGraph, CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, forgetLoadFailure, loadedCodeGraph, makeCodeGraphSample, putCodeGraphInUse, runsChosenCodeGraph, whyNotLoaded } from "./graph/index.ts";
 export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
 export { baseBranchOf, baseLayerState, GraphUnusable, graphProblem, graphUnusable, indexProject, LeftToNewerReader, openView, resolveRepo } from "./workspace/index.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
