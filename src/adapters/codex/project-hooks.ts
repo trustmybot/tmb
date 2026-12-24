@@ -2,9 +2,9 @@
 // runs both, so the shared ones then stay silent.
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { linkedWorktreeOf, PROJECT_DIR_NAME, roleStartProjectOf } from "../../engine/index.ts";
+import { linkedWorktreeOf, PROJECT_DIR_NAME, roleStartOf, roleStartProjectOf, startsRole } from "../../engine/index.ts";
 import { HooksJson } from "./hooks-json.ts";
-import { FILES, ROLE_RUN } from "./host.ts";
+import { FILES, HOST_ID, ROLE_RUN } from "./host.ts";
 import { resolved } from "./user-wide.ts";
 
 const hasCodexFolder = (dir: string): boolean => statSync(path.join(dir, FILES.codexDir), { throwIfNoEntry: false })?.isDirectory() ?? false;
@@ -64,13 +64,24 @@ function foldersRead(cwd: string): string[] {
   return folders.filter(hasCodexFolder).map((dir) => path.join(worktree.mainCheckout, path.relative(worktree.top, dir)));
 }
 
+const wiresUnshared = (dir: string): boolean => new HooksJson(path.join(dir, FILES.hooks)).wiresUnshared();
+
 /**
- * Whether a hooks file Codex reads for a session in `cwd` wires tmb hooks that are not the shared ones. A
- * session tmb started, as `env` says, also reads those of the project folder tmb resolved for the start, when
- * its command carried the override (projectRootOverride).
+ * Whether the Codex session `hostSessionId` owns the start `env` names, in the record of `projectDir`: it
+ * claimed the run of that start, or no session has yet and it claimed no other. A Codex process started
+ * inside that session inherits the variables without the override, so they say nothing of what it reads.
  */
-export function projectHooksAct(cwd: string, env: NodeJS.ProcessEnv = {}): boolean {
+function ownsStart(projectDir: string, env: NodeJS.ProcessEnv, hostSessionId: string | undefined): boolean {
+  return hostSessionId !== undefined && startsRole({ projectDir, host: HOST_ID, hostSessionId, start: roleStartOf(env) });
+}
+
+/**
+ * Whether a hooks file Codex reads for a session in `cwd` wires tmb hooks that are not the shared ones. The
+ * session that owns the start `env` names (ownsStart) also reads those of the project folder tmb resolved for
+ * that start, when its command carried the override (projectRootOverride); the record is read only then.
+ */
+export function projectHooksAct(cwd: string, env: NodeJS.ProcessEnv = {}, hostSessionId?: string): boolean {
+  if (foldersRead(cwd).some(wiresUnshared)) return true;
   const projectDir = roleStartProjectOf(env);
-  const above = projectDir !== undefined && findsProjectFrom(cwd, projectDir) ? [projectDir] : [];
-  return [...above, ...foldersRead(cwd)].some((dir) => new HooksJson(path.join(dir, FILES.hooks)).wiresUnshared());
+  return projectDir !== undefined && findsProjectFrom(cwd, projectDir) && wiresUnshared(projectDir) && ownsStart(projectDir, env, hostSessionId);
 }

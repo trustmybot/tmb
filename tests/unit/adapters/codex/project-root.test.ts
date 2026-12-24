@@ -8,10 +8,12 @@ import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { git } from "../../../lib/git.ts";
-import { roleStartEnvironment } from "../../../lib/record.ts";
+import { roleStartEnvironment, withRecordAt } from "../../../lib/record.ts";
+import { useParentClimb } from "../../../lib/test-flag.ts";
 
 setDefaultTimeout(30_000);
 isolateCodexHome();
+useParentClimb();
 
 const LINE = "task_id=01MAB0000000000000000000AB";
 const REVIEW = "feature=feat/goal";
@@ -113,12 +115,24 @@ describe("the command of a role on Codex", () => {
 });
 
 describe("a shared hook in a worktree under a project that still wires its own tmb hooks", () => {
+  const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
+  const [OWNER, OTHER] = ["07f3ccfe-cc3b-4716-9723-a1f35232b80e", "03a43331-c922-4d29-a1fb-68fbcec0c83b"];
   const ALL = roleStartEnvironment({ line: LINE, id: "start-1" }, "/none");
-  const startIn = (projectDir?: string) => {
-    for (const name of Object.keys(ALL)) delete process.env[name];
-    Object.assign(process.env, roleStartEnvironment({ line: LINE, id: "start-1" }, projectDir));
-  };
   const saved = Object.fromEntries(Object.keys(ALL).map((name) => [name, process.env[name]]));
+  let start: { line: string; id: string };
+
+  const noStart = () => {
+    for (const name of Object.keys(ALL)) delete process.env[name];
+  };
+  /** Sets the variables of the start of the task in `worktree`, as a Codex that tmb started, and any process below it, holds them. */
+  const startIn = (projectDir?: string) => {
+    noStart();
+    Object.assign(process.env, roleStartEnvironment(start, projectDir));
+  };
+  beforeEach(() => {
+    const task = withRecordAt(project, (store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+    start = { line: `task_id=${task}`, id: "start-1" };
+  });
   afterEach(() => {
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name];
@@ -126,15 +140,63 @@ describe("a shared hook in a worktree under a project that still wires its own t
     }
   });
 
-  const silentIn = (cwd: string) => adapter.sharedHookStaysSilent(JSON.stringify({ cwd }));
+  const wireProject = () => adapter.parts.hooksFile.install(project, ["/opt/tmb/bin/tmb"]);
+  const silentIn = (cwd: string, session: string | null = OWNER) => adapter.sharedHookStaysSilent(JSON.stringify({ cwd, ...(session === null ? {} : { session_id: session }) }));
+  /** The project's own session start hook of the session tmb started, which claims the run of the start. */
+  const claimAs = (session: string) => adapter.answerHook("session-start", JSON.stringify({ session_id: session, transcript_path: null, cwd: worktree, hook_event_name: "SessionStart", model: "gpt-6-luna", permission_mode: "default", source: "startup" }), { unattended: false, start });
+  const claimedBy = () => withRecordAt(project, (store) => store.runOfStart(start.id)?.sessionId ?? null);
 
-  test("stays silent in a session tmb started, which reads the project's own, and acts in any other, which does not", () => {
-    adapter.parts.hooksFile.install(project, ["/opt/tmb/bin/tmb"]);
-    for (const name of Object.keys(ALL)) delete process.env[name];
+  test("stays silent at the first session start of a start no session claimed yet, and acts with no start variables", () => {
+    wireProject();
+    noStart();
     expect(silentIn(worktree)).toBe(false);
     startIn(project);
+    expect(claimedBy()).toBeNull();
     expect(silentIn(worktree)).toBe(true);
     expect(silentIn(path.join(worktree, "src"))).toBe(true);
+  });
+
+  test("stays silent in the session that claimed the started run", () => {
+    wireProject();
+    startIn(project);
+    claimAs(OWNER);
+    expect(claimedBy()).toBe(withRecordAt(project, (store) => store.sessionOf("codex", OWNER)!.id));
+    expect(silentIn(worktree)).toBe(true);
+    expect(silentIn(path.join(worktree, "src"))).toBe(true);
+  });
+
+  test("acts in another Codex session that inherited the start variables of a claimed run and reads no project hooks", () => {
+    wireProject();
+    startIn(project);
+    claimAs(OWNER);
+    expect(silentIn(worktree, OTHER)).toBe(false);
+    expect(silentIn(path.join(worktree, "src"), OTHER)).toBe(false);
+  });
+
+  test("acts for an input that names no session, claimed or not", () => {
+    wireProject();
+    startIn(project);
+    expect(silentIn(worktree, null)).toBe(false);
+    claimAs(OWNER);
+    expect(silentIn(worktree, null)).toBe(false);
+  });
+
+  test("acts for a start whose work the project's record does not hold, and where the project has no record", () => {
+    wireProject();
+    noStart();
+    Object.assign(process.env, roleStartEnvironment({ line: LINE, id: "start-2" }, project));
+    expect(silentIn(worktree)).toBe(false);
+    startIn(project);
+    rmSync(path.join(project, ".tmb", "trajectory.db"));
+    expect(silentIn(worktree)).toBe(false);
+  });
+
+  test("with no start variables, stays silent for own hooks Codex reads by itself whatever the session, and acts where it reads none", () => {
+    noStart();
+    expect([silentIn(project), silentIn(project, OTHER), silentIn(project, null)]).toEqual([false, false, false]);
+    wireProject();
+    expect([silentIn(project), silentIn(project, OTHER), silentIn(project, null)]).toEqual([true, true, true]);
+    expect([silentIn(worktree), silentIn(worktree, OTHER), silentIn(worktree, null)]).toEqual([false, false, false]);
   });
 
   test("acts in a session tmb started when the project wires none of its own", () => {
@@ -143,7 +205,7 @@ describe("a shared hook in a worktree under a project that still wires its own t
   });
 
   test("acts in a session tmb started where Codex does not read the project's own: outside the project folder, below a nearer tmb folder, or with no project folder named", () => {
-    adapter.parts.hooksFile.install(project, ["/opt/tmb/bin/tmb"]);
+    wireProject();
     const outside = path.join(root, "elsewhere");
     const below = path.join(worktree, "nested", "work");
     for (const folder of [outside, path.join(worktree, "nested", ".tmb"), below]) mkdirSync(folder, { recursive: true });

@@ -12,7 +12,8 @@ import { followSession, HookCommand, type ListenerSeams } from "../../../src/cli
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { Store, SyncRow } from "../../../src/engine/index.ts";
 import { wireCodexInProject } from "../../lib/real-host.ts";
-import { existingRecord, openRecord, syncRowOf } from "../../lib/record.ts";
+import { existingRecord, openRecord, roleStartEnvironment, syncRowOf } from "../../lib/record.ts";
+import { useParentClimb } from "../../lib/test-flag.ts";
 import { noPoll } from "./session-sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -345,6 +346,55 @@ describe("the hook all projects share (--shared)", () => {
     }
     expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
     expect(withStore((store) => store.listGateDecisions().filter((decision) => decision.event.includes("before-agent-start")))).toHaveLength(1);
+  });
+});
+
+describe("the hook all projects share, for a role tmb started on Codex in a worktree with no .codex folder of its own", () => {
+  useParentClimb();
+  const SHARED = ["--host", "codex", "--shared"];
+  const planner = { kind: "agent", role: "planner", host: "codex" } as const;
+  let worktree: string;
+  let started: Record<string, string>;
+
+  beforeEach(() => {
+    worktree = path.join(project, ".tmb", "worktrees", "a");
+    spawnSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"]);
+    spawnSync("git", ["-C", project, "worktree", "add", "-q", "--detach", worktree]);
+    wireCodexInProject(project, ["/opt/tmb/bin/tmb"]);
+    const task = withStore((store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+    started = roleStartEnvironment({ line: `task_id=${task}`, id: "start-1" }, project);
+    Object.assign(process.env, started);
+  });
+  afterEach(() => {
+    for (const name of Object.keys(started)) delete process.env[name];
+  });
+
+  const startOf = (session: string) => ({ session_id: session, cwd: worktree, transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" });
+  const SILENT = { code: 0, out: "", err: "" };
+
+  test("stays silent in the session tmb started, before and after its own hook claims the run, and answers a plain Codex started inside it", async () => {
+    const fake = standIns();
+    expect(await hook("session-start", startOf("owner"), fake.seams, undefined, SHARED)).toEqual(SILENT);
+    expect(withStore((store) => store.sessionOf("codex", "owner"))).toBeNull();
+
+    expect((await hook("session-start", startOf("owner"), fake.seams, undefined, ["--host", "codex"])).out).toContain("You are a worker");
+    expect(withStore((store) => store.runOfStart("start-1")?.sessionId)).toBe(withStore((store) => store.sessionOf("codex", "owner")!.id));
+    expect(await hook("session-start", startOf("owner"), fake.seams, undefined, SHARED)).toEqual(SILENT);
+
+    // The inner Codex inherits the variables without the override, so it reads no hooks of the project folder.
+    const inner = await hook("session-start", startOf("inner"), fake.seams, undefined, SHARED);
+    expect({ code: inner.code, err: inner.err }).toEqual({ code: 0, err: "" });
+    expect(inner.out).not.toBe("");
+    expect(withStore((store) => store.sessionOf("codex", "inner"))).not.toBeNull();
+    expect(withStore((store) => store.runOfStart("start-1")?.sessionId)).toBe(withStore((store) => store.sessionOf("codex", "owner")!.id));
+  });
+
+  test("with no start variables answers in that worktree, as before", async () => {
+    for (const name of Object.keys(started)) delete process.env[name];
+    const plain = await hook("session-start", startOf("plain"), standIns().seams, undefined, SHARED);
+    expect({ code: plain.code, err: plain.err }).toEqual({ code: 0, err: "" });
+    expect(plain.out).not.toBe("");
+    expect(withStore((store) => store.sessionOf("codex", "plain"))).not.toBeNull();
   });
 });
 
