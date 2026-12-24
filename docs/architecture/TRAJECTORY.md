@@ -1351,7 +1351,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `outcome` | TEXT | nullable | `finished` or `stopped` |  |
 | `stop_cause` | TEXT | nullable | Set only on a stopped run, when tmb knows it: `failed`, `max_turns`, `canceled`, `escalated`, `stuck` or `not_started`, checked by the engine. The engine refuses one on a finished run. `out_of_turns` and `killed` before version 34, and an older event's `out_of_turns` reads as `max_turns` and its `killed` as `canceled` |  |
 | `stop_detail` | TEXT | nullable | The cause in words |  |
-| `cost` | TEXT | nullable | Tokens per model. CHECK `cost IS NULL OR json_valid(cost)` |  |
+| `cost` | TEXT | nullable | Tokens per model. A usage entry's `firstUsedAt` or `lastUsedAt` earlier than the run's `started_at` is stored as `started_at`, without moving `started_at`. CHECK `cost IS NULL OR json_valid(cost)` |  |
 | `usage_source` | TEXT | nullable | Where the token count came from: `transcript`, `host_report` or `not_measured`, checked by the engine. Set by the stop; NULL on a run that ended with no stop, or before version 25 |  |
 | `tool_calls` | INTEGER | nullable | Its number of tool calls, counted from the run's transcript, else from its host's output |  |
 | `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-an-estimate-at-list-prices) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44 until the [price copy](#prices-are-copied-once-a-day) has looked for its split. CHECK `amount IS NULL OR json_valid(amount)` |  |

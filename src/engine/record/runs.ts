@@ -261,6 +261,30 @@ function lastUsedAt(cost: readonly ModelUsage[] | null | undefined): string | nu
   return times.length === 0 ? null : new Date(Math.max(...times)).toISOString();
 }
 
+function notBefore(time: string | undefined, startedAt: string, startMs: number): string | undefined {
+  if (time === undefined) return undefined;
+  const ms = Date.parse(time);
+  return !Number.isNaN(ms) && ms < startMs ? startedAt : time;
+}
+
+/** A run's cost with no `firstUsedAt` or `lastUsedAt` earlier than its start; a cost that is not an array is left as it is. */
+function costNotBefore<T extends NonNullable<NewRun["cost"]>>(cost: T, startedAt: string | null): T {
+  // A run the old plugin's migration brought over holds one flat object, which names no time.
+  if (startedAt === null || !Array.isArray(cost)) return cost;
+  const startMs = Date.parse(startedAt);
+  if (Number.isNaN(startMs)) return cost;
+  return (cost as readonly ModelUsage[]).map((usage) => {
+    const firstUsedAt = notBefore(usage.firstUsedAt, startedAt, startMs);
+    const lastUsedAt = notBefore(usage.lastUsedAt, startedAt, startMs);
+    if (firstUsedAt === usage.firstUsedAt && lastUsedAt === usage.lastUsedAt) return usage;
+    return {
+      ...usage,
+      ...(firstUsedAt === undefined ? {} : { firstUsedAt }),
+      ...(lastUsedAt === undefined ? {} : { lastUsedAt }),
+    };
+  }) as unknown as T;
+}
+
 /** The event data that sets a run's effort and where it came from, always the two together: none when no effort is given, so the run keeps what it had. */
 function effortData(effort: string | null | undefined, source: EffortSource): { effort?: string; effort_source?: EffortSource } {
   return effort === undefined || effort === null ? {} : { effort, effort_source: source };
@@ -376,20 +400,23 @@ export class RunRepository {
     if (end.stopCause !== undefined && outcome !== STOPPED_OUTCOME) {
       throw new ValueError(`a run's stop cause goes only with the ${STOPPED_OUTCOME} outcome; run ${id} ends ${outcome === null ? "with no outcome" : outcome}, so it takes no stop cause ${JSON.stringify(end.stopCause)}`);
     }
-    // A host's usage can be stamped after the time its stop is read at; a run never ends before the last usage it holds.
+    // A host's usage can be stamped before the run's start (whole-second clocks) or after its stop is read; usage never precedes the start and a run never ends before the last usage it holds.
     const endedAt = end.endedAt ?? nowIso();
-    const usedAt = lastUsedAt(end.cost);
-    this.log.transaction(() => this.log.update(actor, "run", id, {
-      ended_at: usedAt !== null && Date.parse(usedAt) > Date.parse(endedAt) ? usedAt : endedAt,
-      outcome,
-      ...(end.cost === undefined || end.cost === null ? {} : this.costData(end.cost)),
-      ...(end.stopCause === undefined ? {} : { stop_cause: end.stopCause }),
-      ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
-      ...(end.usage === undefined ? {} : usageData(end.usage)),
-      ...modelData(end.model),
-      ...effortData(end.effort, "transcript"),
-      ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
-    }));
+    this.log.transaction(() => {
+      const cost = end.cost === undefined || end.cost === null ? null : costNotBefore(end.cost, this.getRun(id)?.startedAt ?? null);
+      const usedAt = lastUsedAt(cost);
+      this.log.update(actor, "run", id, {
+        ended_at: usedAt !== null && Date.parse(usedAt) > Date.parse(endedAt) ? usedAt : endedAt,
+        outcome,
+        ...(cost === null ? {} : this.costData(cost)),
+        ...(end.stopCause === undefined ? {} : { stop_cause: end.stopCause }),
+        ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
+        ...(end.usage === undefined ? {} : usageData(end.usage)),
+        ...modelData(end.model),
+        ...effortData(end.effort, "transcript"),
+        ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
+      });
+    });
   }
 
   /**
@@ -506,7 +533,8 @@ export class RunRepository {
     this.log.transaction(() => {
       const run = this.getRun(id);
       if (run === null) throw new ValueError(`no run ${id}`);
-      const cost = run.cost === null ? reportedCost(reading, run.model) : null;
+      const rawCost = run.cost === null ? reportedCost(reading, run.model) : null;
+      const cost = rawCost === null ? null : costNotBefore(rawCost, run.startedAt);
       const model = run.model ?? reading.model ?? (cost === null ? null : mainModelOf(cost));
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
       const failure = failureOf(reading.report, process);
@@ -615,8 +643,9 @@ export class RunRepository {
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void {
     assertName("model", model);
     this.log.transaction(() => {
-      this.log.update(actor, "run", id, { ...this.costData(cost), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
-      this.endAfterUsage(actor, id, cost);
+      const kept = costNotBefore(cost, this.getRun(id)?.startedAt ?? null);
+      this.log.update(actor, "run", id, { ...this.costData(kept), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
+      this.endAfterUsage(actor, id, kept);
     });
   }
 
