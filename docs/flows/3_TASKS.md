@@ -65,7 +65,7 @@ flowchart LR
 - **Edge case 1.** A worker only adds new tests to an existing test file. The reviewer has no expected value to judge: new lines change no value the test expected before.
 - **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then guards nothing here, and the review carries it.
 
-Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)). Still open, for the Human: what keeps a worker from changing an acceptance test it did not write. That needs a step the task flow does not have yet.
+Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)). In a deep review, where a test can state the behaviour from the spec, another worker, told not to read the work, writes the acceptance test in a task of its own, and the planner closes that task after the work, so the test first runs against code its author did not write to ([the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md#the-acceptance-test-in-a-deep-review), trustmybot/tmb#968).
 
 ## 3.1 Task
 
@@ -193,7 +193,7 @@ Every failure and its path, in the order a task meets them:
 | Review fail | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
 | Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, and with `pr_tests` set a waiver too. A conflict is settled in a task |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
-| A check or a comment fails an open pull request | The planner starts fix tasks on the branch, each naming [its cause](#why-a-task-is-rework). The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort ([3.5](#35-pull-request-comment-triage)) |
+| A check or a comment fails an open pull request | The planner starts fix tasks on the branch, each naming [its cause](#why-a-task-is-rework). The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort, after the Human's yes unless the project's account wrote it ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it |
 | Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with pull requests off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A reviewed feature branch merged by a pull request the record does not hold moves once the base branch holds its work ([Merge gate](3_WORKFLOW.md#merge-gate)). A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
 | Design drift | The planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)), or abandons the task and replaces it |
@@ -203,13 +203,16 @@ Every failure and its path, in the order a task meets them:
 
 ## 3.5 Pull request comment triage
 
-**Each comment on a pull request is stored once, on the pull request: a comment on the conversation and a review comment on a line of the change alike. The planner turns it into a fix task, unless it would change the issue's intent or scope: then the planner asks the Human.**
+**Each comment on a pull request is stored once, on the pull request: a comment on the conversation and a review comment on a line of the change alike. The planner turns a comment by the project's account into a fix task, unless it would change the issue's intent or scope: then the planner asks the Human. Anyone else's comment it tells the Human, and sorts after their yes ([who wrote a post](../architecture/ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it)).**
 
 ```mermaid
 flowchart TD
     A["Trigger: sync with the remote, or the Human points at the pull request"] --> B["Each comment stored once on the pull request"]
     B --> N["Session start names each new comment with its pull request and feature branch"]
-    N --> C{"Would it change the issue's intent or scope?"}
+    N --> W{"Written by the project's account?"}
+    W -- no --> H["The planner tells the Human and waits for their yes"]
+    H --> C{"Would it change the issue's intent or scope?"}
+    W -- yes --> C
     C -- yes --> D["Recorded on the issue: the planner asks the Human"]
     C -- no --> E["Grouped into fix tasks through 3.1, on the same branch"]
     E --> F["New tip reviewed or waived, then the same pull request is updated"]

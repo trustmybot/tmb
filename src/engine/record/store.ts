@@ -3,6 +3,7 @@
 // come from the projections and return small pieces.
 import type { Database } from "bun:sqlite";
 import path from "node:path";
+import { AccountRepository } from "./accounts.ts";
 import type { Actor, Role, RoleName } from "./actor.ts";
 import {
   type ActiveFreeze,
@@ -29,9 +30,11 @@ import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
 import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./failed-checks.ts";
+import { PassedCheckRepository } from "./passed-checks.ts";
 import { PullRequestCommitRepository } from "./pull-request-commits.ts";
 import { PullRequestTaskRepository } from "./pull-request-tasks.ts";
 import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
+import { ReleaseRepository } from "./releases.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
   type Comment,
@@ -47,6 +50,7 @@ import {
   type NewIssue,
   type SearchHit,
 } from "./issues.ts";
+import { LabelRepository } from "./labels.ts";
 import { MilestoneRepository } from "./milestones.ts";
 import { MirrorRepository } from "./mirror.ts";
 import { type ExchangeDay, PriceRepository } from "./prices.ts";
@@ -64,6 +68,7 @@ import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
+export * from "./accounts.ts";
 export * from "./audit.ts";
 export * from "./cost-amounts.ts";
 export * from "./docs.ts";
@@ -72,6 +77,7 @@ export * from "./failed-checks.ts";
 export * from "./pull-request-reviews.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
+export * from "./labels.ts";
 export * from "./milestones.ts";
 export * from "./mirror.ts";
 export * from "./prices.ts";
@@ -97,6 +103,8 @@ export class Store {
   readonly issues: IssueRepository;
   /** Milestones the record itself makes and changes; `mirror` writes those of the remote. */
   readonly milestones: MilestoneRepository;
+  /** The labels of each repo on the remote, with their colors: the syncer writes them. */
+  readonly labels: LabelRepository;
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
   readonly runs: RunRepository;
@@ -109,12 +117,18 @@ export class Store {
   readonly mirror: MirrorRepository;
   /** The failed checks of pull requests (trustmybot/tmb#864): the syncer adds them. */
   readonly failedChecks: FailedCheckRepository;
+  /** The passed checks of pull requests linked to local work, and the checks of a commit in order: the syncer adds them. */
+  readonly passedChecks: PassedCheckRepository;
   /** The reviews of pull requests on the remote; tmb's own reviewer's are elsewhere. */
   readonly pullRequestReviews: PullRequestReviewRepository;
   /** The commit ids of pull requests on the remote: the syncer writes them. */
   readonly pullRequestCommits: PullRequestCommitRepository;
   /** The tasks each pull request is linked to, and how: the syncer writes them. */
   readonly pullRequestTasks: PullRequestTaskRepository;
+  /** The releases and tags of the repos on their remotes: the syncer writes them. */
+  readonly releases: ReleaseRepository;
+  /** The accounts on the remotes, by login: the syncer writes them. */
+  readonly accounts: AccountRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
@@ -130,6 +144,7 @@ export class Store {
     this.prices = new PriceRepository(this.log);
     this.issues = new IssueRepository(this.log);
     this.milestones = new MilestoneRepository(this.log);
+    this.labels = new LabelRepository(this.log);
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
     this.runs = new RunRepository(this.log, this.prices);
@@ -140,9 +155,12 @@ export class Store {
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
     this.failedChecks = new FailedCheckRepository(this.log);
+    this.passedChecks = new PassedCheckRepository(this.log);
     this.pullRequestReviews = new PullRequestReviewRepository(this.log);
     this.pullRequestCommits = new PullRequestCommitRepository(this.log);
     this.pullRequestTasks = new PullRequestTaskRepository(this.log);
+    this.releases = new ReleaseRepository(this.log);
+    this.accounts = new AccountRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);

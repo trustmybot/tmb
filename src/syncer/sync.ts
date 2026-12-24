@@ -38,13 +38,12 @@ import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } 
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
-import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
+import { readDetailsInScope } from "./project-scope.ts";
+import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue, type RemotePullRequest } from "./types.ts";
 
-/** How often the issues, pull requests and milestones are read whole, to find what was deleted. */
-export const FULL_PASS_MS = 7 * 24 * 60 * 60_000;
 /** How many held items one poll asks for one by one, to learn whether each is gone. */
 export const GONE_CHECKS_MAX = 50;
 /** The lists a full pass reads from the start. Comments are found gone only with their issue. */
@@ -186,13 +185,15 @@ function keepSettings(store: Store, remote: string, settings: Settings): void {
 
 /** The lists the `sync` setting has read: the comment lists go with the kinds their comments are on. */
 export function listsSynced(settings: Settings, lists: readonly ListName[]): ListName[] {
-  const { issues, pull_requests, milestones } = syncOf(settings);
+  const { issues, pull_requests, milestones, releases } = syncOf(settings);
   const read: Record<ListName, boolean> = {
     issues: issues.enabled,
     comments: issues.enabled || pull_requests.enabled,
     review_comments: pull_requests.enabled,
     pull_requests: pull_requests.enabled,
     milestones: milestones.enabled,
+    releases: releases.enabled,
+    tags: releases.enabled,
   };
   return lists.filter((list) => read[list]);
 }
@@ -215,6 +216,8 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   try {
     const settings = readSettings(store);
     if (!syncerRuns(settings)) return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }];
+    // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
+    store.accounts.applyOwn(syncerActor(null), loginsOf(settings.account));
     const policies = workspaceRepos(store);
     const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
     const outcomes: SyncOutcome[] = [];
@@ -360,7 +363,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, or state closed, leaves an open issue out for good.
   const leavesOpenOut = sync.issues.enabled && (sync.issues.filter.length > 0 || sync.issues.state === "closed");
-  const askFor = detailsAsker(repo, ask, detailsRow, clock, leavesOpenOut);
+  const askFor = detailsAsker(store, repo, ask, detailsRow, clock, leavesOpenOut);
   const missedBefore = missedOf(detailsRow).filter((entry) => entry.details !== false && sync[entry.kind === "issue" ? "issues" : "pull_requests"].enabled);
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };
   let first: DetailsAnswer = notAsked([], null);
@@ -482,7 +485,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     const closing = held !== null && held.state !== pullRequest.state && pullRequest.state !== "open";
     const entry: DetailsWanted = { kind: "pull_request", remoteId: pullRequest.remoteId, close: closing || kept?.close === true };
     const wanted = held === null ? { beforeFold: [], afterFold: [entry] } : { beforeFold: [entry], afterFold: [] };
-    const askFor = detailsAsker(repo, ask, detailsRow, clock);
+    const askFor = detailsAsker(store, repo, ask, detailsRow, clock);
     const first = await askFor(wanted.beforeFold.map((each) => each.remoteId));
     store.transaction(() => {
       folder.fold(changes, first.found);
@@ -570,7 +573,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   });
   const entry: DetailsWanted = { kind: "issue", remoteId: issue.remoteId, close: false };
   const detailsRow = rows.find((row) => row.list === DETAILS_ROW);
-  const askDetails = detailsAsker(target, ask, detailsRow, clock);
+  const askDetails = detailsAsker(store, target, ask, detailsRow, clock);
   let linked: string[] = [];
   const askFor = async (ids: readonly string[]): Promise<DetailsAnswer> => {
     const answer = await askDetails(ids);
@@ -592,12 +595,12 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
  * while the details row keeps a wait from the remote. A wait on that row holds back only the
  * batched ask, never the lists.
  */
-function detailsAsker(repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clock: () => Date, linkState = false): (ids: readonly string[]) => Promise<DetailsAnswer> {
+function detailsAsker(store: Store, repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clock: () => Date, linkState = false): (ids: readonly string[]) => Promise<DetailsAnswer> {
   const detailsWait = detailsRow?.waitUntil != null && Date.parse(detailsRow.waitUntil) > clock().getTime() ? detailsRow.waitUntil : null;
   return async (ids) =>
     ids.length === 0 ? notAsked([], null)
     : detailsWait !== null ? notAsked(ids, { cannot: "too_soon", why: `the remote asked for a wait until ${detailsWait}`, waitUntil: detailsWait })
-    : readDetails({ repo, ask, ids, now: clock(), linkState });
+    : readDetailsInScope(store, { repo, ask, ids, now: clock(), linkState });
 }
 
 /**

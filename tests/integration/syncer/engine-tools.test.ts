@@ -110,6 +110,10 @@ describe("the engine's tools with the syncer", () => {
       runStepTo(db, 52);
       runStepTo(db, 53);
       runStepTo(db, 54);
+      runStepTo(db, 55);
+      runStepTo(db, 56);
+      runStepTo(db, 57);
+      runStepTo(db, 58);
     } finally {
       db.close();
     }
@@ -117,7 +121,7 @@ describe("the engine's tools with the syncer", () => {
     expect(fold().updated).toBe(5);
     expect(takeOutsideChanges(store)).toBe("");
     fold({ title: "Another title", updated_at: "2026-12-24T00:00:00Z" });
-    expect(takeOutsideChanges(store)).toContain('retitled "Another title", by the remote');
+    expect(takeOutsideChanges(store)).toContain('retitled "Another title", opened by "Zax-TMB" (MEMBER) on the remote');
   });
 
   test("what a backfill fills tells the planner nothing: size, reviews, thread marks, a pin, and checks that finished since", async () => {
