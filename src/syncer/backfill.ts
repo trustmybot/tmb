@@ -166,7 +166,8 @@ const GITHUB_FIELDS = readBackfill({
   keep({ store, path, settings }, batch, found) {
     // A finished run of checks is news, told where a poll reads it, so a pull request's checks are left as they are.
     const quiet = new Map([...found].map(([remoteId, details]) => [remoteId, { ...details, checks: undefined }]));
-    new Folder(store, path, false, settings).settle(batch, quiet);
+    // Its reviews are from before the record kept them, so they are marked past and the planner is not told of them.
+    new Folder(store, path, false, settings).settle(batch, quiet, true);
   },
 });
 

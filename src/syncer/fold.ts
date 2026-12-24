@@ -387,9 +387,9 @@ export class Folder {
    * an earlier ask missed, and the new pull requests asked for after this fold. A pull request gets
    * its changed columns, its reviews and its comments' thread marks, and an issue its columns and links. A close or a merge written with no account gets
    * one event naming it, which changes no state: events are never rewritten. Nothing is written for
-   * a value already held.
+   * a value already held. `past` says a backfill asked, so the reviews it brings are marked as no news.
    */
-  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>): void {
+  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>, past = false): void {
     this.evidence = null;
     this.store.transaction(() => {
       for (const entry of missed) {
@@ -397,7 +397,7 @@ export class Folder {
         const held = found === undefined ? null : this.store.mirror.findMirrored(entry.kind, entry.remoteId);
         if (found === undefined || held === null) continue;
         if (entry.kind === "issue") this.links(entry.remoteId, found);
-        else this.reviewsAndThreads(entry.remoteId, found);
+        else this.reviewsAndThreads(entry.remoteId, found, past);
         const changed = differences(held, { ...detailColumns(found), ...(entry.kind === "issue" ? fieldsColumn(held, null, found.projects) : {}) });
         const closer = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
         // A pin never read before is this item's first read of it.
@@ -418,11 +418,11 @@ export class Folder {
    * comments the record holds. A list the answer left out changes nothing, and one it cut changes only
    * what was read: a held review past the cut stays, never marked gone.
    */
-  private reviewsAndThreads(remoteId: string, found: RemoteDetails | undefined): void {
+  private reviewsAndThreads(remoteId: string, found: RemoteDetails | undefined, past = false): void {
     const held = found === undefined ? null : this.store.mirror.findMirrored("pull_request", remoteId);
     if (found === undefined || held === null) return;
     if (found.reviews !== undefined) {
-      const { created, updated, news } = this.store.pullRequestReviews.recordReviews(syncerActor(null), held.id, found.reviews.items, !found.reviews.cut, syncerActor);
+      const { created, updated, news } = this.store.pullRequestReviews.recordReviews(syncerActor(null), held.id, found.reviews.items, !found.reviews.cut, syncerActor, past);
       this.count.created += created;
       this.count.updated += updated;
       for (const review of found.reviews.items) {
