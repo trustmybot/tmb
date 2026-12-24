@@ -14,7 +14,7 @@ const LABEL_PAGES = 50;
 
 /** The parts of the query a server or a repo may refuse, each asked on the first page only. */
 const OPTIONAL = {
-  issueTypes: "issueTypes(first: 100) { nodes { name description isEnabled } }",
+  issueTypes: "issueTypes(first: 100) { nodes { name description color isEnabled } }",
   issueFields: "issueFields(first: 100) { nodes { ... on IssueFieldCommon { name } ... on IssueFieldSingleSelect { options { name } } } }",
   milestones: "milestones(states: OPEN, first: 1) { totalCount }",
 } as const;
@@ -23,7 +23,7 @@ type Optional = keyof typeof OPTIONAL;
 /** What an error that names each part says: its field, or its type. */
 const NAMES: Record<Optional, RegExp> = { issueTypes: /issueTypes|IssueType\b/, issueFields: /issueFields|IssueField/, milestones: /milestones/i };
 
-const LABELS = "labels(first: 100, after: $after) { nodes { name description } pageInfo { hasNextPage endCursor } }";
+const LABELS = "labels(first: 100, after: $after) { nodes { id name description color } pageInfo { hasNextPage endCursor } }";
 
 const listsQuery = (parts: readonly Optional[], labels: boolean): string => `query($owner: String!, $name: String!${labels ? ", $after: String" : ""}) {
   repository(owner: $owner, name: $name) {
@@ -71,6 +71,7 @@ function nodesOf(repository: Raw, errors: readonly Raw[], part: Optional): Raw[]
 }
 
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
+const colorOf = (node: Raw): { color?: string } => (typeof node.color === "string" ? { color: node.color } : {});
 
 /**
  * Reads the repo's lists, one query and one more for each further page of labels. A query the
@@ -104,7 +105,7 @@ export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; no
       const found = current.repository.labels;
       const whole = Array.isArray(found?.nodes) && found.nodes.every((node: Raw) => typeof node?.name === "string") && !current.errors.some((error) => Array.isArray(error?.path) && error.path[1] === "labels");
       if (!whole) return { ok: false, ...failed("the remote did not give the repository's labels") };
-      labels.push(...(found.nodes as Raw[]).map((node) => ({ name: node.name as string, description: textOrNull(node.description) })));
+      labels.push(...(found.nodes as Raw[]).map((node) => ({ name: node.name as string, description: textOrNull(node.description), ...colorOf(node), ...(typeof node.id === "string" ? { id: node.id } : {}) })));
       if (found.pageInfo?.hasNextPage !== true) break;
       if (pages >= LABEL_PAGES || typeof found.pageInfo.endCursor !== "string") return { ok: false, ...failed(`the repository's labels did not end after ${pages} pages`) };
       current = await page([], found.pageInfo.endCursor);
@@ -120,7 +121,7 @@ export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; no
       ok: true,
       lists: {
         labels,
-        types: types === null ? null : types.filter((node) => node.isEnabled !== false).map((node) => ({ name: node.name, description: textOrNull(node.description) })),
+        types: types === null ? null : types.filter((node) => node.isEnabled !== false).map((node) => ({ name: node.name, description: textOrNull(node.description), ...colorOf(node) })),
         fields: fields === null ? null : fields.map((node) => ({ name: node.name, options: Array.isArray(node.options) ? node.options.map((option: Raw) => String(option.name)) : [] })),
         openMilestone: typeof open === "number" ? open > 0 : null,
       },

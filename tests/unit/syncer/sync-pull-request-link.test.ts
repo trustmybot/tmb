@@ -112,7 +112,7 @@ describe("a pull request no row links", () => {
     const goal = feature();
     await fold(pullRequest({ headCommit: goal.head }));
     expect(store.getFeature(goal.id)).toMatchObject({ state: "pr_open", prUrl: `https://${REMOTE}/pull/7` });
-    expect(store.mirror.findMirrored("pull_request", "P7")).toMatchObject({ feature_id: goal.id, head_commit: goal.head });
+    expect(store.mirror.findMirrored("pull_request", "P7")).toMatchObject({ feature_id: goal.id, link_source: "tmb", head_commit: goal.head });
     expect(store.getIssue(goal.issueId)).toMatchObject({ status: "in_review", statusCategory: "started" });
   });
 
@@ -142,6 +142,7 @@ describe("a pull request no row links", () => {
     expect(store.getIssue(goal.issueId)!.state).toBe("open");
   });
 
+  // Its head commit still says whose work it is (pull-request-links.test.ts), but it does not deliver the branch.
   test.each([
     ["from another repository", { headRemote: "github.com/other/project" }],
     ["into another repository", { baseRemote: "github.com/other/project" }],
@@ -149,11 +150,13 @@ describe("a pull request no row links", () => {
     ["of another branch", { headBranch: "feat/other" }],
     ["closed without a merge", { state: "closed" }],
     ["merged, opened before the branch was made", { state: "merged", createdAt: "2001-01-01T00:00:00Z" }],
-  ] as const)("%s links to nothing", async (_name, fields) => {
+  ] as const)("%s moves nothing and is not the branch's pull request, linked by its commit alone", async (_name, fields) => {
     const goal = feature();
     await fold(pullRequest({ headCommit: goal.head, ...fields }));
-    expect(store.mirror.findMirrored("pull_request", "P7")).toMatchObject({ feature_id: null, task_id: null });
-    expect(store.getFeature(goal.id)!.state).toBe("open");
+    expect(store.mirror.findMirrored("pull_request", "P7")).toMatchObject({ feature_id: goal.id, task_id: null, link_source: "commit", author: "octocat" });
+    expect(store.getFeature(goal.id)).toMatchObject({ state: "open", prUrl: null });
+    await fold(pullRequest({ headCommit: goal.head, ...fields, state: "closed", remoteUpdatedAt: "2099-01-02T00:00:00Z" }));
+    expect(states(goal.id)).toEqual([]);
   });
 
   test("never links an abandoned branch, or a merged one to an open pull request", async () => {
@@ -173,13 +176,21 @@ describe("a pull request no row links", () => {
     expect(states(goal.id)).toEqual(["merged"]);
   });
 
-  test("merged in the round before a reopen, links to nothing", async () => {
+  test("merged in the round before a reopen, moves nothing", async () => {
     const goal = feature();
     // The remote keeps whole seconds, so the reopen comes a second after the branch was made.
     await Bun.sleep(1100);
     store.updateFeature(PLANNER, goal.id, { state: "open" }, { reopened: true });
     await fold(pullRequest({ headCommit: goal.head, state: "merged", createdAt: store.getFeature(goal.id)!.createdAt }));
     expect(store.getFeature(goal.id)!.state).toBe("open");
+  });
+
+  test("linked by its commit, becomes the branch's pull request once it is retargeted to the base branch", async () => {
+    const goal = feature();
+    await fold(pullRequest({ headCommit: goal.head, baseBranch: "release" }));
+    await fold(pullRequest({ headCommit: goal.head, remoteUpdatedAt: "2099-01-02T00:00:00Z" }));
+    expect(store.mirror.findMirrored("pull_request", "P7")).toMatchObject({ feature_id: goal.id, link_source: "tmb" });
+    expect(store.getFeature(goal.id)).toMatchObject({ state: "pr_open", prUrl: `https://${REMOTE}/pull/7` });
   });
 
   test("an older one read after the branch's current one does not take its place", async () => {

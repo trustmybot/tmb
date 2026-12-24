@@ -321,6 +321,14 @@ describe("whose a failed check is, apart from whether it is linked", () => {
     expect(only("account").linked).toBe(false);
   });
 
+  test("true for another author's that is linked by evidence", () => {
+    writeSetting(store, { kind: "human" }, "account", "some-account");
+    const pull = foreign(5, "octocat");
+    store.mirror.updateMirrored(SYNCER, "pull_request", pull, { feature_id: branch(1).feature, link_source: "commit" });
+    fail(pull, "evidence", "aaa");
+    expect(only("evidence")).toMatchObject({ ours: true, linked: true });
+  });
+
   test("null with no account set, but for what tmb opened", () => {
     expect(ours()()).toEqual({ tmb: true, account: null, other: null, unnamed: null });
   });

@@ -51,8 +51,8 @@ beforeEach(() => {
   const [ownTask, branchTask, plainTask] = [task("Own pull request", feature), task("On the branch", feature), task("Alone")];
   ids = {
     issue, ownTask, branchTask, plainTask, feature,
-    task: pullRequest(11, { task_id: ownTask, checks: "failure", author: "ada", closes: JSON.stringify([5, 99]), closes_read: 1, head_commit: "abcdef1234567" }),
-    branch: pullRequest(12, { feature_id: feature, checks: "success", draft: 1 }),
+    task: pullRequest(11, { task_id: ownTask, link_source: "tmb", checks: "failure", author: "ada", closes: JSON.stringify([5, 99]), closes_read: 1, head_commit: "abcdef1234567" }),
+    branch: pullRequest(12, { feature_id: feature, link_source: "tmb", checks: "success", draft: 1 }),
     issueOnly: pullRequest(13, { closes: JSON.stringify([5]), closes_read: 1, state: "merged", checks: "pending" }),
     nothing: pullRequest(14, { state: "closed", closes_read: 1 }),
     unread: pullRequest(15, { closes: "[]", closes_read: 0 }),
@@ -167,6 +167,17 @@ describe("a task's pull request", () => {
         expect(markup).toContain(`href="#/pulls/${pull}"`);
       }
     }
+  });
+
+  test("is never one linked by its commit or branch name alone, whose merge is not the feature branch's", () => {
+    const byCommit = pullRequest(18, { task_id: ids.plainTask, link_source: "commit" });
+    const byName = pullRequest(19, { feature_id: ids.feature, link_source: "branch_name" });
+    store.updateFeature(PLANNER, ids.feature, { state: "merged" });
+    expect(taskRow(ids.plainTask).pull_request).toBeNull();
+    expect(taskRow(ids.branchTask).pull_request).toMatchObject({ id: ids.branch, state: "merged" });
+    const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
+    expect(rowOf(byCommit)).toMatchObject({ linked_to: "task", state: "open" });
+    expect(rowOf(byName)).toMatchObject({ linked_to: "feature", state: "open" });
   });
 
   test("is not shown on a task that has none", () => {

@@ -49,6 +49,17 @@ describe("capAnswer", () => {
     expect(answer[ANSWER_CUT_FIELD]).toContain("lower k");
   });
 
+  test("an issue's pull requests are cut before its own comments, though those are larger", () => {
+    const comments = Array.from({ length: 300 }, (_, index) => item(index));
+    const pullRequestComments = Array.from({ length: 150 }, (_, index) => item(index));
+    const answer = JSON.parse(capAnswer(JSON.stringify({ comments, pullRequests: [item(1)], pullRequestComments }), ["id"])) as Record<string, unknown[]> & { [ANSWER_CUT_FIELD]: string };
+    expect(answer.comments).toEqual(comments);
+    expect(answer.pullRequests).toEqual([item(1)]);
+    expect(answer.pullRequestComments).toEqual(pullRequestComments.slice(0, answer.pullRequestComments!.length));
+    expect(answer.pullRequestComments!.length).toBeLessThan(150);
+    expect(answer[ANSWER_CUT_FIELD]).toContain('of 150 items of "pullRequestComments"');
+  });
+
   test("a top-level array answer gets its note as a trailing line", () => {
     const items = Array.from({ length: 1_000 }, (_, index) => item(index));
     const capped = capAnswer(JSON.stringify(items));

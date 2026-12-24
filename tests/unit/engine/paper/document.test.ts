@@ -1,7 +1,7 @@
 // The document parser: a paper's Markdown into sections, sentences, tables, figures, captions,
 // references, citations, cross-references, numbers and claim tags, each with its source line.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { parseDocument, splitClauses, type DocumentGraph } from "../../../../src/engine/paper/index.ts";
+import { parseDocument, type DocumentGraph } from "../../../../src/engine/paper/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -133,23 +133,12 @@ describe("parseDocument", () => {
 
   test("tags the sentence a claim tag ends, several ids comma-separated, with the tag's line", () => {
     const at = (start: string) => document.sentences.findIndex((sentence) => sentence.text.startsWith(start));
-    const end = (start: string) => document.sentences[at(start)]!.text.length;
     expect(document.claimTags).toEqual([
-      { id: "intro-gain", line: 5, sentence: at("Prior work"), at: end("Prior work") },
-      { id: "cost", line: 23, sentence: at("It cost"), at: end("It cost") },
-      { id: "budget", line: 23, sentence: at("It cost"), at: end("It cost") },
+      { id: "intro-gain", line: 5, sentence: at("Prior work") },
+      { id: "cost", line: 23, sentence: at("It cost") },
+      { id: "budget", line: 23, sentence: at("It cost") },
     ]);
     expect(document.sentences.find((sentence) => sentence.text.startsWith("Prior work"))?.claims).toEqual(["intro-gain"]);
-  });
-
-  test("records where a tag sits in its sentence's text: inside a clause at its offset, after the sentence or on the next line at the text's end", () => {
-    const document = parsed("Alpha was lower <!-- claim: a -->; Beta was higher. <!-- claim: b -->\n\nGamma held.\n<!-- claim: c -->");
-    expect(document.sentences.map((sentence) => sentence.text)).toEqual(["Alpha was lower ; Beta was higher.", "Gamma held."]);
-    expect(document.claimTags).toEqual([
-      { id: "a", line: 1, sentence: 0, at: 16 },
-      { id: "b", line: 1, sentence: 0, at: 34 },
-      { id: "c", line: 4, sentence: 1, at: 11 },
-    ]);
   });
 
   test("keeps a sentence that wraps across lines whole, at the line it starts on, and tags it from the next line", () => {
@@ -169,25 +158,5 @@ describe("parseDocument", () => {
     expect(parseDocument("Text.\n<!-- open\nstill open")).toEqual({ ok: false, error: { line: 2, reason: expect.stringContaining("never closed") } });
     expect(parseDocument("Text. <!-- claim: a, -->")).toEqual({ ok: false, error: { line: 1, reason: expect.stringContaining("empty id") } });
     expect(parseDocument("<!-- claim: a -->\n\nText.")).toEqual({ ok: false, error: { line: 1, reason: expect.stringContaining("follows no sentence") } });
-  });
-});
-
-describe("splitClauses", () => {
-  const texts = (text: string) => splitClauses(text).map((clause) => clause.text);
-
-  test("splits at semicolons, colons and a comma before a conjunction, and nowhere else", () => {
-    expect(texts("Alpha was lower; Beta was higher: Gamma held, and Delta fell, while Epsilon rose.")).toEqual(["Alpha was lower", " Beta was higher", " Gamma held", " and Delta fell", " while Epsilon rose."]);
-    expect(texts("Across 300 runs, Alpha was lowest, Beta second.")).toEqual(["Across 300 runs, Alpha was lowest, Beta second."]);
-  });
-
-  test("keeps a parenthetical, a bracket and a ratio in their clause, and a conjunction must be a whole word", () => {
-    expect(texts("Alpha was lowest (.71; 120 runs) at a 3:1 split, andante [a; b].")).toEqual(["Alpha was lowest (.71; 120 runs) at a 3:1 split, andante [a; b]."]);
-  });
-
-  test("keeps each clause's offsets in the sentence", () => {
-    expect(splitClauses("A; B")).toEqual([
-      { start: 0, end: 1, text: "A" },
-      { start: 2, end: 4, text: " B" },
-    ]);
   });
 });

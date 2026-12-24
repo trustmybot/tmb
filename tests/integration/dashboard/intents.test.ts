@@ -62,8 +62,8 @@ beforeAll(async () => {
     store.openSession({ host: "claude-code", hostSessionId: "main", role: "planner" });
     store.endSession("claude-code", "main", [{ model: "opus", inputTokens: 1, outputTokens: 3200, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
     const pull = (number: number, fields: Record<string, unknown>) => store.mirror.createMirrored(SYNCER, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: store.mirror.repoId(HUMAN, "."), state: "open", remote: REMOTE, remote_id: `P${number}`, ...fields });
-    const own = pull(1, { task_id: grand });
-    pull(2, { feature_id: feature });
+    const own = pull(1, { task_id: grand, link_source: "tmb" });
+    pull(2, { feature_id: feature, link_source: "tmb" });
     pull(3, {});
     store.recordFailedChecks(SYNCER, own, [{ remoteId: "lint", name: "lint", headCommit: "abcdef1234567", conclusion: "failure", endedAt: ENDED, url: "https://ci.example/lint" }]);
   } finally {

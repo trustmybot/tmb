@@ -1,0 +1,45 @@
+name: newest code-graph
+
+# Tests tmb with the newest code-graph release, which tmb-dev takes with no new tmb build
+# (docs/contributing/RELEASE.md, section 9, which also says what to do when this fails). package.json
+# may still name an older one. No check of an unrelated pull request, so a code-graph release never
+# fails one. A failed scheduled run is told by GitHub's own notice. Needs no secret.
+
+on:
+  push:
+    branches: [dev]
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - package.json
+      - bun.lock
+      - src/engine/graph/**
+      - src/cli/code-graph-command/**
+      - .github/workflows/newest-code-graph.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newest-code-graph-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+      - run: bun install --frozen-lockfile
+      # Its line in the log says which version is tested.
+      - run: bun scripts/code-graph-release.ts pin newest
+      - run: bun install
+      - run: bun run typecheck
+      # Every test file with graph in its path, and the folders that serve and refresh the graph. Not the
+      # scripts' tests: they judge the release package.json names, which this run changed.
+      - run: bun test --parallel --path-ignore-patterns='tests/unit/scripts/**' graph tests/unit/engine/tools tests/unit/engine/workspace tests/lint/prompt-tool-names.test.ts

@@ -82,7 +82,7 @@ export function changelogUntouched(task: Task, base: string, head: string, repoD
   const touched = changedPaths(worktree, base, head);
   if (touched.includes(CHANGELOG)) return false;
   const prefix = projectPrefix(repoDir);
-  // The test convention is the code graph's, on paths relative to the project as existingTestsChanged reads them.
+  // The test convention is the code graph's, on paths relative to the project.
   const ofProject = (file: string) => (prefix === "" ? file : path.posix.relative(prefix, file));
   const tests = testFilesAtClose(graph, touched.map(ofProject));
   return touched.some((file) => !isDocsFile(file) && !tests.has(ofProject(file)));

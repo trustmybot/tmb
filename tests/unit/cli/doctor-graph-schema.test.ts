@@ -1,7 +1,7 @@
 // `tmb doctor`'s code graph check and the graph file's schema version: doctor opens the file read-only and
 // never migrates it, so a file of another schema version than this tmb's is reported before any layer is
-// read. An older one was built by an older indexer, fixed by the next lookup; a newer one was made by a newer
-// tmb, a warning, never a crash.
+// read. An older one was built by an older indexer, fixed by the next lookup; a newer one was written by a
+// newer code-graph, a warning, never a crash.
 import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
@@ -52,12 +52,12 @@ describe("the code graph check and the graph file's schema version", () => {
     expect(schemaOf(record.graphFile())).toBe(older);
   });
 
-  test("a graph a newer tmb made: a warning that says so, not a crash", () => {
+  test("a graph a newer code-graph wrote: a warning that says so, not a crash", () => {
     const newer = currentSchema() + 1;
     rewriteGraph(newer);
     const [finding] = of(runChecks(env()), "code graph");
     expect(finding!.status).toBe("warn");
     // The same line and fix as the lookups refuse with.
-    expect(finding!.summary).toStartWith(`The code graph of this project cannot be built: the code graph at ${record.graphFile()} was made by a newer tmb (schema ${newer}). To fix it, run \`tmb update\`.`);
+    expect(finding!.summary).toStartWith(`The code graph of this project cannot be built: its graph file ${record.graphFile()} (schema ${newer}) was written by a code-graph newer than the one in use. To fix it, run \`tmb code-graph install\`; `);
   });
 });

@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
-import { HUMAN, dbPath, downgradeMilestoneDueOnToV49, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, atV52, dbPath, downgradeMilestoneDueOnToV49, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,7 +20,7 @@ const REMOTE = "github.com/o/r";
 const milestones = (db: Database) => db.query("SELECT * FROM milestones ORDER BY id").all() as Record<string, unknown>[];
 const events = (db: Database) => db.query("SELECT * FROM events ORDER BY id").all();
 
-test("a v49 record keeps its milestones and events, each date NULL, and only the milestones list is read again", () => {
+test("a v49 record keeps its milestones and events, each date NULL, and the milestones list is read again", () => {
   const current = openTestStore();
   const repoId = current.mirror.repoId(SYNCER, ".");
   current.milestones.createMilestone(HUMAN, { title: "local", repoId });
@@ -40,13 +40,14 @@ test("a v49 record keeps its milestones and events, each date NULL, and only the
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
   store = result.store;
-  const upgraded = old.milestones.map((row) => ({ ...row, due_on: null }));
+  const upgraded = atV52("milestone", old.milestones.map((row) => ({ ...row, due_on: null })));
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(milestones(now)).toEqual(upgraded);
     expect(events(now)).toEqual(old.events);
     expect(now.query("SELECT list, tag, since, full_pass_at FROM sync_state ORDER BY list").all()).toEqual([
-      { list: "issues", tag: "t", since: "2026-12-01T00:00:00Z", full_pass_at: "2026-12-02T00:00:00Z" },
+      // Version 52 has every list read again.
+      { list: "issues", tag: null, since: null, full_pass_at: null },
       { list: "milestones", tag: null, since: null, full_pass_at: null },
     ]);
   });

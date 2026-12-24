@@ -283,7 +283,7 @@ ORDER BY p.id`;
 
 const TASK_COLUMNS = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
-  t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS feature_pr_url, t.review_mode, t.push_result,
+  t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id AND p.link_source = 'tmb' ORDER BY p.id DESC LIMIT 1) AS feature_pr_url, t.review_mode, t.push_result,
   t.push_detail, t.created_by, t.created_at, t.updated_at,
   (SELECT c.result FROM check_runs c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_check`;
 const TASK_FROM = `
@@ -621,7 +621,7 @@ export type RemoteFailures = { branchReviews: BranchReviewsPassed; passedReview:
  * review, while the latest verdict on the commit was a pass. A review a rebase carried is its first review again, so it is in none of these.
  */
 export type BranchReviewsPassed = { failed: ReworkRate; branches: number; branchesFailed: number; failedAfter: ReworkRate; branchesFailedAfter: number };
-/** A pull request our own review had passed when a remote check failed on it: `name` is its feature branch's or task's, as the record holds no title of a pull request, and `reviewedAt` its newest such pass. */
+/** A pull request our own review had passed when a remote check failed on it: `name` is its feature branch's or task's, and `reviewedAt` its newest such pass. */
 export type EscapedPullRequest = { id: string; url: string; name: string; verdict: typeof VERDICT_PASS; reviewedAt: string; checks: Array<{ id: string; name: string; url: string | null }> };
 /**
  * `failedAfter` are, of the tasks a review that passed in the period covers (its own task, or tasksOfBranchReviews), those that then had a failed
@@ -1248,7 +1248,7 @@ export class RecordQueries {
     return this.allIn(
       repo,
       `SELECT f.*,
-         (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS pr_url,
+         (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id AND p.link_source = 'tmb' ORDER BY p.id DESC LIMIT 1) AS pr_url,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id) AS task_count,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'done') AS open_task_count
        FROM features f`,
@@ -2153,7 +2153,7 @@ export class RecordQueries {
            (SELECT e.at FROM events e WHERE e.record_id = p.id AND json_extract(e.data, '$.state') = 'merged' ORDER BY e.id LIMIT 1) AS merged_at
          FROM pull_requests p JOIN features f ON f.id = p.feature_id`,
         FEATURE_IN_REPO,
-        [],
+        ["p.link_source = 'tmb'"],
         "ORDER BY p.created_at, p.id",
       ),
     );
@@ -2583,7 +2583,7 @@ export class RecordQueries {
       `SELECT p.id, p.url, p.feature_id, p.task_id, COALESCE(f.name, t.title) AS name, CASE WHEN p.state = 'merged' THEN ${mergeOf("p.id")} ELSE ${mergeOf("f.id")} END AS at
        FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id`,
       PULL_REQUEST_IN_REPO,
-      ["(p.feature_id IS NOT NULL OR p.task_id IS NOT NULL)", `(p.state = 'merged' OR (${MERGED_ON_FEATURE_SQL}))`],
+      ["p.link_source = 'tmb'", `(p.state = 'merged' OR (${MERGED_ON_FEATURE_SQL}))`],
       "ORDER BY at, p.id",
     ).filter((pull) => typeof pull.at === "string");
     const ofFeature = Map.groupBy(this.allIn(repo, "SELECT t.id, t.feature_id FROM tasks t", TASK_IN_REPO, ["t.feature_id IS NOT NULL"], "ORDER BY t.id"), (task) => String(task.feature_id));

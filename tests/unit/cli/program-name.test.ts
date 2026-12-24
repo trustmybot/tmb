@@ -2,22 +2,20 @@
 // a program installed as tmb-dev tells its reader to run `tmb-dev init`, never `tmb init`. This
 // builds tmb as tmb-dev and runs it as a person would, through help, usage errors, a folder with
 // no project, init and a push the gate refuses, and fails on any printed `tmb <command>`.
-import tailwind from "bun-plugin-tailwind";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
+import { compileTmb } from "../../../scripts/build.ts";
+import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { codexNotInstalledFolder, fakeClaudeFolder } from "../../lib/fake-host.ts";
-import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const REPO = REPO_ROOT;
 const WINDOWS = process.platform === "win32";
 const NAME = "tmb-dev";
 const COMMANDS = ["init", "config", "remove", "purge", "role", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "explain", "doctor", "help"];
@@ -73,18 +71,16 @@ function git(cwd: string, ...args: string[]): string {
 beforeAll(async () => {
   mkdirSync(bin, { recursive: true });
   mkdirSync(home, { recursive: true });
-  // Tailwind finds the dashboard's classes from the folder it runs in, so the build runs from the repo, as scripts/build.ts does.
-  const cwd = process.cwd();
-  process.chdir(REPO);
-  let built: Awaited<ReturnType<typeof Bun.build>>;
+  await compileTmb({ outfile: program, gitSha: "test" });
+  // Every run below finds its code-graph in place.
+  const releases = CodeGraphReleases.installed();
   try {
-    built = await withoutCompileLeftovers(REPO, () =>
-      Bun.build({ entrypoints: [path.join(REPO, "src", "cli", "index.ts")], compile: { outfile: program }, plugins: [tailwind], throw: false }),
-    );
+    const placed = Bun.spawn([program, "place-code-graph"], { env: { ...env, ...releases.env() }, stdout: "ignore", stderr: "pipe" });
+    const [stderr, status] = await Promise.all([new Response(placed.stderr).text(), placed.exited]);
+    if (status !== 0) throw new Error(`place-code-graph failed: ${stderr}`);
   } finally {
-    process.chdir(cwd);
+    releases.stop();
   }
-  if (!built.success) throw new Error(`build failed: ${built.logs.join("\n")}`);
 }, 120_000);
 
 describe(`a tmb installed as ${NAME}`, () => {

@@ -75,6 +75,8 @@ beforeAll(async () => {
     openPr(ids.byTmb, 1, at(5, "13:00"), sha(1));
     store.backdated(at(5, "14:00"), () => store.updateFeature(PLANNER, ids.byTmb, { state: "merged" }, { merged_with: "feature_merge", head: sha(1) }));
     learnMerged(1, at(5, "15:00"));
+    // Linked by its commit alone, it delivered nothing, so it is no round of the branch.
+    store.backdated(at(5, "13:30"), () => store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: repoId.shop!, url: prUrl(9), state: "merged", head_commit: sha(1), feature_id: ids.byTmb, link_source: "commit", remote: "github.com/o/shop", remote_id: "PR_9" }));
 
     ids.onGithub = feature("feat/on-github");
     task(main, at(4, "08:00"), ids.onGithub);

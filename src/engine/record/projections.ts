@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -31,6 +31,7 @@ export const RECORD_KINDS = [
   "doc",
   "extension",
   "failed_check",
+  "pull_request_review",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -77,15 +78,26 @@ type RecordShape = {
 
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
+/** What the syncer read from a post's attribution line (attribution.ts). */
+const ATTRIBUTION_COLUMNS = ["decided_by", "agent_family"] as const;
 /** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` with its `status_category` and `state` with its `state_reason`, which the record sets with them. */
-const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
+const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", "remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches", ...REMOTE_COLUMNS] as const;
+
+/** What the syncer keeps of a pull request beside its state: each follows the remote. */
+const PULL_REQUEST_FIELDS = ["title", "body", "base_branch", "head_branch", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason", "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "reactions", "reviews_cut", "review_threads_cut"] as const;
+/** What the syncer keeps of a comment beside its text; the ones from `path` to `subject_type`, and its thread's, are a review comment's. */
+const COMMENT_FIELDS = ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized", "minimized_reason", "thread_resolved", "thread_resolved_by", "thread_outdated"] as const;
+/** What the syncer keeps of a review of a pull request beside its id and its pull request. */
+const REVIEW_FIELDS = ["state", "body", "remote_author", "author_association", "commit_sha", "submitted_at", "url", "remote_gone_at"] as const;
+/** What the syncer keeps of a milestone beside its text and state; a local one has none. */
+const MILESTONE_FIELDS = ["number", "url", "open_issues", "closed_issues", "remote_closed_at", "remote_created_at"] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
     table: "issues",
     // Its priority and repo are set in the record (trustmybot/tmb#402), as are its type, labels and assignees.
-    columns: ["title", "body", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
-    updatable: ["title", "body", "state", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
+    columns: ["title", "body", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    updatable: ["title", "body", "state", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     // Before version 37 a local issue kept its milestone's title in `milestone`; the upgrade's events set milestone_id.
     retired: ["milestone"],
     initial: { state: "open" },
@@ -108,9 +120,9 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   comment: {
     table: "comments",
     // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411).
-    columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "author_association", "remote_created_at", "updated_at", ...REMOTE_COLUMNS],
+    columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "author_association", "remote_created_at", "updated_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     // Only a comment mirrored from the remote changes; the store refuses it for a note or a decision.
-    updatable: ["body", "author_association", "updated_at", "remote_created_at", ...REMOTE_COLUMNS],
+    updatable: ["body", "author_association", "updated_at", "remote_created_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     hasUpdatedAt: false,
     searchable: true,
     lists: { kind: COMMENT_KINDS },
@@ -202,19 +214,19 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   remote: { table: "remotes", columns: ["repo_id", "url", "remote_id"], updatable: ["repo_id"], hasUpdatedAt: true, searchable: false },
   milestone: {
     table: "milestones",
-    columns: ["title", "description", "due_on", "state", "repo_id", ...REMOTE_COLUMNS],
-    updatable: ["title", "description", "due_on", "state", ...REMOTE_COLUMNS],
+    columns: ["title", "description", "due_on", "state", "repo_id", ...MILESTONE_FIELDS, ...REMOTE_COLUMNS],
+    updatable: ["title", "description", "due_on", "state", ...MILESTONE_FIELDS, ...REMOTE_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: MILESTONE_STATES },
   },
   pull_request: {
     table: "pull_requests",
-    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...REMOTE_COLUMNS],
-    updatable: ["url", "feature_id", "task_id", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...REMOTE_COLUMNS],
+    columns: ["url", "repo_id", "feature_id", "task_id", "link_source", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    updatable: ["url", "feature_id", "task_id", "link_source", "author", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
-    lists: { state: PULL_REQUEST_STATES },
+    lists: { state: PULL_REQUEST_STATES, link_source: PULL_REQUEST_LINK_SOURCES },
   },
   // One failed attempt of a check on a pull request (trustmybot/tmb#864). It changes to the pull request, of two that
   // hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.
@@ -223,6 +235,14 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
     updatable: ["pull_request_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
     hasUpdatedAt: false,
+    searchable: false,
+  },
+  // One review of a pull request on the remote, which follows it; `review` is tmb's own reviewer's verdict.
+  pull_request_review: {
+    table: "pull_request_reviews",
+    columns: ["pull_request_id", "remote_id", ...REVIEW_FIELDS],
+    updatable: REVIEW_FIELDS,
+    hasUpdatedAt: true,
     searchable: false,
   },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.

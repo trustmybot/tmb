@@ -70,8 +70,12 @@ export const NOT_STATUS_UPGRADE =
   "NOT (record_kind = 'issue' AND type = 'updated' AND actor_source = 'upgrade' AND coalesce(json_type(data, '$.status'), json_type(data, '$.status_category')) IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1)";
 /** A WHERE condition that leaves out the events the upgrade to version 46 writes to say where a run's effort came from, or to fill it. */
 const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.effort_source') IS NOT NULL)";
-/** Every event but those NOT_STATUS_UPGRADE and NOT_EFFORT_UPGRADE leave out. */
-export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} ORDER BY id`;
+/** A WHERE condition that leaves out the events the upgrade to version 53 writes to say how a pull request's link was made. */
+const NOT_LINK_SOURCE_UPGRADE = "NOT (record_kind = 'pull_request' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.link_source') IS NOT NULL)";
+/** Every event but those the three conditions above leave out. */
+export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} AND ${NOT_LINK_SOURCE_UPGRADE} ORDER BY id`;
+/** The columns version 51 adds to issues, comments and pull requests, as it leaves a row it did not read. */
+export const UNREAD_ATTRIBUTION = { decided_by: null, agent_family: null };
 /** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
 export const BACKFILLED_EFFORT = { effort: "medium", effort_source: "backfilled" };
 
@@ -111,8 +115,63 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database back into what version 49 stored: a milestone has no `due_on`, in its row or in the events that wrote it. The caller sets the user_version. */
+/** The columns version 52 added, by record kind, but for the three a pull request's created event held before it. */
+const V52_COLUMNS = {
+  issue: ["remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches"],
+  pull_request: ["body", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason", "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "reactions", "reviews_cut", "review_threads_cut"],
+  comment: ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized", "minimized_reason", "thread_resolved", "thread_resolved_by", "thread_outdated"],
+  milestone: ["number", "url", "open_issues", "closed_issues", "remote_closed_at", "remote_created_at"],
+};
+const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
+
+/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`. */
+export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]): Record<string, unknown>[] {
+  const added = Object.fromEntries((kind === "pull_request" ? [...V52_COLUMNS[kind], ...V52_FROM_EVENTS] : V52_COLUMNS[kind]).map((column) => [column, null]));
+  return (rows as Record<string, unknown>[]).map((row) => ({
+    ...row,
+    ...added,
+    ...(kind === "pull_request" ? { link_source: (row.feature_id ?? null) === null && (row.task_id ?? null) === null ? null : "tmb" } : {}),
+  }));
+}
+
+/** Turns a current database back into what version 52 stored: a pull request has no `link_source`, in its row or in the events that wrote it. The caller sets the user_version. */
+export function downgradeLinkSourceToV52(db: Database): void {
+  db.run("ALTER TABLE pull_requests DROP COLUMN link_source");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.link_source') WHERE record_kind = 'pull_request'");
+    db.run("DELETE FROM events WHERE record_kind = 'pull_request' AND type = 'updated' AND data = '{}'");
+  });
+}
+
+/**
+ * Turns a current database back into what version 51 stored: no reviews of pull requests, and none of the fields version 52 added, in the rows or in the
+ * events that wrote them, but a pull request's title and branches in its created event. The caller sets the user_version.
+ */
+export function downgradeGithubFieldsToV51(db: Database): void {
+  downgradeLinkSourceToV52(db);
+  db.run("DROP TABLE pull_request_reviews");
+  for (const [kind, columns] of Object.entries(V52_COLUMNS)) {
+    for (const column of kind === "pull_request" ? [...columns, ...V52_FROM_EVENTS] : columns) db.run(`ALTER TABLE ${kind}s DROP COLUMN ${column}`);
+  }
+  const paths = (columns: readonly string[]): string => columns.map((column) => `'$.${column}'`).join(", ");
+  rewritingEvents(db, () => {
+    for (const [kind, columns] of Object.entries(V52_COLUMNS)) db.run(`UPDATE events SET data = json_remove(data, ${paths(columns)}) WHERE record_kind = '${kind}'`);
+    db.run(`UPDATE events SET data = json_remove(data, ${paths(V52_FROM_EVENTS)}) WHERE record_kind = 'pull_request' AND type = 'updated'`);
+    db.run("DELETE FROM events WHERE record_kind = 'pull_request_review' OR (type = 'updated' AND data = '{}')");
+  });
+}
+
+/** Turns a current database back into what version 50 stored: nothing version 52 added, and no `decided_by` or `agent_family` column. The caller sets the user_version. */
+export function downgradeAttributionToV50(db: Database): void {
+  downgradeGithubFieldsToV51(db);
+  for (const table of ["issues", "comments", "pull_requests"]) {
+    for (const column of ["decided_by", "agent_family"]) db.run(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  }
+}
+
+/** Turns a current database back into what version 49 stored: nothing versions 51 and 52 added, and a milestone has no `due_on`, in its row or in the events that wrote it. The caller sets the user_version. */
 export function downgradeMilestoneDueOnToV49(db: Database): void {
+  downgradeAttributionToV50(db);
   db.run("ALTER TABLE milestones DROP COLUMN due_on");
   rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.due_on') WHERE record_kind = 'milestone'"));
 }

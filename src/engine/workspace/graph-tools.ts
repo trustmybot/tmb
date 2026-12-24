@@ -157,7 +157,7 @@ async function bringRepo(projectDir: string, store: Parameters<typeof indexProje
   recordFailure(folder, repo.name, left === null ? null : { ...left, at: new Date(now()).toISOString(), download: DOWNLOAD_FAILED.test(left.reason) });
 }
 
-/** What a rebuild of the repo's base layer would give it that it lacks; null when nothing, or a newer reader wrote it. */
+/** What a rebuild of the repo's base layer would give it that it lacks; null when nothing, or it is left to a newer reader. */
 function needOf(projectDir: string, repo: Repo, places: CopyPlaces, version: string): Need | null {
   const db = openGraphDb(projectDir, repo.name);
   try {

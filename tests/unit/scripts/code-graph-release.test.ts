@@ -8,17 +8,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   type Fetch,
-  isReleaseUrl,
   lockedCodeGraphPackages,
-  lockIntegrity,
   main,
   MAIN_PACKAGE,
+  newestRelease,
   parseChecksums,
   pinnedVersion,
   pinPackageJson,
   releaseUrls,
   verify,
 } from "../../../scripts/code-graph-release.ts";
+import { CODE_GRAPH_RANGE } from "../../../src/engine/index.ts";
+import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -84,6 +85,42 @@ describe("pin", () => {
   });
 });
 
+describe("newestRelease", () => {
+  /** What GitHub answers when the releases of `versions` have every file but `lacking`. */
+  const answering = (versions: string[], lacking: string[] = []): Fetch => {
+    const files = versions.flatMap((version) => {
+      const { main: own, platforms, checksums } = releaseUrls(version);
+      return [own, ...Object.values(platforms), checksums];
+    });
+    return async (url) => new Response(null, { status: files.includes(url) && !lacking.some((name) => url.endsWith(name)) ? 200 : 404 });
+  };
+  const [older, old, newest] = ["0.1.0-dev.9.gh1", "0.1.0-dev.30.gh101", "0.1.0-dev.100.gh2"] as const;
+
+  test.each([
+    ["is the highest version, by number", [older, old, newest], [], newest],
+    ["passes over a tag with no release yet", [older, old], [], old],
+    ["passes over a release that lacks one platform's file", [older, old, newest], [`linux-x64-musl-${newest}.tgz`], old],
+    ["passes over a release that lacks its checksums", [older, old, newest], [`v${newest}/SHA256SUMS`], old],
+  ])("%s", async (_, released, lacking, expected) => {
+    const tags = new CodeGraphReleases(old, newest, older);
+    try {
+      expect(await newestRelease(tags.url, answering(released, lacking))).toBe(expected);
+    } finally {
+      tags.stop();
+    }
+  });
+
+  test("throws when none has all its files, and when a look fails, which says nothing of a release", async () => {
+    const tags = new CodeGraphReleases(old, newest);
+    try {
+      await expect(newestRelease(tags.url, answering([]))).rejects.toThrow(/no code-graph release with all its files/);
+      await expect(newestRelease(tags.url, async () => new Response(null, { status: 503 }))).rejects.toThrow(/HTTP 503/);
+    } finally {
+      tags.stop();
+    }
+  });
+});
+
 describe("pinnedVersion", () => {
   test("reads the version back from the main package's release URL", () => {
     expect(pinnedVersion({ dependencies: { [MAIN_PACKAGE]: releaseUrls("1.2.3-rc.1").main } })).toBe("1.2.3-rc.1");
@@ -92,20 +129,13 @@ describe("pinnedVersion", () => {
   test("throws, naming the dependency, when it is not a release URL", () => {
     expect(() => pinnedVersion({ dependencies: { [MAIN_PACKAGE]: "0.1.0" } })).toThrow(/'0\.1\.0', not a release URL/);
     expect(() => pinnedVersion({ dependencies: {} })).toThrow(/missing, not a release URL/);
-    expect(isReleaseUrl("https://example.com/x.tgz")).toBe(false);
   });
 });
 
-describe("parseChecksums and lockIntegrity", () => {
-  test("read sha256sum's format, text and binary mode", () => {
+describe("parseChecksums", () => {
+  test("reads sha256sum's format, text and binary mode", () => {
     const hex = "a".repeat(64);
     expect(parseChecksums(`${hex}  a.tgz\n${"B".repeat(64)} *b.tgz\nnoise\n`)).toEqual(new Map([["a.tgz", hex], ["b.tgz", "b".repeat(64)]]));
-  });
-
-  test("find the integrity bun.lock records for a URL, or none", () => {
-    const { lock, pkg, lockEntries } = fixture();
-    expect(lockIntegrity(lock(), pkg.dependencies![MAIN_PACKAGE]!)).toBe(lockEntries.get(MAIN_PACKAGE)!.integrity);
-    expect(lockIntegrity(lock(), `${BASE}/other.tgz`)).toBeUndefined();
   });
 });
 
@@ -130,7 +160,7 @@ describe("verify", () => {
     const f = fixture();
     const name = "@trustmybot/code-graph-linux-arm64-musl";
     f.lockEntries.set(name, { url: `${BASE}/trustmybot-code-graph-linux-arm64-musl-${VERSION}.tgz`, integrity: sha512(new TextEncoder().encode("x")) });
-    expect(lockedCodeGraphPackages(f.lock())).toContain(name);
+    expect(lockedCodeGraphPackages(f.lock()).map((entry) => entry.name)).toContain(name);
     const result = await verify(f.pkg, f.lock(), f.fetchFn);
     expect(result.ok).toBe(false);
     expect(result.messages.find((m) => m.startsWith(name))).toContain("is in bun.lock but not pinned and verified");
@@ -139,8 +169,13 @@ describe("verify", () => {
   test("the repo's bun.lock resolves only the code-graph packages package.json pins", () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { dependencies: Record<string, string> };
     const pinned = Object.keys(pkg.dependencies).filter((name) => name === MAIN_PACKAGE || name.startsWith(`${MAIN_PACKAGE}-`)).sort();
-    expect(lockedCodeGraphPackages(readFileSync(path.join(REPO_ROOT, "bun.lock"), "utf8"))).toEqual(pinned);
+    expect(lockedCodeGraphPackages(readFileSync(path.join(REPO_ROOT, "bun.lock"), "utf8")).map(({ name }) => name).sort()).toEqual(pinned);
     expect(pinned).toContain("@trustmybot/code-graph-linux-x64-musl");
+  });
+
+  test("the release package.json names lies in the range tmb-rc and tmb take, so tmb is developed against a code-graph its users can get", () => {
+    const version = pinnedVersion(JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")));
+    expect(Bun.semver.satisfies(version, CODE_GRAPH_RANGE)).toBe(true);
   });
 
   test("fails, naming the file, when a tarball's SHA-256 differs from SHA256SUMS", async () => {
@@ -172,6 +207,43 @@ describe("verify", () => {
     expect(message.startsWith(`${file}: sha512 `)).toBe(true);
     expect(message).toContain(" differs from ");
     expect(message.endsWith(" in bun.lock")).toBe(true);
+  });
+
+  test("fails, naming both packages, when two platform packages name each other's file", async () => {
+    const f = fixture();
+    const [arm64, x64] = ["@trustmybot/code-graph-darwin-arm64", "@trustmybot/code-graph-darwin-x64"] as const;
+    const deps = f.pkg.dependencies!;
+    [deps[arm64], deps[x64]] = [deps[x64]!, deps[arm64]!];
+    // As `bun install` then writes it: each entry follows package.json, with its tarball's own integrity.
+    const [ofArm64, ofX64] = [f.lockEntries.get(arm64)!, f.lockEntries.get(x64)!];
+    f.lockEntries.set(arm64, ofX64).set(x64, ofArm64);
+    const result = await verify(f.pkg, f.lock(), f.fetchFn);
+    expect(result.ok).toBe(false);
+    for (const name of [arm64, x64]) expect(result.messages.join("\n")).toContain(`${name} is not pinned to ${releaseUrls(VERSION).platforms[name]}`);
+  });
+
+  /** The lock file of `f` with a second entry for the main package, as a dependency's own copy of it is recorded. */
+  const withNested = (f: ReturnType<typeof fixture>, spec: string, integrity: string) =>
+    f.lock().replace('"packages": {', `"packages": {\n    "other/${MAIN_PACKAGE}": ["${MAIN_PACKAGE}@${spec}", {}, "${integrity}"],`);
+
+  test("fails, naming the package, when a second bun.lock entry resolves it from somewhere else", async () => {
+    const f = fixture();
+    const result = await verify(f.pkg, withNested(f, "0.1.0", "sha512-x"), f.fetchFn);
+    expect(result.ok).toBe(false);
+    expect(result.messages.join("\n")).toContain(`${MAIN_PACKAGE} resolves to 0.1.0 in bun.lock, not to ${f.pkg.dependencies![MAIN_PACKAGE]}`);
+  });
+
+  test("fails, naming the file, when a second bun.lock entry for its URL has another integrity", async () => {
+    const f = fixture();
+    const url = f.pkg.dependencies![MAIN_PACKAGE]!;
+    // The wrong entry on either side of the right one.
+    const nested = withNested(f, url, "sha512-wrong");
+    const line = nested.split("\n").find((text) => text.includes("other/"))!;
+    for (const lock of [nested, nested.replace(`${line}\n`, "").replace("\n  },\n}", `\n${line}\n  },\n}`)]) {
+      const result = await verify(f.pkg, lock, f.fetchFn);
+      expect(result.ok).toBe(false);
+      expect(result.messages.join("\n")).toMatch(new RegExp(`${f.file(url)}: sha512 .* differs from sha512-wrong in bun.lock`));
+    }
   });
 
   test("the CLI exits nonzero and prints the failing file", async () => {
@@ -231,6 +303,17 @@ describe("the workflows", () => {
       expect(text).toMatch(/- run: bun install --frozen-lockfile\n(?: *#.*\n)*\s*- run: bun scripts\/code-graph-release\.ts verify\n/);
     });
   }
+
+  test("the newest code-graph's workflow installs, moves to the newest release, installs it, then checks types and tests, with no secret", () => {
+    const text = readFileSync(path.join(REPO_ROOT, ".github/workflows/newest-code-graph.yml"), "utf8");
+    const { jobs, permissions } = Bun.YAML.parse(text) as { jobs: { test: { steps: { run?: string }[] } }; permissions: unknown };
+    const runs = jobs.test.steps.flatMap(({ run }) => run ?? []);
+    expect(runs.slice(0, 4)).toEqual(["bun install --frozen-lockfile", "bun scripts/code-graph-release.ts pin newest", "bun install", "bun run typecheck"]);
+    expect(runs[4]).toStartWith("bun test ");
+    expect(runs).toHaveLength(5);
+    expect(permissions).toEqual({ contents: "read" });
+    expect(text).not.toContain("secrets.");
+  });
 
   test("each release build job runs verify", () => {
     for (const file of [".github/workflows/dev-release.yml", ".github/workflows/release.yml"]) {

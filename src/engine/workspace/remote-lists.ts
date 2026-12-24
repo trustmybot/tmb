@@ -7,9 +7,10 @@ import { labelGroupOf, validateSetting } from "./setting-validation.ts";
 
 /** One repo's lists as its remote gave them. Null is what could not be read, never an empty list. */
 export type RemoteLists = {
-  labels: { name: string; description: string | null }[];
-  /** The enabled issue types. */
-  types: { name: string; description: string | null }[] | null;
+  /** Each with its color and the remote's lasting id for it, left out in a read kept from before they were read. */
+  labels: { name: string; description: string | null; color?: string; id?: string }[];
+  /** The enabled issue types; a color is the remote's word for it. */
+  types: { name: string; description: string | null; color?: string }[] | null;
   /** The issue fields; a single-select field's options, any other kind's none. */
   fields: { name: string; options: string[] }[] | null;
   openMilestone: boolean | null;

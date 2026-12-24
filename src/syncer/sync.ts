@@ -29,6 +29,7 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
+import { beforeBackfillFold, countBackfills } from "./backfill.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { askFailures } from "./failures.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
@@ -351,6 +352,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
 
   const folder = new Folder(store, path, openOnly, settings);
+  const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, or state closed, leaves an open issue out for good.
   const leavesOpenOut = sync.issues.enabled && (sync.issues.filter.length > 0 || sync.issues.state === "closed");
@@ -362,6 +364,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   let lookupRefused: Refusal | null = null;
   let merged = new Set<string>();
   try {
+    if (!subset) beforeBackfillFold(backfills, clock());
     // A held item's close or merge is asked for before the fold, so the event that writes it names
     // who did it. Its failure never holds the fold back: what it missed is kept and asked again.
     wanted = folder.wanted(answer);
@@ -384,6 +387,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
   if (!subset && !lookupHeld) keepSettings(store, remote, settings);
+  // Counted from the record alone: no poll runs a backfill.
+  if (!subset) countBackfills(backfills);
   if (subset) {
     for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
     return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
@@ -566,11 +571,11 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   const askFor = async (ids: readonly string[]): Promise<DetailsAnswer> => {
     const answer = await askDetails(ids);
     const details = answer.found.get(issue.remoteId);
-    if (details !== undefined) linked = [...(details.blockedBy ?? []), ...(typeof details.parent === "string" ? [details.parent] : [])];
+    if (details !== undefined) linked = [...(details.blockedBy ?? []), ...[details.parent, details.duplicateOf].filter((one) => typeof one === "string")];
     return answer;
   };
   await askAfterFold(store, remote, folder, { beforeFold: [], afterFold: [entry] }, notAsked([], null), [], detailsRow, askFor, clock);
-  // A parent or blocker the record lacks may come with the next poll, which then asks once more and links it.
+  // A parent, a blocker or a duplicated issue the record lacks may come with the next poll, which then asks once more and links it.
   if (linked.some((remoteId) => store.mirror.findMirrored("issue", remoteId) === null)) {
     const row = store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW) ?? emptySyncRow(remote, DETAILS_ROW);
     store.mirror.putSyncRow({ ...row, resume: JSON.stringify(mergeWanted([...missedOf(row), entry])) });

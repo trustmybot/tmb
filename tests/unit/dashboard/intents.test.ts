@@ -100,7 +100,7 @@ test("a pull request has the intents of its task's issue, its feature branch's i
   const task = appendProgressTask(store, PLANNER, named.get("Grandchild")!, feature);
   appendProgressTask(store, PLANNER, named.get("Orphan's child")!, feature);
   const pull = (number: number, fields: Record<string, unknown>) => store.mirror.createMirrored(SYNCER, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: repoId, state: "open", remote: REMOTE, remote_id: `P${number}`, ...fields });
-  const pulls = [pull(1, { task_id: task }), pull(2, { feature_id: feature }), pull(3, { closes: JSON.stringify([5, 99]) }), pull(4, {})];
+  const pulls = [pull(1, { task_id: task, link_source: "tmb" }), pull(2, { feature_id: feature, link_source: "tmb" }), pull(3, { closes: JSON.stringify([5, 99]) }), pull(4, {})];
   const rows = new Map(new RecordQueries(db).pullRequests().map((row) => [row.id, row.intents.map(({ title }) => title).sort()]));
   expect(pulls.map((id) => rows.get(id))).toEqual([["Goal"], ["Goal", "Orphan"], ["Goal"], []]);
 });

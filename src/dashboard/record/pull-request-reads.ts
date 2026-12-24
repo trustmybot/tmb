@@ -1,6 +1,6 @@
 // The Pull Requests pages' reads, and the pull request each task shows. They mirror the record's
 // `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
-// The record holds no title of a pull request, so none is read here.
+// They show no title yet, though the record holds one.
 import type { Database } from "bun:sqlite";
 import type { Store } from "../../engine/index.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
@@ -9,7 +9,7 @@ import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
  * With sync off, a merge tmb finds itself is written on the feature branch alone, so its newest pull
  * request then reads as merged too. `p` is the pull request and `f` its feature branch.
  */
-export const MERGED_ON_FEATURE_SQL = "p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id)";
+export const MERGED_ON_FEATURE_SQL = "p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id AND n.link_source = 'tmb')";
 export const PULL_REQUEST_STATE_SQL = `CASE WHEN ${MERGED_ON_FEATURE_SQL} THEN 'merged' ELSE p.state END`;
 
 /** What a pull request is tied to: its task or feature branch, else only the issues it closes, `unread` while those have not been read, else nothing. */
@@ -88,13 +88,13 @@ export function pullRequestDetail(db: Database, store: Store, id: string): PullR
   };
 }
 
-/** The pull request a task shows: its own, else its feature branch's, the newest of each. */
+/** The pull request a task shows: its own, else its feature branch's, the newest tmb linked of each; one linked by evidence only traces to the work. */
 export type TaskPullRequest = { id: string; url: string; state: string; draft: boolean; of: "task" | "feature" };
 
 /** The tasks given, each with the pull request it shows; null when neither it nor its feature branch has one. */
 export function withPullRequests<T extends { id?: unknown; feature_id?: unknown }>(db: Database, tasks: readonly T[]): Array<T & { pull_request: TaskPullRequest | null }> {
   const linked = db
-    .query(`SELECT p.id, p.url, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.task_id, p.feature_id FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id WHERE p.task_id IS NOT NULL OR p.feature_id IS NOT NULL ORDER BY p.id`)
+    .query(`SELECT p.id, p.url, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.task_id, p.feature_id FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id WHERE p.link_source = 'tmb' ORDER BY p.id`)
     .all() as Array<{ id: string; url: string; state: string; draft: number; task_id: string | null; feature_id: string | null }>;
   const newest = new Map(linked.map(({ task_id, feature_id, draft, ...row }): [string, TaskPullRequest] => [(task_id ?? feature_id)!, { ...row, draft: draft === 1, of: task_id === null ? "feature" : "task" }]));
   return tasks.map((task) => ({ ...task, pull_request: newest.get(String(task.id)) ?? newest.get(String(task.feature_id)) ?? null }));

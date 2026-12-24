@@ -139,6 +139,10 @@ export const settingsSetSchema: InputSchema = {
       description: "Only on the Human's word: the user's login on the remote, a GitHub login. Left unset, every issue is the user's.",
       pattern: ACCOUNT_PATTERN,
     },
+    attribution: {
+      type: "boolean",
+      description: "Only on the Human's word: true (default): posts on the remote end with a line saying whose decision they carry; false: no line.",
+    },
     issue_remote: {
       type: "string",
       description: "Only on the Human's word: where issues come from, a git remote's name such as upstream, or an owner/name on origin's host. Left unset, issues come from origin.",
@@ -211,8 +215,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "sync" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "account", "sync", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "attribution" | "sync" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "account", "attribution", "sync", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
 export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };

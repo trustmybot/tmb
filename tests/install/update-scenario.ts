@@ -6,11 +6,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../src/engine/workspace/project.ts";
 import type { Actor } from "../../src/engine/record/index.ts";
+import type { CodeGraphReleases } from "../lib/code-graph-release.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const HUMAN: Actor = { kind: "human" };
@@ -110,8 +111,8 @@ export type Session = {
   end: () => Promise<void>;
   pid: number;
   stderr: () => string;
-  /** Calls a tool that only reads, and returns the text of its answer. */
-  call: () => Promise<string>;
+  /** Calls a tool, one that only reads unless named, and returns the text of its answer. */
+  call: (name?: string, args?: Record<string, unknown>) => Promise<string>;
 };
 
 /** A host session: the installed tmb's tool server, started and answering, until `end` stops it as the host does. */
@@ -133,8 +134,8 @@ export async function startSession(scenario: Scenario): Promise<Session> {
   const session: Session = {
     pid,
     stderr: () => stderr,
-    call: async () => {
-      const result = (await client.callTool({ name: "issue_list", arguments: {} })) as { content?: { type: string; text?: string }[] };
+    call: async (name = "issue_list", args = {}) => {
+      const result = (await client.callTool({ name, arguments: args })) as { content?: { type: string; text?: string }[] };
       return (result.content ?? []).map((part) => part.text ?? "").join("\n");
     },
     end: async () => {
@@ -235,4 +236,49 @@ export async function updatesItself(scenario: Scenario, expected: string, log: (
   const again = await runUpdate(scenario);
   if (again.status !== 0 || !again.output.includes("newest")) throw new Error(`tmb update after the swap: ${again.output}`);
   log(`tmb update: ${again.output}`);
+}
+
+/**
+ * A session's move to a build that has no code-graph yet: the build `next`, whose version is `expected`,
+ * takes the installed one's place while `releases` holds the downloads back. Until its code-graph is there
+ * the session's calls are answered by the build it started on, and the move is not given up; the session's own
+ * calls start the download, and once it is there the next call moves. Throws at the first step that is wrong.
+ */
+export async function movesOnceCodeGraphIsThere(scenario: Scenario, next: string, expected: string, releases: CodeGraphReleases, log: (line: string) => void = () => {}): Promise<void> {
+  const session = await startSession(scenario);
+  const answered = async (when: string): Promise<string> => {
+    const text = await session.call();
+    if (!text.includes("issues")) throw new Error(`${when}, the call was not answered: ${text}; the session printed: ${session.stderr().trim()}`);
+    return text;
+  };
+  await answered("before the update");
+  log("before the update, a call is answered");
+
+  const asked = releases.downloaded.length;
+  // An old build of this checkout brought one itself; a build that packs its own never did.
+  rmSync(path.join(scenario.stateDir, "code-graph", "in-use.json"), { force: true });
+  const release = releases.hold();
+  const placed = `${scenario.installed}.next`;
+  copyFileSync(next, placed);
+  renameSync(placed, scenario.installed);
+  try {
+    for (const when of ["right after the swap", "while code-graph is still coming"]) {
+      const text = await answered(when);
+      if (text.includes("moved this session") || text.includes("stays on")) throw new Error(`${when}, the session moved or gave the move up: ${text}`);
+      log(`${when}, a call is answered by the build the session started on`);
+      await waitFor("the session's call to start the download", () => releases.requests.at(-1)?.endsWith("/SHA256SUMS") === true, 60_000);
+    }
+  } finally {
+    release();
+  }
+  await waitFor("the new build's code-graph", () => {
+    const inUse = path.join(scenario.stateDir, "code-graph", "in-use.json");
+    return existsSync(inUse) && (JSON.parse(readFileSync(inUse, "utf8")) as { checkedBy: string }).checkedBy === expected;
+  }, 120_000);
+  const moved = await answered("once code-graph is there");
+  if (!moved.includes("moved this session") || !moved.includes(`to ${expected}`)) throw new Error(`once code-graph was there, the session did not move to ${expected}: ${moved}; it printed: ${session.stderr().trim()}`);
+  if (releases.downloaded.length !== asked + 1) throw new Error(`code-graph was downloaded ${releases.downloaded.length - asked} times, not once`);
+  log(`once code-graph is there, the next call moved the session to ${expected}`);
+  await answered("after the move");
+  await session.end();
 }

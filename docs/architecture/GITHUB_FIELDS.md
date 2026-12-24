@@ -1,0 +1,224 @@
+# GitHub's fields, and where tmb keeps them
+
+Each field GitHub's API gives on an issue, a pull request and what surrounds them, with the place the record keeps it, or the reason it does not. For whoever asks "does tmb know this about my issue?" or adds a field to the sync.
+
+```mermaid
+flowchart LR
+    F["A field on GitHub"] --> Q{"Does the sync take it?"}
+    Q -->|"Yes"| K["A column, a link between issues, or the kept lists"]
+    Q -->|"No"| N["The reason"]
+```
+
+## How to read the tables
+
+**The last cell names a column when tmb keeps the field, and starts with "Not kept" when it does not.** What a column holds, and when it is NULL, is in [TRAJECTORY.md](TRAJECTORY.md#details-schema). Which items come in at all is the Human's choice ([the setting](TRAJECTORY.md#how-much-of-the-remote-comes-in)).
+
+A field is named as GitHub's REST API names it, in `snake_case`, or as its GraphQL API does, in `camelCase`. A few fields that go together share a row.
+
+| Words in the last cell | Mean |
+|---|---|
+| The event's account | `events.actor_remote`, on the event that made or closed the row |
+| The kept lists | The last read of the repo's lists, `sync_state.resume` on the `remote_lists` row ([how they are read](TRAJECTORY.md#the-read-of-a-remotes-lists)) |
+| Derived | Other fields the record keeps already say it |
+| An API address | It says where to ask GitHub next, and is built from the number |
+| One request per item | No list and no batched ask gives it, so each item would cost a request of its own |
+
+**An item held from before tmb kept a field is filled when it next changes on GitHub, or by a backfill, never on its own.** The fields only the batched ask gives, such as `isPinned`, `additions` and `reviews`, need one: `tmb sync backfill github-fields` reads them once, after the Human's yes, for one request per 100 items ([the rule, scope and cost](TRAJECTORY.md#a-backfill-runs-only-on-the-humans-yes)).
+
+- **Example.** `html_url` on a comment is kept, in `comments.url`.
+- **Edge case.** A field is kept in part, such as `auto_merge`: the cell names the column, then says what is lost.
+
+## Issues
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `node_id` | GitHub's lasting id | `issues.remote_id` |
+| `html_url` | Its page address | `issues.remote_url` |
+| `number` | Its number in the repo | In `issues.remote_url`, which ends with it |
+| `title` | Title | `issues.title` |
+| `body` | Text | `issues.body` |
+| `state` | Open or closed | `issues.state` |
+| `state_reason` | Why it closed | `issues.state_reason` |
+| `status` (`name`, `category`) | Where the issue stands | `issues.status`, `issues.status_category` |
+| `type.name` | Issue type | `issues.type` |
+| `labels[].name` | Label names | `issues.labels` |
+| `assignees[].login` | Accounts it is assigned to | `issues.assignees` |
+| `milestone` | Its milestone | `issues.milestone_id` |
+| `issue_field_values` (name, value) | Issue fields, such as Priority | `issues.fields`, each value as text |
+| `user.login` | Who opened it | `issues.remote_author` |
+| `author_association` | The opener's role: OWNER, MEMBER, NONE and so on | `issues.author_association` |
+| `created_at` | When it was opened | `issues.remote_created_at` |
+| `updated_at` | Last change | `issues.remote_updated_at` |
+| `closed_at` | When it closed | `issues.remote_closed_at` |
+| `closed_by` | Who closed it | The event's account |
+| `locked` | Its conversation is locked | `issues.locked` |
+| `active_lock_reason` | Why it is locked: off-topic, too heated, resolved, spam | `issues.lock_reason` |
+| `isPinned` | Pinned to the top of the repo's issue list | `issues.pinned` |
+| `pinned_comment`, `pinnedIssueComment` | The one comment pinned on the issue | `issues.pinned_comment` says there is one; `comments.pinned` marks which |
+| `parent` | Parent issue | `issue_links.kind` `parent` |
+| `blockedBy` | Issues that block it | `issue_links.kind` `blocked_by`. With more than 50 the list is not read, and the links held stay |
+| `duplicateOf` | The issue it duplicates | `issue_links.kind` `duplicate_of` |
+| `relatesTo` | "Relates to" links | Not kept, by design: it changes no order of work |
+| `linkedBranches` | Branches linked in the Development box | `issues.linked_branches`, the first 100 |
+| `reactions` | Count of each reaction | `issues.reactions` |
+| `sub_issues_summary` | How many sub-issues it has, and how many are done | `issues.sub_issues` |
+| `issue_dependencies_summary` | Counts of blocked-by and blocking | Not kept. Derived from the links |
+| `blocking` | Issues it blocks | Not kept. Derived: it is `blockedBy` read from the other side |
+| `subIssues` (with their order) | Its sub-issues | Not kept. Derived: it is `parent` read from the other side. Their order is lost |
+| `closedByPullRequestsReferences` | Pull requests that close it | Not kept. Derived: `pull_requests.closes` holds it from the other side |
+| `comments` (count) | How many comments it has | Not kept. Derived from the comments |
+| `type` details (`description`, `color`) | The type's text and color | The kept lists |
+| Field value details (`data_type`, option `color`) | A field's kind and its option's color | Not kept: it is for display only |
+| `assignee` | The first assignee, an old field | Not kept. Derived from `assignees` |
+| `id` | Numeric id | Not kept: `node_id` is the id |
+| `lastEditedAt`, `editor`, `userContentEdits` | Who last edited the text, and its past versions | Not kept. Each version the sync saw is an event, with no editor |
+| `participants` | Accounts that took part | Not kept. Derived from the authors |
+| `trackedIssues`, `trackedInIssues` | Old task-list tracking | Not kept: sub-issues replaced it |
+| `performed_via_github_app` | The app that made it | Not kept: no work depends on it |
+| `createdViaEmail`, `publishedAt`, `bodyHTML`, `bodyText`, `hovercard`, `viewer…` | Display forms, and what the asking account may do | Not kept: they are other forms of kept fields, or facts about the reader |
+| `url`, `repository_url`, `labels_url`, `comments_url`, `events_url`, `timeline_url` | Where to ask next | Not kept. An API address |
+
+## Pull requests
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `node_id` | GitHub's lasting id | `pull_requests.remote_id` |
+| `html_url` | Its page address | `pull_requests.url` |
+| `number` | Its number | In `pull_requests.url`, which ends with it |
+| `title`, `body` | Title and text | `pull_requests.title`, `pull_requests.body` |
+| `state`, `merged_at` | Open, merged or closed | `pull_requests.state` |
+| `draft` | Still a draft | `pull_requests.draft` |
+| `user.login` | Who opened it | `pull_requests.author`, empty on one of tmb's own work |
+| `author_association` | The opener's role | `pull_requests.author_association` |
+| `base.ref`, `head.ref` | The branch it merges into, and its own | `pull_requests.base_branch`, `pull_requests.head_branch` |
+| `head.sha` | Commit at its tip | `pull_requests.head_commit` |
+| `head.repo` | Repository its branch is in | `pull_requests.head_remote` |
+| `base.repo` | Repository it merges into | `pull_requests.remote` |
+| `base.sha` | Base commit when opened or updated | Not kept: git has it |
+| `labels`, `assignees` | Labels and assigned accounts | `pull_requests.labels`, `pull_requests.assignees` |
+| `milestone` | Its milestone | `pull_requests.milestone_id` |
+| `requested_reviewers`, `requested_teams` | Accounts and teams asked to review | `pull_requests.requested_reviewers`, `pull_requests.requested_teams` |
+| `reviewRequests` | The same, from GraphQL | Not kept. Derived from the two above |
+| `created_at`, `updated_at` | Opened, last change | `pull_requests.remote_created_at`, `pull_requests.remote_updated_at` |
+| `closed_at`, `merged_at` (the times) | When it closed and when it merged | `pull_requests.remote_closed_at`, `pull_requests.remote_merged_at` |
+| `merged_by` | Who merged it | The event's account |
+| `merge_commit_sha` | The commit the merge made | `pull_requests.merge_commit`, once it is merged |
+| `auto_merge` | It merges by itself once it may, by whom, with which method | `pull_requests.auto_merge` holds the method. Who turned it on is not kept |
+| `locked`, `active_lock_reason` | Its conversation is locked, and why | `pull_requests.locked`, `pull_requests.lock_reason` |
+| `closingIssuesReferences` | Issues it closes | `pull_requests.closes`; `pull_requests.closes_read` says it was read |
+| `reviewDecision` | Approved, changes requested, review required | `pull_requests.review_decision` |
+| `statusCheckRollup.state` | Result of the checks on its head | `pull_requests.checks` |
+| Failed check runs and commit statuses | Each failed attempt of a check | A row each, tied by `failed_checks.pull_request_id` |
+| `commits` (count) | How many commits | `pull_requests.commit_count` |
+| `additions`, `deletions`, `changed_files` | Size of the change | `pull_requests.additions`, `pull_requests.deletions`, `pull_requests.changed_files` |
+| `mergeable`, `mergeable_state`, `mergeStateStatus` | Whether it can merge, and how it stands: clean, behind, blocked | `pull_requests.mergeable`, `pull_requests.merge_state`, as last read |
+| `rebaseable` | Whether it can be rebased | Not kept: `mergeable` says whether it merges without a conflict |
+| `isInMergeQueue`, `mergeQueueEntry` (position, state) | Its place in the merge queue | `pull_requests.in_merge_queue`, `pull_requests.merge_queue_position`. The entry's state is not kept |
+| `reactionGroups` | Count of each reaction | `pull_requests.reactions` |
+| `maintainer_can_modify` | Maintainers may push to the fork's branch | Not kept: no work depends on it |
+| `isCrossRepository` | It comes from a fork | Not kept. Derived: `pull_requests.head_remote` then differs from `pull_requests.remote` |
+| `comments`, `review_comments` (counts) | How many comments | Not kept. Derived from the comments |
+| `files`, `commits` (the lists) | Changed files and commits | Not kept: git has both, and GitHub asks for one request per item |
+| `id`, `head.label`, `head.user`, `diff_url`, `patch_url`, `_links` and the other API addresses | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest is derived or an API address |
+| `agentMerge`, `stack`, `stackEntry`, `planningStatus`, `isArchived` | Newer fields in the schema | Not kept: no use for them is known |
+
+## Reviews and review threads
+
+A review is a verdict with a text. A thread groups the comments on one place of the change, and has no row of its own: its marks are on each of its comments.
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `reviews` | Each review of a pull request | A row each, tied by `pull_request_reviews.pull_request_id`: the 50 newest. `pull_requests.reviews_cut` says there are more |
+| `reviews.id` | GitHub's lasting id | `pull_request_reviews.remote_id` |
+| `reviews.state` | The verdict | `pull_request_reviews.state` |
+| `reviews.body` | Its text | `pull_request_reviews.body` |
+| `reviews.author`, `reviews.authorAssociation` | Who wrote it, and that account's role | `pull_request_reviews.remote_author`, `pull_request_reviews.author_association` |
+| `reviews.commit` | The commit it was made on | `pull_request_reviews.commit_sha` |
+| `reviews.submittedAt` | When it was submitted | `pull_request_reviews.submitted_at` |
+| `reviews.url` | Its page address | `pull_request_reviews.url` |
+| `latestReviews`, `latestOpinionatedReviews` | Each reviewer's latest verdict | Not kept. Derived from the reviews |
+| `reviewThreads` | Review comments grouped by place | The marks below, on the comments of the 30 newest threads, 20 comments each. `pull_requests.review_threads_cut` says there are more |
+| `reviewThreads.isResolved`, `reviewThreads.resolvedBy` | The thread is resolved, and by whom | `comments.thread_resolved`, `comments.thread_resolved_by` |
+| `reviewThreads.isOutdated` | The change moved on past it | `comments.thread_outdated` |
+| `reviewThreads.path`, `reviewThreads.line` | Where the thread is | `comments.path`, `comments.line` |
+
+## Comments
+
+Comments on issues and pull requests, and review comments, which are on a line or a file of a change, are one table in the record.
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `node_id` | GitHub's lasting id | `comments.remote_id` |
+| `html_url` | Its page address | `comments.url` |
+| `body` | Text | `comments.body` |
+| `user.login` | Who wrote it | `comments.remote_author` |
+| `author_association` | The writer's role | `comments.author_association` |
+| `created_at` | When it was written | `comments.remote_created_at` |
+| `updated_at` | Last edit | `comments.remote_updated_at`, `comments.updated_at` |
+| `issue_url`, `pull_request_url` | What it is on | `comments.issue_id` or `comments.pull_request_id` |
+| Review comment or not | GitHub has a list for each | `comments.review_comment` |
+| `path` | File a review comment is on | `comments.path` |
+| `line`, `start_line`, `side`, `start_side` | Its line or lines, and which side of the diff | `comments.line`, `comments.start_line`, `comments.side`, `comments.start_side` |
+| `subject_type` | On a line or on the whole file | `comments.subject_type` |
+| `in_reply_to_id` | The review comment it answers | `comments.reply_to` |
+| `pull_request_review_id` | The review it belongs to | `comments.remote_review_id` |
+| `commit_id`, `original_commit_id` | The commit it is on now, and was first on | `comments.commit_sha`, `comments.original_commit_sha` |
+| `diff_hunk` | The lines of the diff around it | `comments.diff_hunk` |
+| `outdated` | The change moved on past it | `comments.thread_outdated`, from its thread |
+| `minimized`, `isMinimized`, `minimizedReason` | Hidden, and why: spam, off-topic, outdated, resolved | `comments.minimized`, `comments.minimized_reason` |
+| `pin`, `isPinned` | Pinned on its issue | `comments.pinned` |
+| `reactions` | Count of each reaction | `comments.reactions` |
+| `original_line`, `original_start_line`, `position`, `original_position` | Old line numbers | Not kept: `comments.diff_hunk` shows the lines first commented on |
+| `is_copilot_code_review`, `copilot_code_review_severity`, `copilot_code_review_sources` | Marks a Copilot review comment | Not kept. Its author names the bot; the severity and sources are lost |
+| `performed_via_github_app` | The app that wrote it | Not kept: no work depends on it |
+| `lastEditedAt`, `editor`, `userContentEdits` | Who edited it, and past versions | Not kept. Each version the sync saw is an event, with no editor |
+| `id`, `url`, `_links` | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest are API addresses |
+
+## Milestones
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `node_id` | GitHub's lasting id | `milestones.remote_id` |
+| `number` | Its number in the repo | `milestones.number` |
+| `html_url` | Its page address | `milestones.url` |
+| `title` | Title | `milestones.title` |
+| `description` | Text | `milestones.description` |
+| `state` | Open or closed | `milestones.state` |
+| `due_on` | Due day | `milestones.due_on`, the day only |
+| `open_issues`, `closed_issues` | Counts of its issues | `milestones.open_issues`, `milestones.closed_issues` |
+| `created_at`, `updated_at` | Made, last change | `milestones.remote_created_at`, `milestones.remote_updated_at` |
+| `closed_at` | When it was closed | `milestones.remote_closed_at` |
+| `creator.login` | Who made it | The event's account |
+| `progressPercentage` | Share of its issues closed | Not kept. Derived from the counts |
+| `id`, `url`, `labels_url` | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest are API addresses |
+
+## Labels, issue types and issue fields
+
+The record has no table of labels. An item holds its labels by name, and the repo's own lists are the kept lists.
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `name` | Label name | `issues.labels`, `pull_requests.labels`, and the kept lists |
+| `description`, `color` | What the label is for, and its color | The kept lists |
+| `node_id`, `id` | The label's lasting id | The kept lists hold the lasting id. The numeric one is not kept |
+| `default`, `isDefault` | One of GitHub's starting labels | Not kept: no work depends on it |
+| `archived_at`, `archived_by` | The label was archived | Not kept: the lists are read with GraphQL, which has no such field |
+| `createdAt`, `updatedAt` | When the label was made and changed | Not kept: no work depends on it |
+| Issue types: `name`, `description`, `color`, `isEnabled` | The repo's issue types | The kept lists, the enabled ones only |
+| Issue fields: `name`, options | The repo's issue fields | The kept lists |
+| Issue field data type, option colors and descriptions | A field's kind and its options' looks | Not kept: it is for display only |
+
+## Around them
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `projectItems` | Which Projects an issue or pull request is on | Not kept: it needs the token scope `read:project`, which the user's `gh` may not have |
+| Project item field values (Status, Priority, Iteration, dates, numbers, text) | The item's fields on a board | Not kept: the same scope |
+| Project item `isArchived`, `type`, `createdAt`, `updatedAt` | How the item stands on the board | Not kept: the same scope |
+| The Project itself (title, number, fields, views) | The board | Not kept, by design: a board is a view |
+| Cross-references | Issues and pull requests that mention this one | Not kept. One request per item |
+| Reactions, who reacted | Each account and its reaction | Not kept. One request per item; the counts are kept |
+| Timeline, the close | Who closed it | The event's account |
+| Timeline, other events, such as `labeled`, `milestoned`, `issue_type_added`, assigned, renamed or force-pushed | Who changed what, and when | Not kept. One request per item. The record's own events say what changed, at the time the sync saw it, with no account |
+| Discussions | The repo's discussions and their comments | Not kept: they are another kind of item, with a list of their own, and the sync has no such kind |
+| Pinned issues of the repo | The repo's pinned issues | `issues.pinned` on each |

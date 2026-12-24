@@ -23,8 +23,17 @@ const OPTIONS: Partial<Record<SettingName, readonly string[]>> = {
   graph_resolution: RESOLUTION_STRATEGIES,
 };
 
-/** The comment line above a setting: its options, and for host_roles the roles each host takes. */
+/** What stands above `attribution`: what it does, its values and the risk of turning it off. */
+const ATTRIBUTION_COMMENT = [
+  "# Ends each issue, comment and pull request body posted to the remote",
+  "# with a line saying whose decision it was. Valid values: true, false.",
+  "# RISK when false: the Human and the planner share one remote account,",
+  "# so a reader cannot tell which of them a post speaks for.",
+];
+
+/** The comment above a setting: its options, for host_roles the roles each host takes, for attribution its own. */
 function optionsComment(name: SettingName): string[] {
+  if (name === "attribution") return ATTRIBUTION_COMMENT;
   if (name === "host_roles") return [`# each host: ${HOST_ROLES.join(" | ")}`];
   const options = OPTIONS[name];
   return options === undefined ? [] : [`# ${options.join(" | ")}`];
@@ -33,7 +42,7 @@ function optionsComment(name: SettingName): string[] {
 /** The scalar settings by group, in the file's order; a group with no key set is left out. */
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
-  { heading: "Issues", names: ["account"] },
+  { heading: "Issues", names: ["account", "attribution"] },
   { heading: "Hosts", names: ["tmb_files", "host_roles", "role_models"] },
 ];
 
