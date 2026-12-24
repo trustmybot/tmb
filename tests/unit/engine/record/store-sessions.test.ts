@@ -73,7 +73,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
-        "amount", "areas", "launch_folder",
+        "amount", "areas", "launch_folder", "billing", "provider",
       ]);
       expect(sessionRows(db)).toEqual([]);
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {
@@ -82,7 +82,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       // Version 39 gives the task that named no repo the project folder's.
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), repo_id: folder, session_id: null, doc_id: null })));
-      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null, requested_model: null, amount: null, host_report: null, effort_source: null })));
+      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null, requested_model: null, amount: null, host_report: null, billing: null, provider: null, effort_source: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
       const events = db.query(EVENTS_SQL).all() as Record<string, unknown>[];

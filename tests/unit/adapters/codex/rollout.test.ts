@@ -36,7 +36,7 @@ describe("readRollout", () => {
       turn({ model: "gpt-5-codex", effort: "high" }),
       tokens({ total_token_usage: total, last_token_usage: {}, model_context_window: 272000 }),
     );
-    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }) }], tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", provider: null, usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }) }], tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a token_count with a null info is skipped, and the earlier total stays", () => {
@@ -57,20 +57,20 @@ describe("readRollout", () => {
   });
 
   test("a rollout with no turn_context gives no usage, as there is no model to put it under", () => {
-    expect(readRollout(rollout(tokens({ total_token_usage: total })))).toEqual({ model: null, effort: null, usage: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(rollout(tokens({ total_token_usage: total })))).toEqual({ model: null, effort: null, provider: null, usage: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a rollout with a model and no token_count gives the model with no usage", () => {
-    expect(readRollout(rollout(turn({ model: "m", effort: "low" })))).toEqual({ model: "m", effort: "low", usage: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(rollout(turn({ model: "m", effort: "low" })))).toEqual({ model: "m", effort: "low", provider: null, usage: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a bad line and unknown fields are skipped without an error", () => {
     const file = rollout("not json", "[1]", JSON.stringify({ type: "turn_context" }), turn({ model: "m", extra: { a: 1 } }), tokens({ total_token_usage: { input_tokens: "x" } }));
-    expect(readRollout(file)).toEqual({ model: "m", effort: null, usage: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readRollout(file)).toEqual({ model: "m", effort: null, provider: null, usage: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a missing file, a null path and an undefined path give nothing", () => {
-    const nothing = { model: null, effort: null, usage: null, tools: null };
+    const nothing = { model: null, effort: null, provider: null, usage: null, tools: null };
     expect(readRollout(path.join(folder, "absent.jsonl"))).toEqual(nothing);
     expect(readRollout(null)).toEqual(nothing);
     expect(readRollout(undefined)).toEqual(nothing);

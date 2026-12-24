@@ -135,8 +135,8 @@ test("a v43 record opens at the current version with every row and event kept, a
     comments: atV52("comment", before.rows.comments!).map((row) => ({ ...row, ...UNREAD_ATTRIBUTION })),
     pull_requests: atV52("pull_request", before.rows.pull_requests!).map((row) => ({ ...row, ...UNREAD_ATTRIBUTION })),
     // The step after that one fills the ended run's effort, by an event EVENTS_SQL leaves out.
-    runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT, host_report: null })),
-    sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null, launch_folder: null })),
+    runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT, host_report: null, billing: null, provider: null })),
+    sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null, launch_folder: null, billing: null, provider: null })),
   };
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });

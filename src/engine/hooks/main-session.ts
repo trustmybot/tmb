@@ -6,7 +6,7 @@ import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
 import { plannerTurnOn } from "../session/index.ts";
-import { hostRole, openProjectStore } from "../workspace/index.ts";
+import { billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
 import { decideClaimed, decideOn, startLineInRecord, startLineRole } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
@@ -18,10 +18,10 @@ export type RoleStart = { readonly line: string; readonly id: string };
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart };
-/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it. */
-export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null };
-/** What a main session's own transcript says of it so far. */
-export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse> };
+/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. */
+export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null };
+/** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838). */
+export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null };
 
 /** Runs `use` on the project's record; `otherwise` when it has none that opens, or `use` fails, as a session's hook must not. */
 function onRecord<T>(projectDir: string, otherwise: T, use: (store: Store) => T): T {
@@ -160,7 +160,7 @@ function openOwnSession(store: Store, session: MainSession): void {
   const { host, hostSessionId } = session;
   try {
     if (host === undefined || hostSessionId === undefined) return;
-    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), ...startedIn(store, session) });
+    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), billing: billingOf(store, host), ...startedIn(store, session) });
   } catch {
     // The claim below opens the row itself.
   }
@@ -195,6 +195,16 @@ function saveTurnUsage(store: Store, session: MainSession, cost: ModelUsage[] | 
   }
 }
 
+/** Saves the provider the session's transcript names, whether or not it claimed a run. Never throws. */
+function saveProvider(store: Store, { host, hostSessionId }: MainSession, provider: string | null | undefined): void {
+  if (host === undefined || hostSessionId === undefined) return;
+  try {
+    store.setSessionProvider(host, hostSessionId, provider);
+  } catch {
+    // As usage accounting, it must never interrupt a host's hook.
+  }
+}
+
 /**
  * Saves a main session's tokens so far. With `idle`, the host says the main agent's turn ended with nothing
  * left running, the only end a host with no session end event gives: the session's row ends now, again
@@ -224,7 +234,9 @@ export function sessionInUse(session: MainSession): void {
  */
 export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string {
   return onRecord(session.projectDir, "", (store) => {
-    if (judged(store, session, prompt).claimed) return ownText(store, session) ?? "";
+    const { claimed } = judged(store, session, prompt);
+    saveProvider(store, session, prompt.provider);
+    if (claimed) return ownText(store, session) ?? "";
     saveTurnUsage(store, session, prompt.cost);
     return ownText(store, session) === null ? plannerTurnOn(store, session.host) : "";
   });
@@ -234,7 +246,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
 export function mainAgentStop(session: MainSession, read: () => SessionReading): void {
   const { projectDir, host, hostSessionId } = session;
   if (host === undefined || hostSessionId === undefined || !onRecord(projectDir, false, (store) => runOf(store, session) !== null)) return;
-  const { cost, effort, toolCalls, tools } = read();
+  const { cost, effort, toolCalls, tools, provider } = read();
   decideClaimed({
     type: "after-agent-stop",
     projectDir,
@@ -247,7 +259,9 @@ export function mainAgentStop(session: MainSession, read: () => SessionReading):
     ...(effort == null ? {} : { effort }),
     ...(toolCalls === undefined ? {} : { toolCalls }),
     ...(tools === undefined ? {} : { tools }),
+    ...(provider == null ? {} : { provider }),
   });
+  onRecord(projectDir, undefined, (store) => saveProvider(store, session, provider));
 }
 
 /**
@@ -270,6 +284,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, reading:
     } catch {
       // A session's end must never fail the host; the run stays open, and an open run is a finding.
     }
+    saveProvider(store, session, reading.provider);
     // The session stays without an end when this fails, which a later start or resume of it clears.
     if (hostSessionId !== undefined) store.endSession(host, hostSessionId, claimed ? null : reading.cost);
   });

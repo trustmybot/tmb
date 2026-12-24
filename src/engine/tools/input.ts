@@ -69,8 +69,8 @@ function describeField(name: string, field: FieldSchema): string {
   return `${name} must be ${describeText(field as TextSchema)}`;
 }
 
-function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
-  const refuse = () => new HandlerError("invalid_input", `${describeField(name, field)}, got ${JSON.stringify(value)}`);
+function fieldValue(name: string, field: FieldSchema, value: unknown, unrepeated?: string): unknown {
+  const refuse = () => new HandlerError("invalid_input", unrepeated ?? `${describeField(name, field)}, got ${JSON.stringify(value)}`);
   if (field.type === "integer") {
     if (typeof value !== "number" || !Number.isInteger(value) || value < field.minimum || value > field.maximum) throw refuse();
     return value;
@@ -129,8 +129,11 @@ function textMatches(field: Omit<TextSchema, "description">, value: unknown): va
   return field.pattern === undefined || new RegExp(field.pattern, "u").test(value);
 }
 
-/** Checks `input` against `schema` and returns it with ids in upper case; throws a HandlerError naming what is allowed. */
-export function validateInput<T>(operation: string, schema: InputSchema, input: unknown): T {
+/**
+ * Checks `input` against `schema` and returns it with ids in upper case; throws a HandlerError naming what is allowed.
+ * `unrepeated` holds, by name, the whole refusal of a field whose value a refusal must not repeat, as it may be a key pasted by mistake.
+ */
+export function validateInput<T>(operation: string, schema: InputSchema, input: unknown, unrepeated: Readonly<Record<string, string>> = {}): T {
   const fields = Object.keys(schema.properties);
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new HandlerError("invalid_input", `${operation} takes an object with ${fields.join(", ")}`);
@@ -145,7 +148,7 @@ export function validateInput<T>(operation: string, schema: InputSchema, input: 
 
   const checked: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(given)) {
-    if (value !== undefined) checked[name] = fieldValue(name, schema.properties[name]!, value);
+    if (value !== undefined) checked[name] = fieldValue(name, schema.properties[name]!, value, unrepeated[name]);
   }
   return checked as T;
 }
