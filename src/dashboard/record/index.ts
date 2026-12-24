@@ -2,7 +2,7 @@
 export { type AmountGap, type AmountPrice, type AmountTotal, type ShownAmount, type TaskAmountTotal } from "./amounts.ts";
 export { type FailedRemoteCheck, type LinkedTask } from "./failed-checks.ts";
 export type { Intent } from "./intents.ts";
-export type { LiveRun, LiveSession, LiveTask, LiveWork } from "./live-work.ts";
+export type { ConnectionReader, Connections, LiveRun, LiveSession, LiveSignal, LiveTask, LiveWork } from "./live-work.ts";
 export { PullRequestRefresher } from "./pull-requests.ts";
 export {
   type AttentionEntry,

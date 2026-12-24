@@ -8,7 +8,7 @@ import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
@@ -89,6 +89,8 @@ export class DashboardRoutes {
     private readonly context: OperationContext,
     /** Told before a page's data is read: the command line hands it the syncer's trigger. */
     private readonly onRecordRead?: RecordReadListener,
+    /** Reads the sessions whose tool server runs on this machine: the command line hands it the updater's leases. */
+    private readonly connections?: ConnectionReader,
   ) {}
 
   /** Every route, with `page` served at the root. */
@@ -153,7 +155,7 @@ export class DashboardRoutes {
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
       "/api/live": this.read((req) => {
         const { projectDir, activity } = this.context;
-        return q.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity });
+        return q.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
       }),
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),

@@ -5,6 +5,12 @@ import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts
 import { hostWords, runState } from './runState.ts';
 
 const MODEL_NOT_RECORDED = 'model not recorded';
+const CONNECTED_LABEL = 'Connected';
+const RECENT_EVENT_LABEL = 'Recent event';
+const LIVE_SIGNALS = {
+  connection: { label: CONNECTED_LABEL, title: 'Its connection to tmb is open on this machine' },
+  recent_event: { label: RECENT_EVENT_LABEL, title: 'No connection can be told for it; the record has a recent event of it' },
+} as const;
 
 function RunRow({ run, now }: { run: LiveRun; now: number }) {
   const { status, words } = runState(run, now);
@@ -60,12 +66,18 @@ function RunCard({ heading, note, runs, now }: { heading: ReactNode; note: React
 
 export function SessionCard({ session, project, runs, now }: { session: LiveSession; project: string; runs: readonly LiveRun[]; now: number }) {
   const at = new Date(now);
+  const signal = session.live_by === null ? null : LIVE_SIGNALS[session.live_by];
   return (
     <RunCard
       heading={
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Avatar author={session.role} size="small" />
           <h3 className="text-sm font-semibold text-fg">{`${hostWords(session.host)} · ${session.model ?? MODEL_NOT_RECORDED}`}</h3>
+          {signal !== null && (
+            <span title={signal.title} data-live-by={session.live_by}>
+              <Badge value={session.live_by}>{signal.label}</Badge>
+            </span>
+          )}
           {session.ended_at !== null && <Badge value="ended">Session ended</Badge>}
         </div>
       }

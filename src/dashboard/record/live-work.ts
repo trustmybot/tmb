@@ -21,11 +21,23 @@ export type LiveRun = RunSigns & {
   started_at: string;
 };
 
+/** What made a session live: its tool server's connection to tmb open on this machine, or, where no lease can tell, a recent event in the record. */
+export type LiveSignal = "connection" | "recent_event";
+
+/**
+ * The tool servers running on this machine for the project: the `sessions` their leases name, whether one is `unnamed`
+ * (an older build's, or one whose host gave no id), and the hosts whose servers name their session when they start.
+ */
+export type Connections = { sessions: readonly { host: string; hostSessionId: string }[]; unnamed: boolean; namingHosts: readonly string[] };
+
+/** Reads the connections now; null when this tmb keeps no lease for a session. */
+export type ConnectionReader = () => Connections | null;
+
 /**
  * An open host session, or an ended one that a run without an end still names; `repos` are those of its tasks and runs, none in a
- * project of one repo. `live` is false for one with no end in the record and no recent event: its host never reported its end.
+ * project of one repo. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
  */
-export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string; live: boolean };
+export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: LiveSignal | null };
 
 /** A task in progress or in review with its latest run; `run_open` tells whether that run is among the live ones. */
 export type LiveTask = {
@@ -73,17 +85,24 @@ export function runSigns(store: Store, now: Date, source?: ActivitySource): (id:
 const isRunning = (run: RunSigns, now: number): boolean => !run.stalled && (run.stalled_at === null || now < Date.parse(run.stalled_at));
 
 /**
- * The judge of sessions: live with a run still running under it, with an event of its own or of one of its runs in the last
- * QUIET_AFTER_MS, the engine's one window for a session still in use, or when its host shows it active in that window.
+ * The judge of sessions. One a running tool server's lease names is live by its connection, whatever its last event. One no
+ * lease names is live by the record only where a lease could not have named it: its host's servers name none, a running
+ * server of the project names none, or `connections` is not given. That rule: a run still running under it, an event of its
+ * own or of one of its runs in the last QUIET_AFTER_MS, the engine's one window for a session still in use, or its host
+ * showing it active in that window.
  */
-export function sessionLiveness(store: Store, runs: readonly LiveRun[], now: Date, source?: ActivitySource): (session: Pick<LiveSession, "id" | "last_event_at">) => boolean {
+export function sessionLiveness(store: Store, runs: readonly LiveRun[], now: Date, source?: ActivitySource, connections?: Connections | null): (session: Pick<LiveSession, "id" | "host" | "last_event_at">) => LiveSignal | null {
   const under = Map.groupBy(runs, (run) => run.session_id);
   const isRecent = (at: string) => now.getTime() - Date.parse(at) < QUIET_AFTER_MS;
+  const connected = new Set((connections?.sessions ?? []).flatMap(({ host, hostSessionId }) => store.sessionOf(host, hostSessionId)?.id ?? []));
+  const leaseTells = (host: string) => connections != null && !connections.unnamed && connections.namingHosts.includes(host);
   return (session) => {
+    if (connected.has(session.id)) return "connection";
+    if (leaseTells(session.host)) return null;
     const own = under.get(session.id) ?? [];
-    if (isRecent(session.last_event_at) || own.some((run) => isRunning(run, now.getTime()) || isRecent(run.last_event_at))) return true;
+    if (isRecent(session.last_event_at) || own.some((run) => isRunning(run, now.getTime()) || isRecent(run.last_event_at))) return "recent_event";
     const held = store.getSession(session.id);
-    return held !== null && sessionActive(held, now, source);
+    return held !== null && sessionActive(held, now, source) ? "recent_event" : null;
   };
 }
 

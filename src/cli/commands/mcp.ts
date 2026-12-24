@@ -242,7 +242,8 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const codeGraphs = loaded === null ? [] : [loaded];
     if (takeOver === undefined) {
       if (updater.active) updater.tidy();
-      updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), codeGraphs });
+      const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
+      updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), codeGraphs, ...(hostSessionId === null ? {} : { hostSession: { host, id: hostSessionId } }) });
     } else updater.updateSession(pid, { build: takeOver.engineVersion, front: runtime.version, codeGraph: null, codeGraphs, moveError: null, waitReason: null, frontError: null });
     const abort = new AbortController();
     const checking = takeOver === undefined ? checkAtSessionStart(updater, abort.signal) : Promise.resolve();

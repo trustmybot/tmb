@@ -8,6 +8,12 @@ import type { Channel } from "../../engine/index.ts";
 
 export const IS_WINDOWS = process.platform === "win32";
 
+/** A host's session as the host names it: the pair the record keys a session by. */
+export type HostSession = { host: string; id: string };
+
+/** The tool servers running on this machine for one project: the sessions their leases name, and whether one names none. */
+export type ProjectConnections = { sessions: HostSession[]; unnamed: boolean };
+
 /**
  * A running session, one per tool server process: its project, the build it runs, and how the
  * Human knows it: the folder, the title they gave it, and when it started.
@@ -24,6 +30,8 @@ export type Lease = {
   codeGraph?: string | null;
   /** Every code-graph version the session's processes loaded, those of replaced engines still at work included: none of these copies is deleted. */
   codeGraphs?: string[];
+  /** The host and its own id for the session that started the tool server, when the host names it at the server's start; the record's session is the one of that pair. A lease from an older build, or of a host that names none then, has none. */
+  hostSession?: HostSession;
   /** The title the Human gave the session, when the host passes it. */
   title?: string | null;
   /** The processes above the tool server, nearest first, so a hook of the same session can find it. */

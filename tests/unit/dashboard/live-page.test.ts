@@ -18,7 +18,8 @@ const MINUTE = 60_000;
 const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000).toISOString();
 const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
 
-const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, ...extra });
+const NOT_LIVE = { live: false, live_by: null } as const;
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
   feature_id: "F1", feature_name: "feat/live", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
@@ -92,7 +93,7 @@ describe("the Live page", () => {
 
 describe("the Live page's sessions", () => {
   const html = render(work({
-    sessions: [session("A", "claude-code"), session("B", "antigravity", { live: false, last_event_at: ago(15 * 24 * 60) }), session("C", "codex", { live: false, last_event_at: ago(24 * 60) })],
+    sessions: [session("A", "claude-code"), session("B", "antigravity", { ...NOT_LIVE, last_event_at: ago(15 * 24 * 60) }), session("C", "codex", { ...NOT_LIVE, last_event_at: ago(24 * 60) })],
     runs: [run("1", "A", { host: "claude-code" })],
   }));
   const text = textOf(html);
@@ -107,8 +108,18 @@ describe("the Live page's sessions", () => {
     expect(html.indexOf("Claude Code · opus")).toBeLessThan(silentAt);
     expect(html.indexOf("Antigravity · opus")).toBeGreaterThan(silentAt);
     expect(html.indexOf("Codex · opus")).toBeGreaterThan(silentAt);
-    expect(text).toContain("No recent event (2)");
+    expect(text).toContain("Not live (2)");
     expect(html.slice(silentAt)).toMatch(/<details(?![^>]*\bopen\b)[^>]*>/);
+  });
+
+  test("each live session's card says in words which signal made it live, and one not live says neither", () => {
+    const cards = render(work({ sessions: [session("A", "claude-code"), session("B", "codex", { live_by: "recent_event" }), session("C", "antigravity", NOT_LIVE)] }));
+    const card = (name: string) => textOf(cards.slice(cards.indexOf(name)).split("data-live-session")[0]!);
+    expect(card("Claude Code · opus")).toContain("Connected");
+    expect(card("Claude Code · opus")).not.toContain("Recent event");
+    expect(card("Codex · opus")).toContain("Recent event");
+    expect(card("Codex · opus")).not.toContain("Connected");
+    expect(card("Antigravity · opus")).not.toMatch(/Connected|Recent event/);
   });
 
   test("a session with no recent event keeps the time of its last event", () => {
@@ -117,10 +128,10 @@ describe("the Live page's sessions", () => {
 
   test("with every session live there is no such section, and with none live the page says so", () => {
     expect(render(work({ sessions: [session("A", "codex")] }))).not.toContain("data-live-silent");
-    const none = textOf(render(work({ sessions: [session("B", "codex", { live: false })] })));
+    const none = textOf(render(work({ sessions: [session("B", "codex", NOT_LIVE)] })));
     expect(none).toContain("0Live Sessions");
     expect(none).toContain("No session is live.");
-    expect(none).toContain("No recent event (1)");
+    expect(none).toContain("Not live (1)");
   });
 });
 

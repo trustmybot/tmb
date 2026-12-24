@@ -41,7 +41,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
     { target: 'live-activity', title: 'Who is working', text: '[Live Activity] lists the agents, those still running first. Press the name beside an agent to open the task or the feature branch it works on.' },
   ],
   live: [
-    { target: 'live-sessions', title: 'Work in progress now', text: '[Sessions] shows each live session with its host and the agents running under it; a session with no end in the record and no event lately is under [No recent event]. An agent past its usual time that has gone quiet reads "No event for" and the minutes, not "Running".' },
+    { target: 'live-sessions', title: 'Work in progress now', text: '[Sessions] shows each live session with its host and the agents running under it: live means its connection to tmb is open on this machine, marked [Connected], or, for a host that cannot tell that, an event in the record lately, marked [Recent event]; a session with no end in the record that is neither is under [Not live]. An agent past its usual time that has gone quiet reads "No event for" and the minutes, not "Running".' },
   ],
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },

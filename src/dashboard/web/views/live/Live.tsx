@@ -8,7 +8,7 @@ import { runningCount } from './runState.ts';
 import { NoSessionCard, SessionCard } from './SessionCard.tsx';
 
 const OPEN_TASKS_LABEL = 'Open Tasks';
-const NO_RECENT_EVENT_LABEL = 'No recent event';
+const NOT_LIVE_LABEL = 'Not live';
 
 const liveStats = (work: LiveWork, now: number): Stat[] => [
   { label: 'Live Sessions', value: work.sessions.filter((session) => session.live).length, href: pageHref('runs'), icon: DeviceDesktopIcon, iconClass: 'text-fg-muted' },
@@ -42,7 +42,7 @@ function Sessions({ work, now }: { work: LiveWork; now: number }) {
       </SessionCards>
       {silent.length > 0 && (
         <div data-live-silent="">
-          <Disclosure summary={<h3 className="text-sm font-semibold text-fg">{`${NO_RECENT_EVENT_LABEL} (${silent.length})`}</h3>}>
+          <Disclosure summary={<h3 className="text-sm font-semibold text-fg">{`${NOT_LIVE_LABEL} (${silent.length})`}</h3>}>
             <SessionCards work={work} sessions={silent} now={now} />
           </Disclosure>
         </div>

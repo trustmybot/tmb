@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import type { Connections } from "../../../src/dashboard/record/index.ts";
 import type { ActivitySource, Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
@@ -20,7 +21,9 @@ let store: Store;
 let db: Database;
 let clock: number;
 
-const live = (repo?: string, source?: ActivitySource) => new RecordQueries(db, undefined, () => clock).liveWork("shop", repo, source);
+const live = (repo?: string, source?: ActivitySource, connections?: Connections | null) => new RecordQueries(db, undefined, () => clock).liveWork("shop", repo, source, connections);
+/** What the leases say when the servers of `namingHosts` name their sessions and those of `named` hosts run, each naming its host's first session. */
+const leases = (named: readonly string[], extra: Partial<Connections> = {}): Connections => ({ sessions: named.map((host) => ({ host, hostSessionId: `${host}-1` })), unnamed: false, namingHosts: ["claude-code"], ...extra });
 
 function openSession(host: string) {
   const session = store.openSession({ host, hostSessionId: `${host}-1`, role: "planner" });
@@ -119,6 +122,37 @@ describe("the Live read", () => {
     expect(live(undefined, seen(2)).sessions[0]!.live).toBe(true);
     expect(live(undefined, seen(35)).sessions[0]!.live).toBe(false);
     expect(live(undefined, { projectDir: "/shop", probe: () => { throw new Error("no host"); } }).sessions[0]!.live).toBe(false);
+  });
+
+  test("a session a running tool server's lease names is live by its connection, whatever its last event's age", () => {
+    const { session } = openSession("claude-code");
+    clock += 30 * LATER;
+    expect(live(undefined, undefined, leases(["claude-code"])).sessions.map((s) => [s.id, s.live, s.live_by])).toEqual([[session, true, "connection"]]);
+  });
+
+  test("a session whose host's servers name their sessions is not live once no running lease names it, recent event or not", () => {
+    const { session } = openSession("claude-code");
+    expect(live(undefined, undefined, leases([])).sessions.map((s) => [s.id, s.live, s.live_by])).toEqual([[session, false, null]]);
+    const seen: ActivitySource = { projectDir: "/shop", probe: () => new Date(clock) };
+    expect(live(undefined, seen, leases([])).sessions[0]!.live_by).toBeNull();
+    expect(live(undefined, undefined, { ...leases([]), sessions: [{ host: "claude-code", hostSessionId: "another" }] }).sessions[0]!.live_by).toBeNull();
+  });
+
+  test("a session of a host whose servers name none is live by a recent event, and not live with neither a lease nor one", () => {
+    const { session } = openSession("antigravity");
+    expect(live(undefined, undefined, leases([])).sessions.map((s) => [s.id, s.live_by])).toEqual([[session, "recent_event"]]);
+    clock += LATER;
+    expect(live(undefined, undefined, leases([])).sessions.map((s) => [s.id, s.live, s.live_by])).toEqual([[session, false, null]]);
+  });
+
+  test("with a running lease that names no session, as an older build's, or with no lease kept at all, the record's rule judges every host", () => {
+    openSession("claude-code");
+    expect(live(undefined, undefined, leases([], { unnamed: true })).sessions[0]!.live_by).toBe("recent_event");
+    expect(live(undefined, undefined, null).sessions[0]!.live_by).toBe("recent_event");
+    expect(live().sessions[0]!.live_by).toBe("recent_event");
+    clock += LATER;
+    expect(live(undefined, undefined, leases([], { unnamed: true })).sessions[0]!.live_by).toBeNull();
+    expect(live(undefined, undefined, leases(["claude-code"], { unnamed: true })).sessions[0]!.live_by).toBe("connection");
   });
 
   test("a session with a run still running is live whatever its last event, and not once the rule holds its run stalled", () => {
