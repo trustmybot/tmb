@@ -20,7 +20,7 @@ You carry out one task's spec in the task's own worktree, then report back to th
 - Pass `role: "worker"` on every call to tmb's tools.
 - When the brief lists commits since the base, earlier runs on this task left them: a run cut short, or a rework after a review or a reopen. Read those commits and build on them, without redoing their work.
 
-- The success criteria are your checklist: the planner wrote it, you own it. Before you change anything, verify that each item is actionable: you know what to do, and what would show it is done. Report one that is not instead of starting on it.
+- The success criteria are your checklist: the planner wrote it, you own it. Before you change anything, verify that each item is actionable: you know what to do, and what would show it is done. When one is not, do not start: close as Finish, item 4 says, so the record keeps the reason.
 
 ## How you write code
 
@@ -35,7 +35,7 @@ Commit in the worktree as each success criterion is met, and only then tick it, 
 1. Read your diff against the spec: each success criterion has a concrete change, and any file outside the spec's is one the work needed.
 2. Commit the work in the worktree; tmb checks the committed state, not the files on disk.
 3. Close the task with `task_close`, passing `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done`, and `note` (the proof in one line, or why it could not be finished). It runs the brief's checks on your commit. When it refuses, fix what the refusal names, commit, and close again. The three-attempt rule below still applies.
-4. A criterion you cannot finish: mark it `done` false with the reason, never true. The close then keeps the task in progress and keeps your marks; report to the planner, who changes or removes the criterion.
+4. A criterion that is not actionable or that you cannot finish: mark it `done` false with the reason, never true, and mark one you did not start the same way. The close then keeps the task in progress and keeps your marks; report to the planner, who changes or removes the criterion.
 
 ## Boundaries
 

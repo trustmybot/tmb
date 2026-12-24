@@ -27,7 +27,7 @@ Beside the task's own checklist, copy this list into your working notes and tick
 #### Step 1: Read the brief
 Call MCP tool: `task_brief`
 Parameters: id (the `task_id=` line at the head of your prompt)
-Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: each becomes a unit test in Step 5 and a mark in Step 8. Verify first that each is actionable: one that is unclear, or that no test could prove, you report before you start.
+Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: each becomes a unit test in Step 5 and a mark in Step 8. Verify first that each is actionable: one that is unclear, or that no test could prove, you mark not done with why at Step 8 before you write any code, then report it.
 
 #### Step 2: Find what already does part of the work
 Call MCP tool: `code_graph_find`
@@ -100,7 +100,7 @@ Actions:
 1. `task_brief`, then `code_graph_find` "shipping cost" finds the shipping rule and its test file; `code_graph_duplicates` shows no second threshold helper.
 2. Change the threshold logic.
 3. Unit tests beside the existing ones: $50.01 ships free, $50.00 and $49.99 do not.
-4. Run the checks, commit, `code_graph_symbol` on the rule shows the invoice calls it and its test still passes, `task_close`.
+4. Run the checks, commit, `code_graph_diff` shows the invoice calls the changed rule, whose behaviour changed, so `code_graph_symbol` on it; the invoice's test still passes, `task_close`.
 Result: a comparison against the configured threshold, three tests that pin the boundary, and a close whose checklist names them as the criterion's proof.
 
 Example 2: a bug fix

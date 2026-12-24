@@ -64,8 +64,8 @@ flowchart LR
 - **Example.** The issue asks that finance can open the report's rows in a spreadsheet. One task's list says the file holds the filtered rows, another's that a comma stays inside its cell. Both close fully ticked. The planner checks neither again; it opens a downloaded file in a spreadsheet, then ticks the issue's item.
 - **Edge case 1.** The worker cannot finish an item: the library cannot write that format. The planner agrees and changes the item. The issue's item still needs the format, so a new task takes it, or the Human removes it.
 - **Edge case 2.** Every task is ticked and the issue's item is still not met: the parts do not work together. That is what the planner's own check is for, and the fix is a new task.
-- **Edge case 3.** The reviewer cannot finish an item and finds nothing that blocks. It records no verdict and reports what is left to the planner.
-- **Known limit.** tmb checks that each item is marked, never that the mark is true. The task's checks, the review and the planner's product check catch a wrong one.
+- **Edge case 3.** The reviewer cannot finish an item and finds nothing that blocks. It records no verdict and reports what is left to the planner, who removes what stopped it and starts the review again, or asks the Human for a waiver.
+- **Known limit.** tmb checks that each item is marked, never that the mark is true. The task's checks catch a wrong one they test, the review one whose code breaks something, and the planner's check of the issue's checklist a behaviour that is missing. A missing behaviour that no check and no issue item names is caught by none of them.
 
 ### Decisions on an issue
 
