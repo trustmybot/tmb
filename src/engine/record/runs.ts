@@ -255,7 +255,9 @@ function modelData(model: string | null | undefined): { model?: string } {
 
 /** The latest time `cost` says a model was used, as the record writes a time; null when it names none. */
 function lastUsedAt(cost: readonly ModelUsage[] | null | undefined): string | null {
-  const times = (cost ?? []).map((usage) => (usage.lastUsedAt === undefined ? Number.NaN : Date.parse(usage.lastUsedAt))).filter((time) => !Number.isNaN(time));
+  // A run the old plugin's migration brought over holds one flat object, which names no time.
+  if (!Array.isArray(cost)) return null;
+  const times = (cost as readonly ModelUsage[]).map((usage) => (usage.lastUsedAt === undefined ? Number.NaN : Date.parse(usage.lastUsedAt))).filter((time) => !Number.isNaN(time));
   return times.length === 0 ? null : new Date(Math.max(...times)).toISOString();
 }
 
