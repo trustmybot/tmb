@@ -55,9 +55,9 @@ export const TMB_HOOKS = [
   { hookEvent: "SubagentStop", name: "subagent-stop" },
   // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
-  // The end of the main agent's turn, which ends the run its session claimed.
-  { hookEvent: "Stop", name: "stop" },
   { hookEvent: "SessionEnd", name: "session-end" },
+  // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
+  { hookEvent: "Stop", name: "stop" },
 ] as const;
 
 type TmbHook = (typeof TMB_HOOKS)[number];

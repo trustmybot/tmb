@@ -67,7 +67,7 @@ describe("setup and remove", () => {
   test("setup creates the record and wires the user's Codex folder, not the project, and a second setup changes nothing", () => {
     const lines = adapter.setup(dir, COMMAND);
     expect(lines).toContain(`Created ${user("config.toml")} with the tmb tool server, for all your projects.`);
-    expect(lines).toContain(`Created ${user("hooks.json")} with the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop, Stop and SessionEnd hooks, for all your projects.`);
+    expect(lines).toContain(`Created ${user("hooks.json")} with the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop, SessionEnd and Stop hooks, for all your projects.`);
     expect(existsSync(path.join(dir, ".tmb"))).toBe(true);
     expect(Bun.TOML.parse(readFileSync(user("config.toml"), "utf8"))).toEqual({ mcp_servers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "codex"], default_tools_approval_mode: "approve" } } });
     expect(readdirSync(path.join(dir, ".codex"))).toEqual(["agents"]);
