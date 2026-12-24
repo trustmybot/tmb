@@ -162,7 +162,7 @@ describe("the page", () => {
       { click: "Save" },
       { wait: "Saved to the project's types setting." },
     ]);
-    expect(views[0]).toMatchObject({ title: "Types · TMB Dashboard", dock: ["Types", "Issues"] });
+    expect(views[0]).toMatchObject({ title: "Types · TMB Dashboard", dock: ["Types", "Trajectory"] });
     expect(views[0]!.links["Issues"]).toBe("#/issues");
     expect(views.at(-1)!.text).toContain("This is the project's own list.");
     expect((await read()).list).toEqual({ Bug: "Bug", "New feature": "It is not there yet." });

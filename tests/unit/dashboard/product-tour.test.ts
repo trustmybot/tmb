@@ -15,6 +15,7 @@ const load = (...file: string[]) => import(path.join(WEB, ...file));
 type Step = { target: string; title: string; text: string };
 const { HELP, stepParts } = (await load("shared", "help-copy.ts")) as { HELP: Record<string, Step[]>; stepParts: (step: string) => { text: string; control: boolean }[] };
 const { placePopover, POPOVER_EDGE, POPOVER_GAP } = await load("ui", "tourPlacement.ts");
+const { TRAJECTORY_PAGE_NAME } = await load("shared", "help-copy.ts");
 const { ISSUE_TABS } = await load("views", "issues", "IssueList.tsx");
 const { RUN_FILTERS } = await load("views", "runs", "RunsView.tsx");
 const { PULL_REQUEST_FILTERS } = await load("views", "pulls", "PullRequestsView.tsx");
@@ -24,6 +25,8 @@ const { modelSummary } = await load("shared", "filters", "modelFilters.ts");
 
 const LIST = ["shared/DataTable.tsx", "shared/filters", "ui/ExpandingSearch.tsx"];
 const BACK_LINK = "shared/BackButton.tsx";
+const SIDE_NAV = "ui/SideNav.tsx";
+const TRAJECTORY_NAMES = Object.values(TRAJECTORY_PAGE_NAME) as string[];
 const MODEL_BUTTON = modelSummary({}) as string;
 /** The words a field shows for each value it orders. */
 const valueNames = (field: { order: string[]; name: (value: string) => string }) => field.order.map(field.name);
@@ -32,16 +35,16 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
   live: { source: ["views/live"] },
-  issues: { source: ["shared/IssuesArea.tsx", "ui/SideNav.tsx", "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: valueNames(ISSUE_TABS) },
+  issues: { source: ["shared/IssuesArea.tsx", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...valueNames(ISSUE_TABS)] },
   issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`) },
   milestones: { source: ["views/milestones", "views/issues/issueColumns.tsx", BACK_LINK] },
   labels: { source: ["views/labels", BACK_LINK] },
   types: { source: ["views/types", "views/labels/LabelGroup.tsx", "views/labels/SaveBar.tsx", "views/labels/ResetToDefaults.tsx", BACK_LINK] },
-  pulls: { source: ["views/pulls/PullRequestsView.tsx", ...LIST], composed: valueNames(PULL_REQUEST_FILTERS.find((f: { key: string }) => f.key === "linked_to")) },
+  pulls: { source: ["views/pulls/PullRequestsView.tsx", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, ...valueNames(PULL_REQUEST_FILTERS.find((f: { key: string }) => f.key === "linked_to"))] },
   pull: { source: ["views/pulls/PullRequestView.tsx", "views/tasks/Section.tsx"] },
-  tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", ...LIST] },
+  tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", SIDE_NAV, ...LIST], composed: TRAJECTORY_NAMES },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx", "views/tasks/Section.tsx"] },
-  runs: { source: ["views/runs", ...LIST], composed: [MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },
+  runs: { source: ["views/runs", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },
   insights: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "ui/SideNav.tsx", "ui/SettingsMenu.tsx", "views/insights", "ui/RangeCalendar.tsx", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON, ...PRESET_GROUPS] },
   code: { source: ["views/code", "ui/ExpandingSearch.tsx"] },
 };
@@ -154,6 +157,15 @@ describe("the product tours' steps", () => {
     expect(steps).toHaveLength(topics.length);
     topics.forEach((topic, at) => expect(steps[at]).toMatch(topic));
     expect(steps.join(" ")).not.toMatch(/first day|last day|shorten|clear|\bcross\b|\[Save\]/i);
+  });
+
+  test.each(Object.keys(TRAJECTORY_PAGE_NAME))("on %s, one step points at the side navigation and names the other three Trajectory pages", (page) => {
+    const steps = HELP[page]!.filter(({ target }) => target === "sections-dock");
+    expect(steps).toHaveLength(1);
+    const named = stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text);
+    expect(named.slice(0, 3)).toEqual(TRAJECTORY_NAMES.filter((name) => name !== TRAJECTORY_PAGE_NAME[page]));
+    expect(steps[0]!.text).toMatch(/side navigation.*hidden.*left edge/);
+    expect(HELP[page]!.length).toBeLessThanOrEqual(MOST_STEPS);
   });
 
   test("no step explains a common pattern: creating, searching, sorting or clearing filters", () => {

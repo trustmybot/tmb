@@ -38,7 +38,7 @@ export function SideTabRow({ label, tabs, active, hrefOf }: SideNavProps) {
   const nav = useRef<HTMLElement>(null);
   useCurrentInView(nav, active);
   return (
-    <nav ref={nav} aria-label={label} className="relative flex max-w-full gap-1 overflow-x-auto p-1">
+    <nav ref={nav} aria-label={label} data-tour="sections-dock" className="relative flex max-w-full gap-1 overflow-x-auto p-1">
       {tabs.map(([key, name, TabIcon]) => (
         <a
           key={key}

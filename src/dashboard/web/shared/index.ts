@@ -8,10 +8,11 @@ export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, en
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, ONLY_BELOW_MD, type TableSort } from './DataTable.tsx';
 export { ANY_VALUE, applyFilters, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, FilterBar, FilteredEmpty, FilterMenu, goQuery, intentField, intentName, intentsIn, type ListField, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
-export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy.ts';
+export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME, TRAJECTORY_PAGE_NAME, type TrajectoryPage } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { IssuesArea } from './IssuesArea.tsx';
 export { useListParams } from './list/index.ts';
+export { lastTrajectoryPage, rememberTrajectoryPage, TRAJECTORY_NAME, TRAJECTORY_PAGES, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf } from './TrajectoryArea.tsx';
 export { Loading } from './Loading.tsx';
 export { checksStatus, endingStatus, endingWord, MayComeFrom, PullRequestLink, pullRequestName, pullRequestStatus, RemoteLink, TaskLinks } from './remoteChecks.tsx';
 export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';

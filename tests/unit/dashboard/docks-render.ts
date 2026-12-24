@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   document.body.appendChild(outside);
   await act(async () =>
     createRoot(root).render(
-      createElement(Fragment, null, createElement(SideNav, { label: "Parts", tabs: TABS, active: "tasks", hrefOf: (key: string) => `#/${key}` }), createElement(PageNav, { tabs: TABS, active: "insights" })),
+      createElement(Fragment, null, createElement(SideNav, { label: "Parts", tabs: TABS, active: "trajectory", hrefOf: (key: string) => `#/${key}` }), createElement(PageNav, { tabs: TABS, active: "insights" })),
     ),
   );
 

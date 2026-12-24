@@ -28,7 +28,7 @@ describe("a dock not in use", () => {
       pageAway: true,
       sideAway: true,
       handles: [{ name: "Parts dock", expanded: "false" }, { name: "Pages dock", expanded: "false" }],
-      links: 16,
+      links: 10,
     });
   });
 
@@ -61,7 +61,7 @@ describe("a dock not in use", () => {
 
   test("returns to keyboard focus on its handle or a tile and stays while focus is in it", () => {
     expect(step("keyboard on the side handle")).toMatchObject({ sideAway: false, pageAway: true, focus: "Parts dock" });
-    expect(step("press the side handle")).toMatchObject({ sideAway: false, focus: "Tasks" });
+    expect(step("press the side handle")).toMatchObject({ sideAway: false, focus: "Trajectory" });
     expect(step("keyboard on a page tile")).toMatchObject({ sideAway: true, pageAway: false });
     expect(step("keyboard leaves")).toMatchObject({ sideAway: true, pageAway: true });
   });
@@ -82,7 +82,7 @@ describe("the Docks setting", () => {
   });
 
   test("a narrow or touch screen hides nothing, whatever the setting", () => {
-    expect(step("narrow")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 16 });
+    expect(step("narrow")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 10 });
   });
 });
 

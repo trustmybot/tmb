@@ -27,6 +27,21 @@ const pinStep = (what: string): HelpStep => ({
   text: `Press this pin icon to keep ${what} under [Pinned], above the list. You can pin up to three in each repo, and everyone who opens this dashboard sees them.`,
 });
 
+/** The Trajectory pages' names, in the order the side navigation lists them. */
+export const TRAJECTORY_PAGE_NAME = { issues: 'Issues', pulls: 'Pull Requests', tasks: 'Tasks', runs: 'Runs & Gates' } as const;
+export type TrajectoryPage = keyof typeof TRAJECTORY_PAGE_NAME;
+
+const listed = (names: readonly string[]) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
+/** The step, on one Trajectory page, for the side navigation that opens the other three, and `more` when the page nests pages of its own there. */
+const trajectoryStep = (page: TrajectoryPage, more = ''): HelpStep => ({
+  target: 'sections-dock',
+  title: 'More pages',
+  text: `This side navigation opens ${listed(
+    Object.entries(TRAJECTORY_PAGE_NAME).flatMap(([key, name]) => (key === page ? [] : [`[${name}]`])),
+  )}${more}. When it is hidden, move the pointer to the left edge of the window to bring it out.`,
+});
+
 const TASK_USE = 'the work on a task, its reviews and the reviews of its whole feature branch. A branch review is counted in each task of its branch, so the tasks of a branch add up to more than the branch used.';
 
 /** Each page's product tour, in the order its steps are shown. */
@@ -46,7 +61,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
     pinStep('an issue'),
-    { target: 'sections-dock', title: 'More pages', text: 'This dock opens [Milestones], [Labels] and [Types]. When it is hidden, move the pointer to the left edge of the window to bring it out.' },
+    trajectoryStep('issues', ', and [Milestones], [Labels] and [Types] for the issues'),
   ],
   issue: [
     { target: 'record-as', title: 'Note or decision', text: 'Pick [Decision] for something the work must follow, or [Note] for anything else. The planner reads both the next time it looks at this issue.' },
@@ -74,12 +89,14 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
   pulls: [
     { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, of a feature branch, and those that only close an issue. [Nothing] finds the ones tied to no work in this record.' },
     { target: 'filter-failed_check', title: 'Failed checks', text: '[Has a failed check] finds every pull request a check failed on, even when the check passed later.' },
+    trajectoryStep('pulls'),
   ],
   pull: [{ target: 'section-Failed Checks', title: 'What failed on GitHub', text: '[Failed Checks] lists every check that failed on this pull request, with the commit it ran on and the tasks it may come from.' }],
   tasks: [
     { target: 'task-tokens', title: 'What a task used', text: `[Tokens] and [Amount] add up ${TASK_USE}` },
     { target: 'filter-remote_check', title: 'Failed checks on GitHub', text: '[Remote check] finds the tasks tied to a check that failed on GitHub.' },
     pinStep('a task'),
+    trajectoryStep('tasks'),
   ],
   task: [
     { target: 'task-tokens', title: 'What this task used', text: `The tokens and the amount add up ${TASK_USE}` },
@@ -91,6 +108,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
     pinStep('a run'),
     { target: 'per-session', title: 'Totals', text: '[Per Session], and [Per Day] below it, add up only the runs your filters leave. [Unmeasured] counts the runs whose tokens are not known.' },
     { target: 'gate-decisions', title: 'What tmb allowed', text: '[Gate Decisions] shows what tmb decided when an agent tried to use a tool, and the reason.' },
+    trajectoryStep('runs'),
   ],
   insights: [
     { target: 'sections-dock', title: 'Sections dock', text: 'This dock opens the other sections of Insights. When it is hidden, move the pointer to the left edge of the window to bring it out.' },
@@ -125,13 +143,10 @@ export const DETAIL_PAGE: Record<'issue' | 'task' | 'pull', string> = { issue: '
 export const PAGE_NAME: Record<HelpKey, string> = {
   overview: 'Overview',
   live: 'Live',
-  issues: 'Issues',
+  ...TRAJECTORY_PAGE_NAME,
   milestones: 'Milestones',
   labels: 'Labels',
   types: 'Types',
-  pulls: 'Pull Requests',
-  tasks: 'Tasks',
-  runs: 'Runs & Gates',
   insights: 'Insights',
   code: 'Code Graph',
   ...DETAIL_PAGE,

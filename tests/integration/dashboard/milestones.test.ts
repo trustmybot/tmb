@@ -21,7 +21,7 @@ const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 const NOTE = "To put an issue in one, edit the issue.";
 const CARD = "[data-milestone]";
 const TONED = (tone: string) => `main tbody tr[data-hover-highlight-tone="${tone}"]`;
-const DOCK = 'nav[aria-label="Issues pages"]';
+const DOCK = 'nav[aria-label="Trajectory pages"]';
 
 let scratch: string;
 let dashboard: RunningDashboard;
@@ -138,8 +138,8 @@ describe("the pages", () => {
     expect(open!.found['main [aria-checked="true"]']).toEqual(["Open 3"]);
     expect(open!.found[CARD]).toEqual(["AlphaapiNo due date0% complete1 open0 closedEditClose", "betashopNo due date66% complete1 open2 closedEditClose", "EmptyshopNo due dateShip **nothing** yet.No issuesChange it on GitHub"]);
     expect(open!.labels).toEqual(expect.arrayContaining(["0 of 1 issues closed", "2 of 3 issues closed", "No issues"]));
-    // The page dock keeps its six entries, with Issues marked as the page these belong to.
-    expect(open!.found['nav [aria-current="page"]']).toEqual(["Milestones", "Issues"]);
+    // The bottom navigation marks Trajectory, the entry these pages belong to.
+    expect(open!.found['nav [aria-current="page"]']).toEqual(["Milestones", "Trajectory"]);
     // The mirrored one has no button, only its link to the remote.
     expect(open!.found[`${CARD} button`]).toEqual(["Edit", "Close", "Edit", "Close"]);
     expect(open!.found[`${CARD} a[href^="https:"]`]).toEqual(["Change it on GitHub"]);
@@ -172,7 +172,7 @@ describe("the pages", () => {
     expect(missing!.found['main a[href="#/milestones"]']).toEqual(["Milestones", "Milestones"]);
   });
 
-  test("the Issues list, Milestones, a milestone, Labels and Types show one dock with four links, the current one marked, and none named Pinned or Recent activity", async () => {
+  test("the Issues list, Milestones, a milestone, Labels and Types show one side navigation with the Issues pages nested under Issues, the current one marked, and none named Pinned or Recent activity", async () => {
     const current = `${DOCK} [aria-current="page"]`;
     const pages: [string, string, string][] = [
       ["#/issues", "New issue", "Issues"],
@@ -184,7 +184,25 @@ describe("the pages", () => {
     ];
     const shown = await render(pages.map(([hash, text]) => ({ hash, texts: [text], selectors: [`${DOCK} a`, current] })));
     expect(shown.map((step) => step.found[current])).toEqual(pages.map(([, , name]) => [name]));
-    for (const step of shown) expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Milestones", "Labels", "Types"]);
+    for (const step of shown) expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Milestones", "Labels", "Types", "Pull Requests", "Tasks", "Runs & Gates"]);
+  });
+
+  test("Pull Requests, Tasks and Runs & Gates show the same side navigation, and the Trajectory entry opens Issues first and then the page last used", async () => {
+    const current = `${DOCK} [aria-current="page"]`;
+    const entry = 'nav[aria-label="Pages"] [aria-current="page"]';
+    const opening = (hash: string) => `nav[aria-label="Pages"] a[href="${hash}"]`;
+    const pages: [string, string][] = [["#/pulls", "Pull Requests"], ["#/tasks", "Tasks"], ["#/runs", "Runs & Gates"]];
+    const selectors = [`${DOCK} a`, current, entry, 'nav[aria-label="Pages"] a', opening("#/issues"), ...pages.map(([hash]) => opening(hash))];
+    const [first, ...rest] = await render([{ hash: "#/overview", texts: [], selectors }, ...pages.map(([hash]) => ({ hash, texts: [], selectors })), { hash: "#/code", texts: [], selectors }]);
+    const shown = rest.slice(0, pages.length);
+    expect(first!.found['nav[aria-label="Pages"] a']).toEqual(["Overview", "Live", "Insights", "Trajectory", "Code Graph"]);
+    expect(first!.found[opening("#/issues")]).toEqual(["Trajectory"]);
+    expect(first!.found[`${DOCK} a`]).toEqual([]);
+    for (const step of shown) expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Pull Requests", "Tasks", "Runs & Gates"]);
+    expect(shown.map((step) => step.found[current])).toEqual(pages.map(([, name]) => [name]));
+    expect(shown.map((step) => step.found[entry])).toEqual(pages.map(() => ["Trajectory"]));
+    expect(shown.map((step, i) => step.found[opening(pages[i]![0])])).toEqual(pages.map(() => ["Trajectory"]));
+    expect(rest.at(-1)!.found[opening("#/runs")]).toEqual(["Trajectory"]);
   });
 
   test("the Issues list has no links above it but New issue, and an issue's own page has no such dock", async () => {

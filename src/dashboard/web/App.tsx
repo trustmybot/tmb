@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { CodeIcon, GitPullRequestIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, PulseIcon, TasklistIcon } from '@primer/octicons-react';
+import { CodeIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { ACCOUNT_PARAM, HELP, helpKey, IssuesArea, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
+import { ACCOUNT_PARAM, HELP, helpKey, IssuesArea, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, LiveView, MilestonesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
 
@@ -9,15 +9,9 @@ export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
   ['live', PAGE_NAME.live, PulseIcon],
   ['insights', PAGE_NAME.insights, GraphIcon],
-  ['issues', PAGE_NAME.issues, IssueOpenedIcon],
-  ['pulls', PAGE_NAME.pulls, GitPullRequestIcon],
-  ['tasks', PAGE_NAME.tasks, TasklistIcon],
-  ['runs', PAGE_NAME.runs, PlayIcon],
+  [TRAJECTORY_TAB, TRAJECTORY_NAME, WorkflowIcon],
   ['code', PAGE_NAME.code, CodeIcon],
 ];
-
-/** The dock tile a page with no tile of its own is marked under. */
-const DOCK_PARENT: Readonly<Record<string, string>> = { milestones: 'issues', labels: 'issues', types: 'issues' };
 
 const APP_NAME = 'TMB Dashboard';
 
@@ -48,11 +42,15 @@ export function App() {
   const [tab = 'overview', id] = useHashRoute();
   const help = helpKey(tab, id);
   const page = PAGE_NAME[help];
-  const tile = DOCK_PARENT[tab] ?? tab;
+  const trajectoryPage = trajectoryPageOf(tab);
+  const tile = trajectoryPage ? TRAJECTORY_TAB : tab;
   const main = useRef<HTMLElement>(null);
   // Read so that the dock's links follow the chosen repo and the selected account.
   useHashParam(REPO_PARAM);
   useHashParam(ACCOUNT_PARAM);
+  useEffect(() => {
+    if (trajectoryPage) rememberTrajectoryPage(trajectoryPage);
+  }, [trajectoryPage]);
   useEffect(() => {
     document.title = `${page} · ${APP_NAME}`;
   }, [page]);
@@ -74,7 +72,7 @@ export function App() {
         </main>
       </div>
       <ScrollspyNav root={main} page={id ? `${tab}/${id}` : tab} />
-      <PageNav tabs={TABS} active={TABS.some(([key]) => key === tile) ? tile : 'overview'} hrefOf={(key) => pageHref(key)} />
+      <PageNav tabs={TABS} active={TABS.some(([key]) => key === tile) ? tile : 'overview'} hrefOf={(key) => pageHref(key === TRAJECTORY_TAB ? (trajectoryPage ?? lastTrajectoryPage()) : key)} />
     </>
   );
 }
@@ -86,9 +84,9 @@ function TabView({ tab, id }: { tab: string; id: string | undefined }) {
     case 'labels': return <IssuesArea page="labels"><LabelsView /></IssuesArea>;
     case 'types': return <IssuesArea page="types"><TypesView /></IssuesArea>;
     case 'live': return <LiveView />;
-    case 'pulls': return <PullRequestsView />;
-    case 'tasks': return <TasksView />;
-    case 'runs': return <RunsView />;
+    case 'pulls': return <TrajectoryArea page="pulls"><PullRequestsView /></TrajectoryArea>;
+    case 'tasks': return <TrajectoryArea page="tasks"><TasksView /></TrajectoryArea>;
+    case 'runs': return <TrajectoryArea page="runs"><RunsView /></TrajectoryArea>;
     case 'insights': return <InsightsView section={id} />;
     case 'code': return <CodeView part={id} />;
     default: return <OverviewView />;

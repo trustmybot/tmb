@@ -16,8 +16,8 @@ const { TABS } = await import(path.join(WEB, "App.tsx"));
 const { PageDock, PageTabBar, SideDock, SideTabRow, AppHeader, clockText } = await import(path.join(WEB, "ui", "index.ts"));
 const { HELP, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
 
-const ROUTES = ["overview", "live", "insights", "issues", "pulls", "tasks", "runs", "code"];
-const LABELS = ["Overview", "Live", "Insights", "Issues", "Pull Requests", "Tasks", "Runs &amp; Gates", "Code Graph"];
+const ROUTES = ["overview", "live", "insights", "trajectory", "code"];
+const LABELS = ["Overview", "Live", "Insights", "Trajectory", "Code Graph"];
 
 type Link = { href: string; current: boolean; html: string };
 
@@ -77,11 +77,11 @@ describe("the dock's current tile", () => {
 describe("the side dock", () => {
   const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
   const rule = (selector: string) => skin.slice(skin.indexOf(`  ${selector} {`)).split("}")[0]!;
-  const props = { label: "Parts", tabs: TABS, active: "issues", hrefOf: (key: string) => `#/${key}` };
+  const props = { label: "Parts", tabs: TABS, active: "trajectory", hrefOf: (key: string) => `#/${key}` };
   const side = renderToStaticMarkup(createElement(SideDock, props));
 
   test("draws the page dock's own tiles on the same glass bar", () => {
-    const page = navs.dock("issues");
+    const page = navs.dock("trajectory");
     const named = (html: string) => links(html).map(({ href, current, html: tile }) => ({ href, current, name: tile.replace(/<[^>]*>/g, ""), icon: /<path[^>]*\bd="([^"]*)"/.exec(tile)?.[1] }));
     expect(named(side)).toEqual(named(page));
     const classes = (html: string) => /<nav[^>]*class="([^"]*)"/.exec(html)![1]!.split(" ");
@@ -122,7 +122,7 @@ describe("the side dock", () => {
   test("becomes, on a narrow screen, a row that scrolls inside itself with the current one filled, bordered and heavier", () => {
     const row = renderToStaticMarkup(createElement(SideTabRow, props));
     expect(row).toMatch(/<nav[^>]*class="[^"]*max-w-full[^"]*overflow-x-auto/);
-    expect(row).toMatch(/href="#\/issues" aria-current="page" class="[^"]*border [^"]*tmb-selected font-semibold/);
+    expect(row).toMatch(/href="#\/trajectory" aria-current="page" class="[^"]*border [^"]*tmb-selected font-semibold/);
     expect(row.match(/tmb-selected/g)).toHaveLength(1);
   });
 });

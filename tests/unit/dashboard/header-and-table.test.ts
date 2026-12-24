@@ -48,7 +48,7 @@ describe("the header", () => {
   test("the app links the home to the same Overview address as the bottom navigation", () => {
     const app = readFileSync(path.join(WEB, "App.tsx"), "utf8");
     expect(app).toContain("<AppHeader home={pageHref('overview')}");
-    expect(app).toContain("hrefOf={(key) => pageHref(key)}");
+    expect(app).toContain("hrefOf={(key) => pageHref(key === TRAJECTORY_TAB ? (trajectoryPage ?? lastTrajectoryPage()) : key)}");
   });
 });
 
