@@ -1,14 +1,12 @@
 // The dashboard's one date-range picker: four groups of ready-made ranges, two months side by side, and a numbered
 // list of the periods picked. Nothing is applied before Save. A period is told by its number, on its first day and
-// in the list, and by its pattern, on its days and in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
+// in the list, and by its colour, a plain fill on its days. Pointing changes the days' attributes, never the elements themselves.
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from '@primer/octicons-react';
-import { type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
-import { barStyle, SeriesPatterns, Swatch } from './charts/parts.tsx';
-import { type SeriesLook, svgId } from './charts/series.ts';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
 import { ListWheelPicker, MonthYearWheelPicker, QuarterWheelPicker } from './MonthYearWheelPicker.tsx';
-import { type DayPaint, type DayPart, type PresetRange, presetGroupPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPreset, type Picking, QUARTER_PRESET_GROUP, PRESET_GROUPS, type PresetGroup, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
+import { type DayPart, type PresetRange, presetGroupPick, paintDay, partOn, periodColour, type PickedPeriod, pickDay, pickPreset, type Picking, QUARTER_PRESET_GROUP, PRESET_GROUPS, type PresetGroup, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
@@ -55,36 +53,6 @@ const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButton
 /** The skin's band colours of a day or a row: its period's, and below it that of a second period on the same day. */
 const bandColours = (slot: number, below = slot) => ({ '--period': periodColour(slot), '--period-below': periodColour(below) }) as CSSProperties;
 
-/** How far down a day a pattern's shape starts: half its stroke, so an outline runs along the band's head. */
-const BAND_HEAD = 0.75;
-/** The same on a day filled with the period's colour: the fill shows above the outline too, or a white line would pass for the popover behind it. */
-const END_HEAD = 4;
-
-/** A period's look on a day filled with its own colour, where only the numeral's colour shows. */
-const endLook = (slot: number): SeriesLook => ({ ...periodLook(slot), colour: 'var(--tmb-period-numeral)' });
-
-/**
- * The patterns of the periods on one day, over its band and clear of its number, `prefix` naming their fills and
- * `lookOf` giving the look those were made from, whose colour an outline is drawn in, `head` px down the day. Each
- * shape runs past the day's sides and foot, so an outlined period keeps the line along its head alone.
- */
-function DayPattern({ paint, prefix, lookOf, head }: { paint: readonly DayPaint[]; prefix: string; lookOf: (slot: number) => SeriesLook; head: number }) {
-  const share = 100 / paint.length;
-  return (
-    <svg className="tmb-day-pattern" aria-hidden="true">
-      {paint.map(({ slot }, i) => {
-        const look = lookOf(slot);
-        if (look.pattern === 'solid') return null;
-        return (
-          <svg key={slot} data-day-pattern={look.pattern} y={`${i * share}%`} height={`${share}%`}>
-            <rect x="-10%" y={look.pattern === 'outline' ? head : BAND_HEAD} width="120%" height="200%" style={barStyle(prefix, slot, look)} />
-          </svg>
-        );
-      })}
-    </svg>
-  );
-}
-
 export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, onSave }: RangeCalendarProps) {
   const [picking, setPicking] = useState<Picking>(() => startPicking(periods));
   const [refused, setRefused] = useState(false);
@@ -99,8 +67,6 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
   const calendar = useRef<HTMLDivElement>(null);
   const months = useRef<HTMLDivElement>(null);
   const cursorTakesFocus = useRef(false);
-  const patterns = svgId(useId());
-  const [onBand, onEnd] = [`${patterns}-band`, `${patterns}-end`];
 
   const shown = [left, addMonths(left, 1)];
   const earliest = [firstDay, ...spans.map((span) => span?.from), firstOfMonth(left)].reduce<string>((min, day) => (day && day < min ? day : min), today);
@@ -199,7 +165,6 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
         data-preview={(preview && partOn(day, preview)) ?? undefined}
         onClick={() => pick(day)}
       >
-        {first && <DayPattern paint={paint} {...(part === 'between' || first.faded ? { prefix: onBand, lookOf: periodLook, head: BAND_HEAD } : { prefix: onEnd, lookOf: endLook, head: END_HEAD })} />}
         <span className="tmb-day-number">{Number(day.slice(8, 10))}</span>
         <span className="tmb-day-period" aria-hidden="true">
           {numbered.join(' ')}
@@ -214,7 +179,6 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
     </button>
   );
 
-  const looks = slots.map((_, slot) => periodLook(slot));
   const picked = presetGroupPick(slots[active], presets, today);
   const activePeriod = slots[active];
   const activePreset = activePeriod && 'preset' in activePeriod ? activePeriod.preset : null;
@@ -227,10 +191,6 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
 
   return (
     <div ref={calendar} className="tmb-calendar" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
-      <svg className="tmb-calendar-patterns" width={0} height={0} aria-hidden="true">
-        <SeriesPatterns prefix={onBand} looks={looks} />
-        <SeriesPatterns prefix={onEnd} looks={slots.map((_, slot) => endLook(slot))} />
-      </svg>
       <div role="group" aria-label={slots.length > 1 ? `Preset ranges for ${periodName(active)}` : 'Preset ranges'} className="tmb-calendar-preset">
         {PRESET_GROUPS.map((group) => (
           <div key={group} className="tmb-calendar-preset-group">
@@ -295,7 +255,6 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
               <span className="tmb-period-swatch" aria-hidden="true">
                 {slot + 1}
               </span>
-              <Swatch look={periodLook(slot)} />
               <span className="tmb-period-name">{periodName(slot)}</span>
               <span className="tmb-period-dates">{half ? `${dayWords(pivot)} to …` : span ? datesWords(span) : 'No days yet'}</span>
               <span className="tmb-period-count">{span && !half ? countWords(span) : ''}</span>

@@ -30,7 +30,7 @@ export interface BarListItem {
   tip?: string;
   /** Words in place of the value, such as "no amount", or in the diverging form in place of the change, such as "no clear difference". */
   verdict?: string;
-  /** In the diverging form, the series the item's bar takes its pattern from; the list's one series when left out. */
+  /** In the diverging form, the series the item's bar takes its look from; the list's one series when left out. */
   series?: OrdinarySeries;
 }
 

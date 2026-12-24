@@ -1558,7 +1558,7 @@ describe("compare periods", () => {
     expect(compare.noDataWords(both)).toEqual(["Period 2, 1 Dec to 2 Dec 2026, has no data under these filters."]);
   });
 
-  test("the chart aligns both periods' output tokens by day number, Period 1 solid and Period 2 hatched, each named with its days and runs in the legend", () => {
+  test("the chart aligns both periods' output tokens by day number, both plain fills, each named with its days and runs in the legend", () => {
     expect(compare.periodLegend(both).map((e: { series: { label: string }; value: string }) => [e.series.label, e.value])).toEqual([
       ["Period 1 (baseline), 1 Nov to 3 Nov 2026", "30 on 12 measured runs"],
       ["Period 2, 1 Dec to 2 Dec 2026", "No data on 0 measured runs; from Period 1: too few to compare"],
@@ -1574,13 +1574,15 @@ describe("compare periods", () => {
     expect(compare.notMeasuredWords(both)).toBe("Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2.");
     expect(compare.notMeasuredWords({ periods: [{ ...period1, notMeasured: 0 }, period2] })).toBeNull();
     const legend = renderToStaticMarkup(createElement(ui.Legend, { entries: compare.periodLegend(both) }));
-    expect(legend).toContain('data-swatch="solid"');
-    expect(legend).toContain('data-swatch="hatch"');
+    expect([...legend.matchAll(/data-swatch="([^"]+)"/g)].map((m) => m[1])).toEqual(["solid", "solid"]);
   });
 
-  test("a third period has its series and pattern, its columns and its change from Period 1 in the legend, the chart, the table and the words", () => {
+  test("a third period has its series and colour, its columns and its change from Period 1 in the legend, the chart, the table and the words", () => {
     expect(compare.periodLegend(three)[2]).toEqual({ series: { key: "period3", label: "Period 3, 2 Nov 2026", slot: 2, colour: picking.PERIOD_COLOURS[2] }, value: "36 on 14 measured runs; from Period 1: +20% more" });
-    expect(new Set(compare.periodSeries({ periods: Array(period.MAX_PERIODS).fill(period1) }).map((s: Parameters<typeof seriesLook>[0]) => seriesLook(s).pattern)).size).toBe(period.MAX_PERIODS);
+    const most = compare.periodSeries({ periods: Array(period.MAX_PERIODS).fill(period1) });
+    const chart = renderToStaticMarkup(createElement(ui.ColumnChart, { label: "Output tokens", series: most, categories: [{ key: "1", label: "Day 1", values: Object.fromEntries(most.map((s: { key: string }) => [s.key, 1])) }], grouped: true }));
+    expect([...chart.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1])).toEqual(Array(period.MAX_PERIODS).fill("solid"));
+    for (const [place, colour] of picking.PERIOD_COLOURS.entries()) expect(chart).toMatch(new RegExp(`aria-label="Day 1, Period ${place + 1}\\b[^>]*--series:${colour.replace(/[()]/g, "\\$&")}`));
     expect(compare.alignedBuckets(three)[0].values).toEqual({ period1: 10, period2: 0, period3: 36 });
     const { columns, rows } = compare.alignedTable(three);
     expect(columns.slice(-8)).toEqual(["Period 3 day", "Period 3 output tokens", "Period 3 measured runs", "Period 3 measured main sessions", "Period 3 amount", "Period 3 amount covers", "Period 3 change in output tokens", "Period 3 change in amount"]);
@@ -1902,7 +1904,7 @@ describe("changes by model", () => {
   const read = (compared: object[]) => ({ minSample: 10, notMeasured: 0, amount: unpriced(20), baseline: over("08", []), compared });
   const [second, third] = [over("09", [change("opus", 150, 50), change("haiku", 90, -10)]), over("10", [change("opus", 40, -60), change("haiku", 100, 80)])];
 
-  test("two periods keep one bar per model; three have one per model and period, each with the period's number and pattern", () => {
+  test("two periods keep one bar per model; three have one per model and period, each a plain fill with the period's number and colour", () => {
     const two = models.modelChanges(read([second!]));
     expect(two.sections[0].rows.map(({ label, series }: { label: string; series?: object }) => [label, series])).toEqual([["opus", undefined], ["haiku", undefined]]);
     expect(two.table.columns).toContain("Change");
@@ -1911,7 +1913,8 @@ describe("changes by model", () => {
     expect(three.legend.map(({ series }: { series: { label: string } }) => series.label)).toEqual(["Period 2, 1 Sept to 28 Sept 2026", "Period 3, 1 Oct to 28 Oct 2026"].map((label, i) => (i === 0 ? expect.stringMatching(/^Period 2, 1 Sept? to 28 Sept? 2026$/) : label)));
     expect(three.label).toContain("haiku changed most, in Period 3, ");
     const markup = renderToStaticMarkup(createElement(BarList, { label: "Change", items: three.sections[0].rows, diverging: true }));
-    expect([...markup.matchAll(/data-pattern="([\w-]+)"/g)].map((m) => m[1])).toEqual(["hatch", "dots"]);
+    expect([...markup.matchAll(/data-pattern="([\w-]+)"/g)].map((m) => m[1])).toEqual(["solid", "solid"]);
+    expect([...markup.matchAll(/--series:([^;"]+)/g)].map((m) => m[1])).toEqual(expect.arrayContaining(picking.PERIOD_COLOURS.slice(1, 3)));
     expect(three.table.rows).toHaveLength(2);
     for (const row of three.table.rows) expect(row).toHaveLength(three.table.columns.length);
     expect(three.table.columns).toContain("Change, Period 3");

@@ -1,4 +1,5 @@
-// A chart series' identity: a fill pattern and a word, never a colour alone. Ordinary series step
+// A chart series' identity: a fill pattern and a word, never a colour alone. A series with a colour of
+// its own, such as a period's, is a plain fill told apart by that colour and its word. Other ordinary series step
 // down the teal and end on the neutral grey; a status series takes its status's tone, icon and word,
 // which the caller passes in from the dashboard's one status map.
 import type { ComponentType } from 'react';
@@ -53,7 +54,7 @@ interface NamedSeries {
 export interface OrdinarySeries extends NamedSeries {
   label: string;
   kind?: 'ordinary';
-  /** A colour that names the series on the whole page, such as a period's; its tooltips show it too. The slot's own when left out. */
+  /** A colour that names the series on the whole page, such as a period's, drawn as a plain fill; its tooltips show it too. The slot's colour and pattern when left out. */
   colour?: string;
 }
 
@@ -97,7 +98,8 @@ export function seriesLook(series: Series): SeriesLook {
   if (series.other) return { key: series.key, label: series.label, pattern: OTHER_PATTERN, colour: OTHER_COLOUR };
   const pattern = SLOT_PATTERNS[series.slot % SLOT_PATTERNS.length]!;
   if (series.kind === 'status') return { key: series.key, label: series.word, pattern, colour: `var(--tone-${series.tone})`, tone: series.tone, icon: series.icon };
-  return { key: series.key, label: series.label, pattern, colour: series.colour ?? ORDINARY_COLOURS[series.slot % ORDINARY_COLOURS.length]! };
+  if (series.colour !== undefined) return { key: series.key, label: series.label, pattern: 'solid', colour: series.colour };
+  return { key: series.key, label: series.label, pattern, colour: ORDINARY_COLOURS[series.slot % ORDINARY_COLOURS.length]! };
 }
 
 /** The colour a series brings with it, if any. */
@@ -114,16 +116,16 @@ export interface SeriesGroupedIntoOther {
 }
 
 /**
- * The series a chart draws, no two with one pattern: the first `most` keep their place, and
- * the rest, with any whose pattern an earlier one has, are grouped into one "other" series.
+ * The series a chart draws, no two with one pattern, or for series with colours of their own one colour:
+ * the first `most` keep their place, and the rest, with any that would look like an earlier one, are grouped into one "other" series.
  */
 export function groupSeriesIntoOther(series: readonly Series[], most: number = MAX_NAMED_SERIES): SeriesGroupedIntoOther {
   const named = series.filter((s) => s.key !== OTHER_KEY);
-  const drawn = new Set<SeriesPattern>();
+  const drawn = new Set<string>();
   const kept = named
     .filter((s) => {
-      const { pattern } = seriesLook(s);
-      return !drawn.has(pattern) && drawn.add(pattern);
+      const look = ownColour(s) ?? seriesLook(s).pattern;
+      return !drawn.has(look) && drawn.add(look);
     })
     .slice(0, most);
   if (kept.length === named.length) return { series: [...series], drawnKey: (key) => key };

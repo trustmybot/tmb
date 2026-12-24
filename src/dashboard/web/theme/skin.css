@@ -42,7 +42,6 @@
   --tmb-calendar-text: 0.8125rem;
   --tmb-calendar-text-small: 0.75rem;
   --tmb-calendar-day-inset: 1px;
-  --tmb-calendar-number-clear: radial-gradient(0.75rem 0.625rem, transparent 100%, black 115%);
   --tmb-calendar-line: 1.5px;
   --tmb-calendar-underline: 2px;
   --tmb-calendar-chip: 0.9375rem;
@@ -139,7 +138,7 @@
 
   /* The periods, in the order PERIOD_COLOURS lists them: teal, amber, violet, pink, blue, grey, none the red of a failure.
      The numeral reads on each at 4.5:1 or more, and each stands off a card, or a card in a card, at 3:1 or more;
-     the period's number and pattern, not the hue, tell two apart. */
+     the period's number or name stands beside its colour, so the hue alone never tells two apart. */
   --tmb-period-1: light-dark(#0f766e, #2aa79b);
   --tmb-period-2: light-dark(#a85a00, #dc8a2e);
   --tmb-period-3: light-dark(#5a2ea6, #a78bfa);
@@ -149,7 +148,6 @@
   --tmb-period-numeral: light-dark(#ffffff, #0e161c);
   --tmb-period-between: 0.24;
   --tmb-period-faded: 0.1;
-  --tmb-period-faded-pattern: 0.35;
   --tmb-period-faded-text: color-mix(in srgb, var(--fgColor-default) 40%, var(--fgColor-muted));
   --tmb-period-fade: 160ms;
   --tmb-calendar-glass: rgb(from var(--tmb-popover) r g b / 90%);
@@ -1579,7 +1577,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
 
   /* One day: its number, over a fill drawn by ::before in its period's colour, solid on an end day and light
-     between, and .tmb-day-pattern over that; a day two periods share is split, the first above. ::after is the preview's dashed outline. */
+     between; a day two periods share is split, the first above. ::after is the preview's dashed outline. */
   .tmb-day {
     position: relative;
     isolation: isolate;
@@ -1600,8 +1598,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     content: "";
   }
   .tmb-day::before,
-  .tmb-day::after,
-  .tmb-day-pattern {
+  .tmb-day::after {
     position: absolute;
     inset: var(--tmb-calendar-day-inset) 0;
     z-index: -1;
@@ -1613,23 +1610,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     opacity: 0;
     transition: opacity var(--tmb-period-fade);
   }
-  .tmb-calendar-patterns {
-    --tmb-chart-wash: 0;
-    position: absolute;
-  }
-  /* The number stays on the band's own colour: the pattern is cut away around it. */
-  .tmb-day-pattern {
-    width: 100%;
-    height: calc(100% - 2 * var(--tmb-calendar-day-inset));
-    overflow: hidden;
-    -webkit-mask-image: var(--tmb-calendar-number-clear);
-    mask-image: var(--tmb-calendar-number-clear);
-    transition: opacity var(--tmb-period-fade);
-  }
-  .tmb-day-pattern rect {
-    stroke: var(--series);
-    stroke-width: var(--series-stroke);
-  }
   .tmb-day[data-part]::before {
     opacity: 1;
   }
@@ -1637,26 +1617,18 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-radius: 0;
     opacity: var(--tmb-period-between);
   }
-  .tmb-day[data-part="between"] .tmb-day-pattern {
-    border-radius: 0;
-  }
   .tmb-day:is([data-part="start"], [data-preview="start"])::before,
-  .tmb-day[data-part="start"] .tmb-day-pattern,
   .tmb-day[data-preview="start"]::after {
     border-start-end-radius: 0;
     border-end-end-radius: 0;
   }
   .tmb-day:is([data-part="end"], [data-preview="end"])::before,
-  .tmb-day[data-part="end"] .tmb-day-pattern,
   .tmb-day[data-preview="end"]::after {
     border-start-start-radius: 0;
     border-end-start-radius: 0;
   }
   .tmb-day[data-faded]::before {
     opacity: var(--tmb-period-faded);
-  }
-  .tmb-day[data-faded] .tmb-day-pattern {
-    opacity: var(--tmb-period-faded-pattern);
   }
   .tmb-day[data-preview]::after {
     border: var(--tmb-calendar-line) dashed var(--fgColor-muted);

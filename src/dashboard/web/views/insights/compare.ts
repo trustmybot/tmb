@@ -153,7 +153,7 @@ export function compareRows(read: InsightCompare, measure: UsageMeasure = DEFAUL
 type Periods = Pick<InsightCompare, 'periods' | 'measures' | 'granularity' | 'minSample'>;
 type ComparedBucket = ComparedPeriod['buckets'][number];
 
-/** The series of the period at `place`, named with its days, in the colour and pattern its place has on the calendar too. */
+/** The series of the period at `place`, named with its days, in the colour its place has on the calendar too. */
 export const seriesOfPeriod = ({ from, to }: { from: string; to: string }, place: number): OrdinarySeries => ({ key: periodKey(place), label: `${periodTitle(place)}, ${spanWords(from, to)}`, slot: place, colour: periodColour(place) });
 
 export const periodSeries = ({ periods }: Pick<Periods, 'periods'>): OrdinarySeries[] => periods.map(seriesOfPeriod);

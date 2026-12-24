@@ -1,6 +1,6 @@
 // Compare Periods' results: one card with each measure for every period and its change from Period 1, sortable from its headers,
 // and output tokens, or the amount, of every period by day or week number. A change shows an arrow, its signed amount and its
-// word, and the periods differ on the chart by number and pattern as well as colour, so none is told by colour alone.
+// word, and the periods are named on the chart as well as coloured, so none is told by colour alone.
 import { ArrowDownIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@primer/octicons-react';
 import type { ComparedMeasure, InsightCompare, MeasureChange } from '../../api/index.ts';
 import { useApi } from '../../api/index.ts';

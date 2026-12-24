@@ -351,7 +351,7 @@ function changeOf(held: ModelChange, usage: UsageMeasure, place = 1) {
     : { ...amount, words: PRICED_RUNS, shown: [amountsOf(amount.before), amountsOf(amount.after)], tip: `${covers}, median ${tokensOf(held.before, exactCount)} to ${tokensOf(held.after, exactCount)} output tokens` };
 }
 
-/** The bar of a model's change to the period at `place`, whose number and pattern it takes when `several` periods are set against Period 1. */
+/** The bar of a model's change to the period at `place`, whose number and colour it takes when `several` periods are set against Period 1. */
 function changeItem(held: ModelChange, usage: UsageMeasure, minSample: number, { place, span, several }: { place: number; span: { from: string; to: string }; several: boolean }): BarListItem {
   const { before, after, change, words, shown, tip } = changeOf(held, usage, place);
   const counts = `${exactCount(before.basis)} and ${plural(after.basis, words.one, words.many)}${change.kind !== 'too_few' && Math.min(before.basis, after.basis) < minSample ? `, ${TOO_FEW}` : ''}`;

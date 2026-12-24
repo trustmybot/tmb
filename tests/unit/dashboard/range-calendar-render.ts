@@ -14,12 +14,8 @@ export type CalendarStep = {
   /** The period numbers written on the calendar, each with its day. */
   numbers: string[];
   rows: string[];
-  /** The patterns of the list, by its swatches. */
-  rowPatterns: string[];
-  /** The patterns drawn on each marked day, as "2026-12-03: hatch". */
-  dayPatterns: string[];
-  /** The colour each marked day's outline is stroked in and how far down the day, as "2026-12-03: var(--colour) at 4". */
-  dayOutlines: string[];
+  /** The drawings inside a day or a period's mark in the list, none of which is a plain fill. */
+  drawings: number;
   fadedRows: string[];
   /** The words of the buttons under the list, left to right. */
   foot: string[];
@@ -148,9 +144,7 @@ async function main(): Promise<void> {
       }),
       numbers: days.flatMap((e) => (e.querySelector(".tmb-day-period")!.textContent ? [`${e.dataset["day"]}: ${e.querySelector(".tmb-day-period")!.textContent}`] : [])),
       rows: all("[data-period-row]").map((row) => Array.from(row.querySelectorAll("span"), (e) => e.textContent).filter(Boolean).join(" | ")),
-      rowPatterns: all("[data-period-row]").map((row) => row.querySelector("[data-swatch]")!.dataset["swatch"]!),
-      dayPatterns: days.filter(({ dataset }) => dataset["part"]).map((e) => `${e.dataset["day"]}: ${Array.from(e.querySelectorAll("[data-day-pattern]"), (p) => p.dataset["dayPattern"]).join("+")}`),
-      dayOutlines: days.flatMap((e) => Array.from(e.querySelectorAll('[data-day-pattern="outline"] rect'), (rect) => `${e.dataset["day"]}: ${/--series:\s*([^;]+)/.exec(rect.getAttribute("style") ?? "")?.[1]} at ${rect.getAttribute("y")}`)),
+      drawings: all("[data-day] svg, [data-period-row] > svg, [data-calendar] pattern").length,
       foot: all(".tmb-calendar-foot button").map((e) => e.textContent ?? ""),
       fadedRows: all("[data-period-row][data-faded]").map((row) => row.dataset["periodRow"]!),
       groups: all("[data-preset-group]").map((e) => e.textContent ?? ""),
@@ -277,13 +271,13 @@ async function main(): Promise<void> {
   await run("pick its last day", click(day("2026-12-12")));
   await run("click for a seventh", click(day("2026-12-14")));
   await run("save the six", click("[data-calendar-save]"), 60);
-  const outlined = (to: string) => [...five.slice(0, 3), { from: "2026-12-10", to }];
-  await act(async () => root.render(createElement(Page, { key: "outline", max: 4, periods: outlined("2026-12-12") })));
-  await run("opens on an outlined period", click(menu));
-  await run("fade the outlined period", over('[data-period-row="1"]'));
-  await act(async () => root.render(createElement(Page, { key: "outlined-day", max: 4, periods: outlined("2026-12-10") })));
-  await run("opens on an outlined day", click(menu));
-  await run("closes the outlined day", press("Escape"), 60);
+  const upToPeriod4 = (to: string) => [...five.slice(0, 3), { from: "2026-12-10", to }];
+  await act(async () => root.render(createElement(Page, { key: "period-4", max: 4, periods: upToPeriod4("2026-12-12") })));
+  await run("opens on Period 4", click(menu));
+  await run("fade Period 4", over('[data-period-row="1"]'));
+  await act(async () => root.render(createElement(Page, { key: "period-4-day", max: 4, periods: upToPeriod4("2026-12-10") })));
+  await run("opens on one day of Period 4", click(menu));
+  await run("closes that one day", press("Escape"), 60);
   await act(async () => root.render(createElement(Page, { key: "groups", max: 2, today: "2026-08-20", periods: [{ from: "2026-08-01", to: "2026-08-07" }] })));
   await run("opens in August", click(menu));
   await run("click inside the range", click(day("2026-08-05")));

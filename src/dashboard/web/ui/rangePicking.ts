@@ -1,6 +1,5 @@
 // What a range calendar holds between its opening and its Save: numbered periods, at most one of them
 // not whole yet, and how each click, preset range and removal changes them; and how a day is painted.
-import { type SeriesLook, seriesLook } from './charts/series.ts';
 import { type DaySpan, QUARTER_NAMES, quarterNumber, quarterSpan, yearOf } from './days.ts';
 
 /** A whole period: two dates, marked `quarter` when the Quarter wheel picker gave them, or a preset range's key, whose days the calendar's `presets` list gives. */
@@ -22,9 +21,6 @@ export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number;
 /** Each period's colour by its slot, the one list the calendar, the charts and the tables take it from; a seventh period would repeat the first one's, its number still telling it apart. */
 export const PERIOD_COLOURS = ['var(--tmb-period-1)', 'var(--tmb-period-2)', 'var(--tmb-period-3)', 'var(--tmb-period-4)', 'var(--tmb-period-5)', 'var(--tmb-period-6)'] as const;
 export const periodColour = (slot: number) => PERIOD_COLOURS[slot % PERIOD_COLOURS.length]!;
-
-/** A period's look: its colour, in the pattern the charts give a series of the same slot. */
-export const periodLook = (slot: number): SeriesLook => seriesLook({ key: `period-${slot + 1}`, label: `Period ${slot + 1}`, slot, colour: periodColour(slot) });
 
 export const startPicking = (periods: readonly PickedPeriod[]): Picking =>
   periods.length === 0 ? { slots: [null], active: 0, pivot: null } : { slots: periods, active: periods.length - 1, pivot: null };
