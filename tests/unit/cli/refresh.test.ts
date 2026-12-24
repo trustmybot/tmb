@@ -10,10 +10,9 @@ import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
-import { addedLine } from "../../../src/engine/gates/foreign-hooks.ts";
-import { installPushGate } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { openRecord, refreshesOf } from "../../lib/record.ts";
+import { hookWithGateFirst, wireProject } from "../../lib/wired-project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -180,9 +179,10 @@ describe("refreshing a project's host files after an update", () => {
     await wire(dir, A);
     const other = path.join(dir, "other");
     mkdirSync(other);
-    openRecord({}, other).store.close();
     rmSync(hookOf(dir));
-    installPushGate(dir, commandOf("tmb"), other);
+    const record = openRecord({}, other);
+    wireProject(record, { program: "tmb", version: A, command: commandOf("tmb") });
+    record.close();
     next.lines = [];
 
     const line = refresh(dir)!;
@@ -194,7 +194,7 @@ describe("refreshing a project's host files after an update", () => {
   test("another tool's hook that runs the push gate first is no change, and nothing says the gate is off", async () => {
     const dir = newProject();
     await wire(dir, A);
-    writeFileSync(hookOf(dir), `#!/bin/sh\n${addedLine("tmb", dir, dir)}\nexec lefthook run pre-push\n`);
+    writeFileSync(hookOf(dir), hookWithGateFirst(dir));
     next.lines = [];
 
     const line = refresh(dir)!;
