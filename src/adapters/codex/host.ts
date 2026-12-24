@@ -148,8 +148,24 @@ export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;
  * its commands in: the reviewer reads, and any other role writes in its folder and in the git folders a commit there writes.
  * `never` asks for no approval: no one can answer one in this run, and the sandbox still bounds it. `-` takes the
  * prompt from stdin, as beside a prompt on the command line Codex waits for more of it there and says so.
+ * `projectRoot` names tmb's folder as the one marker of a project's root (Codex docs, config-advanced, "Project root
+ * detection": Codex loads every `.codex/config.toml` from the project root down to the working folder, and
+ * `project_root_markers` names what marks that root, `.git` by default). In a real run of 0.179.0 a session in a
+ * worktree under the project folder then loaded that folder's tool servers and hooks, on the project folder's trust alone.
  */
-export const ROLE_RUN = { subcommand: "exec", output: "--json", model: "-m", config: "-c", approval: 'approval_policy="never"', prompt: "-", sandbox: "-s", writes: "workspace-write", reads: "read-only", reader: "reviewer" } as const;
+export const ROLE_RUN = {
+  subcommand: "exec",
+  output: "--json",
+  model: "-m",
+  config: "-c",
+  approval: 'approval_policy="never"',
+  projectRoot: `project_root_markers=[${JSON.stringify(PROJECT_DIR_NAME)}]`,
+  prompt: "-",
+  sandbox: "-s",
+  writes: "workspace-write",
+  reads: "read-only",
+  reader: "reviewer",
+} as const;
 
 /**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and

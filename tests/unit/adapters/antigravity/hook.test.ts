@@ -2,7 +2,7 @@
 // start of a subagent gated, bound by its PostToolUse and ended by its Stop, a subagent's edits and tmb
 // tool calls under the role its start named, and the session a tool call's _meta names. The inputs are
 // real agy 1.6.1 payloads (fixtures/agy-1.6.1-hooks.json), trimmed and with their paths made generic.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -41,8 +41,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setSystemTime();
   rmSync(project, { recursive: true, force: true });
 });
+
+/** Sets the clock before the transcript's first usage, so a run that starts now keeps the times the transcript gives. */
+const startBeforeTranscript = () => void setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
 
 function breakRecord(): void {
   breakRecordOf(project);
@@ -165,13 +169,17 @@ describe("a subagent's start", () => {
   });
 
   test("a subagent's final Stop ends its run with its transcript's tokens per model, its model, its tool calls and the usage source transcript", () => {
+    startBeforeTranscript();
     const task = boundWorker();
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
     expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript", ...TRANSCRIPT_TOOLS });
   });
 
   test("a Stop after the run ended with its task writes the tokens and model onto that ended run", () => {
+    startBeforeTranscript();
     boundWorker();
+    // The run ends after the transcript's last usage, as a run that held it would.
+    setSystemTime(new Date("2026-12-01T00:01:00.000Z"));
     withStore((store) => store.endRun({ kind: "tmb", source: "lifecycle" }, boundRun()!.id, { outcome: FINISHED }));
     const ended = boundRun()!;
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
@@ -199,6 +207,7 @@ describe("a subagent's start", () => {
   });
 
   test("a Stop with fullyIdle false leaves the run open, and the next one with fullyIdle true ends it", () => {
+    startBeforeTranscript();
     boundWorker();
     const before = decisions().length;
     expect(adapter.answerHook("stop", subagentStop({ fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");

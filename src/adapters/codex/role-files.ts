@@ -8,6 +8,7 @@ import path from "node:path";
 import type { CommandPair, HostAgentFile, HostCommand, RoleRun, SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { tomlString } from "./config-toml.ts";
+import { outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
 import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN } from "./host.ts";
@@ -59,11 +60,15 @@ export function commandPair(role: RoleRun): CommandPair {
 /**
  * `codex exec` as the role in `folder`, telling its run as JSON lines, on the model and effort its agent file names; with no
  * model Codex knows, on the user's own. A role that writes may also commit there, and write where the user's own config lets it.
+ * In a worktree under `projectDir`, the project folder tmb resolved for the start, Codex also loads that folder's own config
+ * and hooks; in a folder outside it Codex loads neither, and the command carries a warning that says so.
  */
-export function roleCommand(role: RoleRun, prompt: string, folder: string): HostCommand {
+export function roleCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand {
   const { model, effort } = commandPair(role);
   const reads = role.name === ROLE_RUN.reader;
   const roots = reads ? null : commitRootsOverride(folder, new UserWideWiring().config.settings());
+  const projectRoot = projectRootOverride(folder, projectDir);
+  const warning = projectDir === undefined ? null : outsideProjectWarning(folder, projectDir);
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.subcommand,
@@ -75,9 +80,10 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string): Host
     ROLE_RUN.sandbox,
     reads ? ROLE_RUN.reads : ROLE_RUN.writes,
     ...(roots === null ? [] : [ROLE_RUN.config, roots]),
+    ...(projectRoot === null ? [] : [ROLE_RUN.config, projectRoot]),
     ROLE_RUN.prompt,
   ];
-  return { argv, stdin: prompt };
+  return { argv, stdin: prompt, ...(warning === null ? {} : { warning }) };
 }
 
 /** tmb's agent files in the project's .codex/agents. */

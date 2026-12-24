@@ -19,7 +19,7 @@ for (const planner of HOST_ADAPTERS) {
       writeSetting(store, HUMAN, "role_models", { [planner.id]: { worker: { model: MODELS[planner.id]!, effort: "low" } }, [other.id]: { worker: { model: MODELS[other.id]!, effort: "high" } } });
       writeSetting(store, HUMAN, "role_hosts", { worker: other.id });
       const { id, brief } = taskStart(store, { kind: "agent", role: "planner", host: planner.id }, spec(), { ...context(), tmbCommand: ["tmb"] });
-      const command = other.roleCommand({ name: "worker", model: MODELS[other.id]!, effort: "high" }, `task_id=${id}`, brief.worktree!);
+      const command = other.roleCommand({ name: "worker", model: MODELS[other.id]!, effort: "high" }, `task_id=${id}`, brief.worktree!, project);
       const start = ["tmb", "role", "start", "worker", `task_id=${id}`];
       expect(brief.startOn).toEqual({ host: other.id, argv: start, command: start.join(" "), folder: brief.worktree! });
       expect(hostStartPlan(store, project, { role: "worker", prompt: start.at(-1)! })).toEqual({ host: other.id, ...command, folder: brief.worktree! });
