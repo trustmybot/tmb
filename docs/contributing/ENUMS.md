@@ -391,14 +391,15 @@ Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `
 |---|---|---|
 | `pass` | tmb | The commit may go on to its pull request |
 | `fail` | tmb | Blocking findings |
+| `panel` | tmb | One panel reviewer's report: its findings, never a verdict on the branch |
 
-Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
+Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`, the two the `feature_review` tool takes, and `PANEL_REPORT` in `src/engine/record/values.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
 
 ### `runs.outcome` — how a run ended
 
 | Value | Meaning |
 |---|---|
-| `finished` | The run did what it was started for: a worker's task left `in_progress`, or a reviewer recorded a verdict |
+| `finished` | The run did what it was started for: a worker's task left `in_progress`, or a reviewer recorded a verdict or a panel report |
 | `stopped` | The run ended any other way, including a reviewer host's session that ended before a verdict |
 
 Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.

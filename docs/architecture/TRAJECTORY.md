@@ -780,7 +780,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 65` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 66` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1318,6 +1318,7 @@ One row per check that passed on a pull request linked to local work (trustmybot
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.`. The upgrade to version 39 gives each row that named none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the row's own last change |  |
 | `abandon_reason` | TEXT | nullable | Why it was abandoned |  |
 | `area` | TEXT | nullable | The code graph area it belongs to, by the area's name in its repo's graph. feature_start records it when given, also on a reopen of a branch that had none; else NULL. Information only ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-feature-branch)) |  |
+| `panel` | TEXT | nullable | The panel review the Human approved, as JSON: `commit`, the tip it judges; `hosts`, the host ids in order; `approval`, the Human's yes as the planner words it; and `at`. It holds at its own commit only. NULL with no panel, and on a row from before version 66 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -1465,7 +1466,7 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 | `task_id` | TEXT | nullable | FK → `tasks.id`, for a review of one task |  |
 | `carried_from` | TEXT | nullable | FK → `reviews.id`. The review a rebase carried over |  |
 | `commit_sha` | TEXT | NOT NULL | The commit it judged |  |
-| `verdict` | TEXT | NOT NULL |  |  |
+| `verdict` | TEXT | NOT NULL | `pass`, `fail` or `panel` ([ENUMS.md](../contributing/ENUMS.md)). `panel` is one panel reviewer's report: it names its feature branch and its run, whose host and model say who found what, and it covers no commit |  |
 | `findings` | TEXT | NOT NULL | Default `'[]'`; CHECK `json_valid(findings)` |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
