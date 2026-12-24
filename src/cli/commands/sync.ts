@@ -42,9 +42,10 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             Fill past data the record lacks, for this folder's repo and the items
                             your own account wrote, and those of each --author. No backfill starts
                             by itself. With no kind, list each with what it owes and costs.
-                            --dry-run says what it would do and sends nothing; --decline keeps
-                            your no, so the planner names it again only once more is owed.
-                            Exits 1 when it stopped before the end; the rest stays owed
+                            --dry-run says what it would do, and sends and writes nothing;
+                            --decline keeps your no, so the planner names it again only once
+                            more is owed. After a rate limit it asks nothing before the time
+                            the remote named. Exits 1 when it stopped before the end; the rest stays owed
   tmb sync listen           Run the session listener in the foreground. Started by tmb itself
                             when a session opens, never typed by the Human: it waits for the
                             remote's events on the open pull requests of tmb's own work and

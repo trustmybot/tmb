@@ -24,7 +24,7 @@ import {
 import { type DetailsWanted, Folder, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { missedOf } from "./late.ts";
-import { keepJudged, linkByEvidence, notJudged, PULL_REQUEST_LINKS_ROW } from "./pull-request-links.ts";
+import { keepJudged, linkByEvidence, linksListed, notJudged, PULL_REQUEST_LINKS_ROW } from "./pull-request-links.ts";
 import { readDetails, refusalOf } from "./reader.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 
@@ -55,18 +55,28 @@ type BackfillKind = {
 /**
  * The sync_state row of `github-fields`: `fullPassAt` is when the items held with their batched fields unread were
  * listed, once, and `resume` holds those not answered yet. A row apart from the details row, whose items the polls ask for.
+ * Its `waitUntil` is the wait the remote asked a backfill for.
  */
 export const GITHUB_FIELDS_ROW = "backfill_github_fields";
 
 const fieldsRow = ({ store, remote }: BackfillScope): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === GITHUB_FIELDS_ROW);
-const repoIdOf = ({ store, path }: BackfillScope): string => store.mirror.repoId(syncerActor(null), path);
+/** The items of the scope's repo whose fields were never read; none when the record holds no such repo. */
+function detailsUnread({ store, path }: BackfillScope): ReturnType<Store["mirror"]["detailsUnread"]> {
+  const repoId = store.findRepo(path);
+  return repoId === null ? [] : store.mirror.detailsUnread(repoId);
+}
+
+const toRead = (items: readonly { kind: DetailsWanted["kind"]; remoteId: string }[]): DetailsWanted[] => items.map(({ kind, remoteId }) => ({ kind, remoteId, close: false }));
 
 /** The items still owed of the kinds the `sync` setting takes, those `authors` wrote and the rest. One read or marked gone since is owed no more. */
 function fieldsOwed(scope: BackfillScope, authors: Authors): { mine: DetailsWanted[]; others: DetailsWanted[] } {
-  const listed = missedOf(fieldsRow(scope));
-  if (listed.length === 0) return { mine: [], others: [] };
+  const row = fieldsRow(scope);
+  const isListed = row !== undefined && row.fullPassAt !== null;
+  if (isListed && row.resume === null) return { mine: [], others: [] };
   const { issues, pull_requests } = syncOf(scope.settings);
-  const unread = new Map(scope.store.mirror.detailsUnread(repoIdOf(scope)).map((item) => [item.remoteId, item]));
+  const unread = new Map(detailsUnread(scope).map((item) => [item.remoteId, item]));
+  // Not listed yet, as in a dry run before the first poll: what a listing would hold now.
+  const listed = isListed ? missedOf(row) : toRead([...unread.values()]);
   const owed = listed.filter((entry) => unread.has(entry.remoteId) && (entry.kind === "issue" ? issues : pull_requests).enabled);
   const covered = ({ remoteId }: DetailsWanted): boolean => {
     const { author, ours } = unread.get(remoteId)!;
@@ -74,6 +84,9 @@ function fieldsOwed(scope: BackfillScope, authors: Authors): { mine: DetailsWant
   };
   return { mine: owed.filter(covered), others: owed.filter((entry) => !covered(entry)) };
 }
+
+/** Keeps the wait the remote asked a backfill for, null for none, so no run asks before it. Without `lastError`, which says that a poll failed. */
+const keepWait = (scope: BackfillScope, waitUntil: string | null): void => scope.store.mirror.putSyncRow({ ...(fieldsRow(scope) ?? emptySyncRow(scope.remote, GITHUB_FIELDS_ROW)), waitUntil });
 
 /** Takes the answered items off the row for good, whatever the answers held, and puts the missed ones behind the others. */
 function keepAnswered(scope: BackfillScope, asked: ReadonlySet<string>, missed: ReadonlySet<string>): void {
@@ -89,7 +102,7 @@ const GITHUB_FIELDS: BackfillKind = {
   beforeFold(scope, now) {
     const row = fieldsRow(scope);
     if (row !== undefined && row.fullPassAt !== null) return;
-    const owed = scope.store.mirror.detailsUnread(repoIdOf(scope)).map(({ kind, remoteId }): DetailsWanted => ({ kind, remoteId, close: false }));
+    const owed = toRead(detailsUnread(scope));
     scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, GITHUB_FIELDS_ROW)), fullPassAt: now.toISOString(), resume: owed.length === 0 ? null : JSON.stringify(owed) });
   },
   owed(scope, authors) {
@@ -109,6 +122,7 @@ const GITHUB_FIELDS: BackfillKind = {
       scope.store.transaction(() => {
         folder.settle(batch, found);
         keepAnswered(scope, new Set(batch.map((entry) => entry.remoteId)), new Set(answer.missed));
+        keepWait(scope, answer.failure?.waitUntil ?? null);
       });
       ran.read += batch.length - answer.missed.length;
       ran.requests += answer.requests;
@@ -118,9 +132,15 @@ const GITHUB_FIELDS: BackfillKind = {
   },
 };
 
+/** The pull requests of the scope's repo with no link; none when the record holds no such repo. */
+function unlinkedHeld({ store, path }: BackfillScope): UnlinkedPullRequest[] {
+  const repoId = store.findRepo(path);
+  return repoId === null ? [] : store.mirror.unlinkedPullRequests(repoId);
+}
+
 /** The pull requests of the scope's repo with no link, those `authors` wrote and all; none while the `sync` setting takes no pull requests. */
 function unlinkedOf(scope: BackfillScope, authors: Authors): { mine: UnlinkedPullRequest[]; all: UnlinkedPullRequest[] } {
-  const all = syncOf(scope.settings).pull_requests.enabled ? scope.store.mirror.unlinkedPullRequests(repoIdOf(scope)) : [];
+  const all = syncOf(scope.settings).pull_requests.enabled ? unlinkedHeld(scope) : [];
   return { mine: all.filter(({ author }) => authors === null || (author !== null && authors.has(author.toLowerCase()))), all };
 }
 
@@ -141,14 +161,15 @@ const PULL_REQUEST_LINKS: BackfillKind = {
   beforeFold(scope, now) {
     const row = scope.store.mirror.syncRows(scope.remote).find((each) => each.list === PULL_REQUEST_LINKS_ROW);
     if (row !== undefined && row.fullPassAt !== null) return;
-    const held = scope.store.mirror.unlinkedPullRequests(repoIdOf(scope)).map(({ id }) => id);
+    const held = unlinkedHeld(scope).map(({ id }) => id);
     scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, PULL_REQUEST_LINKS_ROW)), fullPassAt: now.toISOString(), resume: held.length === 0 ? null : JSON.stringify(held) });
   },
   // One judged before is owed again only once the record holds evidence that links it.
   owed(scope, authors) {
     const { mine, all } = unlinkedOf(scope, authors);
     if (all.length === 0) return { owed: 0, all: 0 };
-    const waiting = notJudged(scope.store, scope.remote);
+    // Not listed yet, as in a dry run before the first poll: a listing would hold them all.
+    const waiting = linksListed(scope.store, scope.remote) ? notJudged(scope.store, scope.remote) : new Set(all.map(({ id }) => id));
     const evidence = scope.store.mirror.linkEvidence();
     const owes = (pullRequest: UnlinkedPullRequest): boolean => {
       if (waiting.has(pullRequest.id)) return true;
@@ -206,7 +227,7 @@ function owedNow(scope: BackfillScope, kind: BackfillKind): BackfillOwed {
 export type BackfillOptions = {
   /** Accounts covered beside the user's own. */
   authors?: readonly string[];
-  /** Counts only, and sends nothing. */
+  /** Counts only: sends nothing and writes nothing. */
   dryRun?: boolean;
   askFor?: (repoDir: string) => Ask;
   now?: () => Date;
@@ -215,8 +236,8 @@ export type BackfillOptions = {
 export type BackfillOutcome = { remote: string; read: number; requests: number; left: number; owed: number; everyAuthor: boolean; stopped: string | null; links?: LinkCount };
 export type BackfillRefusal = { refused: string };
 
-/** Opens the record for the repo `folder` is in and does `work` on it, or says why there is nothing to work on. */
-async function inRepo<T>(projectDir: string, folder: string, now: Date, work: (scope: BackfillScope, repo: Repo, dir: string) => T | Promise<T>): Promise<T | BackfillRefusal> {
+/** Opens the record for the repo `folder` is in and does `work` on it, or says why there is nothing to work on. With `write` false it lists nothing in the record first. */
+async function inRepo<T>(projectDir: string, folder: string, now: Date, work: (scope: BackfillScope, repo: Repo, dir: string) => T | Promise<T>, write = true): Promise<T | BackfillRefusal> {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return { refused: opened.error.message };
   const { store } = opened;
@@ -229,9 +250,11 @@ async function inRepo<T>(projectDir: string, folder: string, now: Date, work: (s
     if (repo === null) return { refused: "this repo's issues come from no GitHub repository" };
     const path = own.name ?? ".";
     const remote = remoteName(repo);
-    store.mirror.remoteOf(syncerActor(null), remote, path);
     const scope = { store, settings, path, remote };
-    beforeBackfillFold(scope, now);
+    if (write) {
+      store.mirror.remoteOf(syncerActor(null), remote, path);
+      beforeBackfillFold(scope, now);
+    }
     return await work(scope, repo, own.dir);
   } finally {
     store.close();
@@ -255,23 +278,23 @@ export function declineBackfill(projectDir: string, folder: string, name: string
   });
 }
 
-/** The login `gh` is signed in as on the repo's host, or why it could not be read. */
-async function signedInAs(repo: Repo, ask: Ask, now: Date): Promise<{ login: string } | BackfillRefusal> {
+/** The login `gh` is signed in as on the repo's host, or why it could not be read, with the wait the remote asked for. */
+async function signedInAs(repo: Repo, ask: Ask, now: Date): Promise<{ login: string } | (BackfillRefusal & { waitUntil: string | null })> {
   const answer = await ask({ host: repo.host, path: "user" });
   const refusal = refusalOf(answer, repo, now);
-  if (refusal !== null) return { refused: `the signed-in account could not be read: ${refusal.cannot}: ${refusal.why}` };
+  if (refusal !== null) return { refused: `the signed-in account could not be read: ${refusal.cannot}: ${refusal.why}`, waitUntil: refusal.waitUntil };
   let login: unknown = null;
   try {
     login = answer.sent ? (JSON.parse(answer.body) as { login?: unknown } | null)?.login : null;
   } catch {
     // Said below, as for an answer with no login.
   }
-  return typeof login === "string" && login !== "" ? { login } : { refused: "the remote's answer named no signed-in account; set the account setting" };
+  return typeof login === "string" && login !== "" ? { login } : { refused: "the remote's answer named no signed-in account; set the account setting", waitUntil: null };
 }
 
 /**
  * Runs one kind for the repo `folder` is in, over the items the user's account and `authors` wrote. It stops at the
- * first refusal, and what was not answered stays owed. While the remote's wait on this repo lasts it asks nothing.
+ * first refusal, and what was not answered stays owed. A wait the remote asks for is kept, and while one on this repo lasts it asks nothing.
  */
 export function runBackfill(projectDir: string, folder: string, name: string, options: BackfillOptions = {}): Promise<BackfillOutcome | BackfillRefusal> {
   const clock = options.now ?? (() => new Date());
@@ -289,7 +312,10 @@ export function runBackfill(projectDir: string, folder: string, name: string, op
       if (wait !== undefined && Date.parse(wait) > clock().getTime()) return { refused: `the remote asked for a wait until ${wait}` };
       if (account === null) {
         const signedIn = await signedInAs(repo, ask, clock());
-        if ("refused" in signedIn) return signedIn;
+        if ("refused" in signedIn) {
+          keepWait(scope, signedIn.waitUntil);
+          return { refused: signedIn.refused };
+        }
         account = signedIn.login;
         requests += 1;
         keepBackfillAccount(store, remote, account);
@@ -303,5 +329,5 @@ export function runBackfill(projectDir: string, folder: string, name: string, op
     const ran = await kind.run(scope, authors, repo, ask, clock);
     countBackfills(scope);
     return { remote, read: ran.read, requests: requests + ran.requests, left, owed: kind.owed(scope, authors).owed, everyAuthor, stopped: ran.stopped, links: ran.links };
-  });
+  }, options.dryRun !== true);
 }

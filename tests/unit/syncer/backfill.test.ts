@@ -44,6 +44,10 @@ const run = async ({ ask }: Remote, options: BackfillOptions = {}, folder = dir)
 };
 const owed = async (): Promise<number> => ((await listBackfills(dir, dir)) as { owed: number }[])[0]!.owed;
 const held = () => ({ issues: queryRecord("SELECT * FROM issues ORDER BY id"), pulls: queryRecord("SELECT * FROM pull_requests ORDER BY id"), comments: queryRecord("SELECT * FROM comments ORDER BY id"), reviews: queryRecord("SELECT * FROM pull_request_reviews ORDER BY id") });
+const syncRows = () => queryRecord("SELECT * FROM sync_state ORDER BY list");
+const waitKept = (): string | null => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === GITHUB_FIELDS_ROW)!.waitUntil);
+/** A clock past the hour that `limited` asks for. */
+const inTwoHours = (): Date => new Date(Date.now() + 2 * 3_600_000);
 const mine = (): void => {
   set("sync", { issues: { state: "all" } });
   set("account", "ann");
@@ -134,7 +138,50 @@ describe("a run", () => {
     await poll(remote(issues, []));
     expect(await owed()).toBe(50);
     const later = remote(issues, [], stand);
-    expect(await run(later)).toMatchObject({ read: 50, requests: 1, owed: 0, stopped: null });
+    expect(await run(later, { now: inTwoHours })).toMatchObject({ read: 50, requests: 1, owed: 0, stopped: null });
+    expect(waitKept()).toBeNull();
+  });
+
+  test("keeps the wait a rate limit asks for, and a run before it sends no request and says when it may run", async () => {
+    mine();
+    hold([ISSUE], []);
+    const asks = remote([ISSUE], [], limited);
+    expect(await run(asks)).toMatchObject({ read: 0, owed: 1, stopped: expect.stringContaining("rate_limited") });
+    const until = waitKept()!;
+    expect(Date.parse(until)).toBeGreaterThan(Date.now());
+    const again = remote([ISSUE], []);
+    expect(await runBackfill(dir, dir, KIND, { askFor: () => again.ask })).toEqual({ refused: `the remote asked for a wait until ${until}` });
+    expect(again.asked).toEqual([]);
+    expect(await run(again, { now: inTwoHours })).toMatchObject({ read: 1, owed: 0 });
+  });
+
+  test("keeps the wait the remote asks for when asked who is signed in", async () => {
+    set("sync", { issues: { state: "all" } });
+    hold([ISSUE], []);
+    const asks = recordedAsk([["user", limited]]);
+    const refused = () => runBackfill(dir, dir, KIND, { askFor: () => asks.ask });
+    expect(await refused()).toEqual({ refused: expect.stringContaining("the signed-in account could not be read: rate_limited") });
+    expect(await refused()).toEqual({ refused: `the remote asked for a wait until ${waitKept()}` });
+    expect(asks.asked).toHaveLength(1);
+  });
+
+  test("with --dry-run writes nothing, not even the lists of what is owed, and counts as the run after it does", async () => {
+    mine();
+    hold([ISSUE], [PULL]);
+    const [rows, events] = [syncRows(), eventCount()];
+    const asks = remote([ISSUE], [PULL]);
+    expect(await run(asks, { dryRun: true })).toMatchObject({ read: 0, requests: 1, owed: 2 });
+    expect(await runBackfill(dir, dir, "pull-request-links", { dryRun: true })).toMatchObject({ owed: 1, links: { unlinked: 1 } });
+    expect({ rows: syncRows(), events: eventCount() }).toEqual({ rows, events });
+    expect(asks.asked).toEqual([]);
+    expect(await run(asks)).toMatchObject({ read: 2, requests: 1, owed: 0 });
+  });
+
+  test("with --dry-run of a repo the record does not hold yet owes nothing and makes no row", async () => {
+    mine();
+    const events = eventCount();
+    expect(await run(remote([], []), { dryRun: true })).toMatchObject({ owed: 0, left: 0 });
+    expect({ rows: syncRows(), events: eventCount() }).toEqual({ rows: [], events });
   });
 
   test("asks nothing while the remote's wait lasts", async () => {

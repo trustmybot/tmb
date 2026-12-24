@@ -10,6 +10,9 @@ export const PULL_REQUEST_LINKS_ROW = "backfill_pull_request_links";
 
 const rowOf = (store: Store, remote: string) => store.mirror.syncRows(remote).find((row) => row.list === PULL_REQUEST_LINKS_ROW);
 
+/** Whether the pull requests of a remote held with no link were listed. */
+export const linksListed = (store: Store, remote: string): boolean => (rowOf(store, remote)?.fullPassAt ?? null) !== null;
+
 /** The pull requests of a remote not judged yet; empty when none were listed. */
 export function notJudged(store: Store, remote: string): Set<string> {
   return new Set(JSON.parse(rowOf(store, remote)?.resume ?? "[]") as string[]);

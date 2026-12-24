@@ -216,8 +216,8 @@ export function ungatedMergedPullRequests(log: EventLog): UngatedPullRequest[] {
         coalesce(
           (SELECT json_extract(events.data, '$.base_branch') FROM events
             WHERE events.record_id = pr.id AND json_extract(events.data, '$.base_branch') IS NOT NULL ORDER BY events.id DESC LIMIT 1),
-          (SELECT features.base_branch FROM features WHERE features.id = pr.feature_id),
-          (SELECT features.base_branch FROM tasks JOIN features ON features.id = tasks.feature_id WHERE tasks.id = pr.task_id)
+          (SELECT features.base_branch FROM features WHERE features.id = pr.feature_id AND pr.link_source = 'tmb'),
+          (SELECT features.base_branch FROM tasks JOIN features ON features.id = tasks.feature_id WHERE tasks.id = pr.task_id AND pr.link_source = 'tmb')
         ) AS baseBranch
       FROM pull_requests pr JOIN repos ON repos.id = pr.repo_id
       WHERE pr.state = 'merged' AND pr.head_commit IS NOT NULL AND trim(pr.head_commit) <> ''

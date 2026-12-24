@@ -558,6 +558,15 @@ describe("finished checks on tmb's pull requests", () => {
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  test("a failure on a commit that a pull request linked by evidence holds too, and was read on first, is told once, on the one tmb linked", () => {
+    const own = featurePullRequest(45);
+    const evidence = pullRequest(46, { feature_id: store.listFeatures()[0]!.id, link_source: "commit" });
+    takeOutsideChanges(store);
+    for (const id of [evidence, own]) store.recordFailedChecks(SYNCER, id, [{ remoteId: "CR1", name: "test", headCommit: "aaa1111", conclusion: "failure", endedAt: null, url: null }]);
+    expect(listed(takeOutsideChanges(store))).toEqual([expect.stringContaining(`- pull request #45 https://${REMOTE}/pull/45 (feature branch feat/ci): failed check `)]);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("checks that fail are told as failed with the remote's word; pending and expected are not told", () => {
     const id = featurePullRequest(22);
     takeOutsideChanges(store);

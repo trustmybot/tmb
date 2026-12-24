@@ -21,7 +21,7 @@ export const FAILED_CHECKS_ROW = "failed_checks";
 /** The sync_state row of the open pull requests read again at each poll; `resume` holds the remote ids whose turn comes next. */
 export const OPEN_FAILED_CHECKS_ROW = "failed_checks_open";
 /**
- * The sync_state row of the past: `fullPassAt` is when the pull requests linked to a feature branch or a task were listed, once, and
+ * The sync_state row of the past: `fullPassAt` is when the pull requests tmb linked to a feature branch or a task were listed, once, and
  * `resume` holds the remote ids still to ask, newest first.
  */
 export const PAST_FAILED_CHECKS_ROW = "failed_checks_past";

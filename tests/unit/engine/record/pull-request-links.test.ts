@@ -1,7 +1,7 @@
 // The rule that links a pull request to its work by the record's evidence: its head commit first, then its head
 // branch in the same repo, and none when several tasks or feature branches are named.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { Store } from "../../../../src/engine/record/index.ts";
+import { pageFailedCheckWork, type Store } from "../../../../src/engine/record/index.ts";
 import type { LinkCandidate } from "../../../../src/engine/record/pull-request-links.ts";
 import { openTestStore, PLANNER, useStoreFixture } from "./store-fixtures.ts";
 
@@ -99,5 +99,50 @@ describe("by branch name", () => {
     feature("feat/b");
     const stranger = task({ branch: "feat/b" });
     expect(match({ head_branch: "feat/b" })).toEqual({ by: "branch_name", ambiguous: { tasks: [stranger], features: ["feat/b"] } });
+  });
+});
+
+describe("a link by evidence only traces", () => {
+  const url = (number: number): string => `https://${REMOTE}/pull/${number}`;
+  /** A pull request linked to the feature branch by its head commit, as the syncer links one it did not find to deliver it. */
+  const byEvidence = (number: number, feature_id: string, state = "open", more: Record<string, unknown> = {}): string =>
+    store.mirror.createMirrored(SYNCER, "pull_request", { repo_id, url: url(number), state, remote: REMOTE, remote_id: `P${number}`, feature_id, link_source: "commit", ...more });
+  /** The feature branch's own pull request. */
+  const byTmb = (number: number, feature_id: string): string => {
+    store.updateFeature(PLANNER, feature_id, { prUrl: url(number), state: "pr_open" });
+    return store.mirror.pullRequestAt(url(number))!.id;
+  };
+  const failed = (remoteId: string, headCommit: string) => ({ remoteId, name: "test", headCommit, conclusion: "failure", endedAt: "2099-01-01T00:00:00Z", url: null });
+
+  test("a failed check on a commit both hold ends on the pull request tmb linked, whichever is read first, also when only the other's work has the commit", () => {
+    const [a, b] = [feature("feat/a"), feature("feat/b")];
+    folded(task({ featureId: a }), "aaa1111");
+    const [own, evidence, unlinked] = [byTmb(1, a), byEvidence(2, a), store.mirror.createMirrored(SYNCER, "pull_request", { repo_id, url: url(3), state: "open", remote: REMOTE, remote_id: "P3" })];
+    const other = byTmb(4, b);
+    const holderOf = (remoteId: string) => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks.find((check) => check.remoteId === remoteId)!.pullRequestId;
+    for (const [index, [order, ends]] of ([[[evidence, own], own], [[own, evidence], own], [[evidence, other], other], [[other, evidence], other], [[unlinked, evidence], evidence]] as const).entries()) {
+      for (const id of order) store.recordFailedChecks(SYNCER, id, [failed(`CR${index}`, "aaa1111")]);
+      expect(holderOf(`CR${index}`)).toBe(ends);
+    }
+  });
+
+  test("its passed checks are not the branch's own, so they take no task off those a failure may come from", () => {
+    const goal = feature("feat/a");
+    const [first, second] = [task({ featureId: goal }), task({ featureId: goal })];
+    const own = byTmb(1, goal);
+    folded(first, "aaa1111");
+    byEvidence(2, goal, "open", { head_commit: "aaa1111", checks: "success" });
+    folded(second, "bbb2222");
+    store.recordFailedChecks(SYNCER, own, [failed("CR1", "bbb2222")]);
+    const work = () => pageFailedCheckWork(store, { limit: 1, offset: 0 }).checks[0]!;
+    expect(work()).toMatchObject({ passedAt: null, mayComeFrom: [{ task: { id: first } }, { task: { id: second } }] });
+    store.mirror.updateMirrored(SYNCER, "pull_request", own, { remote_id: "P1", head_commit: "aaa1111", checks: "success" });
+    expect(work()).toMatchObject({ passedAt: "aaa1111", mayComeFrom: [{ task: { id: second } }] });
+  });
+
+  test("the feature branch's base is not taken for the base of a merged one that names none", () => {
+    const goal = store.createFeature(PLANNER, { name: "feat/a", baseBranch: "release", baseCommit: "ba5e000" });
+    byEvidence(2, goal, "merged", { head_commit: "aaa1111" });
+    expect(store.ungatedMergedPullRequests()).toMatchObject([{ url: url(2), baseBranch: null }]);
   });
 });
