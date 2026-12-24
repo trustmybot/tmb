@@ -32,6 +32,7 @@ Wait for: the stored settings. Then install the dependencies in the main folder,
 |---|---|
 | Attended | Show every card through your host's question tool, exactly as `settings_questions` laid it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the Human's answers, in one call). Never answer for them. When its answer holds `next`, call `settings_questions` again and ask the question it now adds. |
 | Attended, and the Human picks participating with no `account` set | Before `settings_answer`: Call MCP tool: `settings_get`, offer the login under `detected.account`, or ask for theirs when it is null. Set `account` with `settings_set` on the Human's word, then store the answers. |
+| Attended, and the Human wants nothing from GitHub | Ignore still brings in the least: their own and tmb's pull requests, and the issues tmb is asked to work on. For nothing at all, Call MCP tool: `settings_set` with sync `{"enabled": false}` on the Human's word, and leave the issue sync card out of `settings_answer`: any answer to it turns sync on. |
 | Unattended | Ask nothing and store no answer. Say in your answer that issue sync, the issue lists and the models read as their defaults until the Human answers. |
 
 ### Step 5: Report

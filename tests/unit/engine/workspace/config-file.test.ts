@@ -181,17 +181,17 @@ describe("writes go through tmb", () => {
       "sync.milestones.enabled = false",
       "",
       'sync.mentions_from = "members"',
+      'sync.issues.state = "open"',
       'sync.issues.direction = "bidirectional"',
       'sync.issues.push = ["fields"]',
-      'sync.issues.state = "open"',
-      'sync.pull_requests.direction = "pull"',
       'sync.pull_requests.state = "closed"',
+      'sync.pull_requests.direction = "pull"',
       'sync.labels.direction = "pull"',
       'sync.milestones.direction = "pull"',
       "sync.releases.enabled = true",
       'sync.releases.direction = "pull"',
     ]);
-    expect(remote).toContain('attribution = false # true | false\n\nsync.enabled = false # true | false\n\n# The preset sets the keys in this group.\n# Change one of them and the preset becomes custom.\nsync.preset = "custom" # all-activity | participating | custom | ignore\nsync.issues.enabled = true # true | false\n');
+    expect(remote).toContain('attribution = false # true | false\n\nsync.enabled = false # true | false\n\n# The preset sets the keys in this group.\n# Change one of them and the preset becomes custom.\n# ignore still brings in your own pull requests and the issues tmb works on.\nsync.preset = "custom" # all-activity | participating | ignore | custom\nsync.issues.enabled = true # true | false\n');
     expect(remote).toContain('\n\n# The preset never changes the keys in this group.\nsync.mentions_from = "members" # anyone | members\n');
     expect(text).not.toMatch(/^\[/m);
     expect(Bun.TOML.parse(text)).toMatchObject({ tmb_files: "private", host_roles: { codex: "planner" } });
@@ -200,17 +200,17 @@ describe("writes go through tmb", () => {
     expect(readSettings(store)).toEqual(settings);
   });
 
-  const PRESET_SETS = "# The preset sets the keys in this group.\n# Change one of them and the preset becomes custom.\n";
+  const PRESET_SETS = "# The preset sets the keys in this group.\n# Change one of them and the preset becomes custom.\n# ignore still brings in your own pull requests and the issues tmb works on.\n";
   const PRESET_NEVER = "# The preset never changes the keys in this group.\n";
   /** What stands under # Remote for this sync setting alone. */
   const syncPart = (sync: SyncSettings): string => configFileContents({ sync }).split("# Remote\n")[1]!;
 
   test("each part of sync stands after a blank line, and one with no key is left out, its comment included", () => {
     expect(syncPart({ enabled: false })).toBe("\nsync.enabled = false # true | false\n");
-    expect(syncPart({ preset: "participating" })).toBe(`\n${PRESET_SETS}sync.preset = "participating" # all-activity | participating | custom | ignore\n`);
+    expect(syncPart({ preset: "participating" })).toBe(`\n${PRESET_SETS}sync.preset = "participating" # all-activity | participating | ignore | custom\n`);
     expect(syncPart({ releases: { enabled: true } })).toBe(`\n${PRESET_NEVER}sync.releases.enabled = true # true | false\n`);
     expect(syncPart({ mentions_from: "anyone", issues: { state: "open", filter: ["assigned"], enabled: true }, preset: "custom", enabled: true })).toBe(
-      `\nsync.enabled = true # true | false\n\n${PRESET_SETS}sync.preset = "custom" # all-activity | participating | custom | ignore\nsync.issues.enabled = true # true | false\nsync.issues.filter = ["assigned"] # assigned | authored | mentioned\n` +
+      `\nsync.enabled = true # true | false\n\n${PRESET_SETS}sync.preset = "custom" # all-activity | participating | ignore | custom\nsync.issues.enabled = true # true | false\nsync.issues.filter = ["assigned"] # assigned | authored | mentioned\n` +
         `\n${PRESET_NEVER}sync.mentions_from = "anyone" # anyone | members\nsync.issues.state = "open" # open | closed | all\n`,
     );
   });
@@ -569,7 +569,7 @@ describe("a hand edit a write would refuse", () => {
     handEdit('sync.issues.state = "all"', 'sync.issues.filter = ["assigned"]');
     expect(refusal().message).toStartWith(`${file()}:3: sync.issues.filter needs the account setting`);
     handEdit('sync.preset = "ignore"', "sync.issues.colour = 1");
-    expect(refusal().message).toStartWith(`${file()}:3: sync.issues takes enabled, direction, push, state and filter, not colour`);
+    expect(refusal().message).toStartWith(`${file()}:3: sync.issues takes enabled, filter, state, direction and push, not colour`);
     handEdit('sync.preset = "ignore"', "sync.wikis.enabled = true");
     expect(refusal().message).toMatch(/config\.toml:3: sync takes .*, not wikis$/);
   });

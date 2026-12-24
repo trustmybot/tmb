@@ -4,14 +4,17 @@
 // default; every other key is separate and changes no preset.
 import { DEFAULT_SYNC_PRESET, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_PRESETS, type SyncFilter, type SyncKind, type SyncPreset, type SyncSettings } from "./setting-types.ts";
 
-/** What `participating` takes of each kind: the items that involve the account. */
-export const PARTICIPATING_FILTERS = {
-  issues: ["assigned", "authored", "mentioned"],
-  pull_requests: ["assigned", "authored", "mentioned", "review-requested"],
-} as const satisfies Partial<Record<SyncKind, readonly SyncFilter[]>>;
+type NamedPreset = Exclude<SyncPreset, "custom">;
+
+/** The filters each named preset sets: `participating` the items that involve the account, `ignore` the pull requests it opened. */
+const PRESET_FILTERS: Record<NamedPreset, Record<"issues" | "pull_requests", readonly SyncFilter[]>> = {
+  "all-activity": { issues: [], pull_requests: [] },
+  participating: { issues: ["assigned", "authored", "mentioned"], pull_requests: ["assigned", "authored", "mentioned", "review-requested"] },
+  ignore: { issues: [], pull_requests: ["authored"] },
+};
 
 /** The presets that decide the covered keys themselves, every one but `custom`: the choices a question starts from. */
-export const NAMED_PRESETS = SYNC_PRESETS.filter((preset) => preset !== "custom");
+export const NAMED_PRESETS = SYNC_PRESETS.filter((preset): preset is NamedPreset => preset !== "custom");
 
 /** The kinds whose `enabled` and `filter` a preset decides. */
 const COVERED_KINDS = SYNC_KINDS.filter((kind) => SYNC_DEFAULTS[kind].enabled);
@@ -19,6 +22,16 @@ const COVERED_KINDS = SYNC_KINDS.filter((kind) => SYNC_DEFAULTS[kind].enabled);
 /** Whether a preset decides this key of a kind: the one rule on what a preset covers. */
 export function presetCovers(kind: SyncKind, key: string): boolean {
   return COVERED_KINDS.includes(kind) && (key === "enabled" || key === "filter");
+}
+
+/**
+ * The covered keys a preset gives a kind, as the file can say them; none for `custom` and no preset. The
+ * file has no word for the issues `ignore` takes, those tmb is asked to work on, so issues are off here.
+ */
+export function presetValues(preset: SyncPreset | undefined, kind: SyncKind): { enabled?: boolean; filter?: SyncFilter[] } {
+  if (preset === undefined || preset === "custom" || !COVERED_KINDS.includes(kind)) return {};
+  const enabled = preset !== "ignore" || kind === "pull_requests";
+  return kind === "issues" || kind === "pull_requests" ? { enabled, filter: [...PRESET_FILTERS[preset][kind]] } : { enabled };
 }
 
 type KindTable = Record<string, unknown>;
@@ -41,14 +54,10 @@ function withoutCovered(sync: SyncSettings): SyncSettings {
   return next as SyncSettings;
 }
 
-/** A named preset as `custom`: every key it covers written out, one already written beside it winning. Releases, off under `ignore`, stay off. */
+/** A named preset as `custom`: every key it covers written out, one already written beside it winning. */
 function asCustom(sync: SyncSettings): SyncSettings {
   const next: Record<string, unknown> = { ...sync, preset: "custom" };
-  for (const kind of COVERED_KINDS) {
-    const filter = kind !== "issues" && kind !== "pull_requests" ? {} : { filter: sync.preset === "participating" ? [...PARTICIPATING_FILTERS[kind]] : [] };
-    next[kind] = { enabled: sync.preset !== "ignore", ...filter, ...sync[kind] };
-  }
-  if (sync.preset === "ignore" && sync.releases?.enabled === true) next.releases = { ...sync.releases, enabled: false };
+  for (const kind of COVERED_KINDS) next[kind] = { ...presetValues(sync.preset, kind), ...sync[kind] };
   return next as SyncSettings;
 }
 

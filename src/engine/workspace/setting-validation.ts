@@ -506,12 +506,18 @@ function syncSettings(value: unknown): SyncSettings {
   return sync as SyncSettings;
 }
 
-/** A filter says whose items come in, and `participating` is made of filters, so either needs the account setting. Throws SettingError. */
+/**
+ * A filter says whose items come in, and `participating` is made of filters, so either needs the account
+ * setting. `authored` alone on pull requests does not, as under `ignore`: with no account it takes tmb's
+ * own pull requests alone. Throws SettingError.
+ */
 export function validateSyncAccount(sync: SyncSettings, account: Account | null): void {
   if (account !== null) return;
   if (sync.preset === "participating") throw new SettingError(`sync.preset = "participating" needs the account setting, which says who takes part: set account to the user's login or logins, or choose another preset`, ["sync", "preset"]);
   for (const kind of ["issues", "pull_requests"] as const) {
-    if ((sync[kind]?.filter?.length ?? 0) > 0) throw new SettingError(`sync.${kind}.filter needs the account setting, which says whose they are: set account to the user's login or logins, or leave the filter empty`, ["sync", kind, "filter"]);
+    const filter = sync[kind]?.filter ?? [];
+    const ownOnly = kind === "pull_requests" && filter.every((value) => value === "authored");
+    if (filter.length > 0 && !ownOnly) throw new SettingError(`sync.${kind}.filter needs the account setting, which says whose they are: set account to the user's login or logins, or leave the filter empty${kind === "pull_requests" ? " or at authored alone, which then takes tmb's own pull requests" : ""}`, ["sync", kind, "filter"]);
   }
 }
 

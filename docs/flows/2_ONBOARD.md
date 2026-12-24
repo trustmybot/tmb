@@ -97,11 +97,12 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 |---|---|
 | All activity, the default and recommended | Every issue and pull request, by anyone |
 | Participating | What involves the Human's account: what it opened, is assigned or is mentioned in, and the reviews asked of it |
-| Ignore | Nothing from the remote; the record holds only local issues |
+| Ignore | The least: the pull requests the Human's account or tmb opened, with their failed checks, reviews and comments, and the issues tmb is asked to work on, with their open parents and blockers |
 | Custom, offered only while it is in force | What the file says, as it is: picking it changes no value but a `sync.enabled = false`, which it drops |
 
 - **Closed issues.** The card does not ask about them. They stay out until the Human asks the planner for them, or sets `sync.issues.state = "all"`: a big repo with thousands of closed issues takes longer to bring in and makes a bigger record. The card's clause on all activity says which issues come in now.
-- **How it is stored.** The answer is written as `settings_set` writes a preset: the keys it covers go, and the separate ones stay ([CONFIG.md](../architecture/CONFIG.md#choosing-a-preset-then-changing-one-setting)). Any answer but ignore also turns sync on, by dropping a [`sync.enabled = false`](../architecture/CONFIG.md#sync); while that stands, the card marks none of them as stored.
+- **How it is stored.** The answer is written as `settings_set` writes a preset: the keys it covers go, and the separate ones stay ([CONFIG.md](../architecture/CONFIG.md#choosing-a-preset-then-changing-one-setting)). Any answer also turns sync on, by dropping a [`sync.enabled = false`](../architecture/CONFIG.md#sync); while that stands, the card marks none of them as stored.
+- **To bring in nothing.** No answer on the card does. `settings_questions` tells the planner that ignore still brings in the least, and that `sync.enabled = false`, set by `settings_set` on the Human's word, brings in nothing.
 - **Participating needs the account.** With no [`account`](../architecture/CONFIG.md#account) set, the answer is refused, naming what to set, and nothing is stored. So `settings_questions` tells the planner to settle the login first: it offers the one `gh` is signed in as, which `settings_get` gives under `detected`, sets `account` on the Human's word, then stores the answer.
 - **What counts as answered.** A preset, `sync.enabled` either way, or the `issues` table, which the card before the presets wrote. A project that answered that card is not asked again.
 - **Example 1.** The Human picks participating, and `ann` as the login. The planner sets `account`, then stores the answer; `settings_answer` says to call `settings_questions` again, for [whose mentions count](#whose-mentions-count-is-a-second-question).

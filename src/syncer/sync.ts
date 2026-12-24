@@ -372,8 +372,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const folder = new Folder(store, path, openOnly, settings);
   const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
-  // Only a filter, or state closed, leaves an open issue out for good.
-  const leavesOpenOut = sync.issues.enabled && (sync.issues.filter.length > 0 || sync.issues.state === "closed");
+  // Only a filter, state closed, or taking none but those named, leaves an open issue out for good.
+  const leavesOpenOut = sync.issues.enabled && (sync.issues.named_only === true || sync.issues.filter.length > 0 || sync.issues.state === "closed");
   const askFor = detailsAsker(store, repo, ask, detailsRow, clock, leavesOpenOut);
   const missedBefore = missedOf(detailsRow).filter((entry) => entry.details !== false && sync[entry.kind === "issue" ? "issues" : "pull_requests"].enabled);
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };

@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { COMMENT_ASKS_MAX, LINKED_TAKES_MAX } from "../../../src/syncer/late.ts";
-import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, remoteIssueReader, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { dir, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { syncRowOf } from "../../lib/record.ts";
 
@@ -206,6 +206,22 @@ describe("an open blocker or parent the setting leaves out", () => {
     expect(heldIssue(3)).not.toBeNull();
     expect(heldIssue(4)).toBeNull();
     expect(linksOf(1)).toEqual(["blocked_by 2", "parent 3"]);
+  });
+
+  test("under ignore an issue asked for by name comes in, then its open parent and blocker, and no other", async () => {
+    sync({ preset: "ignore" });
+    const held = world({ issues: [issue(1), issue(2), issue(3), issue(4, { state: "closed" }), issue(5, { assignees: ["zax"] })], blockedBy: { 1: [2, 4] }, parent: { 1: 3 } });
+    await poll(held);
+    expect([1, 2, 3, 4, 5].filter((number) => heldIssue(number) !== null)).toEqual([]);
+    const lookup = { repo: { path: ".", dir }, remote: { host: "github.com", owner: "trustmybot", name: "tmb" }, number: 1, openOnly: true };
+    expect(await withStore((store) => remoteIssueReader({ askFor: () => remote(held).ask })(store, lookup))).toBeNull();
+    expect(heldIssue(1)).not.toBeNull();
+    await poll(held);
+    expect(linksOf(1)).toEqual(["blocked_by 2", "parent 3"]);
+    expect([4, 5].filter((number) => heldIssue(number) !== null)).toEqual([]);
+    // A blocker named later, by a change to the held issue, comes in too.
+    await poll({ ...held, issues: [issue(1, { day: 12 }), ...held.issues.slice(1), issue(6)], blockedBy: { 1: [2, 6] } });
+    expect(heldIssue(6)).not.toBeNull();
   });
 
   test("a first import brings a taken blocker's comments", async () => {

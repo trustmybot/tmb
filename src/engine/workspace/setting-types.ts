@@ -18,10 +18,10 @@ export const REPO_DEFAULT_NAMES = ["graph_resolution", "issue_remote", "pr_tests
 export const SYNC_KINDS = ["issues", "pull_requests", "labels", "milestones", "releases"] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
-/** Each kind's keys besides `enabled`, with the values each takes; a key in SYNC_LIST_KEYS takes a list of them. */
+/** Each kind's keys besides `enabled`, in the order the file and the refusals name them, with the values each takes; a key in SYNC_LIST_KEYS takes a list of them. */
 export const SYNC_VALUES = {
-  issues: { direction: ["pull", "bidirectional"], push: ["fields"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned"] },
-  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned", "review-requested"] },
+  issues: { filter: ["assigned", "authored", "mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields"] },
+  pull_requests: { filter: ["assigned", "authored", "mentioned", "review-requested"], state: SYNC_STATES, direction: ["pull"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
   releases: { direction: ["pull"] },
@@ -33,7 +33,7 @@ export function isSyncList(key: string): boolean {
 }
 
 /** How much of the remote comes in, named as GitHub names a repository's watch options (trustmybot/tmb#1040); sync-preset.ts says what each covers. */
-export const SYNC_PRESETS = ["all-activity", "participating", "custom", "ignore"] as const;
+export const SYNC_PRESETS = ["all-activity", "participating", "ignore", "custom"] as const;
 export type SyncPreset = (typeof SYNC_PRESETS)[number];
 /** What a project with no preset and nothing narrowed reads as. */
 export const DEFAULT_SYNC_PRESET: SyncPreset = "all-activity";
@@ -52,7 +52,9 @@ export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: Syn
 export type IssueSyncDirection = (typeof SYNC_VALUES)["issues"]["direction"][number];
 /** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type or assignees. */
 export type IssueSyncPush = (typeof SYNC_VALUES)["issues"]["push"][number];
-export type SyncInForce = { mentions_from: MentionsFrom; issues: Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection; push: IssueSyncPush[] }; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce; releases: SyncKindInForce };
+/** `named_only`: no issue comes in by itself, only one a tool names and the open parents and blockers of a held one, as under `ignore`; no key of the file says it. */
+export type SyncIssuesInForce = Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection; push: IssueSyncPush[]; named_only?: true };
+export type SyncInForce = { mentions_from: MentionsFrom; issues: SyncIssuesInForce; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce; releases: SyncKindInForce };
 /** What a key left out reads as. */
 export const SYNC_DEFAULTS: SyncInForce = {
   mentions_from: "anyone",
@@ -63,7 +65,7 @@ export const SYNC_DEFAULTS: SyncInForce = {
   releases: { enabled: false, direction: "pull" },
 };
 /** The `sync` setting as set: whether anything comes in at all, the preset, whose mentions count, and any kind and any of its keys; each may be left out. */
-export type SyncSettings = { enabled?: boolean; preset?: SyncPreset; mentions_from?: MentionsFrom } & { [K in SyncKind]?: Partial<SyncInForce[K]> };
+export type SyncSettings = { enabled?: boolean; preset?: SyncPreset; mentions_from?: MentionsFrom } & { [K in SyncKind]?: Partial<Omit<SyncInForce[K], "named_only">> };
 
 /** Whether posts on the remote end with a line saying whose decision they carry; unset, they do. */
 export const DEFAULT_ATTRIBUTION = true;

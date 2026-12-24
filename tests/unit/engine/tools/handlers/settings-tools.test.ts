@@ -327,7 +327,7 @@ describe("settings_set sync", () => {
   test("refuses an unknown value or kind, naming what it takes, and writes nothing", () => {
     for (const [sync, message] of [
       [{ issues: { state: "some" } }, "open, closed or all"],
-      [{ preset: "all" }, "sync.preset must be all-activity, participating, custom or ignore"],
+      [{ preset: "all" }, "sync.preset must be all-activity, participating, ignore or custom"],
       [{ mentions_from: "nobody" }, "sync.mentions_from must be anyone or members"],
       [{ preset: "participating" }, 'sync.preset = "participating" needs the account setting'],
       [{ comments: {} }, "issues, pull_requests, labels, milestones and releases"],
@@ -358,13 +358,14 @@ describe("settings_set sync", () => {
 
   test("one covered key changed under a named preset writes custom with every other value that was in force", () => {
     settingsSet(store, PLANNER, { account: "octo" }, context());
-    const kept = { mentions_from: "members", releases: { enabled: false } };
+    const kept = { mentions_from: "members", releases: { enabled: true } };
     const all = (on: boolean) => ({ labels: { enabled: on }, milestones: { enabled: on } });
     const cases = [
       ["participating", { issues: { filter: ["authored", "assigned"] } }, { issues: { enabled: true, state: "all", filter: ["authored", "assigned"] }, pull_requests: { enabled: true, filter: FILTERS.pull_requests }, ...all(true) }],
       ["participating", { labels: { enabled: false } }, { issues: { enabled: true, state: "all", filter: FILTERS.issues }, pull_requests: { enabled: true, filter: FILTERS.pull_requests }, labels: { enabled: false }, milestones: { enabled: true } }],
       ["all-activity", { pull_requests: { filter: ["review-requested"] } }, { issues: { enabled: true, state: "all", filter: [] }, pull_requests: { enabled: true, filter: ["review-requested"] }, ...all(true) }],
-      ["ignore", { pull_requests: { enabled: true } }, { issues: { enabled: false, state: "all", filter: [] }, pull_requests: { enabled: true, filter: [] }, ...all(false) }],
+      ["ignore", { pull_requests: { enabled: true } }, { issues: { enabled: false, state: "all", filter: [] }, pull_requests: { enabled: true, filter: ["authored"] }, ...all(false) }],
+      ["ignore", { issues: { enabled: true, state: "all", filter: ["assigned"] } }, { issues: { enabled: true, state: "all", filter: ["assigned"] }, pull_requests: { enabled: true, filter: ["authored"] }, ...all(false) }],
     ] as const;
     for (const [preset, given, expected] of cases) {
       change({ preset, ...kept, issues: { state: "all" } });
@@ -373,6 +374,19 @@ describe("settings_set sync", () => {
       change({ preset: "all-activity", ...kept, issues: { state: "all" } });
       expect(change({ preset, ...given })).toEqual({ preset: "custom", ...kept, ...expected } as never);
     }
+  });
+
+  test("with no account, ignore becomes custom with the values nearest to it, and the file reads back so", () => {
+    const nearest = { preset: "custom", issues: { enabled: false, filter: [] }, pull_requests: { enabled: true, filter: ["authored"] }, labels: { enabled: false }, milestones: { enabled: false }, releases: { enabled: true } };
+    change({ preset: "ignore", releases: { enabled: true } });
+    expect(change({ preset: "custom" })).toEqual(nearest as never);
+    expect(readSettings(store).sync).toEqual(nearest as never);
+    change({ preset: "ignore" });
+    expect(change({ milestones: { enabled: true } })).toEqual({ ...nearest, milestones: { enabled: true } } as never);
+    // Any other filter needs the account still.
+    expect(refusal(() => change({ issues: { filter: ["authored"] } })).message).toContain("sync.issues.filter needs the account setting");
+    expect(refusal(() => change({ pull_requests: { filter: ["authored", "assigned"] } })).message).toContain("sync.pull_requests.filter needs the account setting");
+    expect(readSettings(store).account).toBeNull();
   });
 
   test("a change of only separate keys keeps the preset, and replaces the kind's table as ever", () => {

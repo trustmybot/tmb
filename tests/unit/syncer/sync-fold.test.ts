@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import type { RemoteIssueWriter } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { Folder, UNTITLED } from "../../../src/syncer/index.ts";
+import { unsetSetting } from "../../lib/record.ts";
 import { changes, item, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -206,9 +207,9 @@ describe("what comes in under each preset, in the order of the rules (trustmybot
   const everyone = [issue(1), issue(2, { author: "zax" }), issue(3, { assignees: ["Zax"] }), issue(4, { body: "@zax?" }), pull(5), pull(6, { reviewers: ["ZAX"] }), pull(7, { author: "zax" }), pull(8, { assignees: ["zax"] }), pull(9, { body: "@zax?" })];
   beforeEach(() => set("account", "zax"));
 
-  test("rule 1: a kind that is off stays out whatever it matches, and so does everything under ignore", () => {
+  test("rule 1: a kind that is off stays out whatever it matches, and with sync off beside ignore everything does", () => {
     expect(fold({ ...participating, issues: { enabled: false } }, [issue(3, { assignees: ["zax"] }), pull(6, { reviewers: ["zax"] })], [comment(1, "issue", 3, { body: "@zax" })])).toEqual({ held: ["P6"], asked: [] });
-    expect(fold({ preset: "ignore" }, [issue(13, { assignees: ["zax"] }), pull(16, { reviewers: ["zax"] })], [comment(2, "issue", 13, { body: "@zax" })])).toEqual({ held: [], asked: [] });
+    expect(fold({ preset: "ignore", enabled: false }, [pull(17, { author: "zax" }), issue(13, { assignees: ["zax"] }), pull(16, { reviewers: ["zax"] })], [comment(2, "issue", 13, { body: "@zax" })])).toEqual({ held: [], asked: [] });
   });
 
   test("rule 2: tmb's own pull request, and an issue taken by name or as a parent or blocker, come in whatever the state and the filter", () => {
@@ -226,6 +227,34 @@ describe("what comes in under each preset, in the order of the rules (trustmybot
       const items = [issue(10 * at + 101), pull(10 * at + 102), issue(10 * at + 103, { body: "@zax" })];
       expect(fold(sync, items).held).toEqual(items.map((one) => one.remoteId));
     }
+  });
+
+  test("rule 4, ignore: only a pull request the account opened comes in; nothing that mentions, is assigned to or asks the account does, nor is asked for", () => {
+    const more = [issue(11, { assignees: ["zax"], body: "@zax", role: "OWNER" }), pull(12, { reviewers: ["zax"], assignees: ["zax"], body: "@zax", role: "OWNER" })];
+    const comments = [comment(1, "issue", 1, { body: "@zax", role: "OWNER" }), comment(2, "pull_request", 5, { body: "@zax" }), comment(3, "pull_request", 7)];
+    expect(fold({ preset: "ignore" }, [...everyone, ...more], comments)).toEqual({ held: ["P7", "C3"], asked: [] });
+  });
+
+  test("rules 2 and 3 before ignore: tmb's own pull request by another login and an issue asked for come in whatever the state; the account's closed one stays out when the state leaves it out", () => {
+    set("base_branch", "dev");
+    withStore((store) => store.createFeature({ kind: "human" }, { name: "feat/own", baseBranch: "dev", baseCommit: "abc" }));
+    const sync = { preset: "ignore", pull_requests: { state: "open" } } as const;
+    expect(fold(sync, [pull(5, { head: "feat/own" }), pull(7, { author: "zax", state: "closed" }), pull(8, { author: "zax" }), issue(1, { state: "closed" }), issue(2)], [], ["I1"]).held).toEqual(["P5", "P8", "I1"]);
+    expect(fold({ preset: "ignore", pull_requests: { state: "closed" } }, [pull(15, { head: "feat/own" }), pull(16, { author: "zax" })]).held).toEqual(["P15"]);
+  });
+
+  test("under ignore with no account, tmb's own pull requests come in alone", () => {
+    withStore((store) => store.createFeature({ kind: "human" }, { name: "feat/own", baseBranch: "dev", baseCommit: "abc" }));
+    set("base_branch", "dev");
+    withStore((store) => unsetSetting(store, { kind: "human" }, "account"));
+    expect(fold({ preset: "ignore" }, [pull(5, { head: "feat/own" }), pull(7, { author: "zax" }), pull(8, { author: null }), issue(2, { author: "zax" })]).held).toEqual(["P5"]);
+  });
+
+  test("each preset takes all that the one below it takes", () => {
+    const taken = (["ignore", "participating", "all-activity"] as const).map((preset, at) => fold({ preset }, everyone.map((one) => ({ ...one, remoteId: `${one.remoteId}${at}`, url: `${one.url}${at}` }) as Item)).held.map((id) => id.slice(0, -1)));
+    expect(taken[0]).toEqual(["P7"]);
+    expect(taken[1]).toEqual(expect.arrayContaining(taken[0]!));
+    expect(taken[2]).toEqual(expect.arrayContaining(taken[1]!));
   });
 
   test("rule 5: authored, assigned and waiting for review come in under participating, whoever wrote them, with every comment", () => {

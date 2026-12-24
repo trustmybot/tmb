@@ -103,13 +103,13 @@ function followedText(name: "labels" | "types" | "fields", settings: Settings, l
   return `${FOLLOWS}: ${name === "types" ? typesText(read as IssueTypes) : fieldsText(read as IssueFields)}`;
 }
 
-/** Whether sync is on, the preset and whose mentions count, when set, then each kind in force in a line: off, else the state it takes and its filter; then what is pushed, which holds while the kind is off too. */
+/** Whether sync is on, the preset and whose mentions count, when set, then each kind in force in a line: off, else the state it takes and its filter, or that only named issues come in; then what is pushed, which holds while the kind is off too. */
 function syncText(sync: SyncSettings | null): string {
   const inForce = syncOf({ sync });
   const own = [...(sync?.enabled === undefined ? [] : [`enabled ${sync.enabled}`]), ...(sync?.preset === undefined ? [] : [`preset ${sync.preset}`]), ...(sync?.mentions_from === undefined ? [] : [`mentions from ${sync.mentions_from}`])];
   const kinds = SYNC_KINDS.map((kind) => {
-    const table: { enabled: boolean; state?: string; filter?: string[]; push?: string[] } = inForce[kind];
-    const filter = table.filter === undefined || table.filter.length === 0 ? "" : ` (${table.filter.join(", ")})`;
+    const table: { enabled: boolean; state?: string; filter?: string[]; push?: string[]; named_only?: true } = inForce[kind];
+    const filter = table.named_only === true ? " (only those tmb is asked to work on)" : table.filter === undefined || table.filter.length === 0 ? "" : ` (${table.filter.join(", ")})`;
     const push = table.push === undefined || table.push.length === 0 ? "" : ` (push: ${table.push.join(", ")})`;
     return `${kind.replace("_", " ")} ${table.enabled ? `${table.state ?? "on"}${filter}` : "off"}${push}`;
   });

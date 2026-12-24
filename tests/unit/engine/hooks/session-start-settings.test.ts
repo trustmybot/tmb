@@ -96,7 +96,7 @@ describe("empty settings", () => {
     expect(text).toContain("What tmb found in the project:");
     expect(text).toContain("- checks: `go test ./...`");
     expect(section(text)).not.toContain("branching strateg");
-    expect(text).toContain("- issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (nothing)");
+    expect(text).toContain("- issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (the least: the user's own pull requests and the issues tmb is asked to work on)");
     expect(text.indexOf(OPEN_WORK_HEADING)).toBeLessThan(text.indexOf(EMPTY_SETTINGS_HEADING));
     // What to do with them is the onboarding skill's: the section tells the planner nothing to do.
     for (const instruction of ["settings_set", "settings_questions", "settings_answer", "Show the Human", "do not set", "remind", "Name each"]) expect(section(text)).not.toContain(instruction);

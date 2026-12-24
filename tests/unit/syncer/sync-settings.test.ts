@@ -2,10 +2,10 @@
 // does. No network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
-import { type Answer, type Request, startListener, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, foldPullRequest, type Request, startListener, syncProject } from "../../../src/syncer/index.ts";
 import { keepRemoteLists, keptRemoteLists } from "../../../src/syncer/index.ts";
-import { dir, emptySyncRow, failedChecksAnswer, graphqlStandIn, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
-import { syncRowOf } from "../../lib/record.ts";
+import { annotationsAnswer, asksAnnotations, dir, emptySyncRow, failedChecksAnswer, graphqlStandIn, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { runTool, syncRowOf, unsetSetting } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
@@ -65,15 +65,23 @@ const comment = (number: number, on: string, day = 20) => ({
 
 const milestone = (id: string, number: number) => ({ node_id: id, number, title: id, description: "", state: "open", updated_at: at(1), created_at: at(1), html_url: `${URL_BASE}/milestone/${number}`, creator: { login: "octocat" } });
 
-type World = { issues: ReturnType<typeof issue>[]; pulls: ReturnType<typeof pull>[]; comments: ReturnType<typeof comment>[]; milestones: ReturnType<typeof milestone>[] };
+type World = { issues: ReturnType<typeof issue>[]; pulls: ReturnType<typeof pull>[]; comments: ReturnType<typeof comment>[]; milestones: ReturnType<typeof milestone>[]; failed?: string[] };
 const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], milestones: [], ...over });
+
+/** A pull request's one commit, on which one check failed. */
+const failedCommit = (id: string) => {
+  const page = (nodes: unknown[]) => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes });
+  return { id: `COMMIT_${id}`, oid: "abc", status: null, checkSuites: page([{ id: `S_${id}`, checkRuns: page([{ id: `CR_${id}`, name: "test", conclusion: "FAILURE", completedAt: at(20), detailsUrl: null }]) }]) };
+};
 
 /** A remote holding `held`, and the requests made of it. */
 function remote(held: World) {
   const graphql: Recording = (request: Request) => {
     const query = request.graphql!.query;
     if (query.includes("issueTypes")) return ok({ data: { repository: { labels: { nodes: [{ name: "from-remote", description: null }], pageInfo: { hasNextPage: false, endCursor: null } }, issueTypes: { nodes: [{ name: "Bug", description: null }] }, issueFields: { nodes: [] }, milestones: { totalCount: 1 } } } });
-    return typeof request.graphql!.variables.id === "string" ? failedChecksAnswer([]) : graphqlStandIn()(request);
+    if (asksAnnotations(request)) return annotationsAnswer();
+    const { id } = request.graphql!.variables;
+    return typeof id === "string" ? failedChecksAnswer(held.failed?.includes(id) === true ? [failedCommit(id)] : []) : graphqlStandIn()(request);
   };
   const one = (list: { number: number }[]): Recording => (request) => {
     const found = list.find((each) => request.path.endsWith(`/${each.number}`));
@@ -352,14 +360,98 @@ describe("state and filter", () => {
     expect(issueNumbers()).toEqual([1, 9]);
   });
 
-  test("under ignore the syncer does not run, and what is held stays", async () => {
-    await poll(world({ issues: [issue(1)] }));
-    sync({ preset: "ignore", releases: { enabled: true } });
-    tick();
-    const { ask, asked } = remote(items);
-    expect(await syncProject(dir, { askFor: () => ask })).toMatchObject([{ ok: false, cannot: "off" }]);
-    expect(asked).toEqual([]);
-    expect(issueNumbers()).toEqual([1]);
+  describe("under ignore", () => {
+    const mention = (number: number, on: string) => ({ ...comment(number, on), body: "@zax", author_association: "OWNER" });
+    const there = world({
+      issues: [issue(1, { assignees: ["zax"] }), { ...issue(2), body: "@zax" }, issue(3)],
+      pulls: [pull(5, { author: "ZAX" }), pull(6, { reviewers: ["zax"], assignees: ["zax"] }), { ...pull(7), body: "@zax" }, pull(8)],
+      comments: [mention(3, "issues/3"), comment(5, "pull/5"), mention(8, "pull/8")],
+      failed: ["P_5", "P_6"],
+    });
+
+    test("the account's own pull request comes in with its comments, and its failed check reaches the planner; nobody else's item does, and a mention asks for none", async () => {
+      sync({ preset: "ignore" });
+      for (let each = 0; each < 2; each += 1) {
+        const { paths, outcome } = await poll(there);
+        expect(outcome).toMatchObject({ fullPass: each === 0 });
+        expect(paths.filter((path) => /\/(issues|pulls)\/\d+$/.test(path))).toEqual([]);
+        expect(issueNumbers()).toEqual([]);
+        expect(pullNumbers()).toEqual([5]);
+      }
+      expect([3, 5, 8].filter((number) => heldComment(number) !== null)).toEqual([5]);
+      const listed = await withStore((store) => runTool("failed_check_list", store, { kind: "agent", role: "planner", host: "h" }, {}, { projectDir: dir }));
+      expect(listed).toMatchObject({ total: 1, failedChecks: [{ pullRequest: `${URL_BASE}/pull/5`, name: "test", ours: true }] });
+    });
+
+    test("a listener's event folds the account's pull request and leaves a stranger's out", async () => {
+      sync({ preset: "ignore" });
+      const { ask } = remote(there);
+      const repo = { host: "github.com", owner: "trustmybot", name: "tmb" };
+      for (const number of [5, 6, 7]) expect(await withStore((store) => foldPullRequest(store, ".", repo, ask, number))).toMatchObject({ ok: true });
+      expect(pullNumbers()).toEqual([5]);
+      expect(startListener(dir, { leaseMs: 1000, spawn: () => 1 })).toMatchObject({ started: true });
+    });
+
+    test("with no account, tmb's own pull request comes in though another login opened it, and nothing else", async () => {
+      withStore((store) => unsetSetting(store, { kind: "human" }, "account"));
+      set("base_branch", "main");
+      withStore((store) => store.createFeature({ kind: "human" }, { name: "branch-8", baseBranch: "main", baseCommit: "abc" }));
+      sync({ preset: "ignore" });
+      await poll(there);
+      expect(issueNumbers()).toEqual([]);
+      expect(pullNumbers()).toEqual([8]);
+    });
+
+    test("what is held keeps following the remote, with its new comments", async () => {
+      await poll(world({ issues: [issue(1)], pulls: [pull(8)] }));
+      sync({ preset: "ignore" });
+      await poll(world({ issues: [issue(1, { state: "closed", day: 25 }), issue(4, { day: 25 })], pulls: [pull(8, { state: "closed", day: 25 })], comments: [comment(9, "issues/1", 25)] }));
+      expect(issueNumbers()).toEqual([1]);
+      expect(heldIssue(1)!.state).toBe("closed");
+      expect(withStore((store) => store.mirror.findMirrored("pull_request", "P_8"))!.state).toBe("closed");
+      expect(heldComment(9)).not.toBeNull();
+    });
+
+    const wider = [
+      ["all-activity", { preset: "all-activity" }, [1, 2, 3], [5, 6, 7, 8]],
+      ["participating", { preset: "participating" }, [1, 2, 3], [5, 6, 7, 8]],
+      ["custom", { preset: "custom", issues: { filter: ["assigned"] }, pull_requests: { filter: ["authored"] } }, [1], [5]],
+    ] as [string, SyncSettings, number[], number[]][];
+    for (const [name, to, issues, pulls] of wider) {
+      test(`a change from it to ${name} brings in what was skipped by one full pass`, async () => {
+        sync({ preset: "ignore" });
+        await poll(there);
+        sync(to);
+        expect((await poll(there)).outcome).toMatchObject({ fullPass: true });
+        expect(issueNumbers()).toEqual(issues);
+        expect(pullNumbers()).toEqual(pulls);
+        expect((await poll(there)).outcome).toMatchObject({ fullPass: false });
+        sync({ preset: "ignore" });
+        expect((await poll(there)).outcome).toMatchObject({ fullPass: false });
+        expect(issueNumbers()).toEqual(issues);
+      });
+    }
+
+    test("values an older poll kept, with no word on named issues, read as before: no whole read on the way in, one on the way out", async () => {
+      await poll(world({ issues: [issue(1)] }));
+      expect(rowOf("settings")!.resume).not.toContain("named_only");
+      sync({ preset: "ignore" });
+      expect((await poll(there)).outcome).toMatchObject({ fullPass: false });
+      expect(rowOf("settings")!.resume).toContain('"named_only":true');
+      expect(issueNumbers()).toEqual([1]);
+      sync({});
+      expect((await poll(there)).outcome).toMatchObject({ fullPass: true });
+      expect(issueNumbers()).toEqual([1, 2, 3]);
+    });
+
+    test("with sync.enabled = false beside it nothing is asked and nothing comes in", async () => {
+      sync({ preset: "ignore", enabled: false });
+      tick();
+      const { ask, asked } = remote(there);
+      expect(await syncProject(dir, { askFor: () => ask })).toMatchObject([{ ok: false, cannot: "off" }]);
+      expect(asked).toEqual([]);
+      expect(pullNumbers()).toEqual([]);
+    });
   });
 
   test("the account changed under a filter brings in the new account's items", async () => {

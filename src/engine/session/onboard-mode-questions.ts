@@ -5,7 +5,7 @@ import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { inOrder } from "./onboard-options.ts";
 import { DEFAULT_SYNC_PRESET, type MentionsFrom, NAMED_PRESETS, SYNC_DEFAULTS, syncAnswered, type SyncPreset, syncPresetOf, type SyncSettings, type SyncState } from "../workspace/index.ts";
 
-const PRESET_LABELS: Record<SyncPreset, string> = { "all-activity": "All activity", participating: "Participating", custom: "Custom", ignore: "Ignore" };
+const PRESET_LABELS: Record<SyncPreset, string> = { "all-activity": "All activity", participating: "Participating", ignore: "Ignore", custom: "Custom" };
 
 /** `state` holds under every preset and has no question here, so the clause says what it leaves out. */
 const ALL_ACTIVITY_DETAILS: Record<SyncState, string> = {
@@ -17,15 +17,15 @@ const ALL_ACTIVITY_DETAILS: Record<SyncState, string> = {
 /** What each answer means, one short clause. */
 const PRESET_DETAILS: Record<Exclude<SyncPreset, "all-activity">, string> = {
   participating: "What you opened, or where you are asked or named",
+  ignore: "Your pull requests, and the issues tmb works on",
   custom: "What you set yourself, kept as it is",
-  ignore: "Nothing from GitHub, only issues made in tmb",
 };
 
 /** How much of the repo comes in. `custom` is no choice to start from, so it is offered only while it is in force. */
 export function issueSyncQuestion(sync: SyncSettings | null): Question {
   const inForce = syncPresetOf(sync);
-  // While sync is off, every answer but `ignore` turns it on, so none of those is what is stored.
-  const isStored = (preset: SyncPreset): boolean => preset === inForce && (preset === "custom" || syncAnswered(sync)) && (sync?.enabled !== false || preset === "ignore");
+  // While sync is off, every answer turns it on, so none is what is stored.
+  const isStored = (preset: SyncPreset): boolean => preset === inForce && (preset === "custom" || syncAnswered(sync)) && sync?.enabled !== false;
   const presets: SyncPreset[] = [...NAMED_PRESETS, ...(inForce === "custom" ? [inForce] : [])];
   return {
     id: onboardQuestionId("issue_sync"),

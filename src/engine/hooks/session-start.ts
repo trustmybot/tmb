@@ -64,7 +64,7 @@ function issueSyncUnansweredLine(sync: SyncSettings | null): string {
 }
 
 /** The answers to issue sync, beside what tmb found in the project. */
-const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (nothing)";
+const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (the least: the user's own pull requests and the issues tmb is asked to work on)";
 
 /** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
 const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";

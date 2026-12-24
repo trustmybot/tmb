@@ -312,7 +312,7 @@ export class Folder {
   /**
    * Whether the record takes an item it does not hold yet: never one of a kind that is off, else by
    * `sync`'s state and filter, which a pull request of tmb's own work, or one an older tmb made a row
-   * for, is outside of. The filter's `mentioned` takes an item whose text mentions the account, or that
+   * for, is outside of. While only named issues come in, as under `ignore`, no other does. The filter's `mentioned` takes an item whose text mentions the account, or that
    * a comment read mentions it on, when the mention's writer is one `mentions_from` counts.
    */
   takes(kind: "issue" | "pull_request", item: RemoteIssue | RemotePullRequest): boolean {
@@ -325,6 +325,7 @@ export class Folder {
     }
     const state = chosen?.state ?? (kind === "issue" && this.openOnly ? "open" : "all");
     if (state !== "all" && (item.state === "open") !== (state === "open")) return false;
+    if (kind === "issue" && this.sync?.issues.named_only === true) return false;
     const filter = chosen?.filter ?? [];
     const names = (logins: readonly (string | null)[] | null | undefined): boolean => logins?.some((login) => login !== null && this.store.accounts.isOwn(this.store.findRepo(this.repoPath), login, this.logins)) === true;
     const mentioned = (): boolean => this.mentionedInComment.has(item.remoteId) || (isMention(item, this.logins) && (!this.membersOnly || this.byMember(item)));

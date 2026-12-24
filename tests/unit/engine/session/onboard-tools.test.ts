@@ -150,7 +150,7 @@ describe("how much of the remote comes in", () => {
   test("while sync is off, a preset picked turns it on by dropping the false, and changes nothing more than it would with sync on", () => {
     writeSetting(store, HUMAN, "account", "octo");
     const before = { mentions_from: "members", issues: { state: "all" }, releases: { enabled: true } } as const;
-    for (const preset of ["all-activity", "participating"] as const) {
+    for (const preset of ["all-activity", "participating", "ignore"] as const) {
       for (const had of [{}, { preset }, { preset: "ignore" }] as const) {
         writeSetting(store, HUMAN, "sync", { ...before, ...had, enabled: false });
         expect(answer({ issue_sync: preset }).stored).toEqual(["Issue sync"]);
@@ -166,10 +166,15 @@ describe("how much of the remote comes in", () => {
     }
   });
 
-  test("ignore picked while sync is off leaves it off, and a true stays whatever is picked", () => {
-    writeSetting(store, HUMAN, "sync", { enabled: false, preset: "all-activity" });
-    answer({ issue_sync: "ignore" });
-    expect(sync()).toEqual({ enabled: false, preset: "ignore" });
+  test("the planner is told that ignore brings in the least, and that sync.enabled = false brings in nothing", async () => {
+    const { then } = await onboardQuestions(store, PLANNER, {}, plain());
+    expect(then).toContain("ignore brings in the least, not nothing: the pull requests the Human or tmb opened, and the issues tmb is asked to work on with their open parents and blockers.");
+    expect(then).toContain("sync.enabled = false brings in nothing");
+  });
+
+  test("ignore is stored with no account, and an enabled = true stays whatever is picked", () => {
+    expect(answer({ issue_sync: "ignore" }).stored).toEqual(["Issue sync"]);
+    expect(syncerRuns(readSettings(store))).toBe(true);
     writeSetting(store, HUMAN, "sync", { enabled: true });
     answer({ issue_sync: "all-activity" });
     expect(sync()).toEqual({ enabled: true, preset: "all-activity" });

@@ -73,9 +73,11 @@ function wholeQuestionnaire(store: Store, settings: Settings, context: Operation
   });
 }
 
-/** What the sync questions need beside their cards: the login `participating` rests on, and why tmb recommends whose mentions count, which a card does not say. */
+/** What the sync questions need beside their cards: the login `participating` rests on, and why tmb recommends whose mentions count, and that `ignore` is not sync off, which the cards do not say. */
 function syncText(settings: Settings, questions: readonly Question[]): string {
-  const lines: string[] = [];
+  const lines: string[] = [
+    "ignore brings in the least, not nothing: the pull requests the Human or tmb opened, and the issues tmb is asked to work on with their open parents and blockers. sync.enabled = false brings in nothing: set it with settings_set when the Human wants that.",
+  ];
   if (settings.account === null) {
     lines.push(
       "If the Human picks participating, settle their GitHub login first: settings_get gives the one `gh` is signed in as under detected.account, null when not known yet; " +
@@ -233,11 +235,11 @@ function writeLists(store: Store, actor: Actor, given: readonly ListsGiven[]): b
 /**
  * Stores how much comes in, as settings_set does. `custom` is offered only while it is in force, so
  * picking it changes no value; it is written only where nothing yet says the question was answered.
- * Any preset but `ignore` turns sync on, by dropping an `enabled` that is false.
+ * Any preset turns sync on, by dropping an `enabled` that is false.
  */
 function writePreset(store: Store, actor: Actor, preset: SyncPreset): boolean {
   const { sync } = readSettings(store);
-  const turnsOn = sync?.enabled === false && preset !== "ignore";
+  const turnsOn = sync?.enabled === false;
   const { enabled: _, ...others } = sync ?? {};
   const start = turnsOn ? others : sync;
   if (preset === "custom" && syncAnswered(start)) return turnsOn && writeSetting(store, actor, "sync", start);

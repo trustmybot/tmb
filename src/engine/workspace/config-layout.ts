@@ -67,7 +67,7 @@ const ATTRIBUTION_RISK = [
 ];
 
 /** What stands above each group of sync keys: whether a preset sets them. */
-const PRESET_SETS = ["# The preset sets the keys in this group.", "# Change one of them and the preset becomes custom."];
+const PRESET_SETS = ["# The preset sets the keys in this group.", "# Change one of them and the preset becomes custom.", "# ignore still brings in your own pull requests and the issues tmb works on."];
 const PRESET_NEVER_SETS = ["# The preset never changes the keys in this group."];
 
 /** A key's lines with its comment: behind the value when that one line fits, else on the line above the first. */

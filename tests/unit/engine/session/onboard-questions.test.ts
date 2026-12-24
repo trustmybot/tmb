@@ -156,11 +156,11 @@ describe("the issue sync question", () => {
     for (const sync of [{}, { mentions_from: "members" }, { releases: { enabled: true } }] as const) expect(options(sync)).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
   });
 
-  test("while sync is off, marks only an answer that would leave it off: any other turns it on", () => {
+  test("while sync is off, marks no answer as stored: each turns it on", () => {
     expect(options({ enabled: false })).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
     expect(options({ enabled: false, preset: "participating" })).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
     expect(options({ enabled: false, preset: "custom" })).toEqual([["all-activity", false], ["participating", false], ["ignore", false], ["custom", false]]);
-    expect(options({ enabled: false, preset: "ignore" })[0]).toEqual(["ignore", true]);
+    expect(options({ enabled: false, preset: "ignore" })).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
     expect(options({ enabled: true, preset: "participating" })[0]).toEqual(["participating", true]);
   });
 
@@ -168,6 +168,10 @@ describe("the issue sync question", () => {
     for (const sync of [{ preset: "custom" }, { issues: { filter: ["assigned"] } }, { pull_requests: { enabled: false } }] as const) {
       expect(options(sync as Settings["sync"])).toEqual([["custom", true], ["all-activity", false], ["participating", false], ["ignore", false]]);
     }
+  });
+
+  test("says of ignore what it brings in, not that it brings in nothing", () => {
+    expect(card("issue_sync").options.find((option) => option.value === "ignore")!.detail).toBe("Your pull requests, and the issues tmb works on");
   });
 
   test("says of all activity whether closed issues come in, by the state in force", () => {
