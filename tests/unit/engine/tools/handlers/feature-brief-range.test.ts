@@ -1,6 +1,7 @@
 // feature_brief fixes what a review judges from the record: a first review reads from where the
-// branch leaves its base, a later one only the commits since the newest recorded verdict on the
-// tip's history; and it carries the doc review's findings over that range, as information.
+// branch leaves its base, a later one the commits since the newest recorded verdict on the tip's
+// history, and what a carried checklist item names; and it carries the doc review's findings over
+// that range, as information.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -100,6 +101,7 @@ describe("feature_brief's reviewRange", () => {
     const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: second, to: third, round: "later" });
     expect(brief.reviewRange.why).toContain(second.slice(0, 12));
+    expect(brief.reviewRange.why).toContain("and what a carried checklist item names");
   });
 
   test("a review at the tip itself is not where a later round starts", async () => {

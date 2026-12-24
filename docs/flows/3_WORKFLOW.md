@@ -83,7 +83,7 @@ flowchart TD
     D --> R{"feature_brief's review range"}
     R -- "first review" --> E["Reviewer reads each task's group of commits with its spec"]
     E --> W["Then the whole diff, from where the branch leaves the base to its tip"]
-    R -- "later review" --> L["Reviewer reads only the commits since the last recorded verdict"]
+    R -- "later review" --> L["Reviewer reads the commits since the last recorded verdict, and what a carried checklist item names"]
     W --> F{"Verdict on the exact tip"}
     L --> F
     F -- "the branch moved meanwhile" --> R

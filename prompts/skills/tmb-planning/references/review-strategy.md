@@ -20,7 +20,7 @@ These risks call for a deep review:
 - **Before you recommend delivery:** an untested critical assumption, a conclusion resting only on component tests, a known limitation affecting the intended use, an open finding of an earlier review, the reviewer's note that the change calls for a deep review, or a later change that invalidates earlier evidence.
 
 ## Change the pick
-Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and name it in the reviewer's start prompt: it replaces the picks in the brief. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits.
+Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and name it in the reviewer's start prompt: it replaces the picks in the brief. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
 
 ## When the independent review cannot run
 Say so in the delivery report: why it is needed, the doubt it leaves open, and whether your recommendation depends on it. Never call a self-assessment independent.

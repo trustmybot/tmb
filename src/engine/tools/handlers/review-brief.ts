@@ -201,7 +201,7 @@ export function reviewRangeOf(dir: string, reviews: readonly Review[], mergeBase
       from,
       to: tip,
       round: "later",
-      why: `A ${last.verdict} was recorded at ${from.slice(0, 12)}, an ancestor of the tip, so this later review reads only the commits since that verdict.${merged}`,
+      why: `A ${last.verdict} was recorded at ${from.slice(0, 12)}, an ancestor of the tip, so this later review reads the commits since that verdict, and what a carried checklist item names.${merged}`,
       baseMerges,
       files,
     };

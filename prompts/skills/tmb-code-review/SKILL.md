@@ -1,6 +1,6 @@
 ---
 name: tmb-code-review
-description: Reviews a finished change the reviewer did not write, a whole feature branch, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= and a name, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges only the commits since the last verdict, callers and tests found through the code graph on every review, reporting its wrong answers, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
+description: Reviews a finished change the reviewer did not write, a whole feature branch, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= and a name, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges the commits since the last verdict and what a carried checklist item names, callers and tests found through the code graph on every review, reporting its wrong answers, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---

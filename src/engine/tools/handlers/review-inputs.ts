@@ -34,8 +34,8 @@ export type ReviewGroup = { task: string; title: string; kind: string | null; fr
 
 /**
  * The commits a review judges, from..to, as tmb fixes them from the record:
- * a first review reads from where the work leaves its base, a later one only the commits since the
- * last recorded verdict. `why` says which rule applied.
+ * a first review reads from where the work leaves its base, a later one the commits since the
+ * last recorded verdict, and what a carried checklist item names over its own range. `why` says which rule applied.
  */
 export type ReviewRange = { from: string; to: string; round: "first" | "later"; why: string };
 
