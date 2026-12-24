@@ -305,10 +305,14 @@ describe("the period colours", () => {
   const luminance = (hex: string) => channels(hex).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
   const pair = (name: string) => new RegExp(`${name}: light-dark\\((#\\w{6}), (#\\w{6})\\);`).exec(SKIN)!.slice(1);
 
-  test("six are named in the skin, white reads on each by day and by night, and none is the red of a failure", () => {
+  test("six are named in the skin, the numeral reads on each by day and by night, and none is the red of a failure", () => {
     const colours = [1, 2, 3, 4, 5, 6].flatMap((n) => pair(`--tmb-period-${n}`));
     expect(new Set(colours).size).toBe(12);
-    for (const colour of colours) expect({ colour, reads: 1.05 / (luminance(colour) + 0.05) >= 4.5 }).toEqual({ colour, reads: true });
+    const numerals = pair("--tmb-period-numeral").map(luminance);
+    colours.forEach((colour, i) => {
+      const [lo, hi] = [luminance(colour), numerals[i % 2]!].sort((a, b) => a - b);
+      expect({ colour, reads: (hi! + 0.05) / (lo! + 0.05) >= 4.5 }).toEqual({ colour, reads: true });
+    });
     for (const red of pair("--tone-bad")) expect(colours).not.toContain(red);
     expect(picking.PERIOD_COLOURS).toEqual([1, 2, 3, 4, 5, 6].map((n) => `var(--tmb-period-${n})`));
   });
@@ -383,7 +387,7 @@ describe("the calendar's text over the page behind its glass", () => {
     ];
     const between = opacity("--tmb-period-between");
     const fade = opacity("--tmb-period-faded");
-    const numeral = hex(read(/--tmb-period-numeral: (#\w{6});/)[0]!);
+    const numeral = colour("--tmb-period-numeral", mode);
     return PERIODS.reduce((all, n) => {
       const period = colour(`--tmb-period-${n}`, mode);
       return all.concat([
@@ -402,11 +406,12 @@ describe("the calendar's text over the page behind its glass", () => {
     }
   });
 
-  test("each period's colour stands off a card and the calendar's popover at 3:1 or more, by day and by night", () => {
+  test("each period's colour stands off a card, a card in a card and the calendar's popover at 3:1 or more, by day and by night", () => {
     for (const mode of ["day", "night"] as const) {
       const { popover } = surfaces(mode);
-      const card = white("--tmb-surface", mode)(colour("--tmb-bg", mode));
-      for (const n of PERIODS) for (const under of [card, popover]) expect({ mode, n, standsOff: contrast(colour(`--tmb-period-${n}`, mode), under) >= 3 }).toEqual({ mode, n, standsOff: true });
+      const glassCard = white("--tmb-surface", mode);
+      const card = glassCard(colour("--tmb-bg", mode));
+      for (const n of PERIODS) for (const under of [card, glassCard(card), popover]) expect({ mode, n, standsOff: contrast(colour(`--tmb-period-${n}`, mode), under) >= 3 }).toEqual({ mode, n, standsOff: true });
     }
   });
 

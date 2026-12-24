@@ -1615,6 +1615,8 @@ describe("compare periods", () => {
 
     const parts = compare.periodSummaryParts({ preset: "7" }, [period.baselineOf(params(""), today), { preset: "7" }, { preset: "all" }], today, "day");
     expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts })))).toEqual(named([1, "last 7 days and "], [2, "all time with "], [0, "23 Oct to 21 Nov 2026 · by day"]));
+    const days = { preset: "custom", from: "2026-12-01", to: "2026-12-14" };
+    expect(compare.periodSummaryParts(days, [days, days, days], today, "day").some(({ place }: { place?: number }) => place !== undefined)).toBe(false);
   });
 
   test("one period alone has no mark, and its charts keep their usual colours", () => {

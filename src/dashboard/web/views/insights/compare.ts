@@ -15,7 +15,7 @@ import { granularityParams } from './reads.ts';
 const SUMMARY_NAMES_LENGTH = 64;
 const LIST = new Intl.ListFormat('en-GB');
 
-/** A stretch of the period button's words; one that names a period compared has its place. */
+/** A stretch of the period button's words; one that names a period compared has its place, none when the periods are only counted. */
 export type SummaryPart = { words: string; place?: number };
 
 const wordsOf = (parts: readonly SummaryPart[]) => parts.map(({ words }) => words).join('');
@@ -25,7 +25,7 @@ function comparedNames([first, ...others]: readonly InsightPeriod[], today: stri
   if (others.length === 1) return [{ words: periodName(others[0]!), place: 1 }, ...baseline(baselineName(first!, others[0]!, today))];
   let place = 0;
   const names = [...LIST.formatToParts(others.map(periodName)).map(({ type, value }): SummaryPart => (type === 'element' ? { words: value, place: ++place } : { words: value })), ...baseline(periodName(first!))];
-  return wordsOf(names).length <= SUMMARY_NAMES_LENGTH ? names : [{ words: `${others.length} periods` }, ...baseline(periodName(first!))];
+  return wordsOf(names).length <= SUMMARY_NAMES_LENGTH ? names : [{ words: `${others.length} periods with ${periodName(first!)}` }];
 }
 
 /** What the period button says while collapsed: "Last 30 days · by week", "Compare: last 30 days with the 30 before · by week"; more than two periods are counted once their names are too long; no "by" until the granularity is known. */

@@ -66,8 +66,10 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
             <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
               {table.columns.map((c, i) => (
                 <th key={c} scope="col" className="px-2 py-1.5 font-semibold">
-                  {table.columnColours?.[i] && <ColourMark colour={table.columnColours[i]} />}
-                  {c}
+                  <span className="flex items-baseline">
+                    {table.columnColours?.[i] && <ColourMark colour={table.columnColours[i]} />}
+                    {c}
+                  </span>
                 </th>
               ))}
             </tr>

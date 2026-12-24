@@ -138,15 +138,15 @@
   --tmb-chart-marker: light-dark(#1f2328, #e6edf3);
 
   /* The periods, in the order PERIOD_COLOURS lists them: teal, amber, violet, pink, blue, grey, none the red of a failure.
-     White reads on each at 4.5:1 or more, so an end day's numeral does, and each stands off a card at 3:1 or more;
+     The numeral reads on each at 4.5:1 or more, and each stands off a card, or a card in a card, at 3:1 or more;
      the period's number and pattern, not the hue, tell two apart. */
-  --tmb-period-1: light-dark(#0f766e, #0d7d74);
-  --tmb-period-2: light-dark(#a85a00, #b06000);
-  --tmb-period-3: light-dark(#5a2ea6, #7f56e0);
-  --tmb-period-4: light-dark(#b8327f, #c43d8c);
-  --tmb-period-5: light-dark(#2a63c8, #2f6fd6);
-  --tmb-period-6: light-dark(#3d444d, #69727d);
-  --tmb-period-numeral: #ffffff;
+  --tmb-period-1: light-dark(#0f766e, #2aa79b);
+  --tmb-period-2: light-dark(#a85a00, #dc8a2e);
+  --tmb-period-3: light-dark(#5a2ea6, #a78bfa);
+  --tmb-period-4: light-dark(#b8327f, #e678b4);
+  --tmb-period-5: light-dark(#2a63c8, #63a0f5);
+  --tmb-period-6: light-dark(#3d444d, #9aa4af);
+  --tmb-period-numeral: light-dark(#ffffff, #0e161c);
   --tmb-period-between: 0.24;
   --tmb-period-faded: 0.1;
   --tmb-period-faded-pattern: 0.35;
