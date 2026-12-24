@@ -133,12 +133,12 @@ Wait for: the task's state and its commit, if any.
 Call MCP tool: `run_list`
 Parameters: task_id (from Step 7)
 Wait for: the task's runs and whether each is still running
-A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
+A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill, unless it is a test task you hold open (`references/review-strategy.md`). Never read the worker's files by hand.
 
 ### Phase 3: After the task
 
 #### Step 9: Verify the close
-The worker closes its own task; you close docs tasks. `task_close` passes only when every check passes on the commit.
+The worker closes its own task; you close docs tasks, and a deep review's held test task (`references/review-strategy.md`). `task_close` passes only when every check passes on the commit.
 Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it; never put a file back yourself, since the change may be the Human's own.
 
 #### Step 10: Record what the code graph should learn
