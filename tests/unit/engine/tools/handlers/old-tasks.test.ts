@@ -17,6 +17,7 @@ import { openProjectStore, writeSetting } from "../../../../../src/engine/index.
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitOne as commit } from "../../../../lib/project.ts";
+import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -83,14 +84,14 @@ const featureOf = (id: string) => store.getFeature(store.getTask(id)!.featureId!
 
 async function passFeature(name: string, sha: string) {
   store.appendRun(REVIEWER, { role: "reviewer" });
-  return reviewRecord(store, REVIEWER, { feature: name, commit: sha, verdict: "pass" }, context());
+  return reviewRecord(store, REVIEWER, { feature: name, commit: sha, verdict: "pass", checklist: reviewTicks(store, project, name, sha) }, context());
 }
 
 describe("an old task on a branch of its own", () => {
   test("in progress, its close puts it on a new feature branch cut at its base, which passes feature_review", async () => {
     const task = oldTask("aaaa");
     const sha = commit(task.worktree, "a.txt", "work\n");
-    const closed = await taskClose(store, WORKER, { id: task.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, task.id), context());
     const feature = featureOf(task.id);
     expect(feature.name).toBe(`task/${task.id.slice(-8).toLowerCase()}`);
     expect(feature.baseCommit).toBe(task.base);
@@ -107,9 +108,9 @@ describe("an old task on a branch of its own", () => {
     const sha = commit(task.worktree, "a.txt", "work\n");
     store.updateTask(PLANNER, task.id, { prUrl: PR, prHeadCommit: sha });
     writeSetting(store, HUMAN, "checks", ["false"]);
-    await expect(taskClose(store, WORKER, { id: task.id }, context())).rejects.toThrow();
+    await expect(taskClose(store, WORKER, allDone(store, task.id), context())).rejects.toThrow();
     writeSetting(store, HUMAN, "checks", ["true"]);
-    const closed = await taskClose(store, WORKER, { id: task.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, task.id), context());
     const name = featureOf(task.id).name;
     expect(closed.next).toContain(`feature=${name}`);
     expect(closed.next).toContain(PR);
@@ -118,7 +119,7 @@ describe("an old task on a branch of its own", () => {
   test("in review, a reopen brings it back to progress and its close does the same", async () => {
     const task = oldInReview("bbbb");
     taskStart(store, PLANNER, { reopen: task.id, note: "finish it on a feature branch" }, context());
-    await taskClose(store, WORKER, { id: task.id }, context());
+    await taskClose(store, WORKER, allDone(store, task.id), context());
     const feature = featureOf(task.id);
     expect(git(project, "rev-parse", feature.name)).toBe(task.sha);
     expect((await passFeature(feature.name, task.sha)).review.verdict).toBe("pass");
@@ -151,7 +152,7 @@ describe("an old task on a branch of its own", () => {
     commit(task.worktree, "a.txt", "work\n");
     const name = `task/${task.id.slice(-8).toLowerCase()}`;
     git(project, "branch", name);
-    await expect(taskClose(store, WORKER, { id: task.id }, context())).rejects.toThrow(`rename or delete the branch ${name}`);
+    await expect(taskClose(store, WORKER, allDone(store, task.id), context())).rejects.toThrow(`rename or delete the branch ${name}`);
     expect(store.getTask(task.id)).toMatchObject({ state: "in_progress", featureId: null });
   });
 });

@@ -66,7 +66,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or the dashboard's Index button builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [@trustmybot/code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch, after the Human's yes unless the project's account wrote them. | Built | [3_TASKS.md](3_TASKS.md) |
-| 3.9 | [Feature branch](#39-feature-branch) | Tasks close on their checks and are fast-forward merged into a feature branch. The branch is reviewed once and merges as one pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
+| 3.9 | [Feature branch](#39-feature-branch) | Tasks close on their checklists and checks and are fast-forward merged into a feature branch. The branch is reviewed once and merges as one pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 4.1 | [Published extension lifecycle](#41-published-extension-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Built for a published skill from git; the rest Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the Human to approve. A consultant is such an agent: it advises, and the Human decides. | Built | [4_EXTENDING.md](4_EXTENDING.md) |
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the Human reads a cleaned draft. Nothing is sent without the Human's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
@@ -122,14 +122,15 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A["Human asks"] --> B["Planner records the issue, then grounds it"]
+    A["Human asks"] --> B["Planner records the issue with its checklist, then grounds it"]
     B --> R1{"Standard or deep review?"}
-    R1 --> C["Planner writes the spec; engine cuts the task's branch and worktree"]
-    C --> D["A worker implements and closes; a docs task the planner writes itself"]
-    D --> E["Checks pass on the task's commit"]
+    R1 --> C["Planner writes the spec with the task's checklist; engine cuts the task's branch and worktree"]
+    C --> D["A worker implements, ticks each item and closes; a docs task the planner writes itself"]
+    D -- "an item not finished: the planner changes it" --> C
+    D -- "every item ticked" --> E["Checks pass on the task's commit"]
     E --> R2{"The pick, after the close"}
     R2 --> F["Review of the feature branch: 3.9"]
-    F --> P["Planner's product check: current evidence per outcome, or an unmet outcome to the Human"]
+    F --> P["Planner's product check: each item of the issue's checklist ticked with evidence once its task items are, or an unmet one to the Human"]
     P --> R3{"The pick, at acceptance"}
     R3 --> G["Merge gate: the pull request opens on the covered commit"]
     G --> Q["Delivery report: outcomes, the review, recommendation"]

@@ -12,6 +12,7 @@ import { type PrTests, readSettings, writeSetting } from "../../../../../src/eng
 import { git } from "../../../../lib/git.ts";
 import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER, featureWithWork } from "./feature-branch-fixtures.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -20,7 +21,7 @@ useFeatureProject();
 /** A pass at `commit` by `reviewer`, from a reviewer run that reviewer's host started. */
 async function passFeature(commit: string, reviewer: Actor = REVIEWER) {
   store.appendRun(reviewer, { role: "reviewer" });
-  return await reviewRecord(store, reviewer, { feature: FEATURE, commit, verdict: "pass" }, context());
+  return await reviewRecord(store, reviewer, { feature: FEATURE, commit, verdict: "pass", checklist: reviewTicks(store, project, FEATURE, commit) }, context());
 }
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
@@ -64,7 +65,7 @@ describe("no review while a task on the branch is open", () => {
     await featureWithWork();
     const open = startTask(["b.txt"], { feature: FEATURE });
     commitFile(open.worktree, "b.txt");
-    await taskClose(store, WORKER, { id: open.id }, context());
+    await taskClose(store, WORKER, allDone(store, open.id), context());
     expect((await passFeature(tip())).covered).toBe(true);
   });
 });
@@ -79,7 +80,7 @@ describe("a close holds its push once a commit of the round was covered", () => 
     const land = async (file: string) => {
       const started = startTask([file], { feature: FEATURE });
       commitFile(started.worktree, file);
-      return await taskClose(store, WORKER, { id: started.id }, context());
+      return await taskClose(store, WORKER, allDone(store, started.id), context());
     };
     const goal = await featureWithWork();
     expect(onOrigin()).toBe(goal.tip);
@@ -102,7 +103,7 @@ describe("a close with no remote", () => {
     await passFeature(goal.tip);
     const started = startTask(["fix.txt"], { feature: FEATURE });
     commitFile(started.worktree, "fix.txt");
-    expect((await taskClose(store, WORKER, { id: started.id }, context())).push).toEqual({ result: "skipped", detail: "the repository has no remote named origin" });
+    expect((await taskClose(store, WORKER, allDone(store, started.id), context())).push).toEqual({ result: "skipped", detail: "the repository has no remote named origin" });
   });
 });
 
@@ -247,7 +248,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     const started = startTask(["a.txt"], { feature: FEATURE });
     store.appendRun(worker, { role: "worker", taskId: started.id });
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, worker, { id: started.id }, context());
+    await taskClose(store, worker, allDone(store, started.id), context());
     const sameSession: AgentActor = { ...worker, role: "reviewer" };
     const error = await asyncRefusal(() => passFeature(tip(), sameSession));
     expect(error.message).toContain(started.id);
@@ -260,7 +261,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     const maker = sessionActor("host-m", "reviewer", "planner");
     const started = taskStart(store, maker, { issue_id: issueId, kind: "code", intent: "Change a.txt", files: ["a.txt"], criteria: ["SC1"], feature: FEATURE }, context());
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const error = await asyncRefusal(() => passFeature(tip(), { ...maker, role: "reviewer" }));
     expect(error.message).toContain(started.id);
   });
@@ -271,7 +272,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     const started = startTask(["a.txt"], { feature: FEATURE });
     store.appendRun(worker, { role: "worker", taskId: started.id });
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, worker, { id: started.id }, context());
+    await taskClose(store, worker, allDone(store, started.id), context());
     expect((await passFeature(tip(), sessionActor("host-r", "reviewer", "reviewer"))).covered).toBe(true);
   });
 
@@ -282,7 +283,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     const worker: AgentActor = { ...planner, role: "worker" };
     store.appendRun(worker, { role: "worker", taskId: started.id });
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, worker, { id: started.id }, context());
+    await taskClose(store, worker, allDone(store, started.id), context());
     expect((await passFeature(tip(), { ...planner, role: "reviewer" })).covered).toBe(true);
   });
 
@@ -311,7 +312,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     const started = startTask(["results.xml"], { feature: FEATURE });
     // A newline more, so the task commits a change even when the outcomes are the same.
     commitFile(started.worktree, "results.xml", `${report(atTip)}\n`);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const log = path.join(scratch, "runs.log");
     if (setPrTests) writeSetting(store, HUMAN, "pr_tests", { command: `cp results.xml out.xml && echo run >> '${log}'`, report: "out.xml" });
     return { runs: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "").length : 0) };
@@ -374,7 +375,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
   test("a fail verdict runs no suite", async () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" });
     store.appendRun(REVIEWER, { role: "reviewer" });
-    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"] }, context());
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"], checklist: reviewTicks(store, project, FEATURE, tip()) }, context());
     expect(runs()).toBe(0);
   });
 
@@ -444,7 +445,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     await passFeature(tip());
     expect(state()).toBe("approved");
     store.appendRun(REVIEWER, { role: "reviewer" });
-    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"] }, context());
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"], checklist: reviewTicks(store, project, FEATURE, tip()) }, context());
     expect(state()).toBe("open");
   });
 
@@ -471,7 +472,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
 
   const under = (limits: Record<string, number>) => {
     store.appendRun(REVIEWER, { role: "reviewer" });
-    return reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "pass" }, { ...context(), ...limits });
+    return reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "pass", checklist: reviewTicks(store, project, FEATURE, tip()) }, { ...context(), ...limits });
   };
 
   test("pr_tests time limit: the suite runs under the gate's own limit, not a close check's", async () => {

@@ -10,6 +10,7 @@ import { sessionStartContext } from "../../../../src/engine/hooks/session-start.
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { a, b, HUMAN, makeRepo, PLANNER, refusal, scratch, setUpEachTest, withStore, WORKER, workspace, ZERO } from "./workspace-fixtures.ts";
+import { allDone } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -80,7 +81,7 @@ describe("features and tasks in a workspace", () => {
     git(started.worktree, "commit", "-q", "-m", "one");
     const head = git(started.worktree, "rev-parse", "HEAD");
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.checks.map((check) => [check.command, check.status])).toEqual([["touch checked-in-a", "passed"]]);
     expect(closed.fold).toMatchObject({ feature: "feat/x", to: head });
     expect(git(a, "rev-parse", "feat/x")).toBe(head);

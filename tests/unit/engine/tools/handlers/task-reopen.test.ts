@@ -6,6 +6,7 @@ import { existsSync, rmSync } from "node:fs";
 import { taskBrief, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitWork, context, HUMAN, PLANNER, project, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -109,7 +110,7 @@ describe("task_start with reopen: the move", () => {
   test("refuses a closed task and a dropped task, naming the state", async () => {
     const closed = taskStart(store, PLANNER, spec(), context());
     commitWork(closed.worktree);
-    await taskClose(store, PLANNER, { id: closed.id, reason: "recovery in a test" }, context());
+    await taskClose(store, PLANNER, { ...allDone(store, closed.id), reason: "recovery in a test" }, context());
     const dropped = taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
     taskDrop(store, PLANNER, { id: dropped.id, reason: "wrong approach" }, context());
 
