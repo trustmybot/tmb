@@ -393,7 +393,7 @@ Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `
 | `fail` | tmb | Blocking findings |
 | `panel` | tmb | One panel reviewer's report: its findings, never a verdict on the branch |
 
-Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`, the two the `feature_review` tool takes, and `PANEL_REPORT` in `src/engine/record/values.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
+Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`, the two the `feature_review` tool takes, and `PANEL_REPORT` in `src/engine/record/values.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`; one made from a checklist item a fail left undone also holds `undone`, true, and, when that item was a finding a panel reported, `reported`: `by`, the host and model that found it, and its `text`.
 
 ### `runs.outcome` — how a run ended
 
