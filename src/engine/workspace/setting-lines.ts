@@ -103,10 +103,10 @@ function followedText(name: "labels" | "types" | "fields", settings: Settings, l
   return `${FOLLOWS}: ${name === "types" ? typesText(read as IssueTypes) : fieldsText(read as IssueFields)}`;
 }
 
-/** The preset and whose mentions count, when set, then each kind in force in a line: off, else the state it takes and its filter; then what is pushed, which holds while the kind is off too. */
+/** Whether sync is on, the preset and whose mentions count, when set, then each kind in force in a line: off, else the state it takes and its filter; then what is pushed, which holds while the kind is off too. */
 function syncText(sync: SyncSettings | null): string {
   const inForce = syncOf({ sync });
-  const own = [...(sync?.preset === undefined ? [] : [`preset ${sync.preset}`]), ...(sync?.mentions_from === undefined ? [] : [`mentions from ${sync.mentions_from}`])];
+  const own = [...(sync?.enabled === undefined ? [] : [`enabled ${sync.enabled}`]), ...(sync?.preset === undefined ? [] : [`preset ${sync.preset}`]), ...(sync?.mentions_from === undefined ? [] : [`mentions from ${sync.mentions_from}`])];
   const kinds = SYNC_KINDS.map((kind) => {
     const table: { enabled: boolean; state?: string; filter?: string[]; push?: string[] } = inForce[kind];
     const filter = table.filter === undefined || table.filter.length === 0 ? "" : ` (${table.filter.join(", ")})`;

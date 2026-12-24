@@ -54,14 +54,14 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys: `sync.preset` and `sync.mentions_from`, then each kind's keys, such as `sync.issues.state`. In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order.
 
 **Every key has a comment that names its values, behind the value when the whole line is at most 80 characters, else on the line above.**
 
 - **A fixed set** is named whole, joined by ` | `, such as `# open | closed | all`, also when it has one value or is `true | false`. A key that takes several of them, as the `[]` shows, has the same comment. The lists come from the code's own constants, so they cannot drift.
 - **Any other key** says in a few words what it takes, such as `# a branch name`: the words of its Type line under [Keys](#keys).
 - **A setting that is a map**, such as `labels` or `host_roles`, has one comment for all its lines, above the first. When it is one line, the comment stands as any other key's does. `role_models` has its comment above its first table.
-- **Two keys** have lines above them as well: `attribution` its risk, and `sync.preset` the keys it sets and those that still apply.
+- **Lines above** stand over `attribution` as well, saying its risk, and over each of the two groups of `sync` keys, saying whether the preset sets them.
 - **An [ignored key](#retired-keys)** gets no comment from tmb, and keeps the one behind its value. A write drops every other comment you add by hand.
 
 ```toml
@@ -80,10 +80,14 @@ account = ["octo"] # your logins on the remote
 # RISK when false: the Human and the planner share one remote account,
 # so a reader cannot tell which of them a post speaks for.
 attribution = true # true | false
-# Sets enabled and filter of issues, pull_requests, labels and milestones;
-# change one of those and the preset becomes custom. The other sync keys
-# still apply, except under ignore, which turns all of sync off.
+
+sync.enabled = true # true | false
+
+# The preset sets the keys in this group.
+# Change one of them and the preset becomes custom.
 sync.preset = "participating" # all-activity | participating | custom | ignore
+
+# The preset never changes the keys in this group.
 sync.mentions_from = "members" # anyone | members
 sync.issues.state = "all" # open | closed | all
 
@@ -178,13 +182,14 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 ### `sync`
 
-- **Type:** object: `preset` and `mentions_from`, and one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`; in the file [dotted keys](#dotted-keys-or-tables), such as `sync.issues.state`
+- **Type:** object: `enabled`, `preset` and `mentions_from`, and one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`; in the file [dotted keys](#dotted-keys-or-tables), such as `sync.issues.state`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
-- **Set by:** the Human, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the Human's word, which replaces the two keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
-- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled, as under `preset = "ignore"`, is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type or assignees is too only with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
+- **Set by:** the Human, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the Human's word, which replaces the keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `enabled = false`, or every kind disabled, as under `preset = "ignore"`, is called sync off below; otherwise the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type or assignees is too only while `sync.enabled` is not `false`, with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
 
 | Key | Values | Default |
 |---|---|---|
+| `sync.enabled` | `true`, `false` | `true` |
 | `sync.preset` | `all-activity`, `participating`, `custom`, `ignore` | `all-activity` |
 | `sync.mentions_from` | `anyone`, `members` | `anyone` |
 | `sync.issues.enabled` | `true`, `false` | `true` |
@@ -204,7 +209,13 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 | `sync.releases.direction` | `pull` | `pull` |
 
 - **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. Only issues take `bidirectional`; the other kinds take `pull` alone. A filter that is not empty says whose items come in, so it needs `account`, and so does `preset = "participating"`.
-- **`sync.issues.push`** (trustmybot/tmb#948) says what `sync.issues.direction = "bidirectional"` sends to the remote. Its one value, `fields`, lets the Human change a mirrored issue's labels, type or assignees from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Without it such a change is refused, the record is unchanged, and the refusal names what to set: both keys under `pull`, `push` alone under `bidirectional`.
+- **`sync.enabled`** (trustmybot/tmb#1040) turns all of sync off with one key and keeps every other setting.
+    - **`false`:** nothing comes in, releases included, whatever the other keys say; the syncer does not run and `sync.issues.push` sends nothing. The keys keep their values and the preset keeps its name.
+    - **Turned on again,** the same choice is in force, and what was skipped comes in ([Widening the setting](TRAJECTORY.md#widening-the-setting)).
+    - **Who changes it.** Only a change to the key itself, or the Human picking a preset other than `ignore` on the issue sync card, which drops a `false`. A preset given to `settings_set` leaves it as it is.
+    - **Example.** `sync.enabled = false` stands beside `sync.preset = "participating"`. Nothing comes in. The Human deletes the line, and participating is in force again.
+    - **Edge case.** `sync.enabled = true` beside `sync.preset = "ignore"`, or beside every kind disabled, turns nothing on: the other keys still decide.
+- **`sync.issues.push`** (trustmybot/tmb#948) says what `sync.issues.direction = "bidirectional"` sends to the remote. Its one value, `fields`, lets the Human change a mirrored issue's labels, type or assignees from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Without it such a change is refused, the record is unchanged, and the refusal names what to set: both keys under `pull`, `push` alone under `bidirectional`, and `sync.enabled` first while it is `false`.
     - **It needs `bidirectional`.** A `push` that is not empty is refused, in `settings_set` and when the file is read, unless `sync.issues.direction` is `bidirectional`; a direction left out is `pull`. The refusal names both keys. An empty `push` is valid under either direction.
     - **Example.** The keys below let the Human relabel a mirrored issue from tmb.
 
@@ -224,7 +235,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **`mentioned`** matches an item whose text, or a comment on it, mentions a login in `account`, not a team it is in ([TRAJECTORY.md](TRAJECTORY.md#a-mention-of-the-projects-account)).
 - **GitHub Projects need a scope.** While `gh`'s sign-in lacks `read:project`, the sync leaves the issues' Projects out, and `tmb doctor` warns and names the command that grants it ([GITHUB_FIELDS.md](GITHUB_FIELDS.md#github-projects)). A session start does not count that warning.
 - **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
-- **Older builds:** a tmb from before `sync` refuses a config file that has it, and one from before `preset` and `mentions_from` a file that has either, so update every tmb on the project before setting it.
+- **Older builds:** a tmb from before `sync` refuses a config file that has it, and one from before `enabled`, `preset` and `mentions_from` a file that has any of them, so update every tmb on the project before setting it.
 - **A file from before:** `issue_sync` is read when `sync` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on the four kinds that are on by default. The next write of the file stores `sync` and drops `issue_sync`.
 
 #### Dotted keys or tables
@@ -234,6 +245,35 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **A file with tables stays valid.** One with `[sync]` and `[sync.<kind>]` tables, as tmb wrote before, reads the same, and tmb's next write turns the tables into dotted keys with the same values. Until that write, add a key inside its table, since a dotted key for the same table is refused too.
 - **An empty value** is written as `sync = {}`, or `sync.labels = {}` for one kind, and reads back as set and empty.
 - **Edge case.** The file holds `sync.issues.state = "all"` and you add a `[sync.issues]` table below it. TOML allows a table to be defined once, so tmb refuses the file, naming the table's line, such as `config.toml does not parse as TOML at line 12: Cannot redefine table 'issues'`. Write `sync.issues.enabled = true` beside the other dotted keys instead.
+
+#### The parts of `sync` in the file
+
+**tmb writes the `sync` keys in up to three parts, each after a blank line, so the keys a preset sets stand apart from those it never changes.** A part with no key set is left out, its comment included.
+
+| Part | Comment above it | Keys, in order |
+|---|---|---|
+| The switch | none | `sync.enabled` |
+| What the preset sets | `# The preset sets the keys in this group.` and `# Change one of them and the preset becomes custom.` | `sync.preset`, then `enabled` and `filter` of issues, pull requests, labels and milestones |
+| What it never changes | `# The preset never changes the keys in this group.` | `sync.mentions_from`, then every other key, kind by kind, and all of releases |
+
+- **Example.** From `custom`, with issues narrowed:
+
+  ```toml
+  sync.enabled = false # true | false
+
+  # The preset sets the keys in this group.
+  # Change one of them and the preset becomes custom.
+  sync.preset = "custom" # all-activity | participating | custom | ignore
+  sync.issues.enabled = true # true | false
+  sync.issues.filter = ["assigned"] # assigned | authored | mentioned
+
+  # The preset never changes the keys in this group.
+  sync.mentions_from = "anyone" # anyone | members
+  sync.issues.state = "open" # open | closed | all
+  sync.releases.enabled = false # true | false
+  ```
+
+- **Edge case.** An empty kind, such as `sync.labels = {}`, stands in the group its `enabled` belongs to: releases in the last, the others with the preset. An empty `sync = {}` stands alone.
 
 #### The presets
 
@@ -254,7 +294,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 An issue or a pull request the record does not hold yet is judged by these rules, and the first that matches decides:
 
-1. Its kind is off, or the preset is `ignore`: it stays out.
+1. Sync is off, by `sync.enabled = false` or the preset `ignore`, or its kind is: it stays out.
 2. It is tmb's own pull request, an issue a tool names, or an open parent or blocker of a held issue: it comes in ([State and filter](TRAJECTORY.md#state-and-filter)).
 3. `state` does not take it: it stays out.
 4. No filter applies, as under `all-activity` or an empty filter: it comes in.
@@ -277,7 +317,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Example.** From `participating`, the Human asks to leave mentions out of the issues, so the planner sets `sync.issues.filter = ["authored", "assigned"]`. The preset is now `custom`, and pull requests keep their four values.
 - **Edge case 1.** The covered key says what the preset says already, such as `sync.labels.enabled = true` beside `all-activity`. It was set by itself, so the preset is `custom` all the same.
 - **Edge case 2.** `sync.issues.enabled = true` stands beside `ignore`. Issues alone come in; the other kinds, releases too, stay off.
-- **Edge case 3.** The issue sync card is answered. Its answer is stored as `settings_set` stores a named preset. `custom` is on the card only while it is in force, and picking it changes no value. The card does not ask for `sync.issues.state`, which keeps its value, `open` by default.
+- **Edge case 3.** The issue sync card is answered. Its answer is stored as `settings_set` stores a named preset. `custom` is on the card only while it is in force, and picking it changes no value but a `sync.enabled = false`, which it drops. The card does not ask for `sync.issues.state`, which keeps its value, `open` by default.
 
 ## Hosts
 

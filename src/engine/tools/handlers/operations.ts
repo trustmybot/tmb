@@ -693,12 +693,18 @@ export class IssueService {
     }
     const remoteOnly = BIDIRECTIONAL_FIELDS.filter((field) => changes[field] !== undefined);
     if (remoteOnly.length > 0) {
-      const { direction, push } = syncOf(readSettings(this.store)).issues;
+      const { sync } = readSettings(this.store);
+      const off = sync?.enabled === false;
+      // While sync is off, what the setting says once it is on, so the refusal names all there is to change.
+      const { direction, push } = syncOf({ sync: off ? { ...sync, enabled: true } : sync }).issues;
       const pull = direction !== "bidirectional";
-      if (pull || !push.includes("fields")) {
+      const pushes = !pull && push.includes("fields");
+      if (off || !pushes) {
+        const why = off ? "while sync.enabled is false" : pull ? 'under sync.issues.direction = "pull"' : 'while sync.issues.push does not hold "fields"';
+        const needs = [...(off ? ["sync.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes ? [] : ['sync.issues.push = ["fields"]'])];
         throw new HandlerError(
           "refused",
-          `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: ${pull ? 'under sync.issues.direction = "pull"' : 'while sync.issues.push does not hold "fields"'} tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or set ${pull ? 'sync.issues.direction = "bidirectional" and ' : ""}sync.issues.push = ["fields"] to change them from here. The record is unchanged.`,
+          `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: ${why} tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or set ${needs.join(", ").replace(/, ([^,]*)$/, " and $1")} to change them from here. The record is unchanged.`,
         );
       }
     }

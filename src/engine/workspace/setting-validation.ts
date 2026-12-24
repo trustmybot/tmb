@@ -465,7 +465,7 @@ function syncValue(kind: SyncKind, key: string, value: unknown, allowed: readonl
   throw new SettingError(`sync.${kind}.${key} ${syncTakes(key, allowed)}, got ${JSON.stringify(value)}`, at);
 }
 
-/** Checks the `sync` setting: `preset` and `mentions_from`, then each kind a table of its own keys, each value one it takes. Throws SettingError. */
+/** Checks the `sync` setting: `enabled`, `preset` and `mentions_from`, then each kind a table of its own keys, each value one it takes. Throws SettingError. */
 function syncSettings(value: unknown): SyncSettings {
   const tables = namedTable("sync", value);
   const names = [...Object.keys(SYNC_OWN_VALUES), ...SYNC_KINDS];
@@ -475,7 +475,7 @@ function syncSettings(value: unknown): SyncSettings {
   for (const [key, allowed] of Object.entries(SYNC_OWN_VALUES)) {
     const set = tables[key];
     if (set === undefined) continue;
-    if (!(allowed as readonly unknown[]).includes(set)) throw new SettingError(`sync.${key} must be ${listed(allowed, "or")}, got ${JSON.stringify(set)}`, ["sync", key]);
+    if (!(allowed as readonly unknown[]).includes(set)) throw new SettingError(`sync.${key} must be ${listed(allowed.map(String), "or")}, got ${JSON.stringify(set)}`, ["sync", key]);
     sync[key] = set;
   }
   for (const kind of SYNC_KINDS) {

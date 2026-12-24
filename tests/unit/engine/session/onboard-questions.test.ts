@@ -156,6 +156,14 @@ describe("the issue sync question", () => {
     for (const sync of [{}, { mentions_from: "members" }, { releases: { enabled: true } }] as const) expect(options(sync)).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
   });
 
+  test("while sync is off, marks only an answer that would leave it off: any other turns it on", () => {
+    expect(options({ enabled: false })).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
+    expect(options({ enabled: false, preset: "participating" })).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
+    expect(options({ enabled: false, preset: "custom" })).toEqual([["all-activity", false], ["participating", false], ["ignore", false], ["custom", false]]);
+    expect(options({ enabled: false, preset: "ignore" })[0]).toEqual(["ignore", true]);
+    expect(options({ enabled: true, preset: "participating" })[0]).toEqual(["participating", true]);
+  });
+
   test("offers custom only while it is the preset in force, marked as stored", () => {
     for (const sync of [{ preset: "custom" }, { issues: { filter: ["assigned"] } }, { pull_requests: { enabled: false } }] as const) {
       expect(options(sync as Settings["sync"])).toEqual([["custom", true], ["all-activity", false], ["participating", false], ["ignore", false]]);

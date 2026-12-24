@@ -188,6 +188,16 @@ describe("issue sync unanswered with the other settings set", () => {
     });
   }
 
+  for (const enabled of [false, true]) {
+    test(`says nothing once sync.enabled = ${enabled} is set`, () => {
+      withStore((store) => {
+        setTheRest(store);
+        writeSetting(store, HUMAN, "sync", { enabled });
+      });
+      expect(handleEvent({ type: "session-start", projectDir: project, unattended: false }).context).not.toContain("Issue sync");
+    });
+  }
+
   test("a sync table with neither leaves the line, naming the preset in force", () => {
     withStore((store) => {
       setTheRest(store);

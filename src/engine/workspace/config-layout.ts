@@ -5,7 +5,7 @@ import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
 import { FROM_REMOTE, HOST_ROLES, PR_MERGERS, type PrTests, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
-import { COVERED_KINDS } from "./sync-preset.ts";
+import { presetCovers } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
@@ -66,12 +66,9 @@ const ATTRIBUTION_RISK = [
   "# so a reader cannot tell which of them a post speaks for.",
 ];
 
-/** What stands above `sync.preset`: the keys it decides, and those it leaves alone. */
-const PRESET_SCOPE = [
-  `# Sets enabled and filter of ${COVERED_KINDS.slice(0, -1).join(", ")} and ${COVERED_KINDS.at(-1)};`,
-  "# change one of those and the preset becomes custom. The other sync keys",
-  "# still apply, except under ignore, which turns all of sync off.",
-];
+/** What stands above each group of sync keys: whether a preset sets them. */
+const PRESET_SETS = ["# The preset sets the keys in this group.", "# Change one of them and the preset becomes custom."];
+const PRESET_NEVER_SETS = ["# The preset never changes the keys in this group."];
 
 /** A key's lines with its comment: behind the value when that one line fits, else on the line above the first. */
 function commented(comment: string, lines: readonly string[]): string[] {
@@ -94,22 +91,27 @@ const isSet = (value: unknown): boolean => value !== null && value !== undefined
 const asToml = (value: unknown): TomlValue => value as TomlValue;
 
 /**
- * `sync` as dotted keys, so the keys after it stay top-level ones: its own keys first, then each
- * kind's in the kinds' order, each key with its values. An empty setting, or an empty kind, is one
- * empty inline table, so it reads back as set.
+ * `sync` as dotted keys, so the keys after it stay top-level ones, in up to three parts, each after
+ * a blank line: `enabled`, the keys a preset sets, then those it never changes, each kind's in the
+ * kinds' order. A part with nothing to hold is left out. An empty setting, or an empty kind, is one
+ * empty inline table, so it reads back as set; an empty kind stands where its `enabled` would.
  */
 function syncLines(sync: SyncSettings): string[] {
-  const own = (Object.keys(SYNC_OWN_VALUES) as (keyof typeof SYNC_OWN_VALUES)[]).filter((key) => isSet(sync[key])).flatMap((key) => [...(key === "preset" ? PRESET_SCOPE : []), ...commented(oneOf(SYNC_OWN_VALUES[key]), tomlLines({ sync: { [key]: asToml(sync[key]) } }))]);
-  const kinds = SYNC_KINDS.flatMap((kind) => {
-    const table = sync[kind] as Record<string, unknown> | undefined;
-    if (!isSet(table)) return [];
-    const comments: Record<string, string> = { enabled: ON_OR_OFF };
-    for (const [key, values] of Object.entries<readonly string[]>(SYNC_VALUES[kind])) comments[key] = oneOf(values);
-    const lines = Object.keys(comments).filter((key) => isSet(table![key])).flatMap((key) => commented(comments[key]!, tomlLines({ sync: { [kind]: { [key]: asToml(table![key]) } } })));
-    return lines.length > 0 ? lines : commented(`its keys: ${Object.keys(comments).join(", ")}`, tomlLines({ sync: { [kind]: {} } }));
-  });
-  const lines = [...own, ...kinds];
-  return lines.length > 0 ? lines : commented(`its keys: ${[...Object.keys(SYNC_OWN_VALUES), ...SYNC_KINDS].join(", ")}`, tomlLines({ sync: {} }));
+  const own = (key: keyof typeof SYNC_OWN_VALUES): string[] => (isSet(sync[key]) ? commented(oneOf(SYNC_OWN_VALUES[key].map(String)), tomlLines({ sync: { [key]: asToml(sync[key]) } })) : []);
+  const kinds = (covered: boolean): string[] =>
+    SYNC_KINDS.flatMap((kind) => {
+      const table = sync[kind] as Record<string, unknown> | undefined;
+      if (!isSet(table)) return [];
+      const comments: Record<string, string> = { enabled: ON_OR_OFF };
+      for (const [key, values] of Object.entries<readonly string[]>(SYNC_VALUES[kind])) comments[key] = oneOf(values);
+      const set = Object.keys(comments).filter((key) => isSet(table![key]));
+      if (set.length === 0) return presetCovers(kind, "enabled") === covered ? commented(`its keys: ${Object.keys(comments).join(", ")}`, tomlLines({ sync: { [kind]: {} } })) : [];
+      return set.filter((key) => presetCovers(kind, key) === covered).flatMap((key) => commented(comments[key]!, tomlLines({ sync: { [kind]: { [key]: asToml(table![key]) } } })));
+    });
+  const headed = (heading: readonly string[], lines: readonly string[]): string[] => (lines.length === 0 ? [] : [...heading, ...lines]);
+  const parts = [own("enabled"), headed(PRESET_SETS, [...own("preset"), ...kinds(true)]), headed(PRESET_NEVER_SETS, [...own("mentions_from"), ...kinds(false)])].filter((part) => part.length > 0);
+  if (parts.length === 0) parts.push(commented(`its keys: ${[...Object.keys(SYNC_OWN_VALUES), ...SYNC_KINDS].join(", ")}`, tomlLines({ sync: {} })));
+  return parts.flatMap((part) => ["", ...part]);
 }
 
 /** The lines of one setting or repo policy field with its comment; `pr_tests` has one for each of its two keys. */

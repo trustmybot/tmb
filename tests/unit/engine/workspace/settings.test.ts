@@ -572,7 +572,7 @@ describe("sync", () => {
 
   const refused: [unknown, string][] = [
     ["all", "sync must be a table"],
-    [{ tags: {} }, "sync takes preset, mentions_from, issues, pull_requests, labels, milestones and releases, not tags"],
+    [{ tags: {} }, "sync takes enabled, preset, mentions_from, issues, pull_requests, labels, milestones and releases, not tags"],
     [{ issues: true }, "sync.issues must be a table"],
     [{ labels: { state: "all" } }, "sync.labels takes enabled and direction, not state"],
     [{ issues: { enabled: "yes" } }, "sync.issues.enabled must be true or false"],
@@ -591,6 +591,8 @@ describe("sync", () => {
   refused.push(
     [{ preset: "watching" }, 'sync.preset must be all-activity, participating, custom or ignore, got "watching"'],
     [{ preset: {} }, "sync.preset must be all-activity, participating, custom or ignore, got {}"],
+    [{ enabled: "no" }, 'sync.enabled must be true or false, got "no"'],
+    [{ enabled: 0 }, "sync.enabled must be true or false, got 0"],
     [{ mentions_from: "strangers" }, 'sync.mentions_from must be anyone or members, got "strangers"'],
   );
   for (const [value, message] of refused) {
@@ -651,11 +653,11 @@ describe("sync", () => {
     expect(readSettings(store).sync).toEqual({ issues: { state: "all" } });
   });
 
-  test("the file holds dotted keys, kind by kind, each with its values behind it", () => {
+  test("the file holds dotted keys, those a preset sets before the others, each with its values behind it", () => {
     account();
     writeSetting(store, HUMAN, "sync", { issues: { enabled: true, filter: ["assigned"] }, labels: { direction: "pull" } });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-      ["sync.issues.enabled = true # true | false", 'sync.issues.filter = ["assigned"] # assigned | authored | mentioned', 'sync.labels.direction = "pull" # pull'].join("\n"),
+      ["sync.issues.enabled = true # true | false", 'sync.issues.filter = ["assigned"] # assigned | authored | mentioned', "", "# The preset never changes the keys in this group.", 'sync.labels.direction = "pull" # pull'].join("\n"),
     );
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});
@@ -704,6 +706,49 @@ describe("sync", () => {
     expect(settingLines(readSettings(store))).toContain("sync: issues open (push: fields), pull requests all, labels on, milestones on, releases off");
     writeSetting(store, HUMAN, "sync", changedSync(sync, { preset: "all-activity" }));
     expect(syncOf(readSettings(store)).issues).toMatchObject({ enabled: true, direction: "bidirectional", push: ["fields"] });
+  });
+
+  // Beside every preset, and beside separate keys and an old file's kinds.
+  const CHOICES: SyncSettings[] = [
+    {},
+    ...SYNC_PRESETS.map((preset) => ({ preset, mentions_from: "members" as const, issues: { state: "all" as const, direction: "bidirectional" as const, push: ["fields" as const] }, releases: { enabled: true } })),
+    { preset: "custom", issues: { filter: ["assigned"] }, labels: { enabled: false } },
+    { issues: { enabled: false }, pull_requests: { filter: ["authored"] }, labels: {} },
+  ];
+
+  test("sync.enabled = false turns every kind off beside any choice and changes no other key; turned on again, the same choice is in force", () => {
+    account();
+    for (const sync of CHOICES) {
+      writeSetting(store, HUMAN, "sync", sync);
+      const before = syncOf(readSettings(store));
+      const runs = syncerRuns(readSettings(store));
+      writeSetting(store, HUMAN, "sync", changedSync(readSettings(store).sync, { enabled: false }));
+      const off = readSettings(store);
+      expect(off.sync).toEqual({ ...sync, enabled: false });
+      expect(syncPresetOf(off.sync)).toBe(syncPresetOf(sync));
+      expect(syncerRuns(off)).toBe(false);
+      for (const kind of SYNC_KINDS) expect(syncOf(off)[kind].enabled).toBe(false);
+      expect(syncOf(off).issues.push).toEqual([]);
+      writeSetting(store, HUMAN, "sync", changedSync(off.sync, { enabled: true }));
+      expect(readSettings(store).sync).toEqual({ ...sync, enabled: true });
+      expect(syncOf(readSettings(store))).toEqual(before);
+      expect(syncerRuns(readSettings(store))).toBe(runs);
+    }
+  });
+
+  test("a preset or a covered key set while sync is off leaves it off, and both can be given in one call", () => {
+    account();
+    for (const preset of SYNC_PRESETS) expect(changedSync({ enabled: false, preset: "participating" }, { preset })).toMatchObject({ enabled: false, preset });
+    expect(changedSync({ enabled: false, preset: "participating" }, { labels: { enabled: false } })).toMatchObject({ enabled: false, preset: "custom", labels: { enabled: false } });
+    expect(changedSync({ preset: "participating" }, { enabled: false, labels: { enabled: false } })).toMatchObject({ enabled: false, preset: "custom" });
+    expect(changedSync({ enabled: false, preset: "participating" }, { enabled: true, preset: "custom", mentions_from: "members" })).toMatchObject({ enabled: true, preset: "custom", mentions_from: "members" });
+  });
+
+  test("sync.enabled counts as answered, either value, and the settings line says it", () => {
+    expect(syncAnswered({ enabled: false })).toBe(true);
+    expect(syncAnswered({ enabled: true })).toBe(true);
+    writeSetting(store, HUMAN, "sync", { enabled: false, preset: "all-activity", releases: { enabled: true } });
+    expect(settingLines(readSettings(store))).toContain("sync: enabled false, preset all-activity, issues off, pull requests off, labels off, milestones off, releases off");
   });
 
   test("only issues or pull requests that take more are a widening; labels and milestones turned on, and narrowing, are not", () => {
@@ -821,12 +866,12 @@ describe("sync", () => {
       expect(syncerRuns(read)).toBe(true);
     });
 
-    test("the file holds both keys with their values, before the kinds' keys, and reads back", () => {
+    test("the file holds each key with its values, before the kinds' keys of its group, and reads back", () => {
       account();
       const sync = { issues: { state: "all" }, mentions_from: "members", preset: "participating" } as const;
       writeSetting(store, HUMAN, "sync", sync);
       expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-        ['sync.preset = "participating" # all-activity | participating | custom | ignore', 'sync.mentions_from = "members" # anyone | members', 'sync.issues.state = "all" # open | closed | all'].join("\n"),
+        ['sync.preset = "participating" # all-activity | participating | custom | ignore', "", "# The preset never changes the keys in this group.", 'sync.mentions_from = "members" # anyone | members', 'sync.issues.state = "all" # open | closed | all'].join("\n"),
       );
       expect(readSettings(store).sync).toEqual(sync);
     });

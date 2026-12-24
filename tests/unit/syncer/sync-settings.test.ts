@@ -324,6 +324,34 @@ describe("state and filter", () => {
     expect(issueNumbers()).toEqual([1, 3]);
   });
 
+  test("with sync.enabled = false nothing is asked and what is held stays; turned on again, what was skipped comes in by one full pass, under the same choice", async () => {
+    const choice: SyncSettings = { preset: "participating", mentions_from: "members" };
+    sync(choice);
+    await poll(world({ issues: [issue(1, { assignees: ["zax"] })] }));
+    sync({ ...choice, enabled: false });
+    tick();
+    const { ask, asked } = remote(items);
+    expect(await syncProject(dir, { askFor: () => ask })).toMatchObject([{ ok: false, cannot: "off" }]);
+    expect(asked).toEqual([]);
+    expect(issueNumbers()).toEqual([1]);
+    expect(startListener(dir, { leaseMs: 1000, spawn: () => 1 })).toMatchObject({ started: false, why: "off" });
+    sync(choice);
+    // Issue 2 was last changed before the poll that found sync off, so only a whole read shows it.
+    const there = world({ ...items, issues: [...items.issues, issue(2, { assignees: ["zax"] })] });
+    expect((await poll(there)).outcome).toMatchObject({ fullPass: true });
+    expect(issueNumbers()).toEqual([1, 2]);
+    expect(pullNumbers()).toEqual([5, 6]);
+    expect((await poll(there)).outcome).toMatchObject({ fullPass: false });
+  });
+
+  test("sync turned off and on again with no poll between misses nothing", async () => {
+    await poll(world({ issues: [issue(1)] }));
+    sync({ enabled: false });
+    sync({ enabled: true });
+    await poll(world({ issues: [issue(1), issue(9, { day: 21 })] }));
+    expect(issueNumbers()).toEqual([1, 9]);
+  });
+
   test("under ignore the syncer does not run, and what is held stays", async () => {
     await poll(world({ issues: [issue(1)] }));
     sync({ preset: "ignore", releases: { enabled: true } });

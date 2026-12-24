@@ -348,10 +348,11 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 
 #### Widening the setting
 
-**A change that takes more brings in what was skipped.** For issues or pull requests that is the kind turned on, a `state` that takes more, a filter loosened or emptied, as by a [preset](CONFIG.md#the-presets) that takes more, `mentions_from` changed from `members` to `anyone` while a filter has `mentioned`, or a login added to `account` while a filter is set: the next poll reads the issues, pull requests, milestones and comments whole, once. Milestones or labels turned on read only their own list; a held issue or pull request gets its milestone with the weekly full pass, except a closed issue under `state = "open"`, which gets it when it next changes. Each poll compares the setting with what the last one kept, so an edit of `config.toml` by hand counts too.
+**A change that takes more brings in what was skipped.** For issues or pull requests that is the kind turned on, as all are when `sync.enabled` stops being `false`, a `state` that takes more, a filter loosened or emptied, as by a [preset](CONFIG.md#the-presets) that takes more, `mentions_from` changed from `members` to `anyone` while a filter has `mentioned`, or a login added to `account` while a filter is set: the next poll reads the issues, pull requests, milestones and comments whole, once. Milestones or labels turned on read only their own list; a held issue or pull request gets its milestone with the weekly full pass, except a closed issue under `state = "open"`, which gets it when it next changes. Each poll compares the setting with what the last one kept, so an edit of `config.toml` by hand counts too.
 
 - **Example.** The Human changes `sync.issues.state` from `open` to `all`. The next poll brings the closed issues in, with their comments.
-- **Edge case.** The Human changes it back. No list is read again, and the closed issues already held stay.
+- **Edge case 1.** The Human changes it back. No list is read again, and the closed issues already held stay.
+- **Edge case 2.** `sync.enabled` is turned off and on again before any poll was due. Nothing was skipped, so the next poll reads on from the last one.
 
 #### A mention of the project's account
 
@@ -387,7 +388,7 @@ flowchart LR
 - **Example 3.** The Human closes a local issue. It is recorded only; nothing is sent.
 - **Edge case 1.** The network is down, `gh` is missing or not signed in, the account has no write access, the remote's rate limit is reached, or the issue is gone. The close is refused and says which, and the issue stays open in the record.
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
-- **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
+- **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first. Under `sync.enabled = false` a change to its labels, type or assignees is refused, naming that key.
 - **Edge case 4.** tmb itself moves an issue's status as a task starts or a pull request opens. The same path runs in the background, and a move the remote did not take is left out: it never holds up the work.
 - **Edge case 5.** With `fields` in `sync.issues.push`, GitHub answers a change to labels, type or assignees without an error but drops it, as it does for an account with no push access. The record takes what the remote answered, and the call says the remote did not take the change and what it holds. Links the same call carried are not written, and the call says so. Of a field the answer leaves out nothing is recorded, and the call says the record keeps what it held.
 - **Edge case 6.** With `fields` in `sync.issues.push`, the Human changes the labels or assignees of an issue whose row holds no `remote_updated_at`. GitHub takes each list whole, so with no time to compare, the write could remove what was added there since the last sync. It is refused before anything is sent, the record is unchanged, and the refusal says to run `tmb sync` and make the change again. A change to any other field is written as before.

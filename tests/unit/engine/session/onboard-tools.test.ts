@@ -4,7 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { type Question, readSettings, type RemoteLists, syncOf, writeSetting } from "../../../../src/engine/index.ts";
+import { type Question, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
 import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -145,6 +145,34 @@ describe("how much of the remote comes in", () => {
       expect(answer({ issue_sync: "custom" })).toEqual({ stored: [], unchanged: ["Issue sync"] });
       expect(sync()).toEqual(custom);
     }
+  });
+
+  test("while sync is off, a preset picked turns it on by dropping the false, and changes nothing more than it would with sync on", () => {
+    writeSetting(store, HUMAN, "account", "octo");
+    const before = { mentions_from: "members", issues: { state: "all" }, releases: { enabled: true } } as const;
+    for (const preset of ["all-activity", "participating"] as const) {
+      for (const had of [{}, { preset }, { preset: "ignore" }] as const) {
+        writeSetting(store, HUMAN, "sync", { ...before, ...had, enabled: false });
+        expect(answer({ issue_sync: preset }).stored).toEqual(["Issue sync"]);
+        expect(sync()).toEqual({ ...before, preset });
+      }
+    }
+    for (const custom of [{ issues: { filter: ["assigned"] } }, { preset: "custom", labels: { enabled: false } }, { labels: { enabled: false } }] as const) {
+      writeSetting(store, HUMAN, "sync", { ...custom, enabled: false } as never);
+      expect(answer({ issue_sync: "custom" }).stored).toEqual(["Issue sync"]);
+      expect(sync()).toMatchObject(custom);
+      expect(sync()).not.toHaveProperty("enabled");
+      expect(syncerRuns(readSettings(store))).toBe(true);
+    }
+  });
+
+  test("ignore picked while sync is off leaves it off, and a true stays whatever is picked", () => {
+    writeSetting(store, HUMAN, "sync", { enabled: false, preset: "all-activity" });
+    answer({ issue_sync: "ignore" });
+    expect(sync()).toEqual({ enabled: false, preset: "ignore" });
+    writeSetting(store, HUMAN, "sync", { enabled: true });
+    answer({ issue_sync: "all-activity" });
+    expect(sync()).toEqual({ enabled: true, preset: "all-activity" });
   });
 
   test("picking custom where nothing answered the question yet keeps every value and records the answer", () => {

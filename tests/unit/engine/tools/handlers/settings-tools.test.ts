@@ -300,6 +300,16 @@ describe("settings_set sync", () => {
     expect(readSettings(store).sync).toEqual({ issues: { enabled: false }, labels: { enabled: false } });
   });
 
+  test("takes enabled, which changes no other key, and the tool's description names it", () => {
+    settingsSet(store, PLANNER, { account: "octo", sync: { preset: "participating", issues: { state: "all" } } }, context());
+    for (const enabled of [false, true]) {
+      expect(settingsSet(store, PLANNER, { sync: { enabled } }, context()).changed).toEqual(["sync"]);
+      expect(readSettings(store).sync).toEqual({ enabled, preset: "participating", issues: { state: "all" } });
+    }
+    expect(JSON.stringify(settingsSetSchema)).toContain("enabled: false turns all of sync off and keeps the rest");
+    expect(refusal(() => settingsSet(store, PLANNER, { sync: { enabled: "off" } }, context())).message).toContain('sync.enabled must be true or false, got \"off\"');
+  });
+
   test("takes bidirectional for the issues' direction", () => {
     expect(settingsSet(store, PLANNER, { sync: { issues: { direction: "bidirectional" } } }, context()).changed).toEqual(["sync"]);
     expect(readSettings(store).sync).toEqual({ issues: { direction: "bidirectional" } });

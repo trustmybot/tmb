@@ -170,7 +170,7 @@ export function issueRemoteOf(settings: Settings, repo: string | null): string |
 export function syncOf(settings: Pick<Settings, "sync">): SyncInForce {
   const sync = settings.sync === null ? null : settledSync(settings.sync);
   const mentions_from = sync?.mentions_from ?? SYNC_DEFAULTS.mentions_from;
-  if (sync?.preset === "ignore") {
+  if (sync?.enabled === false || sync?.preset === "ignore") {
     return { mentions_from, ...Object.fromEntries(SYNC_KINDS.map((kind) => [kind, { ...SYNC_DEFAULTS[kind], enabled: false }])) } as SyncInForce;
   }
   // A named preset has no covered key beside it once settled, so a table below adds only separate ones.
@@ -185,7 +185,7 @@ export function syncOf(settings: Pick<Settings, "sync">): SyncInForce {
   };
 }
 
-/** Whether the syncer runs: unless every kind is disabled. */
+/** Whether the syncer runs: unless sync is off or every kind is disabled. */
 export function syncerRuns(settings: Settings): boolean {
   const sync = syncOf(settings);
   return SYNC_KINDS.some((kind) => sync[kind].enabled);

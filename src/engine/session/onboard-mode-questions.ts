@@ -24,6 +24,8 @@ const PRESET_DETAILS: Record<Exclude<SyncPreset, "all-activity">, string> = {
 /** How much of the repo comes in. `custom` is no choice to start from, so it is offered only while it is in force. */
 export function issueSyncQuestion(sync: SyncSettings | null): Question {
   const inForce = syncPresetOf(sync);
+  // While sync is off, every answer but `ignore` turns it on, so none of those is what is stored.
+  const isStored = (preset: SyncPreset): boolean => preset === inForce && (preset === "custom" || syncAnswered(sync)) && (sync?.enabled !== false || preset === "ignore");
   const presets: SyncPreset[] = [...NAMED_PRESETS, ...(inForce === "custom" ? [inForce] : [])];
   return {
     id: onboardQuestionId("issue_sync"),
@@ -37,7 +39,7 @@ export function issueSyncQuestion(sync: SyncSettings | null): Question {
         label: PRESET_LABELS[preset],
         detail: preset === "all-activity" ? ALL_ACTIVITY_DETAILS[sync?.issues?.state ?? SYNC_DEFAULTS.issues.state] : PRESET_DETAILS[preset],
         ...(preset === DEFAULT_SYNC_PRESET ? { recommended: true as const, reason: "your agents see all the open work, whoever it is for" } : {}),
-        ...(preset === inForce && (preset === "custom" || syncAnswered(sync)) ? { stored: true as const } : {}),
+        ...(isStored(preset) ? { stored: true as const } : {}),
       })),
     ),
     found: [],

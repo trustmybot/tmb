@@ -232,11 +232,16 @@ function writeLists(store: Store, actor: Actor, given: readonly ListsGiven[]): b
 
 /**
  * Stores how much comes in, as settings_set does. `custom` is offered only while it is in force, so
- * picking it changes nothing; it is written only where nothing yet says the question was answered.
+ * picking it changes no value; it is written only where nothing yet says the question was answered.
+ * Any preset but `ignore` turns sync on, by dropping an `enabled` that is false.
  */
 function writePreset(store: Store, actor: Actor, preset: SyncPreset): boolean {
   const { sync } = readSettings(store);
-  return preset === "custom" && syncAnswered(sync) ? false : writeSetting(store, actor, "sync", changedSync(sync, { preset }));
+  const turnsOn = sync?.enabled === false && preset !== "ignore";
+  const { enabled: _, ...others } = sync ?? {};
+  const start = turnsOn ? others : sync;
+  if (preset === "custom" && syncAnswered(start)) return turnsOn && writeSetting(store, actor, "sync", start);
+  return writeSetting(store, actor, "sync", changedSync(start, { preset }));
 }
 
 /**

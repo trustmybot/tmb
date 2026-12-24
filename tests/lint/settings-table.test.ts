@@ -68,7 +68,7 @@ function syncRows(markdown: string): string[] {
 }
 
 /** The same rows as the code has them. */
-const SYNC_ROWS = [`sync.preset: ${SYNC_OWN_VALUES.preset.join(", ")}; ${syncPresetOf(null)}`, `sync.mentions_from: ${SYNC_OWN_VALUES.mentions_from.join(", ")}; ${SYNC_DEFAULTS.mentions_from}`, ...SYNC_KINDS.flatMap((kind) => {
+const SYNC_ROWS = [`sync.enabled: ${SYNC_OWN_VALUES.enabled.join(", ")}; true`, `sync.preset: ${SYNC_OWN_VALUES.preset.join(", ")}; ${syncPresetOf(null)}`, `sync.mentions_from: ${SYNC_OWN_VALUES.mentions_from.join(", ")}; ${SYNC_DEFAULTS.mentions_from}`, ...SYNC_KINDS.flatMap((kind) => {
   const values: Readonly<Record<string, readonly string[]>> = { enabled: ["true", "false"], ...SYNC_VALUES[kind] };
   const defaults: Readonly<Record<string, unknown>> = SYNC_DEFAULTS[kind];
   return Object.entries(values).map(([key, allowed]) => `sync.${kind}.${key}: ${allowed.join(", ")}; ${key === "direction" || key === "state" ? defaults[key] : JSON.stringify(defaults[key])}`);

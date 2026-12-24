@@ -41,7 +41,7 @@ export const DEFAULT_SYNC_PRESET: SyncPreset = "all-activity";
 export const MENTIONS_FROM = ["anyone", "members"] as const;
 export type MentionsFrom = (typeof MENTIONS_FROM)[number];
 /** The `sync` setting's own keys, beside the kinds' tables, with the values each takes. */
-export const SYNC_OWN_VALUES = { preset: SYNC_PRESETS, mentions_from: MENTIONS_FROM } as const;
+export const SYNC_OWN_VALUES = { enabled: [true, false], preset: SYNC_PRESETS, mentions_from: MENTIONS_FROM } as const;
 
 export type SyncState = (typeof SYNC_STATES)[number];
 export type SyncFilter = (typeof SYNC_VALUES)["pull_requests"]["filter"][number];
@@ -62,8 +62,8 @@ export const SYNC_DEFAULTS: SyncInForce = {
   milestones: { enabled: true, direction: "pull" },
   releases: { enabled: false, direction: "pull" },
 };
-/** The `sync` setting as set: the preset, whose mentions count, and any kind and any of its keys; each may be left out. */
-export type SyncSettings = { preset?: SyncPreset; mentions_from?: MentionsFrom } & { [K in SyncKind]?: Partial<SyncInForce[K]> };
+/** The `sync` setting as set: whether anything comes in at all, the preset, whose mentions count, and any kind and any of its keys; each may be left out. */
+export type SyncSettings = { enabled?: boolean; preset?: SyncPreset; mentions_from?: MentionsFrom } & { [K in SyncKind]?: Partial<SyncInForce[K]> };
 
 /** Whether posts on the remote end with a line saying whose decision they carry; unset, they do. */
 export const DEFAULT_ATTRIBUTION = true;
