@@ -226,11 +226,14 @@ async function main(): Promise<void> {
   await run("opens again", click(menu));
   await run("open the wheel picker", click('[data-month-button="0"]'));
   await run("ArrowUp", press("ArrowUp"));
+  await run("the wheel picker rests on October", () => {}, 400);
+  await run("ArrowDown", press("ArrowDown"));
   await run("Escape closes the wheel picker", press("Escape"));
   await run("open the right wheel picker", click('[data-month-button="1"]'));
   await run("click 2025", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "2025")!.click());
   await run("click December", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "December")!.click());
   await run("click March", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "March")!.click());
+  await run("the wheel picker rests on March", () => {}, 400);
   await run("click 2026", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "2026")!.click());
   await run("Enter closes the wheel picker", press("Enter"));
   await run("open the wheel picker once more", click('[data-month-button="1"]'));

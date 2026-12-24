@@ -1,10 +1,10 @@
 // The calendar's small wheel picker windows: a month or a quarter beside a year, or one list of ranges. Each wheel
 // picker is scrolled by mouse wheel, trackpad, touch or the arrow keys and holds the item in its middle band. The
-// calendar follows a month as it turns; a range or a quarter is picked by a click on it or Enter.
+// calendar follows a month once its wheel picker rests or closes; a range or a quarter is picked by a click on it or Enter.
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf } from './days.ts';
 
-/** How long the wheel pickers rest on a month or a quarter after today before they turn back to today's. */
+/** How long a wheel picker rests on an item before its turn is told, and before it turns back from one after today to today's. */
 const SETTLE_MS = 250;
 
 type WheelPickerItem = { label: string; after: boolean };
@@ -74,7 +74,10 @@ type YearPart = { year: number; part: number };
 
 const isLater = (a: YearPart, b: YearPart) => a.year > b.year || (a.year === b.year && a.part > b.part);
 
-/** `latest` is today's part of the year: a later one is struck through, never picked, and turned back from. */
+/**
+ * `latest` is today's part of the year: a later one is struck through, never picked, and turned back from.
+ * `onTurn` hears a turn once, when the wheel pickers have rested for `SETTLE_MS` or close before that.
+ */
 function YearPartWheelPicker({ partName, parts, opensAt, latest, firstYear, onTurn, onPick, onClose }: { partName: string; parts: readonly string[]; opensAt: YearPart; latest: YearPart; firstYear: number; onTurn?: (to: YearPart) => void; onPick?: (picked: YearPart) => void; onClose: Close }) {
   const [turned, setTurned] = useState(opensAt);
   const { year: latestYear, part: latestPart } = latest;
@@ -82,20 +85,27 @@ function YearPartWheelPicker({ partName, parts, opensAt, latest, firstYear, onTu
   const years = Array.from({ length: latestYear - firstYear + 1 }, (_, i) => firstYear + i);
 
   const turn = (change: Partial<YearPart>) => {
-    const next = { ...turned, ...change };
-    setTurned(next);
-    onTurn?.(isLater(next, latest) ? latest : next);
+    setTurned({ ...turned, ...change });
   };
   const pick = onPick && ((part: number) => {
     const picked = { ...turned, part };
     if (!isLater(picked, latest)) onPick(picked);
   });
 
+  const rested = useRef(opensAt);
+  const rest = useRef(() => {});
+  rest.current = () => {
+    const to = isAfter ? { year: latestYear, part: latestPart } : turned;
+    if (isAfter) setTurned(to);
+    if (to.year === rested.current.year && to.part === rested.current.part) return;
+    rested.current = to;
+    onTurn?.(to);
+  };
   useEffect(() => {
-    if (!isAfter) return;
-    const settle = setTimeout(() => setTurned({ year: latestYear, part: latestPart }), SETTLE_MS);
+    const settle = setTimeout(() => rest.current(), SETTLE_MS);
     return () => clearTimeout(settle);
-  }, [isAfter, turned, latestYear, latestPart]);
+  }, [turned]);
+  useEffect(() => () => rest.current(), []);
 
   return (
     <WheelPickerWindow name={`Choose a ${partName.toLowerCase()} and a year`} onEnter={() => (pick ? pick(turned.part) : onClose(true))} onClose={onClose}>

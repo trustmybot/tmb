@@ -227,15 +227,29 @@ describe("the wheel pickers of ranges", () => {
 });
 
 describe("the month and year wheel picker", () => {
-  test("one button opens a month and a year, and the calendar follows each turn", () => {
-    expect(step("open the wheel picker")).toMatchObject({ wheelPicker: ["November", "2026"], focus: "Month" });
-    expect(step("ArrowUp")).toMatchObject({ wheelPicker: ["October", "2026"], months: ["October 2026", "November 2026"] });
-    expect(step("click 2025").months).toEqual(["October 2025", "November 2025"]);
-    expect(step("click March")).toMatchObject({ wheelPicker: ["March", "2025"], months: ["February 2025", "March 2025"] });
+  test("one button opens a month and a year, and the calendar keeps its months while a wheel picker turns", () => {
+    const opened = step("open the wheel picker");
+    expect(opened).toMatchObject({ wheelPicker: ["November", "2026"], focus: "Month", months: ["November 2026", "December 2026"] });
+    expect(step("ArrowUp")).toMatchObject({ wheelPicker: ["October", "2026"], months: opened.months, sameDays: true });
+    expect(step("click 2025")).toMatchObject({ wheelPicker: ["December", "2025"], months: opened.months, sameDays: true });
+    expect(step("click December")).toMatchObject({ wheelPicker: ["December", "2025"], months: opened.months, sameDays: true });
+    expect(step("click March")).toMatchObject({ wheelPicker: ["March", "2025"], months: opened.months, sameDays: true });
+  });
+
+  test("the calendar turns once, to the month and year in the middle band, when the wheel pickers have rested", () => {
+    expect(step("the wheel picker rests on October")).toMatchObject({ wheelPicker: ["October", "2026"], months: ["October 2026", "November 2026"], sameDays: false });
+    expect(step("the wheel picker rests on March")).toMatchObject({ wheelPicker: ["March", "2025"], months: ["February 2025", "March 2025"], sameDays: false });
+  });
+
+  test("a wheel picker closed before it has rested turns the calendar to its middle band as it closes", () => {
+    expect(step("ArrowDown")).toMatchObject({ wheelPicker: ["November", "2026"], months: ["October 2026", "November 2026"] });
+    expect(step("Escape closes the wheel picker")).toMatchObject({ wheelPicker: null, months: ["November 2026", "December 2026"] });
+    expect(step("click 2026")).toMatchObject({ wheelPicker: ["March", "2026"], months: ["February 2025", "March 2025"] });
+    expect(step("Enter closes the wheel picker").months).toEqual(["February 2026", "March 2026"]);
   });
 
   test("Escape, Enter and a press outside close the wheel picker and leave the calendar open on the month chosen", () => {
-    expect(step("Escape closes the wheel picker")).toMatchObject({ open: true, wheelPicker: null, focus: "October 2026", months: ["October 2026", "November 2026"] });
+    expect(step("Escape closes the wheel picker")).toMatchObject({ open: true, wheelPicker: null, focus: "November 2026", months: ["November 2026", "December 2026"] });
     expect(step("Enter closes the wheel picker")).toMatchObject({ open: true, wheelPicker: null, focus: "March 2026" });
     expect(step("press outside the wheel picker")).toMatchObject({ open: true, wheelPicker: null, months: ["March 2026", "April 2026"] });
     expect(step("previous month").months).toEqual(["February 2026", "March 2026"]);
