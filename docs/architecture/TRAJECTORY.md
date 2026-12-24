@@ -976,7 +976,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `id` | TEXT | PK | A ULID, stable across a compaction and a resume |
 | `host` | TEXT | NOT NULL | The host's id |
 | `host_session_id` | TEXT | NOT NULL | The host's own id for the session, an opaque text. UNIQUE with `host` |
-| `role` | TEXT | NOT NULL | The role the host's main agent took: the host's role in the settings when the row was made |
+| `role` | TEXT | NOT NULL | The role the host's main agent took: the host's role in the settings when the row was made. A session that [claims a worker's or reviewer's run](ADAPTERS.md#a-worker-or-reviewer-on-another-host) takes that run's role, once |
 | `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
 | `started_at` | TEXT | NOT NULL |  |
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
