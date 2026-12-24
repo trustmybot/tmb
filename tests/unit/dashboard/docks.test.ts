@@ -28,7 +28,7 @@ describe("a dock not in use", () => {
       pageAway: true,
       sideAway: true,
       handles: [{ name: "Parts dock", expanded: "false" }, { name: "Pages dock", expanded: "false" }],
-      links: 14,
+      links: 16,
     });
   });
 
@@ -82,7 +82,7 @@ describe("the Docks setting", () => {
   });
 
   test("a narrow or touch screen hides nothing, whatever the setting", () => {
-    expect(step("narrow")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 14 });
+    expect(step("narrow")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 16 });
   });
 });
 
