@@ -2,7 +2,7 @@ import { GitBranchIcon } from '@primer/octicons-react';
 import { type PullRequestCommits, type PullRequestDetail, type Row, type TitledState, useApi } from '../../api/index.ts';
 import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, entityLink, exactCount, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, time } from '../../shared/index.ts';
 import { DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
-import { InlineCode, Muted, Section } from '../tasks/index.ts';
+import { Muted, Section } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
 const FAILED_CHECK_COLUMNS: Column[] = [
@@ -149,14 +149,8 @@ function PullRequestSidebar({ pull }: { pull: Row }) {
 }
 
 function Description({ body }: { body: unknown }) {
-  if (typeof body !== 'string') {
-    return (
-      <Muted>
-        The description is not stored for this pull request yet. It is filled when the pull request next changes on GitHub, or by <InlineCode>tmb sync backfill github-fields</InlineCode>.
-      </Muted>
-    );
-  }
-  return body.trim() ? <Markdown>{body}</Markdown> : <Muted>No description provided.</Muted>;
+  if (typeof body === 'string' && body.trim()) return <Markdown>{body}</Markdown>;
+  return <Muted>No description is stored for this pull request. Either it has none on GitHub, or tmb has not read it since it began keeping descriptions.</Muted>;
 }
 
 function sizeText({ additions, deletions, changed_files: files }: Row): string | null {

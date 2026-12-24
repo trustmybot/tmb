@@ -12,6 +12,9 @@ export function runState(run: LiveRun, now: number): RunState {
   return { status: 'no_event', words: `No event for ${Math.max(0, Math.floor((now - Date.parse(run.last_event_at)) / MINUTE_MS))} min` };
 }
 
+/** How many open runs are running, by the same judgement as each run's own words. */
+export const runningCount = (runs: readonly LiveRun[], now: number): number => runs.filter((run) => runState(run, now).status === 'running').length;
+
 export const HOST_NOT_RECORDED = 'Host not recorded';
 
 /** A host's name in words, from the id the record keeps: each part of it with a capital. */

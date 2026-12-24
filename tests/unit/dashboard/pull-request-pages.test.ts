@@ -187,14 +187,12 @@ describe("a pull request's page", () => {
     expect(markup).not.toContain("No description provided.");
   });
 
-  test("says a description is not stored and what fills it, and an empty one is not provided", () => {
+  test("says in one sentence that no description is stored, for a missing, empty or blank one, and names no backfill command", () => {
     const shown = (id: string) => words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id), commits: READING }));
-    const NOT_STORED = "The description is not stored for this pull request yet. It is filled when the pull request next changes on GitHub, or by |tmb sync backfill github-fields|.";
-    expect(shown(ids.nothing)).toContain(NOT_STORED);
-    for (const [number, body] of [[26, ""], [27, " \n"]] as const) {
-      const markup = shown(pullRequest(number, { body }));
-      expect(markup).toContain("|No description provided.|");
-      expect(markup).not.toContain("not stored for this pull request yet");
+    const NONE_STORED = "|No description is stored for this pull request. Either it has none on GitHub, or tmb has not read it since it began keeping descriptions.|";
+    for (const markup of [shown(ids.nothing), shown(pullRequest(26, { body: "" })), shown(pullRequest(27, { body: " \n" }))]) {
+      expect(markup).toContain(NONE_STORED);
+      for (const gone of ["backfill", "not stored for this pull request yet", "No description provided."]) expect(markup).not.toContain(gone);
     }
   });
 

@@ -3,12 +3,12 @@ import type { LiveWork } from '../../api/index.ts';
 import { Badge, inRepo, pageHref, type Stat, StatTiles, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, RelativeTime, useMinute } from '../../ui/index.ts';
 import { LiveTasks } from './LiveTasks.tsx';
-import { runState } from './runState.ts';
+import { runningCount } from './runState.ts';
 import { NoSessionCard, SessionCard } from './SessionCard.tsx';
 
 const liveStats = (work: LiveWork, now: number): Stat[] => [
   { label: 'Open Sessions', value: work.sessions.filter((session) => session.ended_at === null).length, href: pageHref('runs'), icon: DeviceDesktopIcon, iconClass: 'text-fg-muted' },
-  { label: 'Runs Running', value: work.runs.filter((run) => runState(run, now).status === 'running').length, href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
+  { label: 'Runs Running', value: runningCount(work.runs, now), href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
   { label: 'Tasks in Progress', value: work.tasks_in_progress, href: pageHref('tasks', { state: 'in_progress' }), icon: TasklistIcon, iconClass: 'text-fg-muted' },
   { label: 'Open Feature Branches', value: work.open_features, href: pageHref('tasks'), icon: GitBranchIcon, iconClass: 'text-(--fgColor-done)' },
 ];

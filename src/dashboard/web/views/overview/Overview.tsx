@@ -1,4 +1,4 @@
-import type { ActivityRun, AttentionEntry, Row, Summary } from '../../api/index.ts';
+import type { ActivityRun, AttentionEntry, LiveRun, Row, Summary } from '../../api/index.ts';
 import { DataTable, pageHref, RUN_COLUMNS } from '../../shared/index.ts';
 import { OverviewCharts } from '../insights/index.ts';
 import { LiveActivity } from './LiveActivity.tsx';
@@ -9,10 +9,10 @@ import { TasksByStatus } from './TasksByStatus.tsx';
 
 type Read<T> = { data?: T; error: Error | null };
 
-export function Overview({ summary, issues, attention, activity }: { summary: Summary; issues: Read<Row[]>; attention: Read<AttentionEntry[]>; activity: Read<ActivityRun[]> }) {
+export function Overview({ summary, runs, issues, attention, activity }: { summary: Summary; runs: readonly LiveRun[]; issues: Read<Row[]>; attention: Read<AttentionEntry[]>; activity: Read<ActivityRun[]> }) {
   return (
     <div className="min-w-0 space-y-6">
-      <StatRow summary={summary} />
+      <StatRow summary={summary} runs={runs} />
       <div data-overview-live="" className="grid min-w-0 items-start gap-6 min-[861px]:grid-cols-2">
         <NeedsAttention q={attention} />
         <LiveActivity q={activity} />
