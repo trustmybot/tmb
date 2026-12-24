@@ -16,7 +16,7 @@ import type * as CodeGraph from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { isCompiledEntry, PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
 import { codeGraphInUse, type CodeGraphInUse, loadCodeGraphInUse, loadedCodeGraph } from "./copy.ts";
-import { withBuiltinRuntime } from "./typescript-runtime.ts";
+import { type RuntimeOptions, withBuiltinRuntime } from "./typescript-runtime.ts";
 
 export { checkCodeGraph, makeCodeGraphSample } from "./check-copy.ts";
 export { CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, forgetLoadFailure, loadedCodeGraph, putCodeGraphInUse, whyNotLoaded } from "./copy.ts";
@@ -179,5 +179,6 @@ export const isLeftToNewerReader = (layer: Pick<CodeGraph.LayerRow, "extractor">
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: CodeGraph.BuildOptions = {}): Promise<CodeGraph.BuildStats> {
   return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: withBuiltinRuntime(options.places ?? machinePlaces()) });
 }
-export const stillBuiltWith = (repoDir: string, recorded: string | null, places: CodeGraph.CopyPlaces = machinePlaces()): boolean => cg.stillBuiltWith(repoDir, recorded, places);
+/** Whether a build now would use the tools and packages `recorded` names: checked with the places buildLayer builds with, tmb's own runtime included. */
+export const stillBuiltWith = (repoDir: string, recorded: string | null, places: CodeGraph.CopyPlaces = machinePlaces(), runtime: RuntimeOptions = {}): boolean => cg.stillBuiltWith(repoDir, recorded, withBuiltinRuntime(places, runtime));
 export const toolRows = (languages: readonly string[], places: CodeGraph.CopyPlaces = machinePlaces(), repoDir?: string): CodeGraph.ToolRow[] => cg.toolRows(languages, places, repoDir);
