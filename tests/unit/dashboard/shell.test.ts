@@ -134,8 +134,8 @@ describe("the Code Graph name", () => {
     expect(PAGE_NAME.code).toBe("Code Graph");
   });
 
-  test("the help copy for the code page names the Code Graph", () => {
-    expect(HELP.code.intro).toContain("Code Graph");
+  test("the tour of the code page names the Code Graph", () => {
+    expect(HELP.code.map(({ title }: { title: string }) => title)).toContain("Make the Code Graph");
   });
 });
 

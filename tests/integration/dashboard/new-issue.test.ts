@@ -176,7 +176,7 @@ describe("the form", () => {
       { menu: "Milestone", pick: "New milestone" },
       { type: "New milestone", text: "v9" },
       { click: "Create issue" },
-      { wait: "Issue Detail" },
+      { wait: "Participants" },
     ]);
     const opened = views[1]!;
     expect(opened).toMatchObject({ selects: 0, values: { Title: "[Bug] " } });
@@ -210,7 +210,7 @@ describe("the form", () => {
   });
 
   test("a required field left empty does not stop the save, and the engine marks the issue for triage", async () => {
-    const views = await page(one, "#/issues", [{ click: "New issue" }, { wait: "What went wrong" }, { type: "Title", text: "Half filled" }, { click: "High" }, { menu: "Labels", pick: "area/tests" }, { click: "Create issue" }, { wait: "Issue Detail" }]);
+    const views = await page(one, "#/issues", [{ click: "New issue" }, { wait: "What went wrong" }, { type: "Title", text: "Half filled" }, { click: "High" }, { menu: "Labels", pick: "area/tests" }, { click: "Create issue" }, { wait: "Participants" }]);
     const { issue } = await get<IssueDetail>(one, `issues/${createdId(views.at(-1)!)}`);
     expect(issue.labels).toEqual(["area/tests", "status/triage"]);
   });
@@ -223,7 +223,7 @@ describe("the form", () => {
       { wait: "Milestone" },
       { menu: "Milestone", pick: "api-1" },
       { click: "Create issue" },
-      { wait: "Issue Detail" },
+      { wait: "Participants" },
     ]);
     expect(views[1]).toMatchObject({ saveDisabled: true });
     expect(views[1]!.text).toContain("Choose the repo");
