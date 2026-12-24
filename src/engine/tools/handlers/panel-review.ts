@@ -13,6 +13,7 @@ import { featureDir, featureTip } from "./feature-branches.ts";
 import { openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
 import { firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
 import { type Finding, findingsOf, type MissingReport, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus, type ReportedFinding } from "./review-inputs.ts";
+import { requireTipTmbMade, type TipRefusal } from "./review-tree.ts";
 import { hostStartOf, startOnOf } from "./start-on.ts";
 
 /** The fewest hosts a panel needs, set up at its opening and reported before its last reviewer. */
@@ -288,11 +289,18 @@ export function settlePanel(store: Store, projectDir: string, actor: Actor, feat
   return store.getFeature(feature.id)!;
 }
 
+const PANEL_NOT_OPENED: TipRefusal = {
+  notDone: "no panel review of it opens",
+  remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then asks for the panel again",
+};
+
 function newPanel(store: Store, projectDir: string, feature: Feature, tip: string, approval: string | undefined, closed: string | undefined): Panel {
   if (closed !== undefined) throw refused(`no panel review of ${feature.name} opens: ${closed}`);
-  // Its last verdict would be refused for either, once every reviewer had done its work.
-  refuseReviewWithOpenTasks(store, feature, "no panel review of it opens", "asks for the panel again");
-  requireTipHoldsBase(store, featureDir(store, projectDir, feature), feature, tip, "no panel review of it opens");
+  const dir = featureDir(store, projectDir, feature);
+  // Its last verdict would be refused for any of these, and every report for the tip, once each reviewer had done its work.
+  refuseReviewWithOpenTasks(store, feature, PANEL_NOT_OPENED.notDone, "asks for the panel again");
+  requireTipTmbMade(store, dir, feature, tip, PANEL_NOT_OPENED);
+  requireTipHoldsBase(store, dir, feature, tip, PANEL_NOT_OPENED.notDone);
   if (approval === undefined) {
     throw refused(`a panel review of ${feature.name} runs a reviewer on every host set up and then a last one, so it opens only once the Human said yes to it: ask the Human first, then call feature_brief again with review ${JSON.stringify(PANEL_REVIEW)} and approval, their yes in one line`);
   }

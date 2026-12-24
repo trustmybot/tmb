@@ -427,6 +427,18 @@ describe("a panel, its base and the branch's open tasks", () => {
     expect(feature().panel).toBeNull();
   });
 
+  test("does not open at a tip tmb did not make, where every report would be refused, and does once the branch is back", async () => {
+    const { tip: made } = await featureWithWork();
+    const stray = git(project, "commit-tree", `${made}^{tree}`, "-p", made, "-m", "stray");
+    git(project, "update-ref", `refs/heads/${FEATURE}`, stray);
+    const { message } = refusal(() => planner(ASK));
+    expect(message).toContain(`is at ${stray}, but the last tip tmb made is ${made}`);
+    expect(message).toContain("so no panel review of it opens. The planner settles the commit");
+    expect(feature().panel).toBeNull();
+    git(project, "update-ref", `refs/heads/${FEATURE}`, made);
+    expect(planner(ASK).panel).toMatchObject({ reports: [] });
+  });
+
   test("takes a report with either, and refuses the last verdict for each", async () => {
     await opened();
     const task = startTask(["b.txt"], { feature: FEATURE });
