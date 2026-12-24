@@ -261,6 +261,30 @@ export class MirrorRepository {
   }
 
   /**
+   * The issues and pull requests of one repo, not gone from their remote, held from before the record kept what a list
+   * gives of them (version 52), as `detailsUnread` gives its items. What marks such a row is a column every fold since
+   * writes and that it holds nothing in. A pull request: `locked`, to which a fold and this kind's fill write a boolean. Its
+   * title and branches do not mark it, as the version 52 step copied them from its events, nor does its text, which stays
+   * NULL when the description is empty; and when the remote says it was opened marks no further row, as it was kept before
+   * version 52 and a fold writes it with the lock. An issue: its lock and its author's role, or when the remote says it was
+   * opened. An issue from before names no author in its row, so who wrote it is the account its first event names.
+   */
+  listFieldsLacking(repoId: string): ReturnType<MirrorRepository["detailsUnread"]> {
+    const lacking = (kind: "issue" | "pull_request", who: string, neverStored: string) => {
+      const table = tableOf(kind);
+      const rows = this.log.db
+        .query(`SELECT remote_id AS remoteId, ${who} FROM ${table} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL AND (${neverStored}) ORDER BY id DESC`)
+        .all(repoId) as { remoteId: string; author: string | null; ours: number }[];
+      return rows.map((row) => ({ ...row, kind, ours: row.ours === 1 }));
+    };
+    const opener = "(SELECT events.actor_remote FROM events WHERE events.record_id = issues.id AND events.type = 'created' LIMIT 1)";
+    return [
+      ...lacking("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours", "locked IS NULL"),
+      ...lacking("issue", `coalesce(remote_author, ${opener}) AS author, 0 AS ours`, "(author_association IS NULL AND locked IS NULL) OR remote_created_at IS NULL"),
+    ];
+  }
+
+  /**
    * The issues and pull requests of one repo, not gone from their remote, that hold an event the syncer wrote with no
    * remote account and that sets one of `columns`, as `detailsUnread` gives its items.
    */
