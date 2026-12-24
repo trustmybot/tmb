@@ -743,6 +743,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-side-dock .tmb-dock-name {
     text-align: center;
+    letter-spacing: -0.04em;
     white-space: normal;
   }
   .tmb-side-dock .tmb-dock-item:focus-visible {
