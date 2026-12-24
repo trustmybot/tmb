@@ -16,6 +16,7 @@ import {
   intentField,
   intentsIn,
   listValues,
+  loginAsSpelled,
   Loading,
   matchesSearch,
   MUTED_DASH,
@@ -43,10 +44,7 @@ const LINKED_ORDER = Object.keys(LINKED_NAME);
 export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
 /** The authors the list starts on when an account is selected: its login as the rows spell it, since logins ignore case, and no author. */
-const startingAuthors = (rows: readonly Row[], account: string): readonly string[] => {
-  const authors = rows.flatMap(textValues('author'));
-  return [authors.find((author) => author.toLowerCase() === account.toLowerCase()) ?? account, NO_VALUE];
-};
+const startingAuthors = (rows: readonly Row[], account: string): readonly string[] => [loginAsSpelled(rows.flatMap(textValues('author')), account), NO_VALUE];
 
 const pullRequestFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
   { key: 'state', label: 'State', icon: GitPullRequestIcon, values: (r) => [stateWord(r)], name: capitalized, order: STATE_ORDER },

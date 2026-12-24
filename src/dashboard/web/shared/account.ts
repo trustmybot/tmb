@@ -18,3 +18,6 @@ export const showsAccountMenu = (logins: readonly string[]) => logins.length > 1
 
 /** The address once `login` is selected; the setting's first login, which an address that names none selects, is left out of it. */
 export const hrefSelecting = (login: string, logins: readonly string[]): string => hrefWith({ [ACCOUNT_PARAM]: login === logins[0] ? null : login });
+
+/** The selected account's login as `logins` spell it, since logins ignore case; the account's own spelling when none of them is it. */
+export const loginAsSpelled = (logins: readonly string[], account: string): string => logins.find((login) => login.toLowerCase() === account.toLowerCase()) ?? account;

@@ -350,6 +350,49 @@ describe("the Pull Requests page", () => {
   });
 });
 
+describe("the Issues list and the selected account", () => {
+  const issue = (number: number, assignees: string[] | null): Row => ({ id: `i${number}`, title: `Issue ${number}`, state: "open", status: "todo", status_category: "unstarted", labels: [], assignees, opened_at: `2026-01-0${number}T00:00:00Z` });
+  const ISSUES = [issue(1, ["Octo-Cat"]), issue(2, ["ann"]), issue(3, null), issue(4, ["ann", "Octo-Cat"])];
+  const list = (hash: string, steps: ListStep[] = [], account: string | null = "octo-cat") => render("views/issues/IssueList.tsx", "IssueList", { rows: ISSUES, account }, hash, steps);
+  const titles = (view: ListView) => cell(view, "Title").map((title) => /Issue \d/.exec(title ?? "")?.[0]);
+
+  test("starts on the issues assigned to that account, in any case of letters, under one removable filter chip", async () => {
+    const [loaded] = await list("#/issues");
+    expect(titles(loaded!)).toEqual(["Issue 4", "Issue 1"]);
+    expect(loaded!.chips).toEqual(["Assignee: Octo-Cat|Remove filter Assignee: Octo-Cat"]);
+  });
+
+  test("removing the chip lists every issue, and a reload of that address stays unfiltered", async () => {
+    const [, removed] = await list("#/issues", [{ removeChip: 0 }]);
+    expect([removed!.hash, removed!.chips, titles(removed!)]).toEqual(["#/issues?assignee=%7Eany", [], ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
+    const [reloaded] = await list(removed!.hash);
+    expect(titles(reloaded!)).toEqual(["Issue 4", "Issue 3", "Issue 2", "Issue 1"]);
+  });
+
+  test("an assignee the address names wins over the starting filter", async () => {
+    const [named] = await list("#/issues?assignee=ann");
+    expect(titles(named!)).toEqual(["Issue 4", "Issue 2"]);
+    expect(named!.chips.map((chip) => chip.split("|")[0])).toEqual(["Assignee: ann"]);
+  });
+
+  test("another selected account starts on its own issues", async () => {
+    const [loaded] = await list("#/issues", [], "ANN");
+    expect(titles(loaded!)).toEqual(["Issue 4", "Issue 2"]);
+    expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Assignee: ann"]);
+  });
+
+  test("an account with no issue assigned says which filter leaves the list empty", async () => {
+    const [loaded] = await list("#/issues", [], "bob");
+    expect(loaded!.rows).toEqual([]);
+    expect([loaded!.empty, loaded!.emptyDescription, loaded!.emptyActions]).toEqual(["No open issues match these filters", "Filters in force: Assignee: bob.", ["Clear filters"]]);
+  });
+
+  test("with no account set the list is unfiltered", async () => {
+    const [loaded] = await list("#/issues", [], null);
+    expect([loaded!.chips, titles(loaded!)]).toEqual([[], ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
+  });
+});
+
 describe("the Runs & Gates page", () => {
   let fields: Field[];
   let rows: Row[];

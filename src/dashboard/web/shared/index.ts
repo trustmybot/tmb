@@ -17,7 +17,7 @@ export { checksStatus, endingStatus, endingWord, MayComeFrom, PullRequestLink, p
 export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';
 export { RepoFilter } from './RepoFilter.tsx';
 export { ACCOUNT_PARAM, freshHref, hrefWith, pageHref, REPO_PARAM, useHashParam } from './route.ts';
-export { useAccountRead, useSelectedAccount } from './account.ts';
+export { loginAsSpelled, useAccountRead, useSelectedAccount } from './account.ts';
 export { PageHelp } from './PageHelp.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';
 export { type Stat, StatTiles } from './StatTiles.tsx';

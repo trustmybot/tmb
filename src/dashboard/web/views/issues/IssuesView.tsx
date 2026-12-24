@@ -1,6 +1,6 @@
 import { PlusIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { goQuery, ISSUES_VIEW_PARAM, Loading, PINNED_VIEW, useHashParam, useListPins, useRepoFilter, useRepoRead } from '../../shared/index.ts';
+import { goQuery, ISSUES_VIEW_PARAM, Loading, PINNED_VIEW, useHashParam, useListPins, useRepoFilter, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
 import { ISSUE_PINS, IssueList } from './IssueList.tsx';
 import { NewIssue } from './NewIssue.tsx';
@@ -14,6 +14,7 @@ export function IssuesView() {
   const pinnedOnly = useHashParam(ISSUES_VIEW_PARAM) === PINNED_VIEW;
   const filter = useRepoFilter();
   const q = useRepoRead<Row[]>('issues');
+  const identity = useSelectedAccount();
   const pins = useListPins('issues', ISSUE_PINS);
   if (creating) return filter.ready ? <NewIssue onCancel={() => goQuery({ [NEW_PARAM]: null })} /> : null;
   const newIssue = (
@@ -22,5 +23,5 @@ export function IssuesView() {
     </Button>
   );
   if (pinnedOnly) return <PinnedIssues pins={pins} action={newIssue} />;
-  return <Loading q={q}>{(rows) => <IssueList rows={rows} pins={pins} action={newIssue} />}</Loading>;
+  return <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <IssueList rows={rows} pins={pins} action={newIssue} account={identity.data?.account} />}</Loading>;
 }
