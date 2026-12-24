@@ -66,7 +66,7 @@ describe("the Theme menu", () => {
   });
 
   test("Tab from a tile reaches its own choices before the next tile", () => {
-    expect(step("focus Appearance").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Appearance: System (light)", "Light", "Dark", "System", "Docks: Automatically hide", "Account and machine: Shown"]);
+    expect(step("focus Appearance").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Appearance: System (light)", "Light", "Dark", "System", "Docks: Always shown", "Account and machine: Shown"]);
     expect(step("point at Background").tabOrder.slice(0, 2)).toEqual(["Background: Digital rain", "Static"]);
   });
 
@@ -374,8 +374,8 @@ describe("the background and font settings", () => {
     expect(report.settings.font).toEqual({ unknown: "jetbrains-mono", missing: "jetbrains-mono", kept: "geist", storedAfterSet: "system", attributeAfterSet: "system" });
   });
 
-  test("an unknown or missing stored docks choice falls back to hiding, a known one is kept, a choice is stored and applied", () => {
-    expect(report.settings.docks).toEqual({ unknown: "hide", missing: "hide", kept: "shown", storedAfterSet: "hide", attributeAfterSet: "hide" });
+  test("an unknown or missing stored docks choice falls back to shown, a known one is kept, a choice is stored and applied", () => {
+    expect(report.settings.docks).toEqual({ unknown: "shown", missing: "shown", kept: "hide", storedAfterSet: "shown", attributeAfterSet: "shown" });
   });
 
   test("an unknown or missing stored account and machine choice falls back to shown, a known one is kept, a choice is stored and applied", () => {

@@ -99,7 +99,7 @@ async function main(): Promise<void> {
   const settings: SettingsReport = {
     background: probe(BACKGROUND, "lava-lamp", "aurora", "rain"),
     font: probe(FONT, "Comic Sans", "geist", "system"),
-    docks: probe(DOCKS, "sometimes", "shown", "hide"),
+    docks: probe(DOCKS, "sometimes", "hide", "shown"),
     identity: probe(IDENTITY, "sometimes", "hidden", "shown"),
   };
 

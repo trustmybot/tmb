@@ -7,7 +7,7 @@ export const THEME_SETTINGS = {
   background: { values: ["static", "rain", "aurora", "stars"], fallback: "static" },
   font: { values: ["jetbrains-mono", "geist", "system"], fallback: "jetbrains-mono" },
   /** Whether the floating docks hide while not in use, or stay shown. */
-  docks: { values: ["hide", "shown"], fallback: "hide" },
+  docks: { values: ["hide", "shown"], fallback: "shown" },
   /** Whether the header shows the project's remote account and the machine's name. */
   identity: { values: ["shown", "hidden"], fallback: "shown" },
 } as const;

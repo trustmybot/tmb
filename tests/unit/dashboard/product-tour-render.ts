@@ -60,16 +60,18 @@ const FRAME_MS = 60;
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/issues", width: 1512, height: 860 });
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ App }, { HelpToggletip, PageHelp }, { HidingDock }, { createRoot }, { act, createElement }] = await Promise.all([
+  const [{ App }, { HelpToggletip, PageHelp }, { HidingDock }, { DOCKS }, { createRoot }, { act, createElement }] = await Promise.all([
     import(path.join(web, "App.tsx")),
     import(path.join(web, "shared", "index.ts")),
     import(path.join(web, "ui", "index.ts")),
+    import(path.join(web, "theme", "index.ts")),
     import("react-dom/client"),
     import("react"),
   ]);
   const dom = globalThis as unknown as Dom;
   const { document } = dom;
   dom.IS_REACT_ACT_ENVIRONMENT = true;
+  DOCKS.set("hide");
   const scrolledTo: string[] = [];
   dom.Element.prototype.scrollIntoView = function (this: El) {
     scrolledTo.push(this.getAttribute("data-tour") ?? "");

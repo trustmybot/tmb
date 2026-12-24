@@ -17,7 +17,7 @@ import { usingStore } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
-const DEFAULTS = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide", identity: "shown" };
+const DEFAULTS = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "shown", identity: "shown" };
 
 const folders: string[] = [];
 let dir: string;
@@ -127,7 +127,7 @@ describe("the page", () => {
     writeFileSync(configFile(), `${configText()}\n[dashboard]\ncolor_mode = "dark"\nbackground = "rain"\nfont = "geist"\n`);
     expect(await block()).toEqual({ ...DEFAULTS, color_mode: "dark", background: "rain", font: "geist" });
     const [first] = await browser(url, []);
-    expect(first).toMatchObject({ attributes: { "color-mode": "dark", background: "rain", font: "geist", docks: "hide" }, stored: { background: null } });
+    expect(first).toMatchObject({ attributes: { "color-mode": "dark", background: "rain", font: "geist", docks: "shown" }, stored: { background: null } });
   });
 
   test("a config.toml from before the menu's Light, Dark and Automatically hide reads the same, and those choices write the same keys and values", async () => {

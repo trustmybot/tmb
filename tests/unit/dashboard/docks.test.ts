@@ -1,5 +1,5 @@
-// The two floating docks hide by themselves: each leaves a handle at its edge, returns to a pointer
-// at that edge and to keyboard focus, and leaves after a delay, unless the Docks setting keeps them shown.
+// The two floating docks stay shown unless the Docks setting hides them: each then leaves a handle at
+// its edge, returns to a pointer at that edge and to keyboard focus, and leaves after a delay.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -23,7 +23,11 @@ beforeAll(async () => {
 const step = (name: string) => stepNamed(report.steps, name);
 
 describe("a dock not in use", () => {
-  test("is away by default, behind a named handle, with its links still in the page", () => {
+  test("is shown by default, with no handle", () => {
+    expect(step("by default")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 10 });
+  });
+
+  test("is away once hiding is chosen, behind a named handle, with its links still in the page", () => {
     expect(step("at rest")).toMatchObject({
       pageAway: true,
       sideAway: true,

@@ -404,7 +404,7 @@ describe("dashboard", () => {
   });
 
   test("a key left out reads as its default, and the line shows those set", () => {
-    const defaults = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide", identity: "shown" } as const;
+    const defaults = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "shown", identity: "shown" } as const;
     expect(themeOf(readSettings(store))).toEqual(defaults);
     expect(settingLines(readSettings(store))).toContain("dashboard: each Theme setting on its default (not set)");
     writeSetting(store, HUMAN, "dashboard", { font: "system", color_mode: "dark" });
