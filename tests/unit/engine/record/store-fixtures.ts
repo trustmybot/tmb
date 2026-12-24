@@ -117,8 +117,8 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database, whose runs hold no host report, back into what version 59 stored: a run has no `host_report`. The caller sets the user_version. */
-export function downgradeRunHostReportToV59(db: Database): void {
+/** Turns a current database, whose runs hold no host report, back into what version 60 stored: a run has no `host_report`. The caller sets the user_version. */
+export function downgradeRunHostReportToV60(db: Database): void {
   db.run("ALTER TABLE runs DROP COLUMN host_report");
 }
 
@@ -137,19 +137,27 @@ export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], re
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };
 
-/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`, and as version 54 does, its commits not read. */
+/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`, and as version 54 does, its commits not read; an issue, a pull request and a comment as version 59 does, mentioning no one. */
 export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]): Record<string, unknown>[] {
   const added = Object.fromEntries((kind === "pull_request" ? [...V52_COLUMNS[kind], ...V52_FROM_EVENTS] : V52_COLUMNS[kind]).map((column) => [column, null]));
   return (rows as Record<string, unknown>[]).map((row) => ({
     ...row,
     ...added,
     ...(kind === "pull_request" ? { link_source: (row.feature_id ?? null) === null && (row.task_id ?? null) === null ? null : "tmb", commits_cut: null } : {}),
+    ...(kind === "milestone" ? {} : { mentioned: 0 }),
   }));
 }
 
-/** Turns a current database back into what version 57 stored: no host report on a run and no accounts, in rows or in events. The caller sets the user_version. */
+/** Turns a current database back into what version 58 stored: no host report on a run, and no issue, pull request or comment says whether it mentioned the project's account, in its row or in the events that wrote it. The caller sets the user_version. */
+export function downgradeMentionsToV58(db: Database): void {
+  downgradeRunHostReportToV60(db);
+  for (const table of ["issues", "pull_requests", "comments"]) db.run(`ALTER TABLE ${table} DROP COLUMN mentioned`);
+  rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.mentioned') WHERE record_kind IN ('issue', 'pull_request', 'comment')"));
+}
+
+/** Turns a current database back into what version 57 stored: no mention marks, and no accounts, in rows or in events. The caller sets the user_version. */
 export function downgradeAccountsToV57(db: Database): void {
-  downgradeRunHostReportToV59(db);
+  downgradeMentionsToV58(db);
   db.run("DROP TABLE accounts");
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'account'"));
 }

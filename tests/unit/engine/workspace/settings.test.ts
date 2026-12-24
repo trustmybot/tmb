@@ -554,12 +554,10 @@ describe("sync", () => {
     [{ milestones: { direction: "push" } }, "sync.milestones.direction must be pull"],
     [{ issues: { state: "merged" } }, "sync.issues.state must be open, closed or all"],
     [{ pull_requests: { state: "off" } }, "sync.pull_requests.state must be open, closed or all"],
-    [{ issues: { filter: "assigned" } }, "sync.issues.filter takes a list of assigned"],
-    [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned"],
-    [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored and review-requested"],
+    [{ issues: { filter: "assigned" } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
+    [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
+    [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored, mentioned and review-requested"],
     [{ issues: { direction: "bidirectional" } }, "not built yet (trustmybot/tmb#948)"],
-    [{ issues: { filter: ["mentioned"] } }, "not built yet (trustmybot/tmb#952)"],
-    [{ pull_requests: { filter: ["mentioned"] } }, "not built yet (trustmybot/tmb#952)"],
   ];
   for (const [value, message] of refused) {
     test(`refuses ${JSON.stringify(value)}, naming what it takes`, () => {
@@ -567,6 +565,11 @@ describe("sync", () => {
       expect(() => validateSetting("sync", value)).toThrow(message);
     });
   }
+
+  test("mentioned is a filter value of issues and of pull requests, and needs account as any other", () => {
+    expect(validateSetting("sync", { issues: { filter: ["mentioned"] }, pull_requests: { filter: ["mentioned", "review-requested"] } })).toMatchObject({ issues: { filter: ["mentioned"] }, pull_requests: { filter: ["mentioned", "review-requested"] } });
+    expect(() => writeSetting(store, HUMAN, "sync", { issues: { filter: ["mentioned"] } })).toThrow("sync.issues.filter needs the account setting");
+  });
 
   test("a filter that is not empty needs account, on a write and in the file", () => {
     const filtered = { pull_requests: { filter: ["review-requested"] } };
@@ -618,7 +621,7 @@ describe("sync", () => {
     account();
     writeSetting(store, HUMAN, "sync", { issues: { enabled: true, filter: ["assigned"] }, labels: { direction: "pull" } });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-      ["[sync.issues]", "# true | false", "enabled = true", "# a list of assigned | authored", 'filter = ["assigned"]', "", "[sync.labels]", "# pull", 'direction = "pull"'].join("\n"),
+      ["[sync.issues]", "# true | false", "enabled = true", "# a list of assigned | authored | mentioned", 'filter = ["assigned"]', "", "[sync.labels]", "# pull", 'direction = "pull"'].join("\n"),
     );
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});

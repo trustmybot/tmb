@@ -34,8 +34,8 @@ export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, with the values each takes; a filter is a list of them. */
 export const SYNC_VALUES = {
-  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored"] },
-  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "review-requested"] },
+  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned"] },
+  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned", "review-requested"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
   releases: { direction: ["pull"] },

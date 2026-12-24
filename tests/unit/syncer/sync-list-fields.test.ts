@@ -206,6 +206,7 @@ test("the first poll after the upgrade to version 52 reads each list again and f
     runStepTo(db, 58);
     runStepTo(db, 59);
     runStepTo(db, 60);
+    runStepTo(db, 61);
   } finally {
     db.close();
   }

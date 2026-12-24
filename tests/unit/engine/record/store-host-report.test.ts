@@ -1,9 +1,9 @@
-// Schema version 60: a run keeps what the host tmb started for it reported in `host_report`. The report fills only
+// Schema version 61: a run keeps what the host tmb started for it reported in `host_report`. The report fills only
 // the columns the host's hooks and transcript left empty, and an older record opens with none on every run.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type HostProcess, type HostRunReading, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { PLANNER, dbPath, downgradeRunHostReportToV59, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, dbPath, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -130,14 +130,14 @@ test("a start's id leads to the run it was claimed for, and to none before", () 
   expect(s.runOfStart("start-2")).toBeNull();
 });
 
-test("a v59 record keeps its runs and events, with no host report, and takes one", () => {
+test("a v60 record keeps its runs and events, with no host report, and takes one", () => {
   const current = openTestStore();
   const id = endedRun(current);
   current.close();
   const db = new Database(dbPath);
   try {
-    downgradeRunHostReportToV59(db);
-    db.run("PRAGMA user_version = 59");
+    downgradeRunHostReportToV60(db);
+    db.run("PRAGMA user_version = 60");
   } finally {
     db.close();
   }

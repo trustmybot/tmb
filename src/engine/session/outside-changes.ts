@@ -1,6 +1,7 @@
 // What changed in the record outside the planner's chat since the planner was last told: the
 // Human's issue changes on the dashboard, and the syncer's, comments it mirrors onto pull requests
-// included, what someone did to a pull request there, such as a retitle, and the finished checks and new failed checks the
+// included, what someone did to a pull request there, such as a retitle, a post that mentions the project's
+// account, and the finished checks and new failed checks the
 // syncer reads on the pull requests of tmb's own work, as the record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each change once: the record keeps the newest event it was told of.
@@ -72,6 +73,10 @@ const LINK_MAX = 300;
 const FAILED_CHECKS_MAX = 10;
 /** The most names of what failed inside a check a line gives, the first; the rest are counted. */
 const FAILURES_MAX = 3;
+/** What a line says of a post whose text mentions the project's account; the mark is set once, so it is told once. */
+const MENTIONS = "mentions the project's account";
+/** The mention phrase as the end of what a new post's line tells; nothing when the post mentions no one of the project's. */
+const mentioning = (data: Record<string, unknown>): string => (data.mentioned === true ? `, ${MENTIONS}` : "");
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
 const BEFORE_ANY_EVENT = "0";
 
@@ -136,6 +141,8 @@ function columnsBefore(store: Store, event: StoredEvent): Record<string, unknown
 function isFill(event: StoredEvent, column: string, before: Record<string, unknown>): boolean {
   if (event.actor.kind === "human") return false;
   const lacks = (each: string): boolean => (before[each] ?? null) === null;
+  // A mention is news with the text that makes it. Marked on a post whose text the event leaves as it was, it is old text read again: after the upgrade, or under a new `account`.
+  if (column === "mentioned") return !("body" in event.data);
   // Before version 52 no fold kept a pull request's new title or base, so its first fold since, the one that reads `locked`, may catch up with an old change.
   if (event.recordKind === "pull_request" && (column === "title" || column === "base_branch") && lacks("locked")) return true;
   if (!lacks(column) || NONE_WHEN_NULL[event.recordKind]?.includes(column)) return false;
@@ -145,7 +152,8 @@ function isFill(event: StoredEvent, column: string, before: Record<string, unkno
 
 /** What an event tells. `threads` holds whether each review thread was last told resolved in this telling, since every comment of a thread has its mark. */
 function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean>): Change {
-  if (event.type !== "updated") return { event, data: event.data, words: [] };
+  // A pull request new to the record has no words of its own but for a mention of the account.
+  if (event.type !== "updated") return { event, data: event.data, words: event.recordKind === "pull_request" && event.data.mentioned === true ? [MENTIONS] : [] };
   const loud = Object.entries(event.data).filter(([column]) => !QUIET_FIELDS[event.recordKind]?.includes(column));
   if (loud.length === 0) return { event, data: {}, words: [] };
   const before = columnsBefore(store, event);
@@ -173,6 +181,7 @@ function pullRequestChange(event: StoredEvent, data: Record<string, unknown>, be
   const parts: string[] = [];
   if ("title" in data) parts.push(`retitled ${quoted(data.title)}`);
   if ("base_branch" in data) parts.push(`retargeted to ${quoted(data.base_branch)}`);
+  if (data.mentioned === true) parts.push(MENTIONS);
   parts.push(...lockChange(event, data));
   const names = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
   // One who reviewed leaves the list, which is no news.
@@ -192,6 +201,7 @@ function commentChange(store: Store, event: StoredEvent, data: Record<string, un
   if (store.mirror.rowOf("comment", event.recordId)?.kind !== "comment") return ["a note or decision changed"];
   const parts: string[] = [];
   if ("body" in data) parts.push(`comment edited: ${quoted(data.body)}`);
+  if (data.mentioned === true) parts.push(MENTIONS);
   if ("pinned" in data) parts.push(data.pinned ? "comment pinned" : "comment unpinned");
   if ("minimized" in data) parts.push(data.minimized ? `comment minimized${because(event.data.minimized_reason)}` : "comment no longer minimized");
   if ("thread_resolved" in data) {
@@ -213,6 +223,7 @@ function issueChange(store: Store, event: StoredEvent, data: Record<string, unkn
   if (data.state === "open") parts.push("reopened");
   if ("title" in data) parts.push(`retitled ${quoted(data.title)}`);
   if ("body" in data) parts.push("body changed");
+  if (data.mentioned === true) parts.push(MENTIONS);
   if ("milestone" in data) parts.push(data.milestone === null ? "milestone removed" : `milestone set to ${quoted(data.milestone)}`);
   if ("milestone_id" in data) {
     const milestone = data.milestone_id === null ? null : store.mirror.rowOf("milestone", String(data.milestone_id));
@@ -265,7 +276,7 @@ function commentBy(store: Store, { event, data }: Change, writer: Writer | null)
 function pullRequestCommentLine(store: Store, change: Change, pullRequestId: string, writer: Writer | null): string {
   const { event, data, words } = change;
   const withheld = writer?.row === 4;
-  const what = event.type === "created" ? `comment added${withheld ? "" : `: ${quoted(data.body)}`}` : (withheld ? words.map(withoutText) : words).join(", ");
+  const what = event.type === "created" ? `comment added${withheld ? "" : `: ${quoted(data.body)}`}${mentioning(data)}` : (withheld ? words.map(withoutText) : words).join(", ");
   return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, ${commentBy(store, change, writer)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`;
 }
 
@@ -355,7 +366,7 @@ function changeLine(store: Store, change: Change, logins: ReadonlySet<string> | 
   const hidden = writerOf(store, "issue", issueId, logins)?.row === 4;
   const withheld = writer?.row === 4;
   const body = withheld ? "" : `: ${quoted(data.body)}`;
-  const what = event.type !== "created" ? (withheld ? words.map(withoutText) : words).join(", ") : event.recordKind === "issue" ? "recorded" : `${String(data.kind ?? "note")} added${body}`;
+  const what = event.type !== "created" ? (withheld ? words.map(withoutText) : words).join(", ") : event.recordKind === "issue" ? `recorded${mentioning(data)}` : `${String(data.kind ?? "note")} added${body}${mentioning(data)}`;
   const title = hidden ? undefined : store.getIssue(issueId)?.title;
   let by: string;
   if (event.recordKind === "comment") by = commentBy(store, change, writer);
@@ -397,7 +408,7 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
       .outsideEvents(told, TOLD_KINDS)
       .map((event) => changeOf(store, event, threads))
       .filter((change) => !isOwnPost(store, change, logins))
-      // A pull request new to the record is told only for its finished checks.
+      // A pull request new to the record is told only for its finished checks, or for a mention of the account.
       .filter(({ event, words }) => words.length > 0 || checked(event) || (event.recordKind !== "pull_request" && event.type === "created"));
     const named = new Set(changed.filter(({ event }) => checked(event) && event.data.checks !== CHECKS_PASSED).flatMap(({ event }) => failedOnHead(store, event).map((check) => check.id)));
     const events = changed.filter(({ event }) => event.recordKind !== "failed_check" || newFailedCheck(store, event, named));

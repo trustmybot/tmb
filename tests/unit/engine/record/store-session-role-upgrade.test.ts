@@ -1,10 +1,10 @@
-// Schema version 59: a session's role may change to the one it claimed. A version-58 record opens upgraded with
+// Schema version 60: a session's role may change to the one it claimed. A version-59 record opens upgraded with
 // its sessions and events unchanged, and a rebuild folds the role the claim set.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { upgradeHostReport } from "../../../../src/engine/record/upgrade-host-report.ts";
-import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeRunHostReportToV59, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,19 +20,19 @@ const events = (db: Database) => db.query("SELECT * FROM events ORDER BY id").al
 const columns = (db: Database) =>
   db.query("SELECT tables.name AS tableName, cols.name AS columnName FROM sqlite_master AS tables, pragma_table_info(tables.name) AS cols WHERE tables.type = 'table' ORDER BY 1, 2").all();
 
-test("a v58 record keeps its sessions and events and ends with a fresh record's columns, and a role set after the upgrade survives a rebuild", () => {
+test("a v59 record keeps its sessions and events and ends with a fresh record's columns, and a role set after the upgrade survives a rebuild", () => {
   const current = openTestStore();
   const id = current.openSession({ host: "host-a", hostSessionId: "s-1", role: "planner" });
   current.close();
   const fresh = peek(columns);
   const db = new Database(dbPath);
   try {
-    downgradeRunHostReportToV59(db);
-    db.run("PRAGMA user_version = 58");
+    downgradeRunHostReportToV60(db);
+    db.run("PRAGMA user_version = 59");
   } finally {
     db.close();
   }
-  const old = peek((v58) => ({ sessions: sessions(v58), events: events(v58) }));
+  const old = peek((v59) => ({ sessions: sessions(v59), events: events(v59) }));
 
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
@@ -50,8 +50,9 @@ test("a v58 record keeps its sessions and events and ends with a fresh record's 
 });
 
 // Builds of the feature's branch had this step as version 51 and the host report's as 52, the numbers the attribution
-// and the GitHub fields took on the base branch, and then as 55 and 56, the numbers the labels and the releases took.
-for (const version of [51, 52, 55, 56]) {
+// and the GitHub fields took on the base branch, then as 55 and 56, the numbers the labels and the releases took, and
+// then as 59 and 60, of which the mentions took 59.
+for (const version of [51, 52, 55, 56, 59, 60]) {
   test(`a record a build of the feature's branch left at version ${version} gets every step it missed`, () => {
     const SYNCER = { kind: "tmb", source: "syncer" } as const;
     const REMOTE = "github.com/o/r";
@@ -65,8 +66,9 @@ for (const version of [51, 52, 55, 56]) {
     const db = new Database(dbPath);
     try {
       if (version < 55) downgradeAttributionToV50(db);
-      else downgradeLabelsToV54(db);
-      if (version === 52 || version === 56) upgradeHostReport(db);
+      else if (version < 59) downgradeLabelsToV54(db);
+      else downgradeMentionsToV58(db);
+      if (version === 52 || version === 56 || version === 60) upgradeHostReport(db);
       db.run(`PRAGMA user_version = ${version}`);
     } finally {
       db.close();
