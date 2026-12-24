@@ -84,10 +84,10 @@ A suggestion is not a default. The default is the value a question takes when no
 
 | Mark | What it means | How the answer comes back | Example |
 |---|---|---|---|
-| The Human must answer | The planner asks and never picks | The planner's card | Issue sync |
+| The Human must answer | The planner asks and never picks | The planner's card | Issue sync, whose mentions count |
 | A step only the Human may take | The Human decides it ([PERMISSIONS.md](PERMISSIONS.md)) | The planner names the terminal command and never takes the step; the Human types yes on a terminal. | A role's actions, in a plan of `tmb role grant` |
 
-- **Example 1.** Onboarding's issue sync card is the Human's: the planner shows it, the Human picks, and the planner stores the answer. It comes from `settings_questions`, not from a plan.
+- **Example 1.** Onboarding's issue sync card is the Human's: the planner shows it, the Human picks a preset, and the planner stores the answer. It comes from `settings_questions`, not from a plan.
 - **Example 2.** The Human asks to remove tmb. `tmb remove` asks no questions and has no plan. The planner gives the Human the command to type on a terminal.
 - **Edge case.** An unattended run. A step only the Human may take is not applied, as [the reference](../reference/README.md#steps-only-you-may-take) says.
 

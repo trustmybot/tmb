@@ -53,6 +53,12 @@ export class AccountRepository {
     });
   }
 
+  /** A login's role in the repo, in the remote's words; null when it has no row or none was seen. */
+  roleOf(repoId: string, login: string): string | null {
+    const row = this.log.db.query("SELECT role FROM accounts WHERE repo_id = ? AND login_key = ?").get(repoId, keyOf(login)) as { role: string | null } | null;
+    return row?.role ?? null;
+  }
+
   /** Applies the project's own logins, in lower case and null for none, to every row, by one event for each that changes. */
   applyOwn(actor: Actor, own: ReadonlySet<string> | null): void {
     const rows = this.log.db.query("SELECT id, login_key, own FROM accounts ORDER BY id").all() as { id: string; login_key: string; own: number }[];

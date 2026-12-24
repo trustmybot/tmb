@@ -7,7 +7,8 @@ import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, type SyncInForce } from "./setting-types.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type SyncSettings } from "./setting-types.ts";
+import { presetValues, settledSync } from "./sync-preset.ts";
 import { roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
@@ -74,7 +75,10 @@ export function writeSetting<N extends SettingName>(store: Store, actor: Actor, 
       const refusal = roleHostsRefusal(store, valid as RoleHosts, hostsSetUp(settings));
       if (refusal !== null) throw new SettingError(refusal);
     }
-    if (name === "sync") validateSyncAccount(valid as SettingValues["sync"], settings.account);
+    if (name === "sync") {
+      validateSyncAccount(valid as SyncSettings, settings.account);
+      valid = settledSync(valid as SyncSettings) as SettingValues[N];
+    }
     const current = settings[name];
     if (current !== null && Bun.deepEquals(current, valid, true)) return false;
     replaceSetting(store, actor, settings, name, valid);
@@ -158,45 +162,54 @@ export function issueRemoteOf(settings: Settings, repo: string | null): string |
   return own ?? settings.issue_remote ?? null;
 }
 
-/** What comes in from the remote, every kind with its keys filled in: the Human's choices, else the defaults. */
-export function syncOf(settings: Settings): SyncInForce {
-  const { sync } = settings;
+/**
+ * What comes in from the remote, every kind with its keys filled in: the Human's choices, else the
+ * defaults. The one place a preset becomes the kinds and filters in force. The answer names no
+ * preset, so what a poll keeps of it reads back as the same values, `named_only` included, whatever a later tmb makes of the preset.
+ */
+export function syncOf(settings: Pick<Settings, "sync">): SyncInForce {
+  const sync = settings.sync === null ? null : settledSync(settings.sync);
+  const mentions_from = sync?.mentions_from ?? SYNC_DEFAULTS.mentions_from;
+  if (sync?.enabled === false) {
+    return { mentions_from, ...Object.fromEntries(SYNC_KINDS.map((kind) => [kind, { ...SYNC_DEFAULTS[kind], enabled: false }])) } as SyncInForce;
+  }
+  // A named preset has no covered key beside it once settled, so a table below adds only separate ones.
+  const preset = sync?.preset;
+  // Issues are on under `ignore`, so what is held keeps following the remote, and none comes in by itself.
+  const namedOnly = preset === "ignore" ? { enabled: true, named_only: true as const } : {};
   return {
-    issues: { ...SYNC_DEFAULTS.issues, ...sync?.issues },
-    pull_requests: { ...SYNC_DEFAULTS.pull_requests, ...sync?.pull_requests },
-    labels: { ...SYNC_DEFAULTS.labels, ...sync?.labels },
-    milestones: { ...SYNC_DEFAULTS.milestones, ...sync?.milestones },
+    mentions_from,
+    issues: { ...SYNC_DEFAULTS.issues, ...presetValues(preset, "issues"), ...namedOnly, ...sync?.issues },
+    pull_requests: { ...SYNC_DEFAULTS.pull_requests, ...presetValues(preset, "pull_requests"), ...sync?.pull_requests },
+    labels: { ...SYNC_DEFAULTS.labels, ...presetValues(preset, "labels"), ...sync?.labels },
+    milestones: { ...SYNC_DEFAULTS.milestones, ...presetValues(preset, "milestones"), ...sync?.milestones },
     releases: { ...SYNC_DEFAULTS.releases, ...sync?.releases },
   };
 }
 
-/** Whether the syncer runs: unless every kind is disabled. */
+/** Whether the syncer runs: unless sync is off or every kind is disabled. */
 export function syncerRuns(settings: Settings): boolean {
-  return Object.values(syncOf(settings)).some((kind) => kind.enabled);
+  const sync = syncOf(settings);
+  return SYNC_KINDS.some((kind) => sync[kind].enabled);
 }
 
-/** The card's answer the `sync` setting matches: null when it says nothing of issues or matches none. */
-export function issueSyncAnswerOf(settings: Settings): IssueSync | null {
-  if (settings.sync?.issues === undefined) return null;
-  const { issues, pull_requests } = syncOf(settings);
-  if (!issues.enabled && !pull_requests.enabled) return "off";
-  return issues.enabled && issues.state !== "closed" ? issues.state : null;
-}
-
-/** Whether `after` takes an issue or a pull request `before` did not: a kind enabled, a state that takes more, a filter loosened or emptied. */
+/** Whether `after` takes an issue or a pull request `before` did not: a kind enabled, a state that takes more, a filter loosened or emptied, issues taken by themselves after those named alone, mentions from anyone after members alone. */
 export function syncTakesMore(before: SyncInForce, after: SyncInForce): boolean {
   return (["issues", "pull_requests"] as const).some((kind) => {
     const was = before[kind];
     const is = after[kind];
     if (!is.enabled) return false;
     if (!was.enabled) return true;
+    if (kind === "issues" && after.issues.named_only === true) return false;
+    if (kind === "issues" && before.issues.named_only === true) return true;
     if (is.state !== was.state && was.state !== "all") return true;
+    if (is.filter.includes("mentioned") && was.filter.includes("mentioned") && before.mentions_from === "members" && after.mentions_from === "anyone") return true;
     return was.filter.length > 0 && (is.filter.length === 0 || is.filter.some((value) => !was.filter.includes(value)));
   });
 }
 
-/** The logins the `account` setting names, in lower case, as GitHub's logins compare ignoring case; null when it is not set. */
-export function loginsOf(account: Account | null): ReadonlySet<string> | null {
+/** The logins the `account` setting names, in lower case, as GitHub's logins compare ignoring case; null when it is not set. One login alone may come as a text, as a poll of an older tmb kept it. */
+export function loginsOf(account: Account | string | null): ReadonlySet<string> | null {
   return account === null ? null : new Set([account].flat().map((login) => login.toLowerCase()));
 }
 

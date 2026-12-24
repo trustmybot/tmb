@@ -19,7 +19,7 @@ flowchart TD
     J -- no --> L["Normal planner turn"]
 ```
 
-An unattended first contact stores the base branch, the checks and the shared folders, and leaves issue sync and the models to the Human. While issue sync is unanswered, each session start names it in one line, with how to answer it ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
+An unattended first contact stores the base branch, the checks and the shared folders, and leaves issue sync and the models to the Human. While issue sync is unanswered, each session start names it in one line, with its presets ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
 
 ## Install: one program, three channels
 

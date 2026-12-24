@@ -3,11 +3,14 @@
 // change as history, an existing record's settings move into the file once, and a file that does not
 // parse is refused.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
 import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { isSyncList, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
+import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { emitToml } from "../../../lib/toml.ts";
@@ -117,16 +120,15 @@ describe("writes go through tmb", () => {
         "# Every key: CONFIG.md, in tmb's repository",
         "",
         "# Workflow",
-        'checks = ["bun test"]',
+        'checks = ["bun test"] # commands run at each task\'s close',
+        "",
+        "# Remote",
+        "",
+        "# The preset never changes the keys in this group.",
+        'sync.issues.state = "all" # open | closed | all',
         "",
         "# Hosts",
-        "# each host: planner | reviewer",
-        'host_roles.claude-code = "planner"',
-        "",
-        "# Sync: what comes in from the remote, one table per kind",
-        "[sync.issues]",
-        "# open | closed | all",
-        'state = "all"',
+        'host_roles.claude-code = "planner" # each host: planner | reviewer',
         "",
       ].join("\n"),
     );
@@ -134,26 +136,165 @@ describe("writes go through tmb", () => {
   });
 
   test("every group comes in its order, scalar keys before the tables, each repo as its own table in name order", () => {
-    const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", sync: { issues: { state: "open" } }, account: "octo", host_roles: { codex: "reviewer" }, role_models: { codex: { worker: { model: "gpt-6-luna", effort: "high" } }, "claude-code": { reviewer: { model: "claude-opus-5-5" } } }, labels: { groups: { area: { labels: {} } } }, graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
+    const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", sync: { issues: { state: "open" } }, account: ["octo"], host_roles: { codex: "reviewer" }, role_models: { codex: { worker: { model: "gpt-6-luna", effort: "high" } }, "claude-code": { reviewer: { model: "claude-opus-5-5" } } }, labels: { groups: { area: { labels: {} } } }, graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
     const text = configFileContents(settings);
-    const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every"));
-    expect(headings).toEqual(["# Workflow", "# Issues", "# Hosts", "# Sync: what comes in from the remote, one table per kind", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
+    const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every") && !line.startsWith("# The preset"));
+    expect(headings).toEqual(["# Workflow", "# Remote", "# Hosts", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
     expect(text.indexOf("labels.groups")).toBeGreaterThan(text.indexOf("[repo_defaults]"));
     // One table per host, in id order, each role an inline table, after every scalar key of the file's groups.
     expect(text).toContain('[role_models.claude-code]\nreviewer = { model = "claude-opus-5-5" }\n\n[role_models.codex]\nworker = { model = "gpt-6-luna", effort = "high" }\n');
     expect(text.indexOf("host_roles.codex")).toBeLessThan(text.indexOf("[role_models.claude-code]"));
     expect(text.indexOf("[role_models.codex]")).toBeLessThan(text.indexOf("[repo_defaults]"));
     expect(text.split("\n").filter((line) => line.startsWith("[repos"))).toEqual(["[repos.api]", '[repos."apps/x"]', "[repos.web]"]);
-    expect(text).toContain("# human | planner\npr_merger");
-    expect(text).toContain("# name-based | type-based\ngraph_resolution");
+    expect(text).toContain('pr_merger = "planner" # human | planner\n');
+    expect(text).toContain('graph_resolution = "type-based" # name-based | type-based\n');
     expect(text).not.toContain("repos.web.");
   });
 
-  test("the dashboard's Theme settings are one table after the hosts' tables, each key under its options, and read back", () => {
+  // Every key the sync setting takes.
+  const EVERY_SYNC_KEY: SyncSettings = {
+    enabled: false,
+    preset: "custom",
+    mentions_from: "members",
+    issues: { enabled: true, direction: "bidirectional", push: ["fields"], state: "open", filter: ["assigned", "mentioned"] },
+    pull_requests: { enabled: false, direction: "pull", state: "closed", filter: ["review-requested"] },
+    labels: { enabled: true, direction: "pull" },
+    milestones: { enabled: false, direction: "pull" },
+    releases: { enabled: true, direction: "pull" },
+  };
+
+  test("account, attribution and every sync key stand under # Remote as dotted keys, and the keys under # Hosts stay top-level", () => {
+    const settings = { ...defaultSettings(), account: ["octo"], attribution: false, sync: EVERY_SYNC_KEY, tmb_files: "private", host_roles: { codex: "planner" } } as Settings;
+    const text = configFileContents(settings);
+    const remote = text.slice(text.indexOf("# Remote\n"), text.indexOf("\n\n# Hosts\n"));
+    expect(remote.split("\n").filter((line) => !line.startsWith("#")).map((line) => line.split(" # ")[0]!)).toEqual([
+      'account = ["octo"]',
+      "attribution = false",
+      "",
+      "sync.enabled = false",
+      "",
+      'sync.preset = "custom"',
+      "sync.issues.enabled = true",
+      'sync.issues.filter = ["assigned", "mentioned"]',
+      "sync.pull_requests.enabled = false",
+      'sync.pull_requests.filter = ["review-requested"]',
+      "sync.labels.enabled = true",
+      "sync.milestones.enabled = false",
+      "",
+      'sync.mentions_from = "members"',
+      'sync.issues.state = "open"',
+      'sync.issues.direction = "bidirectional"',
+      'sync.issues.push = ["fields"]',
+      'sync.pull_requests.state = "closed"',
+      'sync.pull_requests.direction = "pull"',
+      'sync.labels.direction = "pull"',
+      'sync.milestones.direction = "pull"',
+      "sync.releases.enabled = true",
+      'sync.releases.direction = "pull"',
+    ]);
+    expect(remote).toContain('attribution = false # true | false\n\nsync.enabled = false # true | false\n\n# The preset sets the keys in this group.\n# Change one of them and the preset becomes custom.\n# ignore still brings in your own pull requests and the issues tmb works on.\nsync.preset = "custom" # all-activity | participating | ignore | custom\nsync.issues.enabled = true # true | false\n');
+    expect(remote).toContain('\n\n# The preset never changes the keys in this group.\nsync.mentions_from = "members" # anyone | members\n');
+    expect(text).not.toMatch(/^\[/m);
+    expect(Bun.TOML.parse(text)).toMatchObject({ tmb_files: "private", host_roles: { codex: "planner" } });
+    mkdirSync(tmbDir, { recursive: true });
+    writeFileSync(configFilePath(tmbDir), text);
+    expect(readSettings(store)).toEqual(settings);
+  });
+
+  const PRESET_SETS = "# The preset sets the keys in this group.\n# Change one of them and the preset becomes custom.\n# ignore still brings in your own pull requests and the issues tmb works on.\n";
+  const PRESET_NEVER = "# The preset never changes the keys in this group.\n";
+  /** What stands under # Remote for this sync setting alone. */
+  const syncPart = (sync: SyncSettings): string => configFileContents({ sync }).split("# Remote\n")[1]!;
+
+  test("each part of sync stands after a blank line, and one with no key is left out, its comment included", () => {
+    expect(syncPart({ enabled: false })).toBe("\nsync.enabled = false # true | false\n");
+    expect(syncPart({ preset: "participating" })).toBe(`\n${PRESET_SETS}sync.preset = "participating" # all-activity | participating | ignore | custom\n`);
+    expect(syncPart({ releases: { enabled: true } })).toBe(`\n${PRESET_NEVER}sync.releases.enabled = true # true | false\n`);
+    expect(syncPart({ mentions_from: "anyone", issues: { state: "open", filter: ["assigned"], enabled: true }, preset: "custom", enabled: true })).toBe(
+      `\nsync.enabled = true # true | false\n\n${PRESET_SETS}sync.preset = "custom" # all-activity | participating | ignore | custom\nsync.issues.enabled = true # true | false\nsync.issues.filter = ["assigned"] # assigned | authored | mentioned\n` +
+        `\n${PRESET_NEVER}sync.mentions_from = "anyone" # anyone | members\nsync.issues.state = "open" # open | closed | all\n`,
+    );
+  });
+
+  test("an empty kind stands in the group its enabled is in", () => {
+    expect(syncPart({ labels: {}, releases: {} })).toBe(`\n${PRESET_SETS}sync.labels = {} # its keys: enabled, direction\n\n${PRESET_NEVER}sync.releases = {} # its keys: enabled, direction\n`);
+  });
+
+  test("a dotted sync.enabled reads beside [sync.<kind>] tables, and in a [sync] table; beside a [sync] table it is refused at the table's line", () => {
+    const sync = { enabled: false, issues: { state: "all" } };
+    mkdirSync(tmbDir, { recursive: true });
+    for (const lines of ["sync.enabled = false\n[sync.issues]\nstate = \"all\"\n", "[sync]\nenabled = false\n[sync.issues]\nstate = \"all\"\n"]) {
+      writeFileSync(configFilePath(tmbDir), lines);
+      expect(readSettings(store).sync).toEqual(sync as SyncSettings);
+      writeSetting(store, HUMAN, "base_branch", lines.startsWith("[") ? "main" : "dev");
+      expect(readSettings(store).sync).toEqual(sync as SyncSettings);
+      expect(configText()).toContain("\n\nsync.enabled = false # true | false\n\n");
+    }
+    writeFileSync(configFilePath(tmbDir), "sync.enabled = false\n[sync]\npreset = \"custom\"\n");
+    expect(() => readSettings(store)).toThrow("does not parse as TOML at line 2: Cannot ");
+  });
+
+  test("every sync value reads back equal after a write, an empty setting and an empty kind included", () => {
+    const kinds = Object.keys(SYNC_VALUES) as (keyof typeof SYNC_VALUES)[];
+    const values: SyncSettings[] = [
+      {},
+      EVERY_SYNC_KEY,
+      Object.fromEntries(kinds.map((kind) => [kind, {}])),
+      { preset: "participating", labels: {} },
+      { labels: {}, releases: { enabled: true } },
+      ...[true, false].flatMap((enabled) => [{ enabled }, { enabled, labels: {} }, ...SYNC_PRESETS.map((preset) => ({ enabled, preset }))]),
+      ...SYNC_PRESETS.map((preset) => ({ preset })),
+      ...MENTIONS_FROM.map((mentions_from) => ({ mentions_from })),
+      ...kinds.flatMap((kind) => [
+        { [kind]: {} },
+        { [kind]: { enabled: true } },
+        { [kind]: { enabled: false } },
+        ...Object.entries(SYNC_VALUES[kind] as Record<string, readonly string[]>).flatMap(([key, allowed]) => {
+          const direction = key === "push" ? { direction: "bidirectional" } : {};
+          return isSyncList(key) ? [[], [...allowed], ...allowed.map((one) => [one])].map((list) => ({ [kind]: { ...direction, [key]: list } })) : allowed.map((one) => ({ [kind]: { [key]: one } }));
+        }),
+      ]),
+    ];
+    mkdirSync(tmbDir, { recursive: true });
+    for (const sync of values) {
+      const settings = { ...defaultSettings(), account: ["octo"], sync, tmb_files: "private" } as Settings;
+      writeFileSync(configFilePath(tmbDir), configFileContents(settings));
+      expect(readSettings(store)).toEqual(settings);
+    }
+  });
+
+  test("a file with [sync] tables reads as its dotted twin does, and the next write turns the tables into dotted keys and keeps every value and ignored key", () => {
+    const top = ['review_mode = "strict"', 'account = "octo"', 'tmb_files = "private"'];
+    const rest = ["[repo_defaults]", 'issue_remote = "upstream"', 'branching_strategy = "trunk"', "[repos.web]", 'base_branch = "main"', 'review_mode = "agile"'];
+    const tables = ["[sync.issues]", 'state = "all"', 'filter = ["authored"]', "[sync.labels]", "[sync]", 'preset = "custom"', 'mentions_from = "members"', "enabled = false"];
+    const dotted = ['sync.issues.state = "all"', 'sync.issues.filter = ["authored"]', "sync.labels = {}", 'sync.preset = "custom"', 'sync.mentions_from = "members"', "sync.enabled = false"];
+    mkdirSync(tmbDir, { recursive: true });
+    const read = (...lines: string[]): Settings => {
+      writeFileSync(configFilePath(tmbDir), `${lines.join("\n")}\n`);
+      return readSettings(store);
+    };
+    const written: string[] = [];
+    for (const file of [[...top, ...tables, ...rest], [...top, ...dotted, ...rest]]) {
+      const before = read(...file);
+      expect(before.sync).toEqual({ enabled: false, preset: "custom", mentions_from: "members", issues: { state: "all", filter: ["authored"] }, labels: {} });
+      writeSetting(store, HUMAN, "pr_merger", "planner");
+      expect(readSettings(store)).toEqual({ ...before, pr_merger: "planner" });
+      written.push(configText());
+    }
+    expect(written[0]).toBe(written[1]!);
+    expect(written[0]).not.toContain("[sync");
+    expect(written[0]).toContain('sync.issues.filter = ["authored"] # assigned | authored | mentioned\nsync.labels = {} # its keys: enabled, direction\n');
+    const parsed = Bun.TOML.parse(written[0]!) as Record<string, any>;
+    expect(parsed.review_mode).toBe("strict");
+    expect(parsed.repo_defaults.branching_strategy).toBe("trunk");
+    expect(parsed.repos.web.review_mode).toBe("agile");
+  });
+
+  test("the dashboard's Theme settings are one table after the hosts' tables, each key with its options, and read back", () => {
     const settings = { ...defaultSettings(), base_branch: "main", role_models: { codex: {} }, dashboard: { font: "geist", color_mode: "dark" }, issue_remote: "upstream" } as Settings;
     const text = configFileContents(settings);
     expect(text).toContain(
-      '[role_models.codex]\n\n# Dashboard: its Theme settings\n[dashboard]\n# auto | light | dark\ncolor_mode = "dark"\n# jetbrains-mono | geist | system\nfont = "geist"\n\n# Repo defaults',
+      '[role_models.codex]\n\n# Dashboard: its Theme settings\n[dashboard]\ncolor_mode = "dark" # auto | light | dark\nfont = "geist" # jetbrains-mono | geist | system\n\n# Repo defaults',
     );
     mkdirSync(tmbDir, { recursive: true });
     writeFileSync(configFilePath(tmbDir), text);
@@ -212,6 +353,130 @@ describe("writes go through tmb", () => {
   });
 });
 
+describe("the comment of each key", () => {
+  // Texts a comment could be confused with, or that a wrong escape would change.
+  const HARD = 'a # b "c" \\ d\n\t# é ünï 漢字 🐛 \\"#';
+  /** Every setting and every repo policy field set, the texts and names hard ones where any text is taken. */
+  const everySetting = (text: string): Settings =>
+    ({
+      pr_merger: "planner",
+      base_branch: text,
+      checks: [text, "bun test"],
+      shared_folders: ["node_modules"],
+      account: ["octo", "ann"],
+      attribution: false,
+      sync: {
+        preset: "custom",
+        mentions_from: "members",
+        issues: { enabled: true, direction: "bidirectional", push: ["fields"], state: "all", filter: ["assigned"] },
+        pull_requests: { enabled: true, direction: "pull", state: "open", filter: [] },
+        labels: { enabled: true, direction: "pull" },
+        milestones: { enabled: false, direction: "pull" },
+        releases: { enabled: false, direction: "pull" },
+      },
+      tmb_files: "shared",
+      host_roles: { "claude-code": "planner", codex: "reviewer" },
+      role_hosts: { worker: "codex", reviewer: "claude-code" },
+      role_models: { "claude-code": { worker: { model: "m # 1", effort: "high" } }, codex: { worker: { model: "m2" } } },
+      dashboard: { color_mode: "dark", background: "rain", font: "geist", docks: "shown" },
+      graph_resolution: "name-based",
+      issue_remote: "octo/shop",
+      pr_tests: { command: text, report: "r.xml" },
+      labels: { groups: { area: { at_most: 1, labels: { "area/web": text, "area/api": "The API." } } }, other: { [text]: text } },
+      types: { Bug: text, [text]: "Hard." },
+      fields: { Priority: ["High", text], [text]: [] },
+      required: { labels: ["area"], type: true },
+      repos: {
+        web: { base_branch: text, checks: [text], shared_folders: [], graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: text, report: "r.xml" }, labels: "remote", types: { Bug: text }, fields: "remote", required: { type: true } },
+        api: { exempt: true },
+        docs: { git: false },
+      },
+    }) as Settings;
+  const ROLE_MODELS = "# each role: a model, and an effort or none";
+  const keyed = (line: string): boolean => /^[^#[]/.test(line);
+  /** The setting or dotted key a line belongs to: a map's lines share the map's. */
+  const owner = (line: string): string => {
+    const [first, ...rest] = line.split(" = ")[0]!.split(".");
+    return ["sync", "pr_tests"].includes(first!) ? [first, ...rest].join(".") : first!;
+  };
+
+  test("every key has one, behind its value when the line is at most 80 characters, else above; a map has one above its first line", () => {
+    const lines = configFileContents(everySetting("main")).split("\n");
+    expect(lines.filter((line) => line.includes("a list of") && !line.startsWith("account"))).toEqual([]);
+    let table = "";
+    lines.forEach((line, at) => {
+      if (line.startsWith("[")) table = line;
+      if (!keyed(line)) return;
+      if (table.startsWith("[role_models.")) return expect(lines).toContain(ROLE_MODELS);
+      const before = lines[at - 1]!;
+      const behind = line.includes(" # ");
+      if (behind) return expect([...line].length).toBeLessThanOrEqual(80);
+      // Above, or above the first line of the same map.
+      let first = at;
+      while (keyed(lines[first - 1]!) && owner(lines[first - 1]!) === owner(line)) first--;
+      const above = lines[first - 1]!;
+      expect(above).toMatch(/^# [^A-Z]/);
+      const oneLine = first === at && !(lines[at + 1] !== undefined && keyed(lines[at + 1]!) && owner(lines[at + 1]!) === owner(line));
+      if (oneLine) expect([...`${line} ${before}`].length).toBeGreaterThan(80);
+    });
+    expect(lines.filter((line) => line === ROLE_MODELS)).toHaveLength(1);
+    expect(lines).toContain('sync.issues.direction = "bidirectional" # pull | bidirectional');
+    expect(lines).toContain('sync.labels.direction = "pull" # pull');
+    expect(lines).toContain('sync.issues.push = ["fields"] # fields');
+    expect(lines.join("\n")).toContain("\n# assigned | authored | mentioned | review-requested\nsync.pull_requests.filter = []\n");
+    expect(lines.join("\n")).toContain('\n# each host: planner | reviewer\nhost_roles.claude-code = "planner"\nhost_roles.codex = "reviewer"\n');
+    expect(lines.join("\n")).toContain("\n[repos.api]\nexempt = true # true\n\n[repos.docs]\ngit = false # false\n");
+  });
+
+  test("graph_resolution is written with no comment when code-graph does not load, and every other key keeps its own", () => {
+    const engine = path.resolve(import.meta.dir, "../../../../src/engine");
+    const script = `
+      const { codeGraphLoadFailure } = await import(${JSON.stringify(path.join(engine, "graph/index.ts"))});
+      const { configFileContents } = await import(${JSON.stringify(path.join(engine, "workspace/config-layout.ts"))});
+      const text = configFileContents({ pr_merger: "human", graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } } });
+      console.log(JSON.stringify({ failed: codeGraphLoadFailure !== null, text }));`;
+    const child = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", env: { ...process.env, CODE_GRAPH_ADDON: path.join(projectDir, "no-such-addon.node") } });
+    expect(child.stderr).toBe("");
+    const { failed, text } = JSON.parse(child.stdout) as { failed: boolean; text: string };
+    expect(failed).toBe(true);
+    expect(text).toContain('\npr_merger = "human" # human | planner\n');
+    expect(text).toContain('\n[repo_defaults]\ngraph_resolution = "type-based"\n');
+    expect(text).toContain('\n[repos.web]\nbase_branch = "main" # a branch name\ngraph_resolution = "name-based"\n');
+  });
+
+  test("a line of 80 characters takes it behind and one of 81 above, characters outside ASCII and the BMP counted once", () => {
+    const frame = 'base_branch = "" # a branch name'.length;
+    for (const char of ["x", "é", "漢", "🐛"]) {
+      const fits = char.repeat(80 - frame);
+      expect(configFileContents({ base_branch: fits })).toContain(`\nbase_branch = "${fits}" # a branch name\n`);
+      expect(configFileContents({ base_branch: fits + char })).toContain(`\n# a branch name\nbase_branch = "${fits}${char}"\n`);
+    }
+  });
+
+  test("an empty map keeps a comment and reads back empty", () => {
+    const text = configFileContents({ role_models: {}, host_roles: {}, sync: {} });
+    expect(text).toContain("\n# its keys: enabled, preset, mentions_from, issues, pull_requests, labels, milestones, releases\nsync = {}\n");
+    expect(text).toContain("\nhost_roles = {} # each host: planner | reviewer\n");
+    expect(text).toContain("\nrole_models = {} # each role: a model, and an effort or none\n");
+    expect(Bun.TOML.parse(text)).toEqual({ sync: {}, host_roles: {}, role_models: {} });
+  });
+
+  test("every setting reads back equal with #, quotes, backslashes, line breaks and non-ASCII in its texts, and writing the file again changes nothing", () => {
+    registerHostModels("codex", {});
+    for (const text of ["main", "#", '"', "\\", "# x", 'x" # y', "é #", HARD]) {
+      const settings = everySetting(text);
+      const { graph_resolution, issue_remote, pr_tests, labels, types, fields, required, ...top } = settings;
+      expect(Bun.TOML.parse(configFileContents(settings))).toEqual({ ...top, repo_defaults: { graph_resolution, issue_remote, pr_tests, labels, types, fields, required } } as object);
+      writeConfigFile(tmbDir, settings);
+      const written = configText();
+      const read = readSettings(store);
+      expect(read).toEqual(settings);
+      writeConfigFile(tmbDir, read);
+      expect(configText()).toBe(written);
+    }
+  });
+});
+
 describe("an existing project's settings move into the file once", () => {
   test("a read takes the newest rows and writes no file; the first write writes the file from them plus its own value", () => {
     store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: '"main"' });
@@ -224,7 +489,7 @@ describe("an existing project's settings move into the file once", () => {
     expect(existsSync(configFilePath(tmbDir))).toBe(false);
 
     writeSetting(store, HUMAN, "checks", ["bun test"]);
-    expect(configText()).toContain('# Workflow\nbase_branch = "develop"\nchecks = ["bun test"]\n\n# Repos\n[repos."apps/web"]\nbase_branch = "main"\nchecks = ["bun test"]\n');
+    expect(configText()).toContain('# Workflow\nbase_branch = "develop" # a branch name\nchecks = ["bun test"] # commands run at each task\'s close\n\n# Repos\n[repos."apps/web"]\nbase_branch = "main" # a branch name\nchecks = ["bun test"] # commands run at each task\'s close\n');
     expect(store.listSettingChanges()).toHaveLength(4);
   });
 
@@ -315,6 +580,27 @@ describe("a hand edit a write would refuse", () => {
     expect(refusal().message).toBe(`${file()}:3: checks must be a list of commands, got "bun test"`);
   });
 
+  test("a bad dotted sync key is refused at its own line, as a key in a table is", () => {
+    handEdit('account = "octo"', 'sync.issues.state = "all"', 'sync.issues.filter = ["nobody"]');
+    expect(refusal().message).toBe(`${file()}:4: sync.issues.filter takes a list of assigned, authored and mentioned, got "nobody"`);
+    handEdit('sync.issues.state = "all"', 'sync.issues.filter = ["assigned"]');
+    expect(refusal().message).toStartWith(`${file()}:3: sync.issues.filter needs the account setting`);
+    handEdit('sync.preset = "ignore"', "sync.issues.colour = 1");
+    expect(refusal().message).toStartWith(`${file()}:3: sync.issues takes enabled, filter, state, direction and push, not colour`);
+    handEdit('sync.preset = "ignore"', "sync.wikis.enabled = true");
+    expect(refusal().message).toMatch(/config\.toml:3: sync takes .*, not wikis$/);
+  });
+
+  test("a table added by hand under the dotted keys tmb wrote is refused, naming the table's line", () => {
+    for (const [sync, table] of [[{ issues: { state: "all" } }, "[sync.issues]"], [{ preset: "ignore" }, "[sync]"], [{ labels: {} }, "[sync.labels]"], [{}, "[sync.issues]"]] as const) {
+      const text = configFileContents({ ...defaultSettings(), sync, tmb_files: "private" } as Settings);
+      mkdirSync(tmbDir, { recursive: true });
+      writeFileSync(configFilePath(tmbDir), `${text}\n${table}\nenabled = true\n`);
+      const line = text.split("\n").length + 1;
+      expect(refusal().message).toStartWith(`${file()} does not parse as TOML at line ${line}: Cannot `);
+    }
+  });
+
   test("a blank text is refused", () => {
     handEdit('base_branch = "  "');
     expect(refusal().message).toBe(`${file()}:2: base branch must be a non-empty text, got "  "`);
@@ -393,7 +679,7 @@ describe("a hand edit a write would refuse", () => {
   test("the next write moves an old file's top-level defaults under [repo_defaults]", () => {
     handEdit('base_branch = "main"', 'graph_resolution = "name-based"');
     writeSetting(store, HUMAN, "checks", ["bun test"]);
-    expect(configText()).toContain('[repo_defaults]\n# name-based | type-based\ngraph_resolution = "name-based"\n');
+    expect(configText()).toContain('[repo_defaults]\ngraph_resolution = "name-based" # name-based | type-based\n');
     expect(configText().split("\n").filter((line) => line.startsWith("graph_resolution"))).toHaveLength(1);
   });
 
@@ -510,7 +796,7 @@ describe("TOML", () => {
         },
         mapping: { "Bug Report": "status/triage", "needs/triage": "status/triage" },
       },
-      account: "octo-cat",
+      account: ["octo-cat"],
       attribution: false,
       issue_remote: "upstream",
       pr_merger: "planner",
@@ -573,11 +859,23 @@ describe("the retired branching_strategy and review_mode keys", () => {
     writeSetting(store, HUMAN, "base_branch", "develop");
 
     const [top, defaultsAndRepo] = configText().split("[repo_defaults]");
-    expect(top).toContain('branching_strategy = "gitflow"\n');
+    expect(top).toContain('branching_strategy = "gitflow" # a comment\n');
     const [defaults, app] = defaultsAndRepo!.split("[repos.app]");
     expect(defaults).toContain('branching_strategy = "trunk-based"\nreview_mode = "agile"\n');
-    expect(app).toContain('base_branch = "main"\nbranching_strategy = "nonsense"\n');
+    expect(app).toContain('base_branch = "main" # a branch name\nbranching_strategy = "nonsense"\n');
     expect(readSettings(store).base_branch).toBe("develop");
+  });
+
+  test("a comment behind a kept value stays through every write, whatever # the texts and keys around it hold", () => {
+    const top = 'branching_strategy = "a # \\"b\\" \\\\ é" # why: "x" # y';
+    const repo = 'review_mode = "agile" # kept';
+    writeFileSync(configFilePath(tmbDir), `${top}\n[repos."a#b"]\nbase_branch = "main"\n${repo}\n`);
+    writeSetting(store, HUMAN, "pr_merger", "planner");
+    const written = configText();
+    expect(written).toContain(`\n\n${top}\n\n# Workflow\n`);
+    expect(written).toEndWith(`\n${repo}\n`);
+    writeConfigFile(tmbDir, readSettings(store));
+    expect(configText()).toBe(written);
   });
 
   test("a value that is not a string loads, and a write drops it without failing", () => {

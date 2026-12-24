@@ -246,6 +246,26 @@ describe("a change to a mirrored issue's labels, type or assignees", () => {
     expect(store.history(id)).toHaveLength(before);
   });
 
+  test("while sync is off, is refused naming sync.enabled, and what else is needed once it is on; nothing is sent", async () => {
+    const id = mirrored();
+    const { writer, edits } = remoteTaking();
+    const cases = [
+      [{ direction: "bidirectional", push: ["fields"] }, "set sync.enabled = true to change"],
+      [{ direction: "bidirectional" }, 'set sync.enabled = true and sync.issues.push = ["fields"] to change'],
+      [{}, 'set sync.enabled = true, sync.issues.direction = "bidirectional" and sync.issues.push = ["fields"] to change'],
+    ] as const;
+    for (const [issues, needs] of cases) {
+      writeSetting(store, HUMAN, "sync", { enabled: false, issues } as never);
+      for (const change of CHANGES) {
+        const error = await refusal(run("issue_update", HUMAN, { id, ...change }, writer));
+        expect(error.code).toBe("refused");
+        expect(error.message).toContain("while sync.enabled is false tmb does not write its");
+        expect(error.message).toContain(needs);
+      }
+    }
+    expect(edits).toEqual([]);
+  });
+
   test("under bidirectional with push empty or left out, is refused naming push alone; nothing is sent and the record is unchanged", async () => {
     const id = mirrored();
     const before = store.history(id).length;

@@ -15,7 +15,7 @@ flowchart TD
     D --> E[First session: the engine tells the planner what is empty and what it found]
     E --> F[Planner works out the base branch, the checks and the shared folders, applies them and shows them]
     F --> I{Someone can answer?}
-    I -- yes --> Q["Planner asks issue sync, the issue lists and each role's model on cards"]
+    I -- yes --> Q["Planner asks issue sync, whose mentions count, the issue lists and each role's model on cards"]
     I -- "no, unattended run" --> J
     Q --> J[Planner names the project's areas]
     J --> K[Session starts say nothing more about settings]
@@ -38,7 +38,8 @@ Each step, who takes it and what it leaves in the record.
 | The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner | the shared folders, per repo in a multi-repo workspace |
 | The areas | Once the code graph is built, the planner names the parts of the project, one line each, and writes them. It asks nothing ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#when-the-areas-change)). | the planner | the areas |
 | The design docs | Planned (trustmybot/tmb#302). Where the high-level design is, or in a project with none, where to keep it: a folder in the repo, a link outside it, or the record ([the three layers](../architecture/README.md#three-layers-of-knowledge)). | the planner's question | where the design is kept |
-| Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): only the open issues, all of them, or none. Open while unset. | the planner's card | the [`sync`](../architecture/CONFIG.md#sync) setting |
+| Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): all activity, participating or ignore. All activity while unset. | the planner's card | `preset` in the [`sync`](../architecture/CONFIG.md#sync) setting |
+| Whose mentions count | [Asked only under participating](#whose-mentions-count-is-a-second-question): anyone's or members'. Anyone's while unset. | the planner's card | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
 | The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, or on the host's counterpart of it, and an unattended run leaves it unset. | the planner's card | each role's model and effort |
 
@@ -86,26 +87,45 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them, then names the project's areas and writes them. It asks nothing.
 - **Example 2.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 3.** The base branch, the checks and issue sync are stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so issue sync, the issue lists and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with how to answer it, until the Human does.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so issue sync, the issue lists and the models stay unset: issue sync reads as all activity, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with its presets, until the Human answers.
 
 ## Issue sync is the Human's choice
 
-**How much of the remote's issues comes into the record is the Human's choice, asked on a card with what each answer costs. Unset, it reads as only the open ones.** A big repo with thousands of closed issues takes longer to bring in and makes a bigger record.
+**How much of the remote comes into the record is the Human's choice of a [preset](../architecture/CONFIG.md#the-presets), asked on a card. Unset, all activity is in force.**
 
-| Answer | What comes in | Cost |
-|---|---|---|
-| Open, the default | The issues open on the remote, and their later closes | Fast, and a small record |
-| All | Open and closed issues | Longer, and a bigger record, on a repo with many closed issues |
-| Off | Nothing from the remote | None; the record holds only local issues |
+| Answer | What comes in |
+|---|---|
+| All activity, the default and recommended | Every issue and pull request, by anyone |
+| Participating | What involves the Human's account: what it opened, is assigned or is mentioned in, and the reviews asked of it |
+| Ignore | The least: the pull requests the Human's account or tmb opened, with their failed checks, reviews and comments, and the issues tmb is asked to work on, with their open parents and blockers |
+| Custom, offered only while it is in force | What the file says, as it is: picking it changes no value but a `sync.enabled = false`, which it drops |
 
-- **Example 1.** The Human answers the planner's card with all. The closed issues come in at the next poll.
-- **Example 2.** The Human writes `[sync.issues]` with `state = "all"` in `.tmb/config.toml`.
-- **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues. Each session start names it in one line until the Human answers.
-- **Edge case 2.** The Human changes all back to open. Nothing already in the record is removed.
+- **Closed issues.** The card does not ask about them. They stay out until the Human asks the planner for them, or sets `sync.issues.state = "all"`: a big repo with thousands of closed issues takes longer to bring in and makes a bigger record. The card's clause on all activity says which issues come in now.
+- **How it is stored.** The answer is written as `settings_set` writes a preset: the keys it covers go, and the separate ones stay ([CONFIG.md](../architecture/CONFIG.md#choosing-a-preset-then-changing-one-setting)). Any answer also turns sync on, by dropping a [`sync.enabled = false`](../architecture/CONFIG.md#sync); while that stands, the card marks none of them as stored.
+- **To bring in nothing.** No answer on the card does. `settings_questions` tells the planner that ignore still brings in the least, and that `sync.enabled = false`, set by `settings_set` on the Human's word, brings in nothing.
+- **Participating needs the account.** With no [`account`](../architecture/CONFIG.md#account) set, the answer is refused, naming what to set, and nothing is stored. So `settings_questions` tells the planner to settle the login first: it offers the one `gh` is signed in as, which `settings_get` gives under `detected`, sets `account` on the Human's word, then stores the answer.
+- **What counts as answered.** A preset, `sync.enabled` either way, or the `issues` table, which the card before the presets wrote. A project that answered that card is not asked again.
+- **Example 1.** The Human picks participating, and `ann` as the login. The planner sets `account`, then stores the answer; `settings_answer` says to call `settings_questions` again, for [whose mentions count](#whose-mentions-count-is-a-second-question).
+- **Example 2.** The Human writes `sync.preset = "ignore"` in `.tmb/config.toml`. No session start names issue sync after that.
+- **Edge case 1.** An unattended run leaves it unset, and all activity is in force. Each session start names it in one line, with the presets, until the Human answers.
+- **Edge case 2.** The Human changes all activity to participating. Nothing already in the record is removed.
 
-Each answer is stored in the [`sync`](../architecture/CONFIG.md#sync) setting: open as `sync.issues.state = "open"`, all as `sync.issues.state = "all"`, and off as `enabled = false` on the four kinds that are on by default, and on releases when they were switched on. Open and all enable those four again, leave releases as they are and keep the other keys.
+How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-much-of-the-remote-comes-in).
 
-How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-much-of-the-remote-comes-in).
+## Whose mentions count is a second question
+
+**While participating is in force, a second card asks whose mention of the account brings an item in: anyone's, or only members', which are the account itself, owners, members and collaborators.** It is stored as [`sync.mentions_from`](../architecture/CONFIG.md#the-presets). Under any other preset it is not asked.
+
+| The account | Recommended |
+|---|---|
+| Belongs to the project, as its owner, a member or a collaborator | Members |
+| Does not belong to it | Anyone |
+| Its role is not known | Anyone, the default, saying that the role is not known |
+
+- **Where the role comes from.** The role the record holds of the account, from the items the sync read. At a first setup there may be none yet: then what the read of [the issue lists](#the-issue-lists-are-one-question) says of the `gh` sign-in, only when that is one of the `account` logins.
+- **In a workspace** the recommendation is members only when the account belongs to every repo where its role is known.
+- **The reason.** A card gives none, so `settings_questions` gives it to the planner in one line beside the cards.
+- **Edge case.** The Human leaves the card unanswered. Anyone's mention counts, and a later `settings_questions` asks again.
 
 ## The issue lists are one question
 
@@ -157,7 +177,7 @@ flowchart TD
 
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** Issue sync, the issue lists and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
+- **Example 1.** Issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).

@@ -11,7 +11,7 @@ import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from ".
 import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, loginsOf, readSettings } from "../workspace/index.ts";
+import { attributionOn, hostRole, loginsOf, NAMED_PRESETS, readSettings, syncAnswered, syncPresetOf, type SyncSettings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -36,8 +36,9 @@ export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 function emptySettingsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
+  const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
   const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
-  if (empty.length === 0) return [...(settings.sync?.issues === undefined ? [issueSyncUnansweredLine()] : []), ...lists].map((line) => `\n\n${line}`).join("");
+  if (empty.length === 0) return [...sync, ...lists].map((line) => `\n\n${line}`).join("");
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -45,11 +46,10 @@ function emptySettingsSection(store: Store, projectDir: string): string {
     ...(detected.repos === undefined
       ? [`base branch: ${detected.base_branch === null ? "none found, as this is not a git work tree" : branch(detected.base_branch)}`, `checks: ${checks}`]
       : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}`)),
-    ...(settings.sync?.issues === undefined ? [`issue sync: ${ISSUE_SYNC_MODES.map((mode) => `${mode} (${ISSUE_SYNC_COSTS[mode]})`).join(", or ")}`] : []),
+    ...(sync.length === 0 ? [] : [ISSUE_SYNC_FACT]),
   ];
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
-  if (settings.sync?.issues === undefined) facts.push(issueSyncUnansweredLine());
-  facts.push(...lists);
+  facts.push(...sync, ...lists);
   facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
@@ -59,9 +59,12 @@ function emptySettingsSection(store: Store, projectDir: string): string {
  * session start until they answer, even once the other settings are set (finding 26). A fact
  * only, as the rest of the section: acting on it is the onboarding skill's.
  */
-function issueSyncUnansweredLine(): string {
-  return `Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`;
+function issueSyncUnansweredLine(sync: SyncSettings | null): string {
+  return `Issue sync is not answered yet (${NAMED_PRESETS.slice(0, -1).join(", ")} or ${NAMED_PRESETS.at(-1)}); until it is, ${syncPresetOf(sync)} is in force.`;
 }
+
+/** The answers to issue sync, beside what tmb found in the project. */
+const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (the least: the user's own pull requests and the issues tmb is asked to work on)";
 
 /** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
 const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
