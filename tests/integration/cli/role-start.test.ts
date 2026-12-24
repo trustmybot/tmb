@@ -19,6 +19,7 @@ setDefaultTimeout(30_000);
 
 const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
 const ANSWER = "<final answer>\n";
+const PROJECT_ROOT = 'project_root_markers=[".tmb"]';
 /** The stand-in is a shell script, which Windows does not run. */
 const POSIX = process.platform !== "win32";
 
@@ -65,6 +66,8 @@ for (const host of HOSTS) {
       expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
       expect(seen).toMatchObject({ cwd: path.join(project, ".tmb", "worktrees", "a"), stdin: host.id === "codex" ? `task_id=${task}` : "" });
       if (host.id !== "codex") expect(seen.args).toContain(`task_id=${task}`);
+      // Codex finds the project folder's own config and hooks from the worktree only by this mark of its project root.
+      if (host.id === "codex") expect(seen.args.slice(-3)).toEqual(["-c", PROJECT_ROOT, "-"]);
       expect(seen.answers[0]).toContain("You are a worker");
 
       withStore((store) => {
@@ -104,6 +107,15 @@ describe.skipIf(!POSIX)("a created role in the main folder", () => {
     expect(seen.cwd).toBe(project);
     expect(seen.answers[0]).toContain("You draw screens.");
     for (const planners of ["You are bro", "Open work in the record", "tmb's files in this project"]) expect(seen.answers[0]).not.toContain(planners);
+  });
+
+  test("on Codex, runs there with no other mark of Codex's project root: Codex finds the folder's own files by itself", () => {
+    withStore((store) => store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." }));
+    settings({ designer: "codex" });
+    const { status, seen } = onHost(HOSTS[1]!, ["designer", "agent=designer\nDraw it."], {}, "");
+    expect(status).toBe(0);
+    expect(seen.cwd).toBe(project);
+    expect(seen.args).not.toContain(PROJECT_ROOT);
   });
 });
 
