@@ -209,13 +209,19 @@ describe("search over docs (trustmybot/tmb#302)", () => {
 });
 
 describe("the MCP tools (trustmybot/tmb#302: tool inputs are frozen in this parallel session)", () => {
-  test("the issue_search tool keeps its name and input schema, and its output only gains doc hits", () => {
+  test("the issue_search tool takes query, queries and limit, and its output only gains doc hits", () => {
     expect(OPERATIONS.issue_search.inputSchema).toBe(searchSchema);
-    expect(Object.keys(searchSchema.properties ?? {})).toEqual(["query", "limit"]);
-    expect(searchSchema.required).toEqual(["query"]);
+    expect(Object.keys(searchSchema.properties ?? {})).toEqual(["query", "queries", "limit"]);
+    expect(searchSchema.required).toEqual([]);
     const { s, repoId } = withRepo();
     const docId = s.addDoc(PLANNER, { repoId, location: "docs/a.md", title: "Gadget", purpose: "Gadgets" });
-    expect(search(s, PLANNER, { query: "gadget" })).toEqual([{ kind: "doc", id: docId, issueId: null, title: "Gadget", state: "current", snippet: expect.any(String) }]);
+    const hit = { kind: "doc", id: docId, issueId: null, title: "Gadget", state: "current", snippet: expect.any(String) } as const;
+    expect(search(s, PLANNER, { query: "gadget" })).toEqual([hit]);
+    expect(search(s, PLANNER, { queries: ["nothing", "gadgets"] })).toEqual([hit]);
+    expect(search(s, PLANNER, { query: "gadget", queries: ["gadgets"] })).toEqual([hit]);
+    expect(search(s, PLANNER, { query: "()" })).toEqual([]);
+    expect(() => search(s, PLANNER, {})).toThrow("needs query or queries");
+    for (const queries of [[], Array(9).fill("gadget"), [" "], "gadget"]) expect(() => search(s, PLANNER, { queries })).toThrow("queries must be a list");
   });
 });
 
