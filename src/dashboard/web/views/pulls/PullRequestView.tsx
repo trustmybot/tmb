@@ -1,0 +1,148 @@
+import { GitBranchIcon } from '@primer/octicons-react';
+import { type PullRequestDetail, type Row, type TitledState, useApi } from '../../api/index.ts';
+import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, time } from '../../shared/index.ts';
+import { DescriptionList, Label, RelativeTime } from '../../ui/index.ts';
+import { remoteName } from '../issues/index.ts';
+import { Muted, Section } from '../tasks/index.ts';
+import { ChecksCell, NOTHING_LINKED, StatusWord } from './looks.tsx';
+
+const NOT_READ = <span className="text-fg-muted">Not read yet</span>;
+
+const FAILED_CHECK_COLUMNS: Column[] = [
+  {
+    key: 'name',
+    header: 'Check',
+    main: true,
+    cell: (r) => (
+      <div className="space-y-1.5">
+        <RemoteLink href={r['url'] as string | null}>{String(r['name'])}</RemoteLink>
+        <div className="max-w-md text-xs empty:hidden">
+          <MayComeFrom tasks={r['may_come_from'] as PullRequestDetail['failed_checks'][number]['may_come_from']} />
+        </div>
+      </div>
+    ),
+  },
+  { key: 'conclusion', header: 'Result', title: "GitHub's own word for the result", cell: (r) => capitalized(String(r['conclusion'])) },
+  { key: 'ending', header: 'Ended as', title: 'What became of the failure', sortValue: (r) => endingStatus(r['ending']), cell: (r) => <Badge value={endingStatus(r['ending'])} /> },
+  { key: 'head_commit', header: 'Commit', title: 'The commit it ran on', cell: shaCell('head_commit') },
+  { key: 'ended_at', header: 'Time', title: 'When it failed', cell: time('ended_at') },
+];
+
+const StatedLink = ({ href, item }: { href: string; item: TitledState }) => (
+  <a href={href} className={`${ENTITY_LINK} flex items-start justify-between gap-2`}>
+    <span className="min-w-0 break-words">{item.title}</span>
+    <Badge value={item.state} />
+  </a>
+);
+
+function ClosedIssues({ closes, issues }: { closes: unknown; issues: PullRequestDetail['issues'] }) {
+  if (closes === null) return <Muted>The issues it closes have not been read yet.</Muted>;
+  if (issues.length === 0) return <Muted>It closes no issue.</Muted>;
+  return (
+    <ul className="space-y-1.5 text-sm">
+      {issues.map(({ number, url, issue }) => (
+        <li key={number}>{issue === null ? <RemoteLink href={url}>{`Issue #${number}, not in this record`}</RemoteLink> : <StatedLink href={hrefFor('issue', issue.id)} item={issue} />}</li>
+      ))}
+    </ul>
+  );
+}
+
+const TaskItems = ({ tasks }: { tasks: TitledState[] }) => (
+  <ul className="space-y-1.5 text-sm">
+    {tasks.map((task) => (
+      <li key={task.id}>
+        <StatedLink href={hrefFor('task', task.id)} item={task} />
+      </li>
+    ))}
+  </ul>
+);
+
+function LinkedWork({ pull, tasks }: { pull: Row; tasks: TitledState[] }) {
+  if (pull['task_id']) {
+    return (
+      <Section title="Task">
+        <TaskItems tasks={tasks} />
+      </Section>
+    );
+  }
+  if (!pull['feature_id']) {
+    return (
+      <Section title="Task or Feature Branch">
+        <Muted>{NOTHING_LINKED}</Muted>
+      </Section>
+    );
+  }
+  return (
+    <Section title="Feature Branch">
+      <a href={hrefFor('feature', pull['feature_id'])} className={`${ENTITY_LINK} inline-flex items-start gap-1 font-mono text-sm break-all`}>
+        <GitBranchIcon size={16} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
+        {String(pull['feature_name'])}
+      </a>
+      {tasks.length > 0 ? <TaskItems tasks={tasks} /> : <Muted>This feature branch has no task.</Muted>}
+    </Section>
+  );
+}
+
+function PullRequestSidebar({ pull }: { pull: Row }) {
+  const labels = listValues('labels')(pull);
+  return (
+    <aside aria-label="Pull request details" className="min-w-0 md:order-last">
+      <DescriptionList
+        items={[
+          { term: 'State', detail: <StatusWord value={String(pull['state'])} /> },
+          { term: 'Draft', detail: pull['draft'] === true ? 'Yes' : 'No' },
+          { term: 'Checks', detail: <ChecksCell row={pull} /> },
+          { term: 'Review Decision', detail: pull['review_decision'] ? <StatusWord value={String(pull['review_decision'])} /> : MUTED_DASH },
+          { term: 'Author', detail: pull['author'] ? String(pull['author']) : MUTED_DASH },
+          {
+            term: 'Labels',
+            detail: pull['labels'] === null ? NOT_READ : labels.length === 0 ? MUTED_DASH : <span className="flex flex-wrap gap-1">{labels.map((label) => <Label key={label}>{label}</Label>)}</span>,
+          },
+          { term: 'Milestone', detail: pull['milestone'] ? String(pull['milestone']) : MUTED_DASH },
+          { term: 'Head Commit', detail: <Sha sha={pull['head_commit']} /> },
+          { term: 'Opened', detail: <RelativeTime value={pull['opened_at']} /> },
+          { term: 'Updated', detail: <RelativeTime value={pull['updated_at']} /> },
+          ...(pull['remote_gone_at'] ? [{ term: 'Gone From Remote', detail: <RelativeTime value={pull['remote_gone_at']} /> }] : []),
+        ]}
+      />
+    </aside>
+  );
+}
+
+export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
+  const { pull_request: pull, failed_checks: failed, issues, tasks } = detail;
+  const url = String(pull['url']);
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
+        <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{remoteName(url)}</h2>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+          <Badge value={pullRequestStatus(pull)} />
+          <span>
+            opened <RelativeTime value={pull['opened_at']} />
+            {pull['author'] ? ` by ${String(pull['author'])}` : null}
+          </span>
+          <RemoteLink href={url}>View on GitHub</RemoteLink>
+        </div>
+        <p className="text-sm text-fg-muted">This page mirrors the pull request. To change it, open it on GitHub.</p>
+      </div>
+      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_256px]">
+        <PullRequestSidebar pull={pull} />
+        <div className="min-w-0 space-y-8">
+          <Section title="Failed Checks">
+            {failed.length > 0 ? <DataTable rows={failed as unknown as Row[]} columns={FAILED_CHECK_COLUMNS} filter={false} compact /> : <Muted>No failed check is recorded.</Muted>}
+          </Section>
+          <LinkedWork pull={pull} tasks={tasks} />
+          <Section title="Issues It Closes">
+            <ClosedIssues closes={pull['closes']} issues={issues} />
+          </Section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PullRequestView({ id }: { id: string }) {
+  const q = useApi<PullRequestDetail>(`pull-requests/${encodeURIComponent(id)}`);
+  return <Loading q={q}>{(d) => <PullRequestPage detail={d} />}</Loading>;
+}

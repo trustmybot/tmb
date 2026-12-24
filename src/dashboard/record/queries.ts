@@ -150,6 +150,7 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
+import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
 export type Row = Record<string, unknown>;
@@ -263,12 +264,11 @@ const COMMENT_SQL = "SELECT d.*, r.url AS remote FROM comments d LEFT JOIN remot
 
 /**
  * The pull requests of an issue: those of its tasks and their feature branches, and those that close
- * it by its number on the same remote. With sync off, a merge tmb finds itself is written on
- * the feature branch alone, so its newest pull request then reads as merged too.
+ * it by its number on the same remote.
  */
 const ISSUE_PULL_REQUEST_SQL = `
 SELECT p.id, p.url, p.draft, p.checks,
-  CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id) THEN 'merged' ELSE p.state END AS state
+  ${PULL_REQUEST_STATE_SQL} AS state
 FROM pull_requests p
 JOIN issues i ON i.id = ?
 LEFT JOIN features f ON f.id = p.feature_id
@@ -616,7 +616,7 @@ export type RemoteFailures = { branchReviews: BranchReviewsPassed; passedReview:
  */
 export type BranchReviewsPassed = { failed: ReworkRate; branches: number; branchesFailed: number; failedAfter: ReworkRate; branchesFailedAfter: number };
 /** A pull request our own review had passed when a remote check failed on it: `name` is its feature branch's or task's, as the record holds no title of a pull request, and `reviewedAt` its newest such pass. */
-export type EscapedPullRequest = { url: string; name: string; verdict: typeof VERDICT_PASS; reviewedAt: string; checks: Array<{ id: string; name: string; url: string | null }> };
+export type EscapedPullRequest = { id: string; url: string; name: string; verdict: typeof VERDICT_PASS; reviewedAt: string; checks: Array<{ id: string; name: string; url: string | null }> };
 /**
  * `failedAfter` are, of the tasks a review that passed in the period covers (its own task, or tasksOfBranchReviews), those that then had a failed
  * remote check that may come from them, or went back to work to fix one, at any time since, their latest verdict before
@@ -1144,7 +1144,7 @@ export class RecordQueries {
 
   tasks(repo?: string): Row[] {
     const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
-    return this.withRemoteChecks(this.withTotals(tasks), failedRemoteChecks(this.store));
+    return this.withRemoteChecks(this.withTotals(withPullRequests(this.db, tasks)), failedRemoteChecks(this.store));
   }
 
   /** The tasks given, each with how `checks` tie it to a failed remote check: one may come from it, or it fixes one. */
@@ -1191,7 +1191,7 @@ export class RecordQueries {
     const checks = failedRemoteChecks(this.store);
     const names = (tasks: LinkedTask[]) => tasks.some((each) => each.id === id);
     return {
-      task: this.withTotals([taskRow(task)])[0],
+      task: this.withTotals(withPullRequests(this.db, [taskRow(task)]))[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
       reviews: this.all(TASK_REVIEW_SQL, id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
@@ -1203,6 +1203,14 @@ export class RecordQueries {
   private runById(id: unknown): Row | null {
     const run = this.db.query(`${RUN_SQL} WHERE r.id = ?`).get(id as string | null) as Row | null;
     return run && this.withAmounts([runRow(run)])[0]!;
+  }
+
+  pullRequests(repo?: string): PullRequestRow[] {
+    return pullRequestRows(this.db, repo ?? null);
+  }
+
+  pullRequestDetail(id: string): PullRequestDetail | null {
+    return pullRequestDetail(this.db, this.store, id);
   }
 
   features(repo?: string): Row[] {
@@ -1799,6 +1807,7 @@ export class RecordQueries {
     const names = new Map(this.all("SELECT p.url, COALESCE(f.name, t.title, p.url) AS name FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id").map((p) => [String(p.url), String(p.name)]));
     const passed = failed.flatMap((check) => (check.passed_review_at === null ? [] : [{ ...check, reviewedAt: check.passed_review_at }]));
     return [...Map.groupBy(passed, (check) => check.pull_request_url)].map(([url, checks]) => ({
+      id: checks[0]!.pull_request_id,
       url,
       name: names.get(url)!,
       verdict: VERDICT_PASS,
@@ -2502,13 +2511,12 @@ export class RecordQueries {
    */
   private mergedPullRequests(window: InsightWindow, repo: string | undefined, turns: ReadonlyMap<string, { doneAt: string | null }>): MergedPullRequest[] {
     const mergeOf = (record: string) => `(SELECT min(e.at) FROM events e WHERE e.record_id = ${record} AND json_extract(e.data, '$.state') = 'merged')`;
-    const newestOfMerged = "p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id)";
     const merged = this.allIn(
       repo,
       `SELECT p.id, p.url, p.feature_id, p.task_id, COALESCE(f.name, t.title) AS name, CASE WHEN p.state = 'merged' THEN ${mergeOf("p.id")} ELSE ${mergeOf("f.id")} END AS at
        FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id`,
       PULL_REQUEST_IN_REPO,
-      ["(p.feature_id IS NOT NULL OR p.task_id IS NOT NULL)", `(p.state = 'merged' OR (${newestOfMerged}))`],
+      ["(p.feature_id IS NOT NULL OR p.task_id IS NOT NULL)", `(p.state = 'merged' OR (${MERGED_ON_FEATURE_SQL}))`],
       "ORDER BY at, p.id",
     ).filter((pull) => typeof pull.at === "string");
     const ofFeature = Map.groupBy(this.allIn(repo, "SELECT t.id, t.feature_id FROM tasks t", TASK_IN_REPO, ["t.feature_id IS NOT NULL"], "ORDER BY t.id"), (task) => String(task.feature_id));
@@ -2975,7 +2983,7 @@ export class RecordQueries {
         const found = this.db.query(read.sql).get(pin.id) as Row | null;
         if (found === null) return [];
         const row = read.row(found);
-        const complete = kind === "task" ? this.withRemoteChecks(this.withTotals([row]), checks)[0]! : kind === "run" ? this.withAmounts([row])[0]! : row;
+        const complete = kind === "task" ? this.withRemoteChecks(this.withTotals(withPullRequests(this.db, [row])), checks)[0]! : kind === "run" ? this.withAmounts([row])[0]! : row;
         return [{ kind, ...pin, row: complete }];
       }),
     };

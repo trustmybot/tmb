@@ -72,6 +72,31 @@ export interface IssueDetail {
   changed_on_remote: string[];
 }
 
+/** GET /api/pull-requests/:id: a pull request as the Pull Requests list reads it, its failed checks, the issues it closes and its task or its feature branch's tasks. */
+export interface PullRequestDetail {
+  pull_request: Row;
+  failed_checks: FailedRemoteCheck[];
+  /** `issue` is null when the record holds no issue of that number. */
+  issues: Array<{ number: number; url: string; issue: TitledState | null }>;
+  tasks: TitledState[];
+}
+
+/** An issue or a task by its title and state. */
+export interface TitledState {
+  id: string;
+  title: string;
+  state: string;
+}
+
+/** The pull request a task's row shows: its own, or its feature branch's. */
+export interface TaskPullRequest {
+  id: string;
+  url: string;
+  state: string;
+  draft: boolean;
+  of: 'task' | 'feature';
+}
+
 /** GET /api/milestones: a milestone with its issues counted; `due_on` is a day as YYYY-MM-DD, `repo` is null for one of the project folder, and a mirrored one names its `remote`, such as github.com/owner/name. */
 export interface Milestone {
   id: string;
@@ -178,7 +203,12 @@ export interface FailedRemoteCheck {
   id: string;
   name: string;
   url: string | null;
+  pull_request_id: string;
   pull_request_url: string;
+  /** The commit it ran on. */
+  head_commit: string;
+  /** The remote's word for its result, such as `failure` or `timed_out`. */
+  conclusion: string;
   ended_at: string | null;
   recorded_at: string;
   ending: 'fixed' | 'rerun' | 'merged_red' | 'closed' | 'open' | null;
@@ -398,6 +428,7 @@ export interface GateRefusal {
 
 /** A pull request our own review had passed when a remote check failed on it, named by its feature branch or task, with those checks. */
 export interface EscapedPullRequest {
+  id: string;
   url: string;
   name: string;
   verdict: 'pass';

@@ -119,11 +119,11 @@ test("a comparison of two periods on too few rows says so in place of a change",
 
 test("Escapes to CI lists the pull requests it counts, each with its link, our verdict and the failed check", () => {
   const CARD = cardAt("remote-failures");
-  const [page] = render([{ hash: "#/insights/quality?days=7", texts: ["Escapes to CI"], selectors: [CARD, `${CARD} [data-escape]`, `${CARD} [data-escape] a[href="${PR}"]`, `${CARD} a[href="https://github.com/o/r/runs/1"]`] }]);
+  const [page] = render([{ hash: "#/insights/quality?days=7", texts: ["Escapes to CI"], selectors: [CARD, `${CARD} [data-escape]`, `${CARD} [data-escape] a[href^="#/pulls/"]`, `${CARD} a[href="https://github.com/o/r/runs/1"]`] }]);
   expect(page!.found[CARD]![0]).toContain("Escapes to CI: 1 pull request");
   expect(page!.found[`${CARD} [data-escape]`]).toHaveLength(1);
   expect(page!.found[`${CARD} [data-escape]`]![0]).toMatch(/Local review: pass/);
-  expect(page!.found[`${CARD} [data-escape] a[href="${PR}"]`]).toEqual(["feat/charts #12"]);
+  expect(page!.found[`${CARD} [data-escape] a[href^="#/pulls/"]`]).toEqual(["feat/charts #12"]);
   expect(page!.found[`${CARD} a[href="https://github.com/o/r/runs/1"]`]).toEqual(["lint"]);
 });
 

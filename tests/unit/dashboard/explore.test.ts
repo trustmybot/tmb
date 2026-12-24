@@ -11,6 +11,7 @@ setDefaultTimeout(30_000);
 
 const INSIGHTS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "insights");
 const explore = await import(path.join(INSIGHTS, "explore.ts"));
+const { seriesLook } = await import(path.join(INSIGHTS, "..", "..", "ui", "charts", "series.ts"));
 
 const PERIOD = { from: "2026-12-01", to: "2026-12-16" };
 const BY_MODEL: Pivot = { measure: "outputTokens", aggregate: "median", group: "model", split: null };
@@ -57,6 +58,15 @@ describe("the pivot's card", () => {
     expect(model.legend.map(({ series }: { series: { label: string } }) => series.label)).toEqual(["worker", "other"]);
     expect(Object.values(model.categories[0].values)).toEqual([1500, 1500]);
     expect(model.remarks).toEqual(['The chart names the 1 value of role with the most runs and groups the other 2 into "other".']);
+  });
+
+  test("a second dimension's series differ by plain colour and name, with no pattern", () => {
+    const splits = ["a", "b", "c", "d", "e", "f"];
+    const bars = [...splits.map((split) => ({ ...cell({ split }), other: false })), { ...cell({}), other: true }];
+    const { series } = explore.pivotModel(read({ pivot: { ...BY_MODEL, split: "role" }, splits, cells: splits.map((split) => cell({ split })), bars }));
+    const looks: { pattern: string; colour: string }[] = series.map(seriesLook);
+    expect(looks.map((look) => look.pattern)).toEqual(Array(7).fill("solid"));
+    expect(new Set(looks.map((look) => look.colour)).size).toBe(7);
   });
 
   test("each period is a series in its own colour, named by its number and days", () => {

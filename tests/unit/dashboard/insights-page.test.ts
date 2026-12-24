@@ -773,8 +773,8 @@ const quality: InsightQuality = {
     branchReviews: { failed: { count: 10, total: 55, interval: { low: 0.1, high: 0.3 } }, branches: 14, branchesFailed: 5, failedAfter: { count: 4, total: 55, interval: { low: 0.03, high: 0.17 } }, branchesFailedAfter: 3 },
     passedReview: { count: 7, total: 12, interval: { low: 0.32, high: 0.81 } },
     escapes: [
-      { url: "https://github.com/o/r/pull/12", name: "feat/charts", verdict: "pass", reviewedAt: "2026-12-20T12:00:00.000Z", checks: [{ id: "c1", name: "lint", url: "https://github.com/o/r/runs/1" }, { id: "c2", name: "test", url: null }] },
-      { url: "https://github.com/o/r/pull/13", name: "https://github.com/o/r/pull/13", verdict: "pass", reviewedAt: "2026-12-19T12:00:00.000Z", checks: [{ id: "c3", name: "build", url: null }] },
+      { id: "pull1", url: "https://github.com/o/r/pull/12", name: "feat/charts", verdict: "pass", reviewedAt: "2026-12-20T12:00:00.000Z", checks: [{ id: "c1", name: "lint", url: "https://github.com/o/r/runs/1" }, { id: "c2", name: "test", url: null }] },
+      { id: "pull2", url: "https://github.com/o/r/pull/13", name: "https://github.com/o/r/pull/13", verdict: "pass", reviewedAt: "2026-12-19T12:00:00.000Z", checks: [{ id: "c3", name: "build", url: null }] },
     ],
     endings: [{ ending: "fixed", failed: 9, passedReview: 6 }, { ending: "closed", failed: 1, passedReview: 1 }, { ending: "open", failed: 1, passedReview: 0 }, { ending: null, failed: 1, passedReview: 0 }],
     tasks: { failedAfter: { count: 3, total: 12, interval: { low: 0.09, high: 0.53 } }, reviewedAlone: 1, reviewedWithBranch: 11, withoutReview: 40 },
@@ -901,6 +901,7 @@ describe("failed remote checks", () => {
     const escapes = renderToStaticMarkup(createElement(EscapesToCi, { escapes: m.escapes }));
     expect(escapes.match(/data-escape="/g)).toHaveLength(2);
     for (const words of ["feat/charts #12", "https://github.com/o/r/pull/13", "Local review:", "Failed remote checks: lint, test", "Failed remote check: build"]) expect(textOf(escapes)).toContain(words);
+    for (const id of ["pull1", "pull2"]) expect(escapes).toContain(`href="#/pulls/${id}"`);
     const none = remoteFailures({ ...quality, remoteFailures: { branchReviews: NO_REVIEWS, passedReview: { count: 0, total: 1, interval: null }, escapes: [], endings: [{ ending: "open", failed: 1, passedReview: 0 }], tasks: NO_TASKS } });
     expect(textOf(shown("passed_review", none))).toContain("No failed remote check had passed our review");
     expect(shown("passed_review", none)).not.toContain("data-segment");

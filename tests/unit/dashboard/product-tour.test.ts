@@ -17,6 +17,7 @@ const { HELP, stepParts } = (await load("shared", "help-copy.ts")) as { HELP: Re
 const { placePopover, POPOVER_EDGE, POPOVER_GAP } = await load("ui", "tourPlacement.ts");
 const { ISSUE_TABS } = await load("views", "issues", "IssueList.tsx");
 const { RUN_FILTERS } = await load("views", "runs", "RunsView.tsx");
+const { PULL_REQUEST_FILTERS } = await load("views", "pulls", "PullRequestsView.tsx");
 const { PRESET_GROUPS } = await load("ui", "rangePicking.ts");
 const { MAX_PERIODS } = await load("views", "insights", "period.ts");
 const { modelSummary } = await load("shared", "filters", "modelFilters.ts");
@@ -35,6 +36,8 @@ const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   milestones: { source: ["views/milestones", "views/issues/issueColumns.tsx", BACK_LINK] },
   labels: { source: ["views/labels", BACK_LINK] },
   types: { source: ["views/types", "views/labels/LabelGroup.tsx", "views/labels/SaveBar.tsx", "views/labels/ResetToDefaults.tsx", BACK_LINK] },
+  pulls: { source: ["views/pulls/PullRequestsView.tsx", ...LIST], composed: valueNames(PULL_REQUEST_FILTERS.find((f: { key: string }) => f.key === "linked_to")) },
+  pull: { source: ["views/pulls/PullRequestView.tsx", "views/tasks/Section.tsx"] },
   tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", ...LIST] },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx", "views/tasks/Section.tsx"] },
   runs: { source: ["views/runs", ...LIST], composed: [MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },

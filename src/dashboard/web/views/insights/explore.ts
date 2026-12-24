@@ -2,7 +2,7 @@
 // shows. The reads aggregate and compare; these only name and lay out.
 import type { BasisWords, InsightChangeImpact, InsightExplore, MeasureUnit, Pivot, PivotAggregate, PivotCell, PivotDimension, PivotMeasure, UsageAmount } from '../../api/index.ts';
 import { moneyFormat } from '../../shared/index.ts';
-import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_KEY, type Series } from '../../ui/index.ts';
+import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_COLOUR, OTHER_KEY, periodColour, type Series } from '../../ui/index.ts';
 import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours } from './compare.ts';
 import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW } from './format.ts';
 import type { CardModel } from './mappings.ts';
@@ -194,11 +194,12 @@ export function pivotModel(read: InsightExplore): PivotModel {
 
   const charted = group === 'week' ? read.groups : read.groups.slice(0, CHARTED_GROUPS);
   const hasOther = read.bars.some((bar) => bar.other);
+  // A series of the second dimension is told apart by its plain colour and its name; the period colours are as many as the values the read names, and are free while no periods are compared.
   const series: Series[] = comparing
     ? periods.map(seriesOfPeriod)
     : split === null
       ? [{ key: splitKey(null), label: valueTitle(pivot), slot: 0 }]
-      : [...read.splits.map((value, slot): OrdinarySeries => ({ key: splitKey(value), label: nameOf(split, value), slot })), ...(hasOther ? [{ key: OTHER_KEY, label: 'other', other: true } as const] : [])];
+      : [...read.splits.map((value, slot): OrdinarySeries => ({ key: splitKey(value), label: nameOf(split, value), slot, colour: periodColour(slot) })), ...(hasOther ? [{ key: OTHER_KEY, label: 'other', slot: read.splits.length, colour: OTHER_COLOUR }] : [])];
   const barKey = (bar: InsightExplore['bars'][number]) => (comparing ? periodKey(bar.period) : bar.other ? OTHER_KEY : splitKey(bar.split));
   const barsOf = grouped(read.bars, (bar) => bar.group);
   const categories = charted.map((value): ColumnCategory => {

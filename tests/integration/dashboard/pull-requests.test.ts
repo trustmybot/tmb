@@ -54,6 +54,10 @@ test("with issue sync off, a page read records the merge as the Human once origi
   const get = async (route: string) => (await (await fetch(new URL(`api/${route}`, dashboard!.url))).json()) as any;
 
   expect((await get("features"))[0].state).toBe("pr_open");
+  const [listed] = await get("pull-requests");
+  expect(listed).toMatchObject({ url: PR, state: "open", linked_to: "feature", feature_name: "feat/x" });
+  expect(await get(`pull-requests/${listed.id}`)).toMatchObject({ pull_request: { id: listed.id }, failed_checks: [], issues: [], tasks: [] });
+  expect((await fetch(new URL("api/pull-requests/none", dashboard.url))).status).toBe(404);
   // The Human merges the pull request on GitHub; the local copy of origin's main is not fetched yet.
   git(project, "push", "-q", "origin", `${tip}:refs/heads/main`);
   git(project, "update-ref", "refs/remotes/origin/main", base);

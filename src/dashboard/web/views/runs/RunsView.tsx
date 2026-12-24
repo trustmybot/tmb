@@ -1,11 +1,12 @@
 import { ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { type ReactNode, useMemo } from 'react';
-import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
+import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
 import { Button } from '../../ui/index.ts';
 import {
   amountColumn,
   Avatar,
   Badge,
+  capitalized,
   type Column,
   DataTable,
   authorCell,
@@ -23,7 +24,8 @@ import {
   ModelMenu,
   modelTokensCell,
   NO_MODEL_CELL,
-  pullRequestName,
+  MayComeFrom,
+  PullRequestLink,
   RemoteLink,
   repoRead,
   runAmountCell,
@@ -129,18 +131,15 @@ export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remo
       kind: 'remote_check',
       task_title: c.name,
       url: c.url,
+      pull_request_id: c.pull_request_id,
       pull_request_url: c.pull_request_url,
+      may_come_from: c.may_come_from,
       ending: c.ending,
       status: endingStatus(c.ending),
       started_at: c.ended_at,
     })),
   ];
 }
-
-const capitalized = (v: string) => {
-  const words = statusText(v);
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
 
 const ENDINGS = ['open', 'merged_red', 'closed', 'fixed', 'rerun'];
 
@@ -208,14 +207,17 @@ const durationMs = (r: Row) => {
   return Number.isNaN(ms) ? undefined : ms;
 };
 
-/** A remote check's name and pull request, each a link to the remote. */
+/** A remote check's name, a link to the remote, its pull request, a link to its page here, and the tasks it may come from. */
 const remoteCheckCell = (r: Row) => (
   <>
     <RemoteLink href={r['url'] as string | null}>{String(r['task_title'])}</RemoteLink>
     <span className="text-fg-muted">
       {' on '}
-      <RemoteLink href={String(r['pull_request_url'])}>{pullRequestName(String(r['pull_request_url']))}</RemoteLink>
+      <PullRequestLink id={String(r['pull_request_id'])} url={String(r['pull_request_url'])} />
     </span>
+    <div className="mt-1 max-w-md text-xs whitespace-normal empty:hidden">
+      <MayComeFrom tasks={r['may_come_from'] as LinkedTask[]} />
+    </div>
   </>
 );
 

@@ -59,6 +59,7 @@ export {
   MAX_LEGEND_ENTRIES,
   MAX_NAMED_SERIES,
   type OrdinarySeries,
+  OTHER_COLOUR,
   OTHER_KEY,
   type OtherSeries,
   type Series,

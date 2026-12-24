@@ -1,11 +1,12 @@
 import { CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { Row, TaskAmountTotal } from '../../api/index.ts';
+import type { Row, TaskAmountTotal, TaskPullRequest } from '../../api/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import {
   amountColumn,
   applyFilters,
   Badge,
+  capitalized,
   type Column,
   DataTable,
   ENTITY_LINK,
@@ -17,8 +18,9 @@ import {
   listValues,
   Loading,
   matchesSearch,
+  PullRequestLink,
+  pullRequestStatus,
   statusLook,
-  statusText,
   type TableSort,
   TaskAmountOrNone,
   TaskTokens,
@@ -33,6 +35,7 @@ import {
   useListQuery,
   useRepoRead,
 } from '../../shared/index.ts';
+import { PULL_REQUEST_OF } from './TaskSidebar.tsx';
 
 export const TASK_STATES = ['in_progress', 'in_review', 'approved', 'failed', 'done', 'abandoned'] as const;
 
@@ -41,11 +44,6 @@ export const TASK_DEFAULT_SORT: TableSort = { key: 'updated_at', desc: true };
 const stateRank = (r: Row) => {
   const at = TASK_STATES.indexOf(String(r['state'] ?? '') as (typeof TASK_STATES)[number]);
   return at === -1 ? TASK_STATES.length : at;
-};
-
-const capitalized = (v: string) => {
-  const words = statusText(v);
-  return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
 /** The name each id in `idKey` goes by in `nameKey`, read from the rows. */
@@ -93,6 +91,17 @@ function StateCell({ task }: { task: Row }) {
   );
 }
 
+/** The task's own pull request, or its feature branch's when it has none, named as whose it is, under the task's title. */
+function PullRequestLine({ pullRequest }: { pullRequest: TaskPullRequest }) {
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-fg-muted" data-task-pull-request={pullRequest.of}>
+      {PULL_REQUEST_OF[pullRequest.of]}
+      <PullRequestLink id={pullRequest.id} url={pullRequest.url} />
+      <Badge value={pullRequestStatus(pullRequest)} />
+    </span>
+  );
+}
+
 const RUNS_COUNTED =
   "the task's own agent runs, its reviews and the reviews of its whole feature branch. A branch review is counted in each task of its branch, so the totals of a branch's tasks add up to more than the branch used.";
 
@@ -104,9 +113,12 @@ export const TASK_COLUMNS: Column[] = [
     main: true,
     truncate: true,
     cell: (r) => (
-      <a href={hrefFor('task', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
-        {String(r['title'] || `Task ${String(r['id'])}`)}
-      </a>
+      <>
+        <a href={hrefFor('task', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
+          {String(r['title'] || `Task ${String(r['id'])}`)}
+        </a>
+        {r['pull_request'] ? <PullRequestLine pullRequest={r['pull_request'] as TaskPullRequest} /> : null}
+      </>
     ),
   },
   { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '3xl' },

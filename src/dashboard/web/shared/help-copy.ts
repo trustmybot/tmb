@@ -1,6 +1,6 @@
 import { MAX_PERIODS } from '../../../compare-periods.ts';
 
-export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
+export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull';
 
 /** One step of a page's product tour, for a feature that is tmb's own or hard to find, never a common pattern. */
 export interface HelpStep {
@@ -68,6 +68,11 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
     { target: 'entry-buttons', title: 'Change a type', text: 'Your changes wait in a bar at the bottom of the page until you press [Save]. Issues that already have a type keep it.' },
     { target: 'reset-defaults', title: 'Start over', text: "[Back to tmb's defaults] removes the project's own types and brings back the ones tmb comes with." },
   ],
+  pulls: [
+    { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, of a feature branch, and those that only close an issue. [Nothing] finds the ones tied to no work in this record.' },
+    { target: 'filter-failed_check', title: 'Failed checks', text: '[Has a failed check] finds every pull request a check failed on, even when the check passed later.' },
+  ],
+  pull: [{ target: 'section-Failed Checks', title: 'What failed on GitHub', text: '[Failed Checks] lists every check that failed on this pull request, with the commit it ran on and the tasks it may come from.' }],
   tasks: [
     { target: 'task-tokens', title: 'What a task used', text: `[Tokens] and [Amount] add up ${TASK_USE}` },
     { target: 'filter-remote_check', title: 'Failed checks on GitHub', text: '[Remote check] finds the tasks tied to a check that failed on GitHub.' },
@@ -112,7 +117,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
   ],
 };
 
-export const DETAIL_PAGE: Record<'issue' | 'task', string> = { issue: 'Issue Detail', task: 'Task Detail' };
+export const DETAIL_PAGE: Record<'issue' | 'task' | 'pull', string> = { issue: 'Issue Detail', task: 'Task Detail', pull: 'Pull Request Detail' };
 
 export const PAGE_NAME: Record<HelpKey, string> = {
   overview: 'Overview',
@@ -120,6 +125,7 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   milestones: 'Milestones',
   labels: 'Labels',
   types: 'Types',
+  pulls: 'Pull Requests',
   tasks: 'Tasks',
   runs: 'Runs & Gates',
   insights: 'Insights',
@@ -130,5 +136,6 @@ export const PAGE_NAME: Record<HelpKey, string> = {
 export function helpKey(tab: string, id: string | undefined): HelpKey {
   if (id && tab === 'issues') return 'issue';
   if (id && tab === 'tasks') return 'task';
+  if (id && tab === 'pulls') return 'pull';
   return tab in HELP && !(tab in DETAIL_PAGE) ? (tab as HelpKey) : 'overview';
 }

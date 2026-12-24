@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { CodeIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import { CodeIcon, GitPullRequestIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
 import { HELP, helpKey, IssuesArea, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
-import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, MilestonesView, MilestoneView, OverviewView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
+import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, MilestonesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
   ['insights', PAGE_NAME.insights, GraphIcon],
   ['issues', PAGE_NAME.issues, IssueOpenedIcon],
+  ['pulls', PAGE_NAME.pulls, GitPullRequestIcon],
   ['tasks', PAGE_NAME.tasks, TasklistIcon],
   ['runs', PAGE_NAME.runs, PlayIcon],
   ['code', PAGE_NAME.code, CodeIcon],
@@ -63,6 +64,8 @@ export function App() {
             <IssueView id={id} />
           ) : tab === 'tasks' && id ? (
             <TaskView id={id} />
+          ) : tab === 'pulls' && id ? (
+            <PullRequestView id={id} />
           ) : (
             <TabView tab={tab} id={id} />
           )}
@@ -80,6 +83,7 @@ function TabView({ tab, id }: { tab: string; id: string | undefined }) {
     case 'milestones': return <IssuesArea page="milestones">{id ? <MilestoneView id={id} /> : <MilestonesView />}</IssuesArea>;
     case 'labels': return <IssuesArea page="labels"><LabelsView /></IssuesArea>;
     case 'types': return <IssuesArea page="types"><TypesView /></IssuesArea>;
+    case 'pulls': return <PullRequestsView />;
     case 'tasks': return <TasksView />;
     case 'runs': return <RunsView />;
     case 'insights': return <InsightsView section={id} />;

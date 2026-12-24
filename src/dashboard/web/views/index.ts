@@ -5,6 +5,7 @@ export { IssuesView, IssueView } from './issues/index.ts';
 export { LabelsView } from './labels/index.ts';
 export { MilestonesView, MilestoneView } from './milestones/index.ts';
 export { OverviewView } from './overview/index.ts';
+export { PullRequestsView, PullRequestView } from './pulls/index.ts';
 export { RunsView } from './runs/index.ts';
 export { TasksView, TaskView } from './tasks/index.ts';
 export { TypesView } from './types/index.ts';

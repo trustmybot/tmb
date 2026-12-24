@@ -124,6 +124,9 @@ export class DashboardRoutes {
       },
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
+      // The pull requests as the syncer mirrors them: read only, whatever they are tied to.
+      "/api/pull-requests": this.read((req) => refreshed(() => q.pullRequests(this.repoOf(req)))),
+      "/api/pull-requests/:id": this.read((req) => refreshed(() => q.pullRequestDetail(req.params.id!))),
       "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
       "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-list": this.read((req) => q.runList({ filters: runFiltersOf(req), sort: parseRunSort(new URL(req.url).searchParams), offset: offsetOf(req) }, this.repoOf(req))),

@@ -1,15 +1,12 @@
 import { GitBranchIcon } from '@primer/octicons-react';
 import type { IssuePullRequest, Row } from '../../api/index.ts';
-import { Badge, ENTITY_LINK, hrefFor, statusText } from '../../shared/index.ts';
+import { Badge, checksStatus, ENTITY_LINK, hrefFor, statusText } from '../../shared/index.ts';
 import { ProgressBar } from '../../ui/index.ts';
 import { remoteName } from './remote.tsx';
 import { Group, None, Section } from './Section.tsx';
 
-/** The remote's word for a pull request's checks, as the status it is here; one not listed is shown in its own words. */
-const CHECKS: Readonly<Record<string, string>> = { success: 'passed', failure: 'failed', error: 'failed', pending: 'pending', expected: 'pending' };
-
 function PullRequest({ pullRequest: { url, state, draft, checks } }: { pullRequest: IssuePullRequest }) {
-  const result = checks === null ? null : (CHECKS[checks] ?? checks);
+  const result = checksStatus(checks);
   return (
     <li className="space-y-1">
       <a href={url} target="_blank" rel="noreferrer noopener" className="tmb-link break-all">

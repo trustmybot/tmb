@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { InsightQuality } from '../../api/index.ts';
-import { Badge, ENTITY_LINK } from '../../shared/index.ts';
+import { Badge, ENTITY_LINK, hrefFor } from '../../shared/index.ts';
 import { RateTile, rateWords, StackedBar } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
@@ -31,7 +31,7 @@ export function EscapesToCi({ escapes }: Pick<RemoteFailuresModel, 'escapes'>) {
       <ul className="space-y-2">
         {escapes.pullRequests.map((pull) => (
           <li key={pull.url} className="min-w-0 space-y-0.5" data-escape={pull.url}>
-            <a href={pull.url} {...REMOTE_LINK}>
+            <a href={hrefFor('pull_request', pull.id)} className={`${ENTITY_LINK} break-words`}>
               {pull.title}
             </a>
             <p className="text-fg-muted">

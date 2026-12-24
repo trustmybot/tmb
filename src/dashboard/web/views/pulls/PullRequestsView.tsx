@@ -1,0 +1,149 @@
+import { GitBranchIcon, GitPullRequestIcon, IssueOpenedIcon, LinkIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
+import type { Row } from '../../api/index.ts';
+import {
+  applyFilters,
+  Avatar,
+  capitalized,
+  checksStatus,
+  type Column,
+  DataTable,
+  ENTITY_LINK,
+  FilterBar,
+  FilteredEmpty,
+  type FilterField,
+  hrefFor,
+  listValues,
+  Loading,
+  matchesSearch,
+  MUTED_DASH,
+  pullRequestStatus,
+  RemoteLink,
+  statusLook,
+  type TableSort,
+  textValues,
+  time,
+  useListQuery,
+  useRepoRead,
+} from '../../shared/index.ts';
+import { scrollspyStops } from '../../ui/index.ts';
+import { remoteName } from '../issues/index.ts';
+import { ChecksCell, NOTHING_LINKED, StatusWord } from './looks.tsx';
+
+const STATE_ORDER = ['open', 'draft', 'merged', 'closed'];
+const CHECKS_ORDER = ['failed', 'pending', 'passed'];
+const LINKED_NAME: Readonly<Record<string, string>> = { task: 'Task', feature: 'Feature branch', issue: 'Issue only', nothing: 'Nothing' };
+const LINKED_ORDER = Object.keys(LINKED_NAME);
+
+export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
+
+export const PULL_REQUEST_FILTERS: readonly FilterField[] = [
+  { key: 'state', label: 'State', icon: GitPullRequestIcon, values: (r) => [pullRequestStatus(r)], name: capitalized, order: STATE_ORDER },
+  { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'] },
+  { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: textValues('linked_to'), name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
+];
+
+const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
+
+function LinkedCell({ row }: { row: Row }) {
+  const linked = String(row['linked_to']);
+  if (linked === 'nothing') return <span className="text-fg-muted">{NOTHING_LINKED}</span>;
+  if (linked === 'issue') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-fg-muted">
+        <IssueOpenedIcon size={16} aria-hidden="true" />
+        {LINKED_NAME['issue']}
+      </span>
+    );
+  }
+  const own = linked === 'task';
+  const name = String(own ? row['task_title'] || `Task ${String(row['task_id'])}` : row['feature_name']);
+  const LinkedIcon = own ? TasklistIcon : GitBranchIcon;
+  return (
+    <span className="flex max-w-56 items-center gap-1.5">
+      <LinkedIcon size={16} className="shrink-0 text-fg-muted" aria-label={LINKED_NAME[linked]} />
+      <a href={own ? hrefFor('task', row['task_id']) : hrefFor('feature', row['feature_id'])} title={name} className={`${ENTITY_LINK} min-w-0 truncate ${own ? '' : 'font-mono text-xs'}`} onClick={(e) => e.stopPropagation()}>
+        {name}
+      </a>
+    </span>
+  );
+}
+
+/** The record holds no title of a pull request, so its repo and number stand as one. */
+const titleOf = (r: Row) => remoteName(String(r['url']));
+
+export const PULL_REQUEST_COLUMNS: Column[] = [
+  { key: 'state', header: 'State', sortValue: (r) => rank(STATE_ORDER, pullRequestStatus(r)), cell: (r) => <StatusWord value={pullRequestStatus(r)} /> },
+  {
+    key: 'title',
+    header: 'Title',
+    title: 'Its repo and number: the record holds no title of a pull request',
+    main: true,
+    truncate: true,
+    sortValue: titleOf,
+    cell: (r) => (
+      <a href={hrefFor('pull_request', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={titleOf(r)} onClick={(e) => e.stopPropagation()}>
+        {titleOf(r)}
+      </a>
+    ),
+  },
+  { key: 'url', header: 'Remote', title: 'Its page on GitHub', sortValue: titleOf, hideBelow: 'md', cell: (r) => <span className="text-fg-muted"><RemoteLink href={String(r['url'])}>{titleOf(r)}</RemoteLink></span> },
+  {
+    key: 'author',
+    header: 'Author',
+    hideBelow: 'md',
+    cell: (r) =>
+      r['author'] ? (
+        <span className="inline-flex items-center gap-1.5">
+          <Avatar author={String(r['author'])} size="small" />
+          {String(r['author'])}
+        </span>
+      ) : (
+        MUTED_DASH
+      ),
+  },
+  {
+    key: 'checks',
+    header: 'Checks',
+    title: 'How its checks on GitHub stand, and how many failed ones the record holds',
+    sortValue: (r) => {
+      const status = checksStatus(r['checks']);
+      return status === null ? undefined : rank(CHECKS_ORDER, status);
+    },
+    emptyLast: true,
+    cell: (r) => <ChecksCell row={r} />,
+  },
+  { key: 'linked_to', header: 'Linked to', sortValue: (r) => rank(LINKED_ORDER, String(r['linked_to'])), cell: (r) => <LinkedCell row={r} /> },
+  { key: 'opened_at', header: 'Opened', cell: time('opened_at') },
+];
+
+const matches = (r: Row, needle: string) => matchesSearch(needle, [r['id'], titleOf(r), r['author'], r['task_title'], r['feature_name'], ...listValues('labels')(r)]);
+
+export function PullRequestList({ rows }: { rows: Row[] }) {
+  const query = useListQuery(PULL_REQUEST_FILTERS, PULL_REQUEST_DEFAULT_SORT);
+  const searched = rows.filter((r) => matches(r, query.needle));
+  const shown = applyFilters(searched, PULL_REQUEST_FILTERS, query.choice);
+  return (
+    <div className="space-y-4" {...scrollspyStops('Pull request')}>
+      <FilterBar list={query} rows={searched} searchLabel="Search pull requests" searchPlaceholder="Search by repo, number, author, label, task or feature branch" />
+      <p className="sr-only" aria-live="polite">
+        {shown.length} {shown.length === 1 ? 'pull request' : 'pull requests'}
+      </p>
+      <DataTable
+        rows={shown}
+        columns={PULL_REQUEST_COLUMNS}
+        filter={false}
+        compact
+        sort={query.sort}
+        onSort={query.setSort}
+        rowTone={(r) => statusLook(pullRequestStatus(r)).tone}
+        onRowClick={(r) => (window.location.hash = hrefFor('pull_request', r['id']))}
+        empty={<FilteredEmpty list={query} noun="pull requests" />}
+      />
+    </div>
+  );
+}
+
+export function PullRequestsView() {
+  const q = useRepoRead<Row[]>('pull-requests');
+  return <Loading q={q}>{(rows) => <PullRequestList rows={rows} />}</Loading>;
+}

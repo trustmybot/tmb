@@ -46,7 +46,7 @@ const check = (id: string, start: string, result: string, statuses: string[] = [
   commands: statuses.map((status) => ({ command: "bun test", status, exitCode: 0, startedAt: null, endedAt: null, outputTail: `${status} output` })),
 });
 const detail = (parts: Partial<Detail>): Detail => ({ task: { id: "t1" }, runs: [], reviews: [], check_runs: [], failed_checks: [], fixes: [], ...parts });
-const failedCheck = (id: string, ended: string | null, more: Row = {}): Row => ({ id, name: "test (linux)", url: `https://ci.example/${id}`, pull_request_url: "https://github.com/o/r/pull/12", ended_at: ended && at(ended), recorded_at: at("23:00"), ending: "open", may_come_from: [{ id: "t1", title: "This task" }], fixed_by: [], ...more });
+const failedCheck = (id: string, ended: string | null, more: Row = {}): Row => ({ id, name: "test (linux)", url: `https://ci.example/${id}`, pull_request_id: "p12", pull_request_url: "https://github.com/o/r/pull/12", ended_at: ended && at(ended), recorded_at: at("23:00"), ending: "open", may_come_from: [{ id: "t1", title: "This task" }], fixed_by: [], ...more });
 const named = (entries: Entry[]) => entries.map((e) => (e.number === undefined ? `${e.kind} ${e.id}` : `${e.kind} ${e.number}`));
 
 describe("the order and numbers of a task's timeline", () => {
@@ -173,7 +173,7 @@ describe("a failed remote check on a task's page", () => {
     const markup = timeline({ ending: "fixed", may_come_from: [{ id: "t1", title: "This task" }, ...others] });
     const text = words(markup);
     for (const part of ["|Failed remote check|test (linux)|", "|fixed|", "may come from this task or 2 others", "|May Also Come From|Second task|Third task|"]) expect(text).toContain(part);
-    for (const href of ["https://ci.example/f1", "https://github.com/o/r/pull/12", "#/tasks/t2", "#/tasks/t3"]) expect(markup).toContain(`href="${href}"`);
+    for (const href of ["https://ci.example/f1", "#/pulls/p12", "#/tasks/t2", "#/tasks/t3"]) expect(markup).toContain(`href="${href}"`);
     expect(markup).not.toContain("#/tasks/t1");
     expect(text).not.toMatch(/cause|broke/i);
   });

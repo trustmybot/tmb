@@ -15,13 +15,14 @@ export const time = (key: string) => (r: Row) => <span className="text-fg-muted"
 export const ENTITY_LINK =
   'rounded-sm text-inherit hover:text-accent hover:underline focus-visible:text-accent focus-visible:underline focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:outline-offset-1';
 
-export type EntityKind = 'task' | 'issue' | 'feature';
+export type EntityKind = 'task' | 'issue' | 'feature' | 'pull_request';
 
 export function hrefFor(kind: EntityKind, id: unknown): string {
   const value = String(id);
   switch (kind) {
     case 'task': return pageHref(`tasks/${encodeURIComponent(value)}`);
     case 'issue': return pageHref(`issues/${encodeURIComponent(value)}`);
+    case 'pull_request': return pageHref(`pulls/${encodeURIComponent(value)}`);
     case 'feature': return pageHref('tasks', { feature: value });
   }
 }
@@ -71,7 +72,7 @@ export const shaCell = (key: string) => (r: Row) => <span className="text-xs"><S
 export const endedBadge = (resultKey: string, done: string) => (r: Row) =>
   <Badge value={r['ended_at'] ? (r[resultKey] ?? done) : 'running'} />;
 
-const MUTED_DASH = <span className="text-fg-muted">—</span>;
+export const MUTED_DASH = <span className="text-fg-muted">—</span>;
 const count = (n: number) => n.toLocaleString();
 
 /** One model's tokens in a session or a day; never money (trustmybot/tmb#133). */

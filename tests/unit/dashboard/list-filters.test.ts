@@ -290,13 +290,28 @@ const CHECKS: Row[] = [
 ];
 
 const remoteCheck = (id: string, name: string, ending: string | null, ended_at: string | null, url: string | null = `https://ci.example/${id}`): Row => ({
-  id, name, url, ending, ended_at, pull_request_url: "https://github.com/o/r/pull/12", recorded_at: "2026-01-06T00:00:00Z", may_come_from: [], fixed_by: [],
+  id, name, url, ending, ended_at, pull_request_id: "p12", pull_request_url: "https://github.com/o/r/pull/12", recorded_at: "2026-01-06T00:00:00Z", may_come_from: [], fixed_by: [],
 });
 const REMOTE_CHECKS: Row[] = [
   remoteCheck("c1", "test", "fixed", "2026-01-05T10:00:00Z"),
   remoteCheck("c2", "lint", "merged_red", "2026-01-01T09:00:00Z"),
   remoteCheck("c3", "build", null, null, null),
 ];
+
+describe("the Pull Requests page", () => {
+  const pull = (number: number, more: Row): Row => ({ id: `p${number}`, url: `https://github.com/o/r/pull/${number}`, state: "open", draft: false, checks: null, failed_checks: 0, linked_to: "nothing", labels: null, opened_at: `2026-01-0${number}T00:00:00Z`, ...more });
+  const PULLS = [pull(1, { linked_to: "issue" }), pull(2, { state: "merged", checks: "success" }), pull(3, { checks: "failure", failed_checks: 2 })];
+
+  test("lists newest first with its menus, and keeps in its address the choices that narrow it", async () => {
+    const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue only" }]);
+    expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Author", "Checks", "Linked to", "Opened"]);
+    expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+    expect(Object.keys(loaded!.menus)).toEqual(["state", "failed_check", "linked_to"]);
+    expect([failed!.hash, cell(failed!, "Title")]).toEqual(["#/pulls?failed_check=yes", ["o/r#3"]]);
+    expect(cleared!.rows).toEqual(loaded!.rows);
+    expect([linked!.hash, cell(linked!, "Title")]).toEqual(["#/pulls?linked_to=issue", ["o/r#1"]]);
+  });
+});
 
 describe("the Runs & Gates page", () => {
   let fields: Field[];
@@ -425,7 +440,7 @@ describe("the Runs & Gates page", () => {
     expect(kept({ role: ["worker"], ended_as: ["fixed"] })).toEqual([]);
   });
 
-  test("a remote check fills only the columns that say something of it, by its end, with links to the remote", async () => {
+  test("a remote check fills only the columns that say something of it, by its end, with links to the remote, its pull request's page and the tasks it may come from", async () => {
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs");
     expect(cell(view!, "Kind")).toEqual(["Remote check", "Check", "Agent run", "Agent run", "Agent run", "Remote check", "Remote check"]);
     const [first] = view!.rows;
@@ -435,10 +450,12 @@ describe("the Runs & Gates page", () => {
     const noTime = view!.rows.at(-1)!;
     expect(noTime.filter((text) => text !== "")).toEqual(["Remote check", "not known yet", "build on #12"]);
     const task = columns.find((c) => c.key === "task_title")!.cell!;
-    const links = (row: Row) => [...renderToStaticMarkup(task(row) as ReactElement).matchAll(/href="([^"]+)" target="_blank"/g)].map((m) => m[1]);
-    const [linked, , unlinked] = runsAndChecks([], [], REMOTE_CHECKS);
-    expect(links(linked!)).toEqual(["https://ci.example/c1", "https://github.com/o/r/pull/12"]);
-    expect(links(unlinked!)).toEqual(["https://github.com/o/r/pull/12"]);
+    const links = (row: Row) => [...renderToStaticMarkup(task(row) as ReactElement).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    const CANDIDATES = [{ id: "t1", title: "Alpha task" }, { id: "t2", title: "Bravo task" }];
+    const [linked, , unlinked] = runsAndChecks([], [], [{ ...REMOTE_CHECKS[0]!, may_come_from: CANDIDATES }, ...REMOTE_CHECKS.slice(1)]);
+    expect(links(linked!)).toEqual(["https://ci.example/c1", "#/pulls/p12", "#/tasks/t1", "#/tasks/t2"]);
+    expect(links(unlinked!)).toEqual(["#/pulls/p12"]);
+    expect(renderToStaticMarkup(task(linked!) as ReactElement)).toContain("It may come from any of 2 tasks");
     const [searched] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs?q=lint&ended_as=merged_red");
     expect(cell(searched!, "Task")).toEqual(["lint on #12"]);
     expect(searched!.chips).toEqual(["Ended as: Merged while failing|Remove filter Ended as: Merged while failing"]);

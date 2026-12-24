@@ -1,0 +1,102 @@
+// The Pull Requests pages' reads, and the pull request each task shows. They mirror the record's
+// `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
+// The record holds no title of a pull request, so none is read here.
+import type { Database } from "bun:sqlite";
+import type { Store } from "../../engine/index.ts";
+import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
+
+/**
+ * With sync off, a merge tmb finds itself is written on the feature branch alone, so its newest pull
+ * request then reads as merged too. `p` is the pull request and `f` its feature branch.
+ */
+export const MERGED_ON_FEATURE_SQL = "p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id)";
+export const PULL_REQUEST_STATE_SQL = `CASE WHEN ${MERGED_ON_FEATURE_SQL} THEN 'merged' ELSE p.state END`;
+
+/** What a pull request is tied to: its task or feature branch, else only the issues it closes, else nothing. */
+export type PullRequestLink = "task" | "feature" | "issue" | "nothing";
+
+type Mirrored = {
+  id: string;
+  url: string;
+  state: string;
+  /** The remote account that opened it; null when the record names none. */
+  author: string | null;
+  /** The remote's own word for its checks; null when not recorded. */
+  checks: string | null;
+  /** How many failed checks the record holds on any of its commits, those that passed later included. */
+  failed_checks: number;
+  linked_to: PullRequestLink;
+  task_id: string | null;
+  task_title: string | null;
+  feature_id: string | null;
+  feature_name: string | null;
+  milestone: string | null;
+  review_decision: string | null;
+  head_commit: string | null;
+  opened_at: string;
+  updated_at: string;
+  /** When the remote no longer had it; null while it does. */
+  remote_gone_at: string | null;
+};
+/** GET /api/pull-requests: `labels` and `closes`, the numbers of the issues it closes, are null while the syncer has not read them. */
+export type PullRequestRow = Mirrored & { draft: boolean; labels: string[] | null; closes: number[] | null };
+
+type Named = { id: string; title: string; state: string };
+/** GET /api/pull-requests/:id. */
+export type PullRequestDetail = {
+  pull_request: PullRequestRow;
+  failed_checks: FailedRemoteCheck[];
+  /** The issues it closes, each by its number, with the record's own issue when it holds one. */
+  issues: Array<{ number: number; url: string; issue: Named | null }>;
+  /** Its task, or the tasks of its feature branch. */
+  tasks: Named[];
+};
+
+const PULL_REQUEST_SQL = `
+SELECT p.id, p.url, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.checks, p.review_decision, p.head_commit, p.labels, p.closes, p.closes_read, p.remote_gone_at,
+  p.task_id, t.title AS task_title, p.feature_id, f.name AS feature_name, m.title AS milestone,
+  COALESCE(p.remote_created_at, p.created_at) AS opened_at, COALESCE(p.remote_updated_at, p.updated_at) AS updated_at,
+  (SELECT count(*) FROM failed_checks c WHERE c.pull_request_id = p.id) AS failed_checks,
+  CASE WHEN p.task_id IS NOT NULL THEN 'task' WHEN p.feature_id IS NOT NULL THEN 'feature' WHEN json_array_length(p.closes) > 0 THEN 'issue' ELSE 'nothing' END AS linked_to
+FROM pull_requests p JOIN repos r ON r.id = p.repo_id
+LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN milestones m ON m.id = p.milestone_id`;
+
+type StoredRow = Mirrored & { draft: number; labels: string | null; closes: string; closes_read: number | null };
+
+function shaped({ closes_read, ...row }: StoredRow): PullRequestRow {
+  const closes = JSON.parse(row.closes) as number[];
+  return { ...row, draft: row.draft === 1, labels: row.labels === null ? null : (JSON.parse(row.labels) as string[]), closes: closes_read === null && closes.length === 0 ? null : closes };
+}
+
+/** Every pull request the record holds, of `repo` when it names one, oldest first. */
+export const pullRequestRows = (db: Database, repo: string | null): PullRequestRow[] =>
+  (db.query(`${PULL_REQUEST_SQL} WHERE ?1 IS NULL OR r.path = ?1 ORDER BY p.id`).all(repo) as StoredRow[]).map(shaped);
+
+const CLOSED_ISSUES_SQL = `
+SELECT c.value AS number, i.id, i.title, i.state FROM pull_requests p JOIN json_each(p.closes) c
+LEFT JOIN issues i ON i.remote = p.remote AND i.remote_url LIKE '%/issues/' || c.value
+WHERE p.id = ? ORDER BY c.value`;
+
+export function pullRequestDetail(db: Database, store: Store, id: string): PullRequestDetail | null {
+  const found = db.query(`${PULL_REQUEST_SQL} WHERE p.id = ?`).get(id) as StoredRow | null;
+  if (found === null) return null;
+  const closed = db.query(CLOSED_ISSUES_SQL).all(id) as Array<{ number: number } & (Named | Record<keyof Named, null>)>;
+  return {
+    pull_request: shaped(found),
+    failed_checks: failedRemoteChecks(store, { pullRequestIds: [id] }),
+    issues: closed.map(({ number, ...issue }) => ({ number, url: found.url.replace(/\/pull\/\d+$/, `/issues/${number}`), issue: issue.id === null ? null : issue })),
+    tasks: db.query("SELECT id, title, state FROM tasks WHERE id = ?1 OR feature_id = ?2 ORDER BY id").all(found.task_id, found.feature_id) as Named[],
+  };
+}
+
+/** The pull request a task shows: its own, else its feature branch's, the newest of each. */
+export type TaskPullRequest = { id: string; url: string; state: string; draft: boolean; of: "task" | "feature" };
+
+/** The tasks given, each with the pull request it shows; null when neither it nor its feature branch has one. */
+export function withPullRequests<T extends { id?: unknown; feature_id?: unknown }>(db: Database, tasks: readonly T[]): Array<T & { pull_request: TaskPullRequest | null }> {
+  const linked = db
+    .query(`SELECT p.id, p.url, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.task_id, p.feature_id FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id WHERE p.task_id IS NOT NULL OR p.feature_id IS NOT NULL ORDER BY p.id`)
+    .all() as Array<{ id: string; url: string; state: string; draft: number; task_id: string | null; feature_id: string | null }>;
+  const newest = new Map(linked.map(({ task_id, feature_id, draft, ...row }): [string, TaskPullRequest] => [(task_id ?? feature_id)!, { ...row, draft: draft === 1, of: task_id === null ? "feature" : "task" }]));
+  return tasks.map((task) => ({ ...task, pull_request: newest.get(String(task.id)) ?? newest.get(String(task.feature_id)) ?? null }));
+}

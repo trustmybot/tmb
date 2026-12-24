@@ -1,0 +1,148 @@
+// The Pull Requests list and a pull request's page over a seeded record: what each row says it is tied to and how
+// its checks stand, what each filter keeps, and which pull request a task shows.
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { type PullRequestRow, RecordQueries } from "../../../src/dashboard/record/index.ts";
+import type { Actor, Store } from "../../../src/engine/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
+const { PULL_REQUEST_COLUMNS, PULL_REQUEST_FILTERS } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
+const { PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
+const { TaskSidebar } = await import(path.join(VIEWS, "tasks", "TaskSidebar.tsx"));
+const { TASK_COLUMNS } = await import(path.join(VIEWS, "tasks", "TasksView.tsx"));
+const { applyFilters } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
+
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
+const SYNCER: Actor = { kind: "tmb", source: "syncer" };
+const HUMAN: Actor = { kind: "human" };
+const REMOTE = "github.com/o/r";
+
+type AnyRow = Record<string, unknown>;
+const words = (element: ReactElement) => renderToStaticMarkup(element).replaceAll(/<[^>]*>/g, "|").replaceAll(/\|+/g, "|");
+const cellWords = (columns: Array<{ key: string; cell: (row: AnyRow) => unknown }>, key: string, row: AnyRow) =>
+  words(createElement("p", null, columns.find((c) => c.key === key)!.cell(row) as ReactElement)).replace(/^\||\|$/g, "");
+
+let record: TestRecord;
+let store: Store;
+let db: Database;
+let queries: RecordQueries;
+let ids: { issue: string; ownTask: string; branchTask: string; plainTask: string; feature: string; task: string; branch: string; issueOnly: string; nothing: string };
+
+function pullRequest(number: number, fields: AnyRow): string {
+  return store.mirror.createMirrored(SYNCER, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: `P${number}`, ...fields });
+}
+
+beforeEach(() => {
+  record = openRecord();
+  ({ store } = record);
+  store.registerRepo(HUMAN, "shop");
+  const repo = "tools";
+  const repoId = store.registerRepo(HUMAN, repo);
+  const issue = store.mirror.createMirrored(SYNCER, "issue", { title: "The goal", body: "", repo_id: repoId, state: "open", remote: REMOTE, remote_id: "I5", remote_url: `https://${REMOTE}/issues/5` });
+  const feature = store.createFeature(PLANNER, { name: "feat/charts", baseBranch: "dev", baseCommit: "base", repo });
+  const task = (title: string, featureId?: string) => store.appendTask(PLANNER, { issueId: issue, title, featureId, state: "in_progress", repo });
+  const [ownTask, branchTask, plainTask] = [task("Own pull request", feature), task("On the branch", feature), task("Alone")];
+  ids = {
+    issue, ownTask, branchTask, plainTask, feature,
+    task: pullRequest(11, { task_id: ownTask, checks: "failure", author: "ada", closes: JSON.stringify([5, 99]), head_commit: "abcdef1234567" }),
+    branch: pullRequest(12, { feature_id: feature, checks: "success", draft: 1 }),
+    issueOnly: pullRequest(13, { closes: JSON.stringify([5]), state: "merged", checks: "pending" }),
+    nothing: pullRequest(14, { state: "closed" }),
+  };
+  store.recordFailedChecks(SYNCER, ids.task, [
+    { remoteId: "lint", name: "lint", headCommit: "abcdef1234567", conclusion: "failure", endedAt: "2026-12-20T10:00:00Z", url: "https://ci.example/lint" },
+    { remoteId: "test", name: "test", headCommit: "1234567abcdef", conclusion: "timed_out", endedAt: "2026-12-20T09:00:00Z", url: null },
+  ]);
+  store.recordFailedChecks(SYNCER, ids.branch, [{ remoteId: "old", name: "old", headCommit: "fff", conclusion: "failure", endedAt: null, url: null }]);
+  db = new Database(record.path, { readonly: true });
+  queries = new RecordQueries(db);
+});
+afterEach(() => {
+  db.close();
+  record.close();
+});
+
+const page = (id: string) => renderToStaticMarkup(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id) }));
+const taskRow = (id: string) => queries.tasks().find((task) => task.id === id)!;
+
+describe("the Pull Requests list", () => {
+  test("shows every pull request the record holds, each with its state, checks and what it is linked to in words", () => {
+    const shown = queries.pullRequests().map((row) => ["title", "state", "checks", "linked_to"].map((key) => cellWords(PULL_REQUEST_COLUMNS, key, row)));
+    expect(shown).toEqual([
+      ["o/r#11", "Open", "Failed|(2)", "Own pull request"],
+      ["o/r#12", "Draft", "Passed|1 failed check recorded", "feat/charts"],
+      ["o/r#13", "Merged", "Pending", "Issue only"],
+      ["o/r#14", "Closed", "—", "No task or feature branch recorded"],
+    ]);
+  });
+
+  test("each filter keeps the right rows, alone and combined", () => {
+    const kept = (choice: Record<string, string[]>) => applyFilters(queries.pullRequests(), PULL_REQUEST_FILTERS, choice).map((row: PullRequestRow) => row.id);
+    for (const [state, id] of [["open", ids.task], ["draft", ids.branch], ["merged", ids.issueOnly], ["closed", ids.nothing]]) expect(kept({ state: [state!] })).toEqual([id!]);
+    for (const [linked, id] of [["task", ids.task], ["feature", ids.branch], ["issue", ids.issueOnly], ["nothing", ids.nothing]]) expect(kept({ linked_to: [linked!] })).toEqual([id!]);
+    expect(kept({ failed_check: ["yes"] })).toEqual([ids.task, ids.branch]);
+    expect(kept({ failed_check: ["no"] })).toEqual([ids.issueOnly, ids.nothing]);
+    expect(kept({ failed_check: ["yes"], state: ["draft"] })).toEqual([ids.branch]);
+  });
+
+  test("narrows to a repo, and a merge known only from the feature branch reads as merged", () => {
+    expect(queries.pullRequests("shop")).toEqual([]);
+    expect(queries.pullRequests("tools")).toHaveLength(4);
+    store.updateFeature(PLANNER, ids.feature, { state: "merged" });
+    expect(queries.pullRequests().find((row) => row.id === ids.branch)!.state).toBe("merged");
+  });
+});
+
+describe("a pull request's page", () => {
+  test("shows its failed checks with the commit each ran on, the issues it closes and its task", () => {
+    const markup = page(ids.task);
+    for (const text of ["lint", "Failure", "Timed out", "View on GitHub", "Own pull request", "The goal", "Issue #99, not in this record"]) expect(markup).toContain(text);
+    for (const commit of ["abcdef1234567", "1234567abcdef"]) expect(markup).toContain(`title="${commit}"`);
+    for (const href of [`https://${REMOTE}/pull/11`, `https://${REMOTE}/issues/99`, "https://ci.example/lint", `#/tasks/${ids.ownTask}`, `#/issues/${ids.issue}`]) expect(markup).toContain(`href="${href}"`);
+  });
+
+  test("shows its feature branch with that branch's tasks, and says so when it has neither", () => {
+    const markup = page(ids.branch);
+    expect(markup).toContain("feat/charts");
+    for (const task of [ids.ownTask, ids.branchTask]) expect(markup).toContain(`href="#/tasks/${task}"`);
+    expect(markup).not.toContain(`href="#/tasks/${ids.plainTask}"`);
+    expect(page(ids.nothing)).toContain("No task or feature branch recorded");
+    expect(queries.pullRequestDetail("no-such-id")).toBeNull();
+  });
+
+  test("offers no control that changes it: its only buttons sort the failed checks", () => {
+    const markup = page(ids.task);
+    expect(markup).not.toMatch(/<(input|textarea|select|form)\b/);
+    expect([...markup.matchAll(/<button\b[^>]*>/g)].every(([button]) => button.includes("data-sort-target"))).toBe(true);
+  });
+});
+
+describe("a task's pull request", () => {
+  const sidebar = (id: string) => renderToStaticMarkup(createElement(TaskSidebar, { task: queries.taskDetail(id)!.task }));
+
+  test("is its own when it has one, else its feature branch's, labelled so on the list and on its page", () => {
+    for (const [task, label, other, pull] of [
+      [ids.ownTask, "Task pull request", "Feature branch pull request", ids.task],
+      [ids.branchTask, "Feature branch pull request", "Task pull request", ids.branch],
+    ] as const) {
+      const inList = renderToStaticMarkup(TASK_COLUMNS.find((c: { key: string }) => c.key === "title").cell(taskRow(task)));
+      for (const markup of [inList, sidebar(task)]) {
+        expect(markup).toContain(label);
+        expect(markup).not.toContain(other);
+        expect(markup).toContain(`href="#/pulls/${pull}"`);
+      }
+    }
+  });
+
+  test("is not shown on a task that has none", () => {
+    expect(taskRow(ids.plainTask).pull_request).toBeNull();
+    expect(sidebar(ids.plainTask)).not.toContain("pull request");
+  });
+});

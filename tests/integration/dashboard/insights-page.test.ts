@@ -169,7 +169,7 @@ describe("the Insights page", () => {
   test("the dock lists Insights right after Overview, and the section dock names its nine sections, each open at its own address", () => {
     const text = steps[0]!.text;
     const dock = text.slice(text.lastIndexOf("Overview"));
-    const order = ["Overview", "Insights", "Issues", "Tasks", "Runs & Gates", "Code Graph"].map((name) => dock.indexOf(name));
+    const order = ["Overview", "Insights", "Issues", "Pull Requests", "Tasks", "Runs & Gates", "Code Graph"].map((name) => dock.indexOf(name));
     expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
     expect(steps[0]!.found[SECTION_LINKS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));

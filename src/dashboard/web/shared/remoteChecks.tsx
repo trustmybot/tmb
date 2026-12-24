@@ -1,5 +1,7 @@
 import { LinkExternalIcon } from '@primer/octicons-react';
-import { ENTITY_LINK } from './columns.tsx';
+import type { LinkedTask } from '../api/index.ts';
+import { Disclosure } from '../ui/index.ts';
+import { ENTITY_LINK, hrefFor } from './columns.tsx';
 import { statusLook } from './status.ts';
 
 const NOT_KNOWN = 'not_known';
@@ -8,6 +10,15 @@ const NOT_KNOWN = 'not_known';
 export const endingStatus = (ending: unknown): string => `check_${typeof ending === 'string' ? ending : NOT_KNOWN}`;
 
 export const endingWord = (ending: unknown): string => statusLook(endingStatus(ending)).word;
+
+/** The remote's word for a pull request's checks, as the status it is here; one not listed keeps its own words. */
+const CHECKS: Readonly<Record<string, string>> = { success: 'passed', failure: 'failed', error: 'failed', pending: 'pending', expected: 'pending' };
+
+/** The status of a pull request's checks as a whole; null when the record holds none. */
+export const checksStatus = (checks: unknown): string | null => (typeof checks === 'string' && checks !== '' ? (CHECKS[checks] ?? checks) : null);
+
+/** The status a pull request is shown under: an open one that is a draft reads as a draft. */
+export const pullRequestStatus = ({ state, draft }: { state?: unknown; draft?: unknown }): string => (state === 'open' && draft === true ? 'draft' : String(state));
 
 /** `#12` from a pull request's address, or the address itself when it names no number. */
 export function pullRequestName(url: string): string {
@@ -23,5 +34,39 @@ export function RemoteLink({ href, title, children }: { href: string | null; tit
       {children}
       <LinkExternalIcon size={12} className="ml-1 inline text-fg-muted" aria-label="opens on the remote" />
     </a>
+  );
+}
+
+/** The link to a pull request's own page here, by its number. */
+export const PullRequestLink = ({ id, url }: { id: string; url: string }) => (
+  <a href={hrefFor('pull_request', id)} title={url} className={ENTITY_LINK} onClick={(e) => e.stopPropagation()}>
+    {pullRequestName(url)}
+  </a>
+);
+
+export function TaskLinks({ tasks }: { tasks: readonly LinkedTask[] }) {
+  return (
+    <ul className="space-y-1">
+      {tasks.map((task) => (
+        <li key={task.id}>
+          <a href={hrefFor('task', task.id)} className="tmb-link break-words">
+            {task.title || `Task ${task.id}`}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** More candidates than this start folded, so the note stays short. */
+const CANDIDATES_SHOWN = 3;
+
+/** The tasks a failed remote check may come from: candidates, never the cause. Nothing when the record names none. */
+export function MayComeFrom({ tasks }: { tasks: readonly LinkedTask[] }) {
+  if (tasks.length === 0) return null;
+  return (
+    <Disclosure size="small" defaultOpen={tasks.length <= CANDIDATES_SHOWN} summary={`It may come from ${tasks.length === 1 ? 'one task' : `any of ${tasks.length} tasks`}`}>
+      <TaskLinks tasks={tasks} />
+    </Disclosure>
   );
 }
