@@ -16,6 +16,7 @@ import {
   hrefFor,
   intentField,
   intentsIn,
+  type FilterPair,
   type ListField,
   listValues,
   Loading,
@@ -77,6 +78,12 @@ export function taskFilters(rows: readonly Row[]): ListField[] {
     { kind: 'number', key: 'agent_runs', label: 'Agent runs', icon: PlayIcon, number: agentRuns },
   ];
 }
+
+/** The filters a reader narrows together: the progress, and the work a task belongs to. Kind and Intent keep their own menus. */
+export const TASK_FILTER_PAIRS: readonly FilterPair[] = [
+  ['state', 'remote_check'],
+  ['feature', 'issue'],
+];
 
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
 
@@ -189,7 +196,7 @@ export function TaskList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
   const counted = unpinned(shown, pins).length;
   return (
     <div className="space-y-4" {...scrollspyStops('Task')}>
-      <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, feature branch, issue or id" />
+      <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, feature branch, issue or id" pairs={TASK_FILTER_PAIRS} />
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'task' : 'tasks'}
       </p>

@@ -119,7 +119,8 @@ describe("the Tasks page", () => {
     test("shows every task, most recently updated first, with menus and no sort control among the filters", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Title")).toEqual(["Delta task", "Alpha task", "Charlie task", "Bravo task"]);
-      expect(Object.keys(loaded.menus)).toEqual(["state", "kind", "feature", "issue", "intent", "remote_check"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "intent"]);
+      expect(Object.keys(loaded.pairs)).toEqual(["state+remote_check", "feature+issue"]);
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
       expect(loaded.headers.every((h) => h.button)).toBe(true);
@@ -305,7 +306,8 @@ describe("the Pull Requests page", () => {
     const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue only" }]);
     expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Author", "Checks", "Linked to", "Opened"]);
     expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
-    expect(Object.keys(loaded!.menus)).toEqual(["state", "author", "failed_check", "linked_to", "intent"]);
+    expect(Object.keys(loaded!.menus)).toEqual(["author"]);
+    expect(Object.keys(loaded!.pairs)).toEqual(["state+failed_check", "linked_to+intent"]);
     expect([failed!.hash, cell(failed!, "Title")]).toEqual(["#/pulls?failed_check=yes", ["o/r#3"]]);
     expect(cleared!.rows).toEqual(loaded!.rows);
     expect([linked!.hash, cell(linked!, "Title")]).toEqual(["#/pulls?linked_to=issue", ["o/r#1"]]);
@@ -635,7 +637,8 @@ describe("the Runs & Gates page", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Kind")).toEqual(["Check", "Agent run", "Agent run", "Agent run"]);
       expect(cell(loaded, "Outcome").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "outcome", "ended_as", "host", "intent"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "outcome", "ended_as", "intent"]);
+      expect(Object.keys(loaded.pairs)).toEqual(["role+host"]);
       expect(loaded.modelMenu!.text).toBe("Model: All models");
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);

@@ -12,6 +12,7 @@ import {
   FilterBar,
   FilteredEmpty,
   type FilterField,
+  type FilterPair,
   hrefFor,
   intentField,
   intentsIn,
@@ -55,6 +56,12 @@ const pullRequestFilters = (rows: readonly Row[], account: string | null): reado
 ];
 
 export const PULL_REQUEST_FILTERS = pullRequestFilters([], null);
+
+/** The filters a reader narrows together: the progress and the goal. Author, the only filter on people, keeps its own menu. */
+export const PULL_REQUEST_FILTER_PAIRS: readonly FilterPair[] = [
+  ['state', 'failed_check'],
+  ['linked_to', 'intent'],
+];
 
 const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
 
@@ -140,7 +147,7 @@ export function PullRequestList({ rows, account = null }: { rows: Row[]; account
   const shown = applyFilters(searched, fields, query.choice);
   return (
     <div className="space-y-4" {...scrollspyStops('Pull request')}>
-      <FilterBar list={query} rows={searched} searchLabel="Search pull requests" searchPlaceholder="Search by title, repo, number, author, label, task or feature branch" />
+      <FilterBar list={query} rows={searched} searchLabel="Search pull requests" searchPlaceholder="Search by title, repo, number, author, label, task or feature branch" pairs={PULL_REQUEST_FILTER_PAIRS} />
       <p className="sr-only" aria-live="polite">
         {shown.length} {shown.length === 1 ? 'pull request' : 'pull requests'}
       </p>

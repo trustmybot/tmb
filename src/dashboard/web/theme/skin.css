@@ -52,6 +52,7 @@
   --tmb-wheel-picker-height: 9.4rem;
   --tmb-wheel-picker-item: 1.875rem;
   --tmb-wheel-picker-year: 4.25rem;
+  --tmb-filter-pair-width: 24rem;
   --tmb-scrollspy-edge: 0.375rem;
   --tmb-scrollspy-top: 5rem;
   --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
@@ -1767,6 +1768,47 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-calendar-preset-group .tmb-wheel-picker-window {
     left: 0;
     transform: none;
+  }
+  .tmb-filter-pair .tmb-wheel-picker-window {
+    top: calc(100% + var(--tmb-calendar-space-small));
+    left: 0;
+    z-index: 50;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: var(--tmb-wheel-picker-item) calc(var(--tmb-wheel-picker-height) - 2px) auto;
+    width: var(--tmb-filter-pair-width);
+    max-width: calc(100vw - 2rem);
+    height: auto;
+    transform: none;
+  }
+  .tmb-filter-pair .tmb-wheel-picker-window::before {
+    inset: calc(var(--tmb-wheel-picker-item) + (var(--tmb-wheel-picker-height) - 2px - var(--tmb-wheel-picker-item)) / 2) var(--tmb-calendar-space-small) auto;
+    height: var(--tmb-wheel-picker-item);
+  }
+  .tmb-filter-pair .tmb-wheel-picker-item {
+    overflow: hidden;
+    padding-inline: var(--tmb-calendar-space);
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tmb-filter-pair-heading {
+    overflow: hidden;
+    color: var(--fgColor-muted);
+    font-size: 0.75rem;
+    line-height: var(--tmb-wheel-picker-item);
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tmb-filter-pair-foot {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--tmb-calendar-space);
+    padding: var(--tmb-calendar-space-small) var(--tmb-calendar-space);
+    border-top: 1px solid var(--tmb-line);
+    font-size: 0.75rem;
   }
   .tmb-wheel-picker-window::before {
     content: "";

@@ -5,6 +5,7 @@
 // With `loaded` it clicks nothing and prints the first view only.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { pairViews, pickInPair, type PairView } from "./filter-pair-driver.ts";
 
 export type IssueListView = {
   step: string;
@@ -21,6 +22,7 @@ export type IssueListView = {
   sortWords: boolean;
   headers: Array<{ text: string; hiddenBelow: string | null; tooltip: string | null; ariaSort: string | null; button: boolean }>;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  pairs: Record<string, PairView>;
   empty: string | null;
   emptyDescription: string | null;
   emptyActions: string[];
@@ -32,9 +34,10 @@ type El = {
   querySelector(selector: string): El | null;
   querySelectorAll(selector: string): ArrayLike<El>;
   click(): void;
+  dispatchEvent(event: Event): boolean;
   classList: { contains(name: string): boolean };
 };
-type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string } };
+type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El; activeElement: unknown }; location: { hash: string } };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -102,6 +105,7 @@ async function main(): Promise<void> {
         },
       ]),
     ),
+    pairs: pairViews(root, () => dom.document.activeElement),
     empty: root.querySelector("tbody h2")?.textContent ?? null,
     emptyDescription: root.querySelector("tbody p")?.textContent ?? null,
     emptyActions: all(root, "tbody a").map((a) => a.textContent ?? ""),
@@ -111,8 +115,9 @@ async function main(): Promise<void> {
     el.click();
     await settle();
   };
-  const menuItem = (menu: string, name: string) =>
-    all(root, `[data-filter-menu="${menu}"] [role=menu] button`).find((b) => all(b, "span")[0]?.textContent === name);
+  const pick = async (key: string, name: string) => {
+    if (!(await pickInPair(root, key, name, settle))) throw new Error(`no pair holds ${key}`);
+  };
   const header = (text: string) => all(root, "th").find((th) => th.textContent === text)?.querySelector("button");
 
   await settle();
@@ -122,9 +127,9 @@ async function main(): Promise<void> {
   out.push(view("sorted by status"));
   await click(header("Opened"), "Opened header");
   await click(header("Opened"), "Opened header again");
-  await click(menuItem("label", "ui"), "label ui");
+  await pick("label", "ui");
   out.push(view("label ui"));
-  await click(menuItem("priority", "High"), "priority High");
+  await pick("priority", "High");
   out.push(view("priority High"));
   await click(header("Title"), "Title header");
   out.push(view("sorted by title"));
@@ -135,9 +140,9 @@ async function main(): Promise<void> {
   dom.location.hash = clear.getAttribute("href")!;
   await settle();
   out.push(view("cleared"));
-  await click(menuItem("author", "octocat"), "author octocat");
+  await pick("author", "octocat");
   out.push(view("author octocat"));
-  await click(menuItem("assignee", "No one"), "assignee No one");
+  await pick("assignee", "No one");
   out.push(view("assignee No one"));
   const tab = (text: string) => all(root, "[role=radiogroup] button").find((b) => b.textContent?.startsWith(text));
   await click(tab("Closed"), "Closed tab");

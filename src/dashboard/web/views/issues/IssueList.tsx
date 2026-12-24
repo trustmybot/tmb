@@ -7,6 +7,7 @@ import {
   FilterBar,
   FilteredEmpty,
   type FilterField,
+  type FilterPair,
   goQuery,
   hrefFor,
   intentField,
@@ -57,6 +58,14 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
 
 export const ISSUE_FILTERS = issueFilters([], null);
 
+/** The filters a reader narrows together: the kind of work, the people, the progress and the goal. */
+export const ISSUE_FILTER_PAIRS: readonly FilterPair[] = [
+  ['type', 'label'],
+  ['author', 'assignee'],
+  ['status', 'priority'],
+  ['milestone', 'intent'],
+];
+
 /** The tone of each of the engine's status categories; none of them means failed. */
 const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run', completed: 'ok', backlog: 'neutral', planned: 'neutral', not_planned: 'neutral', duplicate: 'neutral' };
 
@@ -82,7 +91,7 @@ export function IssueList({ rows, pins, action, account = null }: { rows: Row[];
   return (
     <div className="space-y-4" {...scrollspyStops('Issue')}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <FilterBar list={query} rows={searched} searchLabel="Search issues" searchPlaceholder="Search by title, label, milestone or id" />
+        <FilterBar list={query} rows={searched} searchLabel="Search issues" searchPlaceholder="Search by title, label, milestone or id" pairs={ISSUE_FILTER_PAIRS} />
         {action}
       </div>
       <p className="sr-only" aria-live="polite">

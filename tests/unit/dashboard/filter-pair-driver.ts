@@ -1,0 +1,93 @@
+// Reads and drives a filter bar's paired filters in a rendered page: the buttons two filters share, and the
+// popover each opens with one wheel picker per filter. The render scripts of the list pages share it.
+
+export type PairEl = {
+  textContent: string | null;
+  getAttribute(name: string): string | null;
+  querySelector(selector: string): PairEl | null;
+  querySelectorAll(selector: string): ArrayLike<PairEl>;
+  dispatchEvent(event: Event): boolean;
+  click(): void;
+};
+
+export type WheelView = { label: string; items: string[]; selected: string[]; tabIndex: string | null; focused: boolean };
+
+export type PairView = {
+  /** The button's words: both filters' names, then what is chosen. */
+  trigger: string;
+  popover: string | null;
+  expanded: string | null;
+  /** The open popover's name, null while it is shut. */
+  dialog: string | null;
+  wheels: WheelView[];
+  /** What the open popover says is chosen, in words. */
+  chosen: string | null;
+  chosenMarked: boolean;
+  buttons: string[];
+};
+
+/** One step on the pair named as its two keys, "type+label". `press` sends a key to the wheel named, or to the popover's close button. */
+export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { close: "done" | "outside" | "trigger" });
+
+const all = (el: PairEl, selector: string) => Array.from(el.querySelectorAll(selector));
+const pairOf = (root: PairEl, pair: string) => root.querySelector(`[data-filter-pair="${pair}"]`);
+const wheelOf = (el: PairEl, label: string) => el.querySelector(`[role=listbox][aria-label="${label}"]`);
+
+export const pairViews = (root: PairEl, activeElement: () => unknown): Record<string, PairView> =>
+  Object.fromEntries(
+    all(root, "[data-filter-pair]").map((el) => {
+      const trigger = el.querySelector("button")!;
+      const dialog = el.querySelector("[role=dialog]");
+      return [
+        el.getAttribute("data-filter-pair")!,
+        {
+          trigger: trigger.textContent ?? "",
+          popover: trigger.getAttribute("aria-haspopup"),
+          expanded: trigger.getAttribute("aria-expanded"),
+          dialog: dialog?.getAttribute("aria-label") ?? null,
+          wheels: all(el, "[role=listbox]").map((wheel) => ({
+            label: wheel.getAttribute("aria-label") ?? "",
+            items: all(wheel, "[role=option]").map((o) => o.textContent ?? ""),
+            selected: all(wheel, "[role=option][aria-selected=true]").map((o) => o.textContent ?? ""),
+            tabIndex: wheel.getAttribute("tabindex"),
+            focused: activeElement() === wheel,
+          })),
+          chosen: el.querySelector("[data-filter-pair-chosen]")?.textContent ?? null,
+          chosenMarked: el.querySelector("[data-filter-pair-chosen] svg") !== null,
+          buttons: dialog ? all(dialog, "button").map((b) => b.textContent ?? "") : [],
+        },
+      ];
+    }),
+  );
+
+const found = <T>(value: T | null | undefined, what: string): T => {
+  if (value === null || value === undefined) throw new Error(`nothing there: ${what}`);
+  return value;
+};
+
+const doneOf = (el: PairEl) => found(all(el, "[role=dialog] button").find((b) => b.textContent === "Done"), "the popover's Done button");
+
+export function takePairStep(root: PairEl, body: PairEl, step: PairStep): void {
+  const el = found(pairOf(root, step.pair), `the pair ${step.pair}`);
+  const trigger = el.querySelector("button")!;
+  if ("open" in step) trigger.click();
+  else if ("turn" in step) found(all(found(wheelOf(el, step.turn), `the ${step.turn} wheel picker`), "[role=option]").find((o) => o.textContent === step.to), `${step.turn}: ${step.to}`).click();
+  else if ("press" in step) (step.on === "Done" ? doneOf(el) : found(wheelOf(el, step.on), `the ${step.on} wheel picker`)).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.press }));
+  else if (step.close === "done") doneOf(el).click();
+  else if (step.close === "trigger") trigger.click();
+  else body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+}
+
+/** Chooses `item` in the wheel picker of the paired filter `key` and closes the popover with Done; false when no pair holds the filter. */
+export async function pickInPair(root: PairEl, key: string, item: string, settle: () => Promise<unknown>): Promise<boolean> {
+  const el = all(root, "[data-filter-pair]").find((pair) => pair.getAttribute("data-filter-pair")!.split("+").includes(key));
+  if (!el) return false;
+  const at = el.getAttribute("data-filter-pair")!.split("+").indexOf(key);
+  el.querySelector("button")!.click();
+  await settle();
+  found(all(found(all(el, "[role=listbox]")[at], `the wheel picker of ${key}`), "[role=option]").find((o) => o.textContent === item), `${key}: ${item}`).click();
+  await settle();
+  doneOf(el).click();
+  await settle();
+  return true;
+}

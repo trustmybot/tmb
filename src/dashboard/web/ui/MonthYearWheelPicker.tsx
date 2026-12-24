@@ -7,10 +7,11 @@ import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf
 /** How long a wheel picker rests on an item before its turn is told, and before it turns back from one after today to today's. */
 const SETTLE_MS = 250;
 
-type WheelPickerItem = { label: string; after: boolean };
+/** `key` tells apart two items of one label. */
+export type WheelPickerItem = { label: string; after: boolean; key?: string };
 
 /** `onTurn` hears each item that reaches the band; `onPick`, when given, takes a click in its place. */
-function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPick = onTurn }: { label: string; items: readonly WheelPickerItem[]; at: number; takesFocus?: boolean; onTurn: (index: number) => void; onPick?: (index: number) => void }) {
+export function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPick = onTurn }: { label: string; items: readonly WheelPickerItem[]; at: number; takesFocus?: boolean; onTurn: (index: number) => void; onPick?: (index: number) => void }) {
   const wheelPicker = useRef<HTMLDivElement>(null);
   const id = useId();
   const itemHeight = () => wheelPicker.current?.querySelector('[role="option"]')?.getBoundingClientRect().height ?? 0;
@@ -33,7 +34,7 @@ function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPick = on
   return (
     <div ref={wheelPicker} role="listbox" aria-label={label} tabIndex={0} aria-activedescendant={`${id}-${at}`} className="tmb-wheel-picker" onScroll={() => inBand() !== at && onTurn(inBand())} onKeyDown={onKeyDown}>
       {items.map((item, i) => (
-        <div key={item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
+        <div key={item.key ?? item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
           {item.label}
         </div>
       ))}
@@ -43,7 +44,7 @@ function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPick = on
 
 type Close = (returnFocus: boolean) => void;
 
-function WheelPickerWindow({ name, onEnter, onClose, children }: { name: string; onEnter: () => void; onClose: Close; children: ReactNode }) {
+export function WheelPickerWindow({ name, onEnter, onClose, children }: { name: string; onEnter: () => void; onClose: Close; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

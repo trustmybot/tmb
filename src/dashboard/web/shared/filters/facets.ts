@@ -166,3 +166,12 @@ export function facetOptions(rows: readonly Row[], fields: readonly ListField[],
     .map(([value, count]) => ({ value, name: valueName(field, value), count }))
     .sort((a, b) => rank(a.value) - rank(b.value) || (field.order ? 0 : b.count - a.count) || a.name.localeCompare(b.name));
 }
+
+/** The values a dependent filter offers: those of `field` that occur in a row under the other fields' filters, and any chosen. */
+export const occurringOptions = (rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, field: FilterField): FacetOption[] =>
+  facetOptions(rows, fields, choice, field).filter((o) => o.count > 0 || (choice[field.key] ?? []).includes(o.value));
+
+/** Two filters a reader narrows together, by their keys: they share one button in the filter bar, which opens a wheel picker for each. */
+export type FilterPair = readonly [string, string];
+
+export type ChoiceChange = readonly [field: ListField, values: string[]];

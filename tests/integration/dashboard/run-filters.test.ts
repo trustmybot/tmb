@@ -157,15 +157,16 @@ describe("the page", () => {
   });
 
   test("a search typed in the box narrows all three at once, and the menus still offer every value it leaves", () => {
-    const ROLES = '[data-filter-menu="role"] [role=menu] button';
+    const ROLE_AND_HOST = '[data-filter-pair="role+host"]';
+    const ROLES = `${ROLE_AND_HOST} [role=listbox][aria-label="Role"] [role=option]`;
     const [typed, chosen] = render([
       { hash: "#/runs", texts: ["Per Day"], press: ['button[aria-label="Search runs"]'], fill: [{ selector: '[data-filter-bar] input', value: "Checkout" }], selectors },
-      { hash: "#/runs?role=worker&outcome=finished", texts: ["Per Day"], selectors: [...selectors, ROLES] },
+      { hash: "#/runs?role=worker&outcome=finished", texts: ["Per Day"], press: [`${ROLE_AND_HOST} > button`], selectors: [...selectors, ROLES] },
     ]);
     expect(typed!.hash).toBe("#/runs?q=Checkout");
     expect(counts(typed!)).toEqual([3, 3, 3]);
     expect(counts(chosen!)).toEqual([2, 2, 2]);
-    expect(chosen!.found[ROLES]!.map((text) => text.replace(/\d+$/, "").trim())).toContain("reviewer");
+    expect(chosen!.found[ROLES]).toContain("reviewer");
   });
 
   test("the days a run started in and its stop cause have a chip in words that removes each, and no menu", () => {

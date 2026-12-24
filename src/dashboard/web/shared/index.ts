@@ -8,7 +8,7 @@ export { FIELD } from './classes.ts';
 export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, ONLY_BELOW_MD, type TableSort } from './DataTable.tsx';
-export { ANY_VALUE, applyFilters, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, FilterBar, FilteredEmpty, FilterMenu, goQuery, intentField, intentName, intentsIn, type ListField, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
+export { ANY_VALUE, applyFilters, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, type FilterPair, FilterBar, FilteredEmpty, FilterMenu, goQuery, intentField, intentName, intentsIn, type ListField, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_INTENT, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
 export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME, tourAt, TRAJECTORY_PAGE_NAME, type TrajectoryPage } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';

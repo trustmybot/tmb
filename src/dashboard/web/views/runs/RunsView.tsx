@@ -20,6 +20,7 @@ import {
   type FilterChoice,
   FilteredEmpty,
   type FilterField,
+  type FilterPair,
   intentField,
   MODEL_FIELDS,
   ModelMenu,
@@ -163,6 +164,9 @@ const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
 ];
 
 export const RUN_FILTERS = runFilters([]);
+
+/** The filters a reader narrows together: who ran it and where. Outcome and Ended as stay apart, since no row holds both. */
+export const RUN_FILTER_PAIRS: readonly FilterPair[] = [['role', 'host']];
 
 /** The filters whose choice narrows what the Model menu counts. */
 const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 'intent' || MODEL_FIELDS.some((field) => field.key === key));
@@ -320,7 +324,7 @@ export function RunList({ pages, onMore, loadingMore = false, pins, modelOptions
   const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={offeredRows} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" overflow={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} />
+      <FilterBar list={query} rows={offeredRows} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" overflow={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} pairs={RUN_FILTER_PAIRS} />
       <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
         Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
       </p>

@@ -281,7 +281,8 @@ describe("the Issues page in a browser", () => {
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.selects).toBe(0);
     expect(loaded.sortWords).toBe(false);
-    expect(Object.keys(loaded.menus)).toEqual(["status", "author", "milestone", "intent", "type", "label", "assignee", "priority"]);
+    expect(Object.keys(loaded.menus)).toEqual([]);
+    expect(Object.keys(loaded.pairs)).toEqual(["status+priority", "author+assignee", "milestone+intent", "type+label"]);
     expect(loaded.tabs).toEqual([
       { text: "Open 3", checked: "true", bold: true, outlined: true },
       { text: "Active 1", checked: "false", bold: false, outlined: false },
@@ -293,14 +294,11 @@ describe("the Issues page in a browser", () => {
     expect(loaded.headers.every((h) => h.button)).toBe(true);
   });
 
-  test("a chosen value is marked by a check, aria-checked and a chip naming it", () => {
+  test("a chosen value is said on its filters' button and by a chip naming it", () => {
     const s = step("label ui");
     expect(s.hash).toBe("#/issues?repo=shop&label=ui");
     expect(s.titles).toEqual(["Bravo", "Alpha"]);
-    const ui = s.menus["label"]!.items.find((i) => i.name === "ui")!;
-    expect(ui).toMatchObject({ role: "menuitemcheckbox", checked: "true", checkShown: true });
-    expect(s.menus["label"]!.items.find((i) => i.name === "dashboard")).toMatchObject({ checked: "false", checkShown: false });
-    expect(s.menus["label"]!.trigger).toContain("ui");
+    expect(s.pairs["type+label"]!.trigger).toBe("Type · LabelAny type · ui");
     expect(s.chips).toEqual(["Label: ui|Remove filter Label: ui"]);
     expect(s.clearFilters).toBe(true);
     expect(s.tabs.map((t) => t.text)).toEqual(["Open 2", "Active 1", "Closed 0"]);
