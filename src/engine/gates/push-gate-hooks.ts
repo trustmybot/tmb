@@ -1,7 +1,7 @@
 // Installing, removing and checking tmb's pre-push hook: in the project, or in each workspace repo.
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, gateFirstLine, hasAddedLine, LEFT_ALONE, runsAddedLineFirst } from "./foreign-hooks.ts";
+import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, gateFirstLine, hasAddedLine, LEFT_ALONE, NOT_TMBS, RUNS_GATE_FIRST, runsAddedLineFirst } from "./foreign-hooks.ts";
 import { gateCommand, gatedDirs, hookPath, HOOK_MARK, hookProject, isOurs, real } from "./pre-push-hook.ts";
 import { holdsProjectFiles, linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, readSettings, type RepoPolicies } from "../workspace/index.ts";
 
@@ -48,13 +48,28 @@ export function hasProject(dir: string): boolean {
   return holdsProjectFiles(root) || projectElsewhereLine(root) !== null;
 }
 
+const NO_WORK_TREE = "Not a git work tree, so git's pre-push hook was not written; the push gate is off here.";
+const NO_REPO = "This workspace has no repo tmb works in, so no pre-push hook was written.";
+
+/**
+ * Whether a line of installing or removing the push gate says that nothing was written: whether the
+ * gate is on there all the same, and whether the hook is another tool's; null for any other line,
+ * one on a hook that could not be written among them. A refresh counts no such line as a change
+ * (trustmybot/tmb#945).
+ */
+export function pushGateNothingWritten(line: string): { gateOn: boolean; anotherTools: boolean } | null {
+  if (line.endsWith(RUNS_GATE_FIRST)) return { gateOn: true, anotherTools: true };
+  if (line === NO_WORK_TREE || line === NO_REPO) return { gateOn: false, anotherTools: false };
+  return line.includes(LEFT_ALONE) ? { gateOn: false, anotherTools: line.includes(NOT_TMBS) } : null;
+}
+
 /**
  * Writes git's pre-push hook, which runs `tmb pre-push`. Leaves a pre-push hook that is not
  * tmb's alone and says how to add the gate to it. Returns what it did, one line each.
  */
 export function installPushGate(dir: string, tmbCommand: readonly string[], projectDir: string = dir): string[] {
   const file = hookPath(dir);
-  if (file === null) return ["Not a git work tree, so git's pre-push hook was not written; the push gate is off here."];
+  if (file === null) return [NO_WORK_TREE];
   const command = gateCommand(tmbCommand, dir, projectDir);
   const other = otherProjectInRepo(dir, projectDir);
   if (other !== null) return [`git's pre-push hook ${file} is the push gate of the tmb project in ${other}, and one repo holds one tmb project for now${LEFT_ALONE}; the push gate is off for this project.`];
@@ -78,7 +93,7 @@ export function removePushGate(dir: string, projectDir: string = dir): string[] 
   if (file === null || !(statSync(file, { throwIfNoEntry: false })?.isFile() ?? false)) return [];
   if (!isOurs(file)) {
     const text = readFileSync(file, "utf8");
-    if (!hasAddedLine(text)) return [`git's pre-push hook ${file} is not tmb's${LEFT_ALONE}.`];
+    if (!hasAddedLine(text)) return [`git's pre-push hook ${file}${NOT_TMBS}.`];
     writeFileSync(file, text.split("\n").filter((line) => !line.includes(ADDED_MARK)).join("\n"));
     return [`Took tmb's line out of git's pre-push hook ${file}; the rest of it was left alone.`];
   }
@@ -109,7 +124,7 @@ export const PUSH_GATE_NOT_WRITTEN = {
 /** Writes the pre-push hook into the project, or into each workspace repo that is not exempt. */
 export function installPushGates(projectDir: string, repos: RepoPolicies | null, tmbCommand: readonly string[]): string[] {
   const dirs = gatedDirs(projectDir, repos, false);
-  if (repos !== null && dirs.length === 0) return ["This workspace has no repo tmb works in, so no pre-push hook was written."];
+  if (repos !== null && dirs.length === 0) return [NO_REPO];
   return dirs.flatMap((dir) => {
     // One repo's failure turns its gate off and leaves the other repos, and init, going (trustmybot/tmb#710).
     try {

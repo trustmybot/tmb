@@ -98,7 +98,7 @@ export { createMilestone, editMilestone, type MilestoneChange, setMilestoneState
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./tools/handlers/index.ts";
 export { OPERATIONS, runTool, toolsOutOfReach, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef, type SpawnCandidate, startableSpawns } from "./hooks/index.ts";
-export { hasProject, hookLeftAlone, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
+export { hasProject, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, pushGateNothingWritten, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
 export {
   ATTRIBUTION_HEADING,
   AWAITING_REVIEW_HEADING,

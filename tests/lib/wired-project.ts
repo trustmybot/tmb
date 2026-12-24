@@ -12,6 +12,9 @@ export function wireRoleHook(project: string): void {
   writeText(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
 }
 
+/** What a session start says beside the refresh while the push gate is off in a repo with another tool's hook. */
+export { pushGateOffLine } from "../../src/engine/index.ts";
+
 /** Another tool's pre-push hook with tmb's added line first, as `init --add-push-gate` leaves it. */
 export function hookWithGateFirst(project: string): string {
   return `#!/bin/sh\n${addedLine("tmb", project, project)}\nexec lefthook run pre-push\n`;

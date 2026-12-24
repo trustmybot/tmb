@@ -7,10 +7,11 @@
 // a run, leaves a project whose wiring calls another program to the Human's `tmb init`, and never fails the
 // session: it says what failed and names `tmb init`. A file of tmb's the Human edited, or one
 // without tmb's mark where tmb's goes, is kept as it is, never counted as a change, and named with how to
-// take tmb's; an edited one is in the conflict log too, as init does (trustmybot/tmb#461). A pre-push hook
-// left alone is no change either, and is said while the push gate is off there (trustmybot/tmb#945).
+// take tmb's; an edited one is in the conflict log too, as init does (trustmybot/tmb#461). A pre-push
+// hook tmb did not write is no change either; where that leaves the push gate off and no other session
+// start line says so, the refresh says it (trustmybot/tmb#945).
 import { type HostAdapter, keptFile, writeConflictLog } from "../../adapters/index.ts";
-import { hookLeftAlone, hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
+import { pushGateNothingWritten, hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
 import { wiredProgram } from "./wired-program.ts";
 
@@ -106,8 +107,12 @@ export function refreshProject(options: RefreshOptions): string | null {
       // A hook not written leaves the version untied, so the next session start tries again (trustmybot/tmb#710).
       const notWritten = gates.filter((line) => PUSH_GATE_NOT_WRITTEN.parse(line) !== null);
       if (notWritten.length > 0) return `tmb could not finish refreshing this project's host files ${span}: ${notWritten.join(" ")} Run \`${program.name} init\` to wire it again.`;
-      gateOff = gates.filter((line) => hookLeftAlone(line)?.gateOn === false);
-      changed = [...wired.flatMap(({ lines }) => lines), ...gates.filter((line) => hookLeftAlone(line) === null)].filter((line) => !UNCHANGED.test(line) && keptFile(line) === null);
+      // The session start says by itself that the gate is off where the hook is another tool's (pushGateOffLine), so only the others are said here.
+      gateOff = gates.filter((line) => {
+        const nothing = pushGateNothingWritten(line);
+        return nothing !== null && !nothing.gateOn && !nothing.anotherTools;
+      });
+      changed = [...wired.flatMap(({ lines }) => lines), ...gates.filter((line) => pushGateNothingWritten(line) === null)].filter((line) => !UNCHANGED.test(line) && keptFile(line) === null);
       // The refresh ties the project to the version it wired, and the row keeps what it changed (trustmybot/tmb#408).
       tieProgram(
         opened.store,
