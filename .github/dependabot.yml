@@ -8,7 +8,7 @@ updates:
     commit-message:
       prefix: "⚡ build(deps)"
     ignore:
-      # A separate workflow raises the code-graph pin from code-graph's releases.
+      # Raised by hand with scripts/code-graph-release.ts, all its packages at once (docs/contributing/RELEASE.md, section 9).
       - dependency-name: "@trustmybot/code-graph"
       - dependency-name: "@trustmybot/code-graph-*"
     groups:

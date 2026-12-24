@@ -1,13 +1,15 @@
 // code-graph's builds come from its GitHub releases, checked against the release's checksums.
-//   bun scripts/code-graph-release.ts pin <version>
+//   bun scripts/code-graph-release.ts pin <version>|newest
 //       rewrites package.json so `dependencies` names @trustmybot/code-graph and every platform
 //       package it lists in its optionalDependencies by their release URLs, as regular dependencies:
-//       bun fails on a changed tarball's integrity only for a regular dependency. Run `bun install` after it.
+//       bun fails on a changed tarball's integrity only for a regular dependency. `newest` is the newest
+//       release that has all these files. Run `bun install` after it.
 //   bun scripts/code-graph-release.ts verify
 //       downloads the pinned release's SHA256SUMS and each pinned tarball, and fails naming the
 //       file when a tarball's SHA-256 differs from SHA256SUMS, when SHA256SUMS lacks it, or when
-//       its sha512 differs from the integrity bun.lock records for its URL. It also fails naming any
-//       code-graph package bun.lock resolves that package.json does not pin.
+//       its sha512 differs from the integrity of any bun.lock entry for it. It also fails naming the
+//       package when package.json does not name the package's own file of the release, or when a
+//       bun.lock entry resolves a code-graph package from anywhere but there.
 // Release layout: tag v<version>, assets trustmybot-code-graph[-<target>]-<version>.tgz and SHA256SUMS.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -20,10 +22,11 @@ export const MAIN_PACKAGE = "@trustmybot/code-graph";
  * anyway, so no code-graph tarball installs from a URL that is not hash-checked.
  */
 export const PLATFORM_TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "win32-x64-msvc"] as const;
-export const RELEASE_BASE = "https://github.com/trustmybot/code-graph/releases/download";
+const CODE_GRAPH_REPO = "https://github.com/trustmybot/code-graph";
+export const RELEASE_BASE = `${CODE_GRAPH_REPO}/releases/download`;
 export const CHECKSUMS_FILE = "SHA256SUMS";
 
-export type Fetch = (url: string) => Promise<Response>;
+export type Fetch = (url: string, init?: { method: "HEAD" }) => Promise<Response>;
 
 /** The package name of a code-graph platform build. */
 export function platformPackage(target: string): string {
@@ -58,11 +61,6 @@ export function pinPackageJson(pkg: PackageJson, version: string): PackageJson {
 
 const RELEASE_URL = new RegExp(`^${RELEASE_BASE.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}/v([^/]+)/([^/]+)$`);
 
-/** Whether `spec` is a code-graph release asset URL. */
-export function isReleaseUrl(spec: string | undefined): boolean {
-  return spec !== undefined && RELEASE_URL.test(spec);
-}
-
 /** The code-graph version package.json pins, read from the main package's release URL. */
 export function pinnedVersion(pkg: PackageJson): string {
   const spec = pkg.dependencies?.[MAIN_PACKAGE];
@@ -83,30 +81,17 @@ export function parseChecksums(text: string): Map<string, string> {
   return sums;
 }
 
-function parseLock(bunLock: string): { packages?: Record<string, unknown[]> } {
+type LockedPackage = { name: string; spec: string; integrity: string | undefined };
+
+/** Every entry bun.lock holds for a code-graph package, the main one or a platform build: a dependency's own copy has an entry beside the project's. */
+export function lockedCodeGraphPackages(bunLock: string): LockedPackage[] {
   // bun.lock is JSON with trailing commas.
-  return JSON.parse(bunLock.replace(/,(\s*[}\]])/g, "$1")) as { packages?: Record<string, unknown[]> };
-}
-
-/** The names of the code-graph packages (the main package and its platform builds) bun.lock resolves. */
-export function lockedCodeGraphPackages(bunLock: string): string[] {
-  const names = new Set<string>();
-  for (const entry of Object.values(parseLock(bunLock).packages ?? {})) {
-    if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
-    const name = entry[0].slice(0, entry[0].indexOf("@", 1));
-    if (name === MAIN_PACKAGE || name.startsWith(`${MAIN_PACKAGE}-`)) names.add(name);
-  }
-  return [...names].sort();
-}
-
-/** The sha512 integrity bun.lock records for the package resolved from `url`, or undefined when it records none. */
-export function lockIntegrity(bunLock: string, url: string): string | undefined {
-  for (const entry of Object.values(parseLock(bunLock).packages ?? {})) {
-    if (!Array.isArray(entry) || typeof entry[0] !== "string" || !entry[0].endsWith(`@${url}`)) continue;
-    const integrity = entry.find((item) => typeof item === "string" && item.startsWith("sha512-"));
-    if (typeof integrity === "string") return integrity;
-  }
-  return undefined;
+  const { packages = {} } = JSON.parse(bunLock.replace(/,(\s*[}\]])/g, "$1")) as { packages?: Record<string, unknown[]> };
+  return Object.values(packages).flatMap((entry) => {
+    const [, name, spec] = /^(.[^@]*)@(.*)$/.exec(String(entry[0])) ?? [];
+    if (name === undefined || spec === undefined || !(name === MAIN_PACKAGE || name.startsWith(`${MAIN_PACKAGE}-`))) return [];
+    return [{ name, spec, integrity: entry.find((item): item is string => typeof item === "string" && item.startsWith("sha512-")) }];
+  });
 }
 
 export type VerifyResult = { ok: boolean; messages: string[] };
@@ -118,8 +103,8 @@ async function download(fetchFn: Fetch, url: string): Promise<Uint8Array> {
 }
 
 /**
- * Checks each code-graph tarball package.json pins against the release's SHA256SUMS and bun.lock,
- * and that bun.lock resolves no code-graph package package.json leaves unpinned.
+ * Checks that package.json pins each code-graph package to its own file of one release, that every
+ * bun.lock entry for one resolves there, and each file against the release's SHA256SUMS and bun.lock.
  * Fails, downloading nothing, when package.json pins the main package by no release URL.
  */
 export async function verify(pkg: PackageJson, bunLock: string, fetchFn: Fetch): Promise<VerifyResult> {
@@ -129,51 +114,70 @@ export async function verify(pkg: PackageJson, bunLock: string, fetchFn: Fetch):
   } catch (error) {
     return { ok: false, messages: [(error as Error).message] };
   }
-  const sums = parseChecksums(new TextDecoder().decode(await download(fetchFn, releaseUrls(version).checksums)));
-  const names = [MAIN_PACKAGE, ...PLATFORM_TARGETS.map(platformPackage)];
+  const urls = releaseUrls(version);
+  const sums = parseChecksums(new TextDecoder().decode(await download(fetchFn, urls.checksums)));
+  const pins: Record<string, string> = { [MAIN_PACKAGE]: urls.main, ...urls.platforms };
+  const locked = lockedCodeGraphPackages(bunLock);
   const messages: string[] = [];
   let ok = true;
-  for (const name of lockedCodeGraphPackages(bunLock)) {
-    if (names.includes(name)) continue;
+  const fail = (message: string) => {
     ok = false;
-    messages.push(`${name} is in bun.lock but not pinned and verified; add its target to PLATFORM_TARGETS in scripts/code-graph-release.ts and run \`bun scripts/code-graph-release.ts pin ${version}\``);
+    messages.push(message);
+  };
+  for (const { name, spec } of locked) {
+    const url = pins[name];
+    if (url === undefined) fail(`${name} is in bun.lock but not pinned and verified; add its target to PLATFORM_TARGETS in scripts/code-graph-release.ts and run \`bun scripts/code-graph-release.ts pin ${version}\``);
+    else if (spec !== url) fail(`${name} resolves to ${spec} in bun.lock, not to ${url}; run \`bun install\`, and when it stays, remove the dependency that brings it`);
   }
-  for (const name of names) {
-    const url = pkg.dependencies?.[name];
-    if (url === undefined || !isReleaseUrl(url)) {
-      ok = false;
-      messages.push(`${name} is not pinned to a release URL in package.json; run \`bun scripts/code-graph-release.ts pin ${version}\``);
+  for (const [name, url] of Object.entries(pins)) {
+    if (pkg.dependencies?.[name] !== url) {
+      fail(`${name} is not pinned to ${url} in package.json; run \`bun scripts/code-graph-release.ts pin ${version}\``);
       continue;
     }
     const file = url.slice(url.lastIndexOf("/") + 1);
     const bytes = await download(fetchFn, url);
     const expected = sums.get(file);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
-    if (expected === undefined) {
-      ok = false;
-      messages.push(`${file} is missing from the release's ${CHECKSUMS_FILE}`);
-    } else if (expected !== sha256) {
-      ok = false;
-      messages.push(`${file}: SHA-256 ${sha256} differs from ${expected} in the release's ${CHECKSUMS_FILE}`);
-    }
+    if (expected === undefined) fail(`${file} is missing from the release's ${CHECKSUMS_FILE}`);
+    else if (expected !== sha256) fail(`${file}: SHA-256 ${sha256} differs from ${expected} in the release's ${CHECKSUMS_FILE}`);
     const integrity = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
-    const locked = lockIntegrity(bunLock, url);
-    if (locked === undefined) {
-      ok = false;
-      messages.push(`${file}: bun.lock records no integrity for ${url}; run \`bun install\``);
-    } else if (locked !== integrity) {
-      ok = false;
-      messages.push(`${file}: sha512 ${integrity} differs from ${locked} in bun.lock`);
-    }
-    if (expected === sha256 && locked === integrity) messages.push(`${file}: ok`);
+    const recorded = locked.filter((entry) => entry.name === name && entry.spec === url).map((entry) => entry.integrity);
+    if (recorded.length === 0 || recorded.includes(undefined)) fail(`${file}: bun.lock records no integrity for ${url}; run \`bun install\``);
+    const others = recorded.filter((other) => other !== undefined && other !== integrity);
+    for (const other of others) fail(`${file}: sha512 ${integrity} differs from ${other} in bun.lock`);
+    if (expected === sha256 && recorded.length > 0 && recorded.every((other) => other === integrity)) messages.push(`${file}: ok`);
   }
   return { ok, messages };
 }
 
+/**
+ * The newest version tagged in the repo at `repo` whose release has every file a pin names: a tag is there
+ * before its files are, so one that lacks any is passed over for the next older one.
+ */
+export async function newestRelease(repo: string, fetchFn: Fetch): Promise<string> {
+  // Imported only here: it loads the installed code-graph, which `verify` judges before anything runs it.
+  const { taggedVersions } = await import("../src/cli/code-graph-command/releases.ts");
+  for (const version of await taggedVersions(repo)) {
+    const { main, platforms, checksums } = releaseUrls(version);
+    if (await hasAll(fetchFn, [checksums, main, ...Object.values(platforms)])) return version;
+  }
+  throw new Error(`${repo} has no code-graph release with all its files`);
+}
+
+async function hasAll(fetchFn: Fetch, urls: readonly string[]): Promise<boolean> {
+  for (const url of urls) {
+    const { ok, status } = await fetchFn(url, { method: "HEAD" });
+    if (status === 404) return false;
+    if (!ok) throw new Error(`looking for ${url} failed: HTTP ${status}`);
+  }
+  return true;
+}
+
 export async function main(args: readonly string[], root: string, fetchFn: Fetch = fetch): Promise<number> {
   const packagePath = path.join(root, "package.json");
-  const [command, version] = args;
-  if (command === "pin" && version) {
+  const [command, wanted] = args;
+  if (command === "pin" && wanted) {
+    const version = wanted === "newest" ? await newestRelease(CODE_GRAPH_REPO, fetchFn) : wanted;
     const pkg = JSON.parse(readFileSync(packagePath, "utf8")) as PackageJson;
     writeFileSync(packagePath, `${JSON.stringify(pinPackageJson(pkg, version), null, 2)}\n`);
     console.log(`pinned ${MAIN_PACKAGE} and its platform packages to v${version}; run \`bun install\` to update bun.lock`);
@@ -185,7 +189,7 @@ export async function main(args: readonly string[], root: string, fetchFn: Fetch
     for (const message of result.messages) (result.ok ? console.log : console.error)(message);
     return result.ok ? 0 : 1;
   }
-  console.error("usage: bun scripts/code-graph-release.ts pin <version> | verify");
+  console.error("usage: bun scripts/code-graph-release.ts pin <version>|newest | verify");
   return 2;
 }
 

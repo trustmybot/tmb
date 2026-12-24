@@ -16,7 +16,7 @@ import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
 import * as graphConcepts from "./graph-concepts.ts";
 import * as graphDatabases from "./graph-databases.ts";
-import type { ToolGroup } from "../../graph/index.ts";
+import { loadedCodeGraph, type ToolGroup } from "../../graph/index.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
@@ -648,5 +648,5 @@ const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "
 /** tmb's tools as the rules scan's unknown-tool check reads them: every tool's name and input field. */
 export function toolCatalog(): ToolCatalog {
   const names = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
-  return { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)) };
+  return { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)), codeGraph: loadedCodeGraph() };
 }

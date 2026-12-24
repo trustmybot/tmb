@@ -63,6 +63,7 @@ One more folder runs beside the layers:
 | [fake-host.ts](lib/fake-host.ts), [fake-gh.ts](lib/fake-gh.ts), [github-stand-in.ts](lib/github-stand-in.ts) | A fake Claude Code on PATH, which keeps the tool servers added through it in the folder `CLAUDE_CONFIG_DIR` names, a fake `gh` that logs its calls, a signed-out one and a refusing one, and a stand-in for GitHub's API |
 | [as-human.ts](lib/as-human.ts), [human-terminal.ts](lib/human-terminal.ts) | A step only the Human may take, run on a pseudo-terminal |
 | [isolate-state.ts](lib/isolate-state.ts) | Each test run's own state folder, Claude Code config folder and Codex folder, removed after the run, and the fake Claude Code and a refusing `gh` first on PATH |
+| [tool-server.ts](lib/tool-server.ts) | Tool calls on a built tmb's tool server, with no package installed |
 | [driver.ts](lib/driver.ts) | The plain scripts' shared runner ([below](#rules-for-every-test)) |
 | [pinned-tools.ts](lib/pinned-tools.ts) | The language tools at their pins |
 
@@ -72,6 +73,7 @@ One more folder runs beside the layers:
 |---|---|
 | Every pull request | On Linux: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows at the rc. |
 | Every push to `dev` | On Linux: the static checks and Lint |
+| Every push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | On Linux: the type check and the Unit, Integration and Workflow simulation tests that use code-graph, on its newest release ([RELEASE.md](../docs/contributing/RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)) |
 | Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
 | On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |
 | On a release candidate only, by the maintainer | The [hot-update run](agent-run/README.md) (`bun run test:hot-update`): a real Claude Code session with a scripted model, so it needs no login |
