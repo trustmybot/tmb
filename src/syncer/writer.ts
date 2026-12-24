@@ -3,7 +3,7 @@
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
 // change, in plain words. No note or decision is sent from here.
 import { createHash } from "node:crypto";
-import { namesKey, readOwnAttribution, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "../engine/index.ts";
+import { type BeforeSend, namesKey, readOwnAttribution, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "../engine/index.ts";
 import { newestChange } from "./change-accounts.ts";
 import { numberInUrl, UNTITLED } from "./fold.ts";
 import { ALL_BUT_TIMELINE, githubStatusName, type Repo, remoteName, toIssue } from "./github.ts";
@@ -12,6 +12,7 @@ import { type Answer, type Ask, askThroughGh, nextPage, type Send, sendThroughGh
 import type { RemoteIssue } from "./types.ts";
 
 type Sent = Extract<Answer, { sent: true }>;
+type Refused = Extract<RemoteIssueAnswer, { ok: false }>;
 
 /** The remote repository a mirrored row names, as host/owner/name; null when it names none. */
 function repoOf(remote: string): Repo | null {
@@ -56,25 +57,34 @@ export function refusalOf(answer: Answer, repo: Repo, now: Date): string | null 
   return `GitHub answered ${status}${said === "" ? "" : `: ${said}`}`;
 }
 
+/** What the answer of a call that was refused with `why` says: whether the cause can pass, and until when the remote asks to wait. The words of `why` are never read for it. */
+function refused(why: string, answer: Answer, now: Date): Refused {
+  if (!answer.sent) return { ok: false, why, temporary: true };
+  const waitUntil = waitAsked(answer, now);
+  if (waitUntil !== null) return { ok: false, why, temporary: true, waitUntil };
+  const lasting = answer.status >= 400 && answer.status < 500 && answer.status !== 401 && answer.status !== 408;
+  return lasting ? { ok: false, why } : { ok: false, why, temporary: true };
+}
+
 /** The milestone's number on the remote, found by its id in the remote's list of milestones. */
-async function milestoneNumber(ask: Ask, repo: Repo, remoteId: string, now: Date): Promise<{ number: number } | { why: string }> {
+async function milestoneNumber(ask: Ask, repo: Repo, remoteId: string, now: Date): Promise<{ number: number } | Refused> {
   let path: string | null = `repos/${repo.owner}/${repo.name}/milestones?state=all&per_page=100`;
   while (path !== null) {
     const answer = await ask({ host: repo.host, path });
-    const refused = refusalOf(answer, repo, now);
-    if (refused !== null) return { why: refused };
+    const why = refusalOf(answer, repo, now);
+    if (why !== null) return refused(why, answer, now);
     const page = answer as Sent;
     let list: unknown;
     try {
       list = JSON.parse(page.body);
     } catch {
-      return { why: "GitHub's list of milestones could not be read" };
+      return { ok: false, why: "GitHub's list of milestones could not be read", temporary: true };
     }
     const found = Array.isArray(list) ? list.find((milestone) => milestone?.node_id === remoteId) : undefined;
     if (found !== undefined) return { number: Number(found.number) };
     path = nextPage(page.headers);
   }
-  return { why: "the milestone is gone from GitHub; the next sync brings that in" };
+  return { ok: false, why: "the milestone is gone from GitHub; the next sync brings that in" };
 }
 
 /** What the remote holds of an issue, in the columns the syncer folds. */
@@ -173,9 +183,10 @@ async function datedConflicts(ask: Ask, repo: Repo, target: RemoteIssueTarget, h
  * Writes one change to a mirrored issue on its remote. With the target's `base` each edited field is compared with the remote, and one
  * in conflict holds the whole change back; a target with no base, no update time and no `onlyFrom` has nothing to compare, so every field
  * that differs is a conflict. With `onlyFrom` it writes nothing for an issue that is closed or shows another status, and answers what the
- * remote holds. GitHub takes no conditional write of an issue, so a change made there between the read and the write is not seen. Never throws.
+ * remote holds. GitHub takes no conditional write of an issue, so a change made there between the read and the write is not seen. `beforeSend` is asked after
+ * that read, right before the write, and never when there is nothing to write. Never throws while it does not.
  */
-export async function writeIssue(options: { ask: Ask; send: Send; target: RemoteIssueTarget; edit: RemoteIssueEdit; now?: Date }): Promise<RemoteIssueAnswer> {
+export async function writeIssue(options: { ask: Ask; send: Send; target: RemoteIssueTarget; edit: RemoteIssueEdit; now?: Date; beforeSend?: BeforeSend }): Promise<RemoteIssueAnswer> {
   const { ask, send, target, edit } = options;
   const now = options.now ?? new Date();
   const repo = repoOf(target.remote);
@@ -185,24 +196,24 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   let milestone: { number: number } | null = null;
   if (edit.milestone != null) {
     const found = await milestoneNumber(ask, repo, edit.milestone.remoteId, now);
-    if ("why" in found) return { ok: false, why: found.why };
+    if ("why" in found) return found;
     milestone = found;
   }
   const path = `repos/${repo.owner}/${repo.name}/issues/${number}`;
   const current = await ask({ host: repo.host, path });
   const unread = refusalOf(current, repo, now);
-  if (unread !== null) return { ok: false, why: unread };
+  if (unread !== null) return refused(unread, current, now);
   let raw: Record<string, any>;
   let held: RemoteIssue;
   try {
     raw = JSON.parse((current as Sent).body) as Record<string, any>;
     held = toIssue(raw, target.remote);
   } catch {
-    return { ok: false, why: "GitHub's answer could not be read, so it is not known whether the issue changed there; try again" };
+    return { ok: false, why: "GitHub's answer could not be read, so it is not known whether the issue changed there; try again", temporary: true };
   }
   // GitHub takes each of these lists whole, so one its answer leaves out could be replaced unseen.
   const unsaid = (["labels", "assignees"] as const).filter((list) => edit[list] !== undefined && !Array.isArray(raw[list]));
-  if (unsaid.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unsaid.join(" and ")}, so tmb cannot tell what the change would replace; try again` };
+  if (unsaid.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unsaid.join(" and ")}, so tmb cannot tell what the change would replace; try again`, temporary: true };
   let write: ReadonlySet<RemoteIssueField> | null = null;
   let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;
   if (edit.onlyFrom !== undefined) {
@@ -232,23 +243,24 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   if (sends("labels")) fields.labels = [...edit.labels!];
   if (sends("assignees")) fields.assignees = [...edit.assignees!];
   if (sends("type")) fields.type = edit.type;
+  if (options.beforeSend?.({ remote: held.remote }) === false) return { ok: false, why: "the change was called off before it was sent", stopped: true };
   let answer: Answer;
   try {
     answer = await send({ host: repo.host, path, method: "PATCH", fields });
   } catch (error) {
-    return { ok: false, why: `gh failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { ok: false, why: `gh failed: ${error instanceof Error ? error.message : String(error)}`, temporary: true };
   }
-  const refused = refusalOf(answer, repo, now);
-  if (refused !== null) return { ok: false, why: refused };
+  const why = refusalOf(answer, repo, now);
+  if (why !== null) return refused(why, answer, now);
   try {
     const issue = toIssue(JSON.parse((answer as Sent).body), target.remote);
     return { ok: true, issue: stateOf(issue), remoteUpdatedAtBeforeWrite };
   } catch {
-    return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds" };
+    return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds", temporary: true };
   }
 }
 
 /** Writes a change to one of the project's mirrored issues through the user's own `gh`. */
 export function remoteIssueWriter(projectDir: string): RemoteIssueWriter {
-  return (target, edit) => writeIssue({ ask: askThroughGh(projectDir), send: sendThroughGh(projectDir), target, edit });
+  return (target, edit, beforeSend) => writeIssue({ ask: askThroughGh(projectDir), send: sendThroughGh(projectDir), target, edit, beforeSend });
 }

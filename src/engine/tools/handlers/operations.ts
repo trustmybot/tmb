@@ -34,6 +34,7 @@ import {
   type PullRequest,
   pullRequestRefOf,
   type PullRequestReview,
+  type PendingChange,
   type MirroredRow,
   SEARCH_LIMIT_DEFAULT,
   SEARCH_LIMIT_MAX,
@@ -65,100 +66,25 @@ import {
   withTriageMark,
 } from "../../workspace/index.ts";
 import { issueLacks } from "../../session/index.ts";
-import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, recordableStatus, namesKey, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueWriter, lacksEntry } from "./common.ts";
+import { type OperationContext, recordableStatus, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, lacksEntry } from "./common.ts";
 import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
 import { ConflictError, type FieldConflict, HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { issueFormAtBase } from "./issue-forms.ts";
-import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
+import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
+import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
+import { accountOf, notTaken, recordAnswer, sentBody } from "./mirrored-issue.ts";
+import { changesTakenBack, claimForEdit, type HumanEdit, keepEdit, releaseClaim, settleEdit, type ShownPendingChange, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
-export const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
+/** The fields of a mirrored issue that go to its remote. */
+const SENT_FIELDS = ["title", "body", "state", "status", "milestone", "type", "labels", "assignees"] as const satisfies readonly RemoteIssueField[];
+export const UPDATABLE = [...FIELDS, "link", "unlink", "repo", "take_remote"] as const;
 /** The field tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's is not changed. */
 const LOCAL_ONLY_FIELDS = ["priority"] as const;
-/** The fields of a mirrored issue tmb writes to its remote only under `sync.issues.direction = "bidirectional"` with `sync.issues.push` holding `fields` (trustmybot/tmb#948). */
-const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees"] as const;
-
-/**
- * Why tmb does not send those fields of an issue of `repo`, as the start of a sentence, and the values that would have it do so; null when it
- * sends them. Each value is named where it is in force, the repo's own table or the workspace's. Where the repo sets one of them itself,
- * what to change is named in its own table, so no other repo changes with it. `named` names the repo beside a workspace's value too, for a
- * refusal that speaks of two repos.
- */
-function fieldsNotPushed(settings: Settings, repo: string | null, named = false): { why: string; needs: string } | null {
-  const inForce = settingsOf(settings, repo);
-  // The repo's own values, when they have effect.
-  const own = inForce === settings || repo === null ? undefined : settings.repos?.[repo]?.sync;
-  // While sync is off, what the setting says once it is on, so the refusal names all there is to change.
-  const issuesOf = ({ sync }: Settings) => syncOf({ sync: sync === null ? null : { ...sync, enabled: true } }).issues;
-  const off = inForce.sync?.enabled === false;
-  const { direction, push } = issuesOf(inForce);
-  const pull = direction !== "bidirectional";
-  if (!off && !pull && push.includes("fields")) return null;
-  const inRepo = (before: string, value: string, isOwn: boolean): string => {
-    if (isOwn) return `${before} the repo ${repo}'s ${value}`;
-    if (!named) return `${before} ${value}`;
-    if (inForce !== settings) return `${before} ${value} in the repo ${repo}`;
-    const where = repo === null ? "the project folder" : `the repo ${repo} as it is ${settings.repos?.[repo] === undefined ? "not in repos" : "exempt"}`;
-    return `${before} the workspace's ${value}, in force for ${where},`;
-  };
-  const why = off
-    ? inRepo("while", "sync.enabled is false", own?.enabled !== undefined)
-    : pull
-      ? inRepo("under", 'sync.issues.direction = "pull"', own?.issues?.direction !== undefined)
-      : inRepo("while", 'sync.issues.push does not hold "fields"', own?.issues?.push !== undefined);
-  // Under pull the push in force is empty; once the direction is set, the workspace's counts again for a repo with none of its own.
-  const pushes = (own?.issues?.push ?? issuesOf(settings).push).includes("fields");
-  const needs = [...(off ? ["sync.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes ? [] : ['sync.issues.push = ["fields"]'])];
-  const inOwnTable = [own?.enabled, own?.issues?.direction, own?.issues?.push].some((value) => value !== undefined);
-  return { why, needs: `${needs.join(", ").replace(/, ([^,]*)$/, " and $1")}${inOwnTable ? ` for the repo ${repo}` : ""}` };
-}
-
-/**
- * Why tmb does not send those fields of an issue of `own` on `remote`, and the ways to have it do so; null when every repo that must allow it
- * (mustAllow) does. The issue's own settings are a limit no other repo lifts, and the remote is read by the deciding repo's, so a field that
- * repo does not send would drift.
- */
-function fieldsNotSent(projectDir: string, settings: Settings, own: string | null, remote: string): { why: string; ways: string } | null {
-  const { others, decider } = mustAllow(projectDir, settings, own, remote);
-  const inForce = settingsOf(settings, own);
-  // While the sync of the issue's own repo is off, that alone is said: it holds the write whoever decides.
-  const ownOff = inForce !== settings && inForce.sync?.enabled === false;
-  const ownStop = fieldsNotPushed(settings, own, others.length > 0 && !ownOff);
-  const otherStops = ownOff ? [] : others.flatMap((repo) => fieldsNotPushed(settings, repo, true) ?? []);
-  if (otherStops.length === 0) return ownStop === null ? null : { why: ownStop.why, ways: `set ${ownStop.needs}` };
-  const stops = [...(ownStop === null ? [] : [ownStop]), ...otherStops];
-  // Repos with the same to change are all held by the workspace's value, as a repo's own names the repo: it is said once, with no repo listed.
-  const needs = [...new Set(stops.map((stop) => stop.needs))];
-  const whys = needs.map((need) => {
-    const [stop, another] = stops.filter((each) => each.needs === need);
-    return (another === undefined ? stop! : (fieldsNotPushed(settings, null) ?? stop!)).why.replace(/,$/, "");
-  });
-  const why = whys.join(", and ");
-  const set = `set ${needs.join(", and ")}`;
-  // One value of the workspace's that holds the issue's own repo too holds the write whoever decides.
-  if (ownStop !== null && needs.length === 1) return { why, ways: set };
-  if (decider !== null) return { why: `${why}, as ${decider} decides for the remote,`, ways: set };
-  const steps = renameSteps(projectDir, settings, remote);
-  const renamed = `if the repository was renamed or moved, point each repo that takes its issues from it at the new name (${steps.join("; ")})`;
-  // Once the deciding repo is known, the issue's own settings still count, so they are to change either way.
-  const ways =
-    steps.length === 0
-      ? set
-      : ownStop === null
-        ? `${renamed}, or ${set}`
-        : `set ${ownStop.needs}, and then either, ${renamed}, or set ${needs.filter((need) => need !== ownStop.needs).join(", and ")}`;
-  return { why: `no repo whose sync is on takes its issues from ${remote}, so tmb cannot tell which repo decides for it, and ${why},`, ways };
-}
-
-/** Whether two lists of names say the same, whatever their order and letter case, as GitHub reads a label's name and a login. */
-function sameNames(one: readonly string[], other: readonly string[]): boolean {
-  return namesKey(one) === namesKey(other);
-}
-
 /** The most characters of a text a refusal repeats; a longer one, or one of several lines, is cut to its first line. */
 const SHOWN_TEXT_MAX = 100;
 
@@ -170,8 +96,8 @@ function shownValue(value: FieldConflict["mine"]): string {
   return first === value && value.length <= SHOWN_TEXT_MAX ? JSON.stringify(value) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${value.length} characters)`;
 }
 
-/** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again. */
-function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>> = {}): ConflictError {
+/** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `waiting` names its other fields, kept to be sent. */
+function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>> = {}, waiting: readonly string[] = []): ConflictError {
   const lines = conflicts.map(({ field, mine, theirs, changedAt, changedBy }) => {
     const when = changedBy === null ? `changed at ${changedAt} or before, GitHub does not say by whom` : `changed at ${changedAt} by ${changedBy}`;
     return `- ${field}: yours is ${shownValue(mine)}; GitHub's is ${shownValue(theirs)}, ${when}.`;
@@ -179,16 +105,15 @@ function conflictRefusal(id: string, remote: string, conflicts: readonly FieldCo
   const tokens = JSON.stringify({ ...given, ...Object.fromEntries(conflicts.map(({ field, token }) => [field, token])) });
   return new ConflictError(
     [
-      `issue ${id} is mirrored from ${remote} and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The record is unchanged.`,
+      `issue ${id} is mirrored from ${remote} and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The issue in the record is unchanged, and your change is kept as pending until you answer.`,
       ...lines,
-      `To keep GitHub's, leave the field out; the next sync brings it in. To keep yours, make the same change again with replace_remote ${tokens}: it replaces the value shown here, and asks again if GitHub's changed since.`,
+      ...(waiting.length === 0 ? [] : [`Your change to its ${waiting.join(", ")} is not in conflict: it is kept too, and the next sync sends it.`]),
+      `To keep GitHub's, pass take_remote ${JSON.stringify(conflicts.map(({ field }) => field))}: your change is dropped, and the next sync brings GitHub's in. To keep yours, make the same change again with replace_remote ${tokens}: it replaces the value shown here, and asks again if GitHub's changed since.`,
     ].join("\n"),
     conflicts,
   );
 }
 const ISSUE_ORDERS = ["id", "priority"] as const;
-/** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
-const CLOSE_BLOCKING_TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED] as const;
 
 /** The description of `area/tests` while the repo has no code graph yet to give the area's own purpose. */
 const TESTS_AREA_PURPOSE = "Test code: every file the test rule matches.";
@@ -252,6 +177,7 @@ export type IssueUpdateRequest = {
   link?: IssueLinkInput[];
   unlink?: IssueLinkInput[];
   replace_remote?: Record<string, unknown>;
+  take_remote?: RemoteIssueField[];
 };
 
 /**
@@ -312,7 +238,7 @@ export const issueListSchema: InputSchema = {
  * end, a line saying how many more there are and how to read them.
  */
 /** An issue_list item: assignedTo, its assignees, only on an issue that is someone else's (othersAssignees). */
-export type ListedIssue = ShownSummary & { assignedTo?: string[] };
+export type ListedIssue = ShownSummary & { assignedTo?: string[]; pending?: ShownPendingChange[] };
 
 const withAssignedTo = (issue: ShownSummary, others: string[] | null): ListedIssue => (others === null ? issue : { ...issue, assignedTo: others });
 
@@ -342,6 +268,7 @@ export const issueUpdateSchema: InputSchema = {
     link: { type: "array", description: "To add.", items: LINKS_ITEM },
     unlink: { type: "array", description: "To remove.", items: UNLINKS_ITEM },
     replace_remote: { type: "object", description: "The Human's only, for a mirrored issue: each field in conflict, with the token its refusal gave.", additionalProperties: { type: "string" } },
+    take_remote: { type: "array", description: "The Human's only, for a mirrored issue: the fields whose pending change is dropped, so GitHub's value stays.", items: { type: "string", enum: SENT_FIELDS }, minItems: 1 },
   },
   required: ["id"],
   additionalProperties: false,
@@ -468,7 +395,7 @@ export type IssueIntentParent = { id: string; ref: string | null; title: string;
 /** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
 export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
 /** `progress` keeps the issue's delivery apart from its required outcomes (IP-4, IP-14). */
-export type IssueDetail = { issue: ShownIssue; lacks?: string[]; comments: Shown<Comment>[]; newestDecision: Comment | null; intent: IssueIntent; progress: IssueProgress; untrusted?: string } & IssuePullRequests;
+export type IssueDetail = { issue: ShownIssue; lacks?: string[]; pending?: ShownPendingChange[]; comments: Shown<Comment>[]; newestDecision: Comment | null; intent: IssueIntent; progress: IssueProgress; untrusted?: string } & IssuePullRequests;
 /** A pull request read by itself, as one tied to no issue is: with its commits, and what was written on it, the newest first; each list is left out when empty. */
 export type PullRequestDetail = { pullRequest: Shown<PullRequest>; untrusted?: string } & Omit<IssuePullRequests, "pullRequests">;
 /** Whether issue_get's answer is a pull request's, not an issue's. */
@@ -492,8 +419,8 @@ const pullRequestWithRole = (pullRequest: PullRequest): PullRequest => (isRemote
 export const INTENT_PARENT_DEPTH = 10;
 /** An issue as issue_create answers: with what it lacks of what its repo requires, when it lacks something. */
 export type CreatedIssue = Issue & { lacks?: string[] };
-/** What an update changed: the issue's fields, and "links" when a link was added or removed. */
-export type IssueUpdateResult = { issue: ShownIssue; lacks?: string[]; changed: (keyof IssueChanges | "links")[] };
+/** What an update changed: the issue's fields, and "links" when a link was added or removed. A field in `pending` is not changed: GitHub did not take it yet, and the issue shows GitHub's value. */
+export type IssueUpdateResult = { issue: ShownIssue; lacks?: string[]; changed: (keyof IssueChanges | "links")[]; pending?: ShownPendingChange[] };
 
 /** The repo whose code graph an issue's labels read: a repos row's id (null for the main repo), or a workspace name already resolved (null for the project folder). */
 type GraphRepo = { id: string | null } | { name: string | null };
@@ -629,7 +556,7 @@ export class IssueService {
     const logins = loginsByRepo(this.store);
     const kind = `${[state === "all" ? "" : state, status ?? ""].filter((word) => word !== "").join(" ")} issues`.trim();
     const withholder = new TextWithholder(this.store);
-    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(withholder.summary(issue), othersAssignees(issue.assignees, logins(this.store.mirror.rowOf("issue", issue.id)?.repo_id)))) };
+    const page = { ...found, issues: found.issues.map((issue) => ({ ...withAssignedTo(withholder.summary(issue), othersAssignees(issue.assignees, logins(this.store.mirror.rowOf("issue", issue.id)?.repo_id))), ...this.pendingEntry(issue.id, withholder) })) };
     const next = offset + page.issues.length;
     if (next >= page.total) return page;
     return { ...page, more: `${page.total - next} more ${kind} are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
@@ -652,7 +579,7 @@ export class IssueService {
     const intent = this.intentAbove(issue, withholder);
     const { pullRequests = [], pullRequestReviews = [], pullRequestComments = [] } = delivered;
     const remote = [id, ...intent.parents.map((parent) => parent.id)].some((each) => withholder.isOthersIssue(each)) || pullRequestReviews.length > 0 || pullRequests.some(isRemotePullRequest) || [...comments, ...pullRequestComments].some(isRemoteText);
-    return { issue: withholder.issue(withRole(issue)), ...lacksEntry(issueLacks(this.store, id)), comments, ...(remote ? { untrusted: UNTRUSTED_COMMENTS_NOTE } : {}), newestDecision: this.store.newestDecision(id), intent, progress: withholder.progress(id, issueProgress(this.store, id)!), ...delivered };
+    return { issue: withholder.issue(withRole(issue)), ...lacksEntry(issueLacks(this.store, id)), ...this.pendingEntry(id, withholder), comments, ...(remote ? { untrusted: UNTRUSTED_COMMENTS_NOTE } : {}), newestDecision: this.store.newestDecision(id), intent, progress: withholder.progress(id, issueProgress(this.store, id)!), ...delivered };
   }
 
   /** One pull request with its commits, reviews and comments, under the notice an issue's answer gives for text written on the remote. */
@@ -699,7 +626,14 @@ export class IssueService {
 
   async update(input: unknown): Promise<IssueUpdateResult> {
     const { issue, changed } = await this.applyUpdate(input);
-    return { issue: new TextWithholder(this.store).issue(issue), ...lacksEntry(issueLacks(this.store, issue.id)), changed };
+    const withholder = new TextWithholder(this.store);
+    return { issue: withholder.issue(issue), ...lacksEntry(issueLacks(this.store, issue.id)), changed, ...this.pendingEntry(issue.id, withholder) };
+  }
+
+  /** The issue's changes GitHub did not take yet, for an answer that shows the issue; nothing when none waits. */
+  private pendingEntry(issueId: string, withholder: TextWithholder): { pending?: ShownPendingChange[] } {
+    const pending = withholder.pending(issueId, shownPending(this.store, issueId));
+    return pending.length === 0 ? {} : { pending };
   }
 
   /**
@@ -777,7 +711,12 @@ export class IssueService {
       current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target && (link.stage === undefined || live.stage === link.stage));
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
     const changed: IssueUpdateResult["changed"] = [...fields, ...(linksChanged ? (["links"] as const) : [])];
-    if (changed.length === 0) return { issue: current, changed };
+    const takenBack = this.changesTakenBack(request, current, mirrored, changes);
+    const settleTakenBack = () => takeBack(this.store, this.actor, takenBack);
+    if (changed.length === 0) {
+      if (takenBack.length > 0) this.store.transaction(settleTakenBack);
+      return { issue: current, changed };
+    }
     const writeLinks = () => {
       for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor, link.stage);
       for (const link of unlinks) this.store.unlinkIssues(current.id, link.kind, link.target, this.actor);
@@ -830,23 +769,51 @@ export class IssueService {
           if (!(error instanceof TrialRollback)) throw error;
         }
       });
-      await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status, linksChanged, request.replace_remote);
+      const kept = await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status, linksChanged, request.replace_remote, settleTakenBack);
       // The record may have changed during the remote write, so the links can still be refused here.
       try {
         recordWrite(() => this.store.transaction(writeLinks));
       } catch (error) {
         if (!(error instanceof HandlerError)) throw error;
-        const landed = Object.keys(changes).join(", ");
+        const sent = Object.keys(changes).join(", ");
+        const outcome = kept ? "waits to be sent" : "already landed";
         throw new HandlerError(
           error.code,
-          `${error.message}\nThe change to the ${landed} of issue ${current.id} already landed on ${String(mirrored.remote)} and is recorded; its links were not written.`,
+          `${error.message}\nThe change to the ${sent} of issue ${current.id} ${outcome} ${kept ? "to" : "on"} ${String(mirrored.remote)}${kept ? "" : " and is recorded"}; its links were not written.`,
         );
       }
+      if (kept) return { issue: this.requireIssue(current.id), changed: linksChanged ? ["links"] : [] };
       await this.closeIfSettled(current, request, changes);
       return { issue: this.requireIssue(current.id), changed };
     }
-    recordWrite(() => this.store.transaction(writeLinks));
+    recordWrite(() =>
+      this.store.transaction(() => {
+        writeLinks();
+        settleTakenBack();
+      }),
+    );
     return { issue: this.requireIssue(current.id), changed };
+  }
+
+  /**
+   * The pending changes this call takes back: those `take_remote` names, and those of a field the Human sets to the value the issue
+   * already shows. Only the Human takes one back; `take_remote` is refused for a field with none, and beside a new value of that field.
+   */
+  private changesTakenBack(request: IssueUpdateRequest, current: Issue, mirrored: MirroredRow | null, changes: IssueChanges): PendingChange[] {
+    const taken = request.take_remote ?? [];
+    if (taken.length > 0 && this.actor.kind === "agent") throw new HandlerError("refused", `only the Human answers a pending change, so take_remote is not an agent's to pass; nothing was written.`);
+    const both = taken.filter((field) => request[field] !== undefined);
+    if (both.length > 0) throw new HandlerError("invalid_input", `take_remote keeps GitHub's ${both.join(", ")}, so pass no new value for it in the same call. Nothing was written.`);
+    if (this.actor.kind !== "human" || mirrored === null) {
+      if (taken.length > 0) throw new HandlerError("refused", `issue ${current.id} has no pending change of its ${taken.join(", ")}; nothing was written.`);
+      return [];
+    }
+    const none = taken.filter((field) => changesTakenBack(this.store, current.id, [field]).length === 0);
+    if (none.length > 0) throw new HandlerError("refused", `issue ${current.id} has no pending change of its ${none.join(", ")}; nothing was written.`);
+    // A state goes with its status: a change of either replaces what waits of both.
+    const changesState = changes.state !== undefined || changes.status !== undefined;
+    const unchanged = SENT_FIELDS.filter((field) => request[field] !== undefined && changes[field] === undefined && !(changesState && (field === "state" || field === "status")));
+    return changesTakenBack(this.store, current.id, [...taken, ...unchanged]);
   }
 
   /**
@@ -913,7 +880,7 @@ export class IssueService {
    * no task is left working on a closed issue. A close folded from the remote does not come here.
    */
   private refuseCloseWithBusyTasks(issueId: string): void {
-    const busy = CLOSE_BLOCKING_TASK_STATES.flatMap((state) => this.store.listTasks(state)).filter((task) => task.issueId === issueId);
+    const busy = closeBlockingTasks(this.store, issueId);
     if (busy.length === 0) return;
     throw new HandlerError(
       "refused",
@@ -1000,9 +967,18 @@ export class IssueService {
    * the remote did not take is refused and leaves the record as it was. `linksPending` says the
    * caller writes links after this, so a refusal raised once the remote took the write can say they were not written.
    * The writer compares each edited field with what the record holds of it, so a value on the remote the record has not
-   * read is replaced only when `replaceRemote` holds its token; else the change is refused whole as a conflict.
+   * read is replaced only when `replaceRemote` holds its token; else the change is refused whole as a conflict, and kept until the
+   * Human answers. A change the remote could not take now is kept too (pending-changes.ts), and the answer is true. `alsoWrite` is
+   * written with whichever of the three it comes to.
    */
-  private async updateMirrored(row: MirroredRow, changes: IssueChanges, wantedStatus?: IssueStatus, linksPending = false, replaceRemote?: Record<string, unknown>): Promise<void> {
+  private async updateMirrored(
+    row: MirroredRow,
+    changes: IssueChanges,
+    wantedStatus: IssueStatus | undefined,
+    linksPending: boolean,
+    replaceRemote: Record<string, unknown> | undefined,
+    alsoWrite: () => void,
+  ): Promise<boolean> {
     const id = row.id;
     const remote = String(row.remote);
     const url = String(row.remote_url ?? "");
@@ -1011,12 +987,7 @@ export class IssueService {
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote");
-    // The stored text lost its attribution line, so a new body carries it again, unless it ends with
-    // its own. A row holds a line only of a post by the project's account, so none with no account set.
-    const { account } = settingsByRepo(this.store)(row.repo_id);
-    const line = account ? attributionOf(row) : null;
-    const body = changes.body === undefined || line === null || readAttribution(changes.body) !== null ? changes.body : writeAttribution(changes.body, line);
-    const edit: RemoteIssueEdit = { title: changes.title, body, state: changes.state, status: wantedStatus };
+    const edit: RemoteIssueEdit = { title: changes.title, body: changes.body, state: changes.state, status: wantedStatus };
     if (changes.labels !== undefined) edit.labels = changes.labels;
     if (changes.assignees !== undefined) edit.assignees = changes.assignees;
     if (changes.type !== undefined) edit.type = changes.type;
@@ -1027,58 +998,49 @@ export class IssueService {
       edit.milestone = { remoteId: String(milestone!.remote_id) };
     }
     const remoteUpdatedAt = typeof row.remote_updated_at === "string" && row.remote_updated_at.trim() !== "" ? row.remote_updated_at : null;
-    const target = { remote, url, remoteUpdatedAt, base: this.remoteBase(row, edit), logins: loginsOf(account), shown: replaceRemote };
-    const answer = await this.remoteIssues!(target, edit);
+    const asked: HumanEdit = { row, edit, base: this.remoteBase(row, edit), actor: this.actor };
+    const target = { remote, url, remoteUpdatedAt, base: asked.base, logins: loginsOf(accountOf(this.store, row)), shown: replaceRemote };
+    const answer = await this.remoteIssues!(target, changes.body === undefined ? edit : { ...edit, body: sentBody(this.store, row, changes.body) }, claimForEdit(this.store, asked));
+    const keep = (why: string, conflicts: readonly RemoteIssueConflict[] = []): void =>
+      this.store.transaction(() => {
+        keepEdit(this.store, asked, why, conflicts);
+        alsoWrite();
+      });
     if (!answer.ok) {
-      if (answer.conflicts === undefined || answer.conflicts.length === 0) return refuse(answer.why);
-      const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "status" ? wantedStatus : changes[field]) ?? null;
-      throw conflictRefusal(id, remote, answer.conflicts.map(({ field, ...theirs }) => ({ field, mine: mineOf(field), ...theirs })), replaceRemote);
+      if (answer.stopped) return refuse("an earlier change to it is being sent to GitHub now; try again in a minute");
+      if (answer.conflicts !== undefined && answer.conflicts.length > 0) {
+        const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "status" ? wantedStatus : changes[field]) ?? null;
+        const conflicts = answer.conflicts.map(({ field, ...theirs }) => ({ field, mine: mineOf(field), ...theirs }));
+        keep(`it was held back with its ${conflicts.map(({ field }) => field).join(", ")}, and the next sync sends it`, answer.conflicts);
+        const waiting = this.store.pendingChanges.live(id).filter((change) => change.state === "waiting" && Object.hasOwn(changes, change.field)).map(({ field }) => field);
+        throw conflictRefusal(id, remote, conflicts, replaceRemote, waiting);
+      }
+      if (answer.temporary) {
+        keep(answer.why);
+        return true;
+      }
+      releaseClaim(this.store, asked);
+      return refuse(answer.why);
     }
     const held = answer.issue;
-    const after: Record<string, unknown> = {};
-    if (changes.title !== undefined) after.title = held.title;
-    if (changes.body !== undefined) {
-      const read = readOwnAttribution(held, loginsOf(account));
-      after.body = read?.text ?? held.body;
-      if (read !== null) Object.assign(after, attributionColumns(read));
-    }
-    if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held) });
-    if (changes.milestone !== undefined) {
-      after.milestone_id = held.milestoneRemoteId === null ? null : (this.store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);
-    }
-    // Labels, type and assignees are stored as the syncer's fold stores them: the remote's own lists and name.
-    if (changes.labels !== undefined && held.labels !== undefined) after.labels = held.labels;
-    if (changes.assignees !== undefined && held.assignees !== undefined) after.assignees = held.assignees;
-    if (changes.type !== undefined && held.type !== undefined) after.type = held.type;
-    // Read again after the wait: a poll may have brought the same change in meanwhile.
-    const now = this.store.mirror.rowOf("issue", id) ?? row;
-    // A list is stored as JSON text, so it is compared by what it says.
-    const same = (stored: unknown, value: unknown) => (Array.isArray(value) ? typeof stored === "string" && stored === JSON.stringify(value) : (stored ?? null) === value);
-    const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => !same(now[column], value)));
-    // A status always goes with its category, in one event.
-    if (data.status !== undefined) data.status_category = after.status_category;
-    // The remote's time moves only when the record missed nothing before the write, so the next sync still takes the issue as changed (issue-status.ts).
-    const nothingUnread = answer.remoteUpdatedAtBeforeWrite !== undefined && answer.remoteUpdatedAtBeforeWrite === now.remote_updated_at;
-    if (Object.keys(data).length > 0) this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, ...(nothingUnread ? { remote_updated_at: held.remoteUpdatedAt } : {}) });
-    if (wantedStatus !== undefined && recordableStatus(held).status !== wantedStatus) {
+    // The status is told first and alone, then the fields GitHub drops without an error when the account has no push access.
+    const untaken = notTaken(edit, held);
+    this.store.transaction(() => {
+      const fields = SENT_FIELDS.filter((field) => changes[field] !== undefined);
+      recordAnswer(this.store, this.actor, row, new Set(fields), answer);
+      settleEdit(this.store, asked, untaken.map(({ field }) => field));
+      alsoWrite();
+    });
+    if (untaken.some(({ field }) => field === "status")) {
       throw new HandlerError(
         "refused",
         `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, which is recorded. Statuses may be unavailable in that repository, or need triage access.`,
       );
     }
-    // GitHub drops a change to these three without an error when the account has no push access, so the answer is compared with what was asked.
     // `differing` are the fields the remote holds otherwise, which the record took; `unnamed` those its answer left out, of which nothing was recorded.
-    const differing: { field: string; names: readonly string[] }[] = [];
-    const unnamed: string[] = [];
-    const compare = (field: string, asked: readonly string[], answered: readonly string[] | undefined) => {
-      if (sameNames(answered ?? [], asked)) return;
-      if (answered === undefined) unnamed.push(field);
-      else differing.push({ field, names: answered });
-    };
-    if (changes.labels !== undefined) compare("labels", changes.labels, held.labels);
-    if (changes.assignees !== undefined) compare("assignees", changes.assignees, held.assignees);
-    if (changes.type !== undefined) compare("type", changes.type === null ? [] : [changes.type], held.type === undefined ? undefined : held.type === null ? [] : [held.type]);
-    if (differing.length > 0 || unnamed.length > 0) {
+    const differing = untaken.flatMap(({ field, names }) => (names === null ? [] : [{ field, names }]));
+    const unnamed = untaken.flatMap(({ field, names }) => (names === null ? [field] : []));
+    if (untaken.length > 0) {
       const dropped = [
         ...differing.map(({ field, names }) => `${field} (it holds ${names.join(", ") || "none"})`),
         ...unnamed.map((field) => `${field} (its answer leaves ${field === "type" ? "it" : "them"} out, so the record keeps what it held)`),
@@ -1090,6 +1052,7 @@ export class IssueService {
         `issue ${id} is mirrored from ${remote}, and the remote did not take the change to its ${dropped.join(", ")}${outcome}. GitHub drops such a change when your account has no push access to the repository, and refuses an assignee who cannot be assigned.`,
       );
     }
+    return false;
   }
 
   /** What a mirrored row holds of each field `edit` changes, for the writer to compare with the remote; nothing of a row whose remote time was never read. A field an older sync did not store reads as none, which matches the remote only where it holds none too. */

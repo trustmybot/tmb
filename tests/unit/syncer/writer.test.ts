@@ -444,6 +444,54 @@ describe("each edited field compared with GitHub", () => {
   });
 });
 
+describe("a refusal says whether its cause can pass", () => {
+  type Way = { read?: Answer; write?: Answer; edit?: RemoteIssueEdit };
+  const refusal = async ({ read, write, edit = { title: "Mine" } }: Way) =>
+    writeIssue({ target: TARGET, edit, now: NOW, ask: async (request) => (request.path.endsWith("/issues/1") ? (read ?? printed(200, rawIssue())) : printed(200, [])), send: async () => write ?? printed(200, rawIssue()) });
+  const unsent = (why: "no_network" | "no_sign_in" | "no_client"): Answer => ({ sent: false, why, said: "" });
+  const unreadable: Answer = { sent: true, status: 200, headers: {}, body: "<html>" };
+
+  test("no network, no sign-in, no gh, a 5xx, a rate limit and an unreadable answer can pass, before the write and after it", async () => {
+    const passing = [unsent("no_network"), unsent("no_sign_in"), unsent("no_client"), printed(500, {}), printed(503, {}), printed(401, {}), printed(429, {}), printed(403, {}, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1796000000" }), unreadable];
+    for (const answer of passing) {
+      expect(await refusal({ read: answer })).toMatchObject({ ok: false, temporary: true });
+      expect(await refusal({ write: answer })).toMatchObject({ ok: false, temporary: true });
+    }
+  });
+
+  test("a rate limit names the time to wait until", async () => {
+    expect(await refusal({ write: printed(429, {}, { "retry-after": "600" }) })).toMatchObject({ temporary: true, waitUntil: "2026-11-28T00:10:00.000Z" });
+  });
+
+  test("no access, gone, a value GitHub refuses and a milestone it no longer has cannot", async () => {
+    const lasting: Way[] = [{ read: printed(404, {}) }, { read: printed(410, {}) }, { write: printed(403, {}) }, { write: printed(422, {}) }, { edit: { milestone: { remoteId: "M9" } } }];
+    for (const way of lasting) {
+      const answer = await refusal(way);
+      expect(answer.ok).toBe(false);
+      expect(answer).not.toHaveProperty("temporary");
+    }
+  });
+});
+
+describe("the question right before the write", () => {
+  test("is asked after the issue was read, with the repository it is in; no sends nothing", async () => {
+    const remote = takingRemote();
+    const asked: unknown[] = [];
+    const answer = await writeIssue({ target: TARGET, edit: { title: "Mine" }, ask: remote.ask, send: remote.send, beforeSend: (held) => (asked.push(held), false) });
+    expect(asked).toEqual([{ remote: REMOTE }]);
+    expect(answer).toMatchObject({ ok: false, stopped: true });
+    expect(remote.sent).toEqual([]);
+  });
+
+  test("is not asked when GitHub already holds the value", async () => {
+    const remote = takingRemote();
+    const never = () => {
+      throw new Error("asked");
+    };
+    expect(await writeIssue({ target: TARGET, edit: { title: "Mirror the remote" }, ask: remote.ask, send: remote.send, beforeSend: never })).toMatchObject({ ok: true });
+  });
+});
+
 describe("the write through gh", () => {
   test("sends the fields as JSON on stdin with PATCH, never as flags", () => {
     expect(ghSendArgs({ host: "github.com", path: "repos/o/r/issues/1", method: "PATCH", fields: { title: "-f x=@/etc/passwd" } })).toEqual([

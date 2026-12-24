@@ -173,15 +173,22 @@ export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueSta
 /**
  * The remote took the change, or it did not and `why` says so in plain words.
  * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`, or a `base`).
- * With `conflicts`, one for each field in conflict, nothing was sent.
+ * With `conflicts`, one for each field in conflict, nothing was sent. `temporary` marks a cause that can pass, such as no network or a
+ * lost answer, so the same change may be taken later; `waitUntil` is when the remote said to ask again. `stopped`: the write was called
+ * off right before it was sent.
  */
-export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"] } | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[] };
+export type RemoteIssueAnswer =
+  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"] }
+  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true };
+
+/** Asked right before the write is sent, with the remote repository the issue was just read from; false calls the write off. */
+export type BeforeSend = (held: { remote: string }) => boolean;
 
 /**
  * Writes a change to a mirrored issue on its remote, through the user's own login. The engine
  * names no remote: the command line hands it the syncer's writer.
  */
-export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit) => Promise<RemoteIssueAnswer>;
+export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit, beforeSend?: BeforeSend) => Promise<RemoteIssueAnswer>;
 
 /** One issue to bring in: the registered repo it is asked for in, its remote repository and number, and whether only open issues are copied. */
 export type RemoteIssueLookup = { repo: { path: string; dir: string }; remote: GithubRepo; number: number; openOnly: boolean };

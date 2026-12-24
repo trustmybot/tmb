@@ -43,6 +43,7 @@ import {
   SYNTHETIC_MODEL,
   TRIAGE_LABEL,
   WORKER,
+  shownPending,
 } from "../../engine/index.ts";
 import { type HeldAmount, heldAmountOf, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
@@ -1110,6 +1111,7 @@ export class RecordQueries {
     const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
       issue: shape(issue, { labels: [], assignees: [] }),
+      pending: shownPending(this.store, id),
       repo: (this.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
       relationships: this.relationships(id),
       pull_requests: this.all(ISSUE_PULL_REQUEST_SQL, id).map((r) => ({ ...r, draft: r.draft === 1 })),

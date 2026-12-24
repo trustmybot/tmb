@@ -7,7 +7,7 @@ import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
 import { Folder, writeIssue } from "../../../src/syncer/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
-import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
 
 setDefaultTimeout(30_000);
@@ -193,4 +193,40 @@ test("a close of an issue whose update time was never read is a conflict, and th
   expect(remote.sent).toEqual([]);
   expect((await save("close", { replace_remote: { state: first.body.conflicts[0].token } })).status).toBe(200);
   expect(held()).toMatchObject({ issue: { state: "closed" }, remoteUpdatedAt: null });
+});
+
+const pageOf = async () => (await fetch(new URL(`api/issues/${issueId}`, dashboard!.url)).then((res) => res.json())) as any;
+/** The part of a sync that sends what waits, run on the project's record. */
+async function sendWaiting(writer: RemoteIssueWriter): Promise<void> {
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    await sendPendingChanges(opened.store, "github.com/o/r", writer);
+  } finally {
+    opened.store.close();
+  }
+}
+
+test("a title edited while GitHub is out of reach is shown as waiting, and the next sync sends it once", async () => {
+  const remote = github();
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: async () => ({ ok: false, why: "GitHub could not be reached", temporary: true }) });
+  expect(await save("edit", { title: "Mine" })).toMatchObject({ status: 200, body: { changed: [], pending: [{ field: "title", value: "Mine", state: "waiting" }] } });
+  expect(await pageOf()).toMatchObject({ issue: { title: "Mirrored" }, pending: [{ field: "title", value: "Mine", base: "Mirrored", state: "waiting", why: "GitHub could not be reached" }] });
+  await sendWaiting(remote.writer);
+  await sendWaiting(remote.writer);
+  expect(remote.sent).toEqual([{ title: "Mine" }]);
+  expect(await pageOf()).toMatchObject({ issue: { title: "Mine" }, pending: [] });
+});
+
+test("the page answers a conflict by keeping GitHub's value, with nothing sent", async () => {
+  const remote = github();
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
+  remote.change({ title: "Theirs" }, "RenamedTitleEvent");
+  expect((await save("edit", { title: "Mine" })).status).toBe(409);
+  expect((await pageOf()).pending).toMatchObject([{ state: "conflict", theirs: "Theirs", theirsChangedBy: "ann", token: expect.any(String) }]);
+  expect((await save("edit", { take_remote: ["title"] })).status).toBe(200);
+  expect((await pageOf()).pending).toEqual([]);
+  expect(remote.sent).toEqual([]);
+  sync(remote);
+  expect(held().issue.title).toBe("Theirs");
 });

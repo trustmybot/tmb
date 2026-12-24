@@ -7,10 +7,16 @@
 // merged, and a task abandoned; so does an edit of its body that settles its outcomes. Merged work
 // alone does not close it (IP-10, record/required-outcomes.ts): its body must list at least one
 // required outcome and none unmet.
-import { type Actor, issueWorkDone, type MirroredRow, outcomeState, type Store } from "../../record/index.ts";
-import { recordableStatus, type RemoteIssueWriter } from "./common.ts";
+import { type Actor, issueWorkDone, type MirroredRow, outcomeState, type Store, type Task } from "../../record/index.ts";
+import { APPROVED, FAILED, IN_PROGRESS, IN_REVIEW, recordableStatus, type RemoteIssueWriter } from "./common.ts";
 
 export { issueWorkDone };
+
+/** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
+const CLOSE_BLOCKING_TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED] as const;
+
+/** The issue's tasks that keep it from closing in tmb. */
+export const closeBlockingTasks = (store: Store, issueId: string): Task[] => CLOSE_BLOCKING_TASK_STATES.flatMap((state) => store.listTasks(state)).filter((task) => task.issueId === issueId);
 
 /** tmb itself, as the part of it that writes: the actor of a move tmb makes after another one. */
 export type TmbActor = Extract<Actor, { kind: "tmb" }>;

@@ -4,6 +4,7 @@
 import type { Comment, FailedCheck, Issue, IssueProgress, IssueSummary, PullRequest, PullRequestReview, SearchHit, StoredEvent, Store } from "../../record/index.ts";
 import { reviewWriterOf, strangerOf, TEXT_WITHHELD, type Writer, writerOf } from "../../session/index.ts";
 import { type LoginsByRepo, loginsByRepo } from "../../workspace/index.ts";
+import type { ShownPendingChange } from "./pending-changes.ts";
 
 /** What stands in an answer beside a text left out. */
 type WithheldMark = { remoteAuthor: string | null; authorAssociation: string; textWithheld: string };
@@ -34,6 +35,8 @@ const WORDS = {
   // The names of a check and of the tests that failed in it come from the pull request's own code.
   failed_check: ["name", "workflow", "failures"],
   passed_check: ["name", "workflow"],
+  // What a waiting change would replace: the issue's own text, or a value set on the remote.
+  pending_change: ["base", "theirs"],
 } as const;
 
 /** Leaves strangers' words out of the answers of one call. */
@@ -54,6 +57,16 @@ export class TextWithholder {
     if (stranger === null) return issue;
     const { linkedBranches: _branches, author: _author, ...facts } = issue;
     return { ...facts, title: "", body: "", ...markOf(stranger) };
+  }
+
+  /** A stranger's issue's pending changes, without the title and body they would replace; the value asked for is the Human's own. */
+  pending(issueId: string, changes: readonly ShownPendingChange[]): ShownPendingChange[] {
+    if (changes.length === 0 || strangerOf(this.store, "issue", issueId, this.logins) === null) return [...changes];
+    return changes.map((change) => {
+      if (change.field !== "title" && change.field !== "body") return change;
+      const { base: _base, theirs: _theirs, ...facts } = change;
+      return facts;
+    });
   }
 
   /** A title and a state that name an issue, such as one whose task changed a file. */
@@ -145,6 +158,7 @@ export class TextWithholder {
       const writer = reviewWriterOf(this.store, Object.assign({}, ...events.map(({ data }) => data)) as Record<string, unknown>, this.logins);
       return writer.row === 4 ? writer : null;
     }
+    if (kind === "pending_change") return strangerOf(this.store, "issue", String(events[0]?.data.issue_id), this.logins);
     // A passed check never changes, so its first event names its pull request.
     if (kind === "passed_check") return this.checkWriter({ pullRequestId: String(events[0]?.data.pull_request_id) });
     if (kind !== "failed_check") return strangerOf(this.store, kind, id, this.logins);

@@ -31,6 +31,7 @@ import {
   type RemoteIssueLookup,
   type RemoteIssueReader,
   type RemoteIssueWriter,
+  sendPendingChanges,
   type SyncRow,
   workingRepos,
   workspaceRepos,
@@ -407,6 +408,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
 
   const folder = new Folder(store, path, openOnly, settings);
+  const writer = options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined);
   const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, state closed, or taking none but those named, leaves an open issue out for good.
@@ -436,7 +438,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
         oweReviewSearch(store, remote, pulls && sync.pull_requests.filter.includes("commented") ? loginsOf(settings.account) : null, { came, whole: fullPass, changed: wider.account, now: started });
       }
     });
-    await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
+    await folder.closeSettledIssues(writer);
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, lists, answer, iso(clock()), openOnly);
   } catch (error) {
     lastError = `failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -467,6 +469,15 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
 
   try {
+    // While the remote asked for a wait, on any of its rows, nothing more is asked of it.
+    const waiting = (): boolean => store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
+    // The issues are read and folded, so a change that waited is judged by what the remote holds now. Still under the claim, so no other
+    // poll sends beside this one; with none waiting it asks the remote nothing.
+    if (writer !== undefined && lists.includes("issues") && !lookupHeld && !waiting()) {
+      const waitUntil = await sendPendingChanges(store, remote, writer, clock);
+      const row = waitUntil === null ? undefined : store.mirror.syncRows(remote).find((each) => each.list === "issues");
+      if (row !== undefined) store.mirror.putSyncRow({ ...row, waitUntil: laterWait(row.waitUntil, waitUntil) });
+    }
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
     const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
     // One missed before that is open and not passed is read in its turn below, so a failed batched ask makes no rush of them.
@@ -488,11 +499,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       await searchReviewed(late, sync.pull_requests.state, options.pageLimit);
       await takeOwedItems(late);
       await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
-      await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
+      await folder.closeSettledIssues(writer);
     }
     // Still under the claim, so no other poll reads the lists beside this one.
-    // Nor while the remote asked for a wait, on any of its rows.
-    const waiting = (): boolean => store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
     if (!lookupHeld && !waiting()) await followLists(store, remote, repo, ask, clock(), sync.labels.enabled, wider.labels);
     // After the settings row kept the teams this poll counted, so a team read now is a change to the next poll.
     if (!lookupHeld && !waiting()) await followTeams(store, remote, repo, ask, clock(), settings);

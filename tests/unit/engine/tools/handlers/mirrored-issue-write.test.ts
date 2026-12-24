@@ -463,7 +463,7 @@ describe("a change to a mirrored issue compared with the remote", () => {
     expect(await targetOf(never, { title: "New" })).toMatchObject({ remoteUpdatedAt: null, base: {} });
   });
 
-  test("a conflict is refused naming both values, when and by whom, and how to keep one's own, as text and as data; nothing is recorded, links neither", async () => {
+  test("a conflict is refused naming both values, when and by whom, and how to keep one's own, as text and as data; the issue's row is unchanged, links neither", async () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields"] } });
     const id = mirrored();
     const other = store.createIssue(HUMAN, { title: "Mine" });
@@ -481,11 +481,11 @@ describe("a change to a mirrored issue compared with the remote", () => {
     expect(error.code).toBe("refused");
     expect(error.message).toBe(
       [
-        `issue ${id} is mirrored from github.com/o/r and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The record is unchanged.`,
+        `issue ${id} is mirrored from github.com/o/r and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The issue in the record is unchanged, and your change is kept as pending until you answer.`,
         `- title: yours is "Mine"; GitHub's is "Theirs", changed at 2026-12-01T10:00:00Z by cy.`,
         `- body: yours is "First line"... (22 characters); GitHub's is "${"x".repeat(100)}"... (300 characters), changed at 2026-12-01T10:00:00Z or before, GitHub does not say by whom.`,
         `- assignees: yours is "ann", "bo"; GitHub's is none, changed at 2026-12-01T10:00:00Z or before, GitHub does not say by whom.`,
-        `To keep GitHub's, leave the field out; the next sync brings it in. To keep yours, make the same change again with replace_remote {"title":"token-title","body":"token-body","assignees":"token-assignees"}: it replaces the value shown here, and asks again if GitHub's changed since.`,
+        `To keep GitHub's, pass take_remote ["title","body","assignees"]: your change is dropped, and the next sync brings GitHub's in. To keep yours, make the same change again with replace_remote {"title":"token-title","body":"token-body","assignees":"token-assignees"}: it replaces the value shown here, and asks again if GitHub's changed since.`,
       ].join("\n"),
     );
     expect((error as ConflictError).conflicts[0]).toEqual({ field: "title", mine: "Mine", theirs: "Theirs", changedAt: "2026-12-01T10:00:00Z", changedBy: "cy", token: "token-title" });

@@ -57,6 +57,22 @@ export interface IssuePullRequest {
   checks: string | null;
 }
 
+/** One field's change that waits for GitHub, or, in `conflict`, for the Human: the value asked for, why it waits, and GitHub's value when it is in conflict with one. */
+export interface PendingChange {
+  id: string;
+  field: string;
+  value: string | string[] | null;
+  base?: string | string[] | null;
+  state: 'waiting' | 'conflict';
+  why?: string;
+  askedAt: string;
+  theirs?: string | string[] | null;
+  theirsChangedAt?: string;
+  theirsChangedBy?: string | null;
+  /** Replaces GitHub's value when sent back as `replace_remote`. */
+  token?: string;
+}
+
 export interface IssueDetail {
   issue: Row;
   /** The repo's path in the project, `.` for the project folder; null when the issue names none. */
@@ -68,6 +84,8 @@ export interface IssueDetail {
   decision_in_force: string | null;
   tasks: Row[];
   milestones: string[];
+  /** The Human's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
+  pending: PendingChange[];
   /** The sidebar's fields the engine refuses to change here, as the issue is mirrored; none for a local issue. */
   changed_on_remote: string[];
 }
