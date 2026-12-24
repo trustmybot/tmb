@@ -56,14 +56,14 @@ flowchart LR
 | Layer | Owner | Method | What it guards |
 |---|---|---|---|
 | Spec | planner | judgment | The spec names the general rule the change implements, and the one place each of the rule's values lives: a setting, a named constant or a data file |
-| Checks at close | the repo's checks, run by the engine | deterministic | The repo's own lint catches magic numbers and repeated literals, where the planner recommended turning those rules on at onboarding ([2_ONBOARD.md](2_ONBOARD.md#the-repos-checks)). The close reports a commit that changes code and also changes lines its existing tests already had |
-| Review | reviewer | judgment | The diff, judged against the spec's rule: a value hardcoded where the rule says it lives elsewhere, or a branch that only a test reaches, is a blocking finding. The reviewer also lists, with git, the existing test lines each task's commit changed alongside code, the same evidence the close reports |
+| Checks at close | the repo's checks, run by the engine | deterministic | The repo's own lint catches magic numbers and repeated literals, where the planner recommended turning those rules on at onboarding ([2_ONBOARD.md](2_ONBOARD.md#the-repos-checks)) |
+| Review | reviewer | judgment | The diff, judged against the spec's rule: a value hardcoded where the rule says it lives elsewhere, or a branch that only a test reaches, is a blocking finding. The reviewer also lists, with git, the existing test lines each task's commit changed alongside code, each test skipped or removed or made to return before its assertions, and a fix round that changes only tests while the code they cover stays as it failed |
 
 - **Example 1.** The spec says "free shipping starts at the threshold in the shipping settings". The worker writes `if (total > 50)`. The repo's lint flags the magic number, and the close is refused.
-- **Example 2.** A worker changes the price code and also edits `expect(price).toBe(90)` to `toBe(95)` in an existing test. The close passes its checks but reports the test change. The reviewer judges whether the spec asked for the new value.
+- **Example 2.** A worker changes the price code and also edits `expect(price).toBe(90)` to `toBe(95)` in an existing test. The close passes its checks. The reviewer finds the changed line with git and judges whether the spec asked for the new value.
 - **Example 3.** A worker adds `if (name === "fixture-a") return 3`. No lint can tell that only a test reaches that branch, so the reviewer finds it and blocks.
-- **Edge case 1.** A worker only adds new tests to an existing test file. The close does not report it: new lines change no value the test expected before.
-- **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then has only the close's report, and the review carries the rest.
+- **Edge case 1.** A worker only adds new tests to an existing test file. The reviewer has no expected value to judge: new lines change no value the test expected before.
+- **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then guards nothing here, and the review carries it.
 
 Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)). Still open, for the Human: what keeps a worker from changing an acceptance test it did not write. That needs a step the task flow does not have yet.
 
@@ -109,19 +109,16 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 - **Example 1.** A check could not run. It is recorded as not run, with the reason, and the task stays in progress.
 - **Edge case 3.** A task with no checks never closes.
 
-**A close reports three things without refusing.**
+**A close reports two things without refusing.**
 
 - **Example 1.** The commit changes a file the spec does not list. The close names the file and the spec stays as written. The planner or the reviewer checks those names with git.
 - **Example 2.** A file in the main folder changed since the task started. The close lists each one with the command that puts it back, and the planner raises the list to the Human.
-- **Example 3.** The commit changes a file that is not a test and also removes or changes lines in a test file that existed when the task started. The close names each such test file, for the reviewer to judge against the spec ([Guarding against special-cased code](#guarding-against-special-cased-code)). Test files are known by the code graph's test-path convention. Lines only added to a test, a new test file, or a commit that changes only tests are not reported.
-- **Edge case 4.** Any file that is not a test counts as code, docs included: a commit that edits a doc and an existing test line is reported.
-- **Edge case 5.** A test file renamed in the commit counts as deleted, so it is reported.
-- **Edge case 6.** tmb puts nothing back in the main folder, because the change may be the Human's own.
+- **Edge case 4.** tmb puts nothing back in the main folder, because the change may be the Human's own.
 
 **Two tasks may change the same file. There is no lock.**
 
 - **Example 1.** A task starts while another task in progress lists the same file. The engine names that task, as information, and starts the new one.
-- **Edge case 7.** Both tasks change the file. git settles it at the fast-forward merge, and a clash holds back the later task's close.
+- **Edge case 5.** Both tasks change the file. git settles it at the fast-forward merge, and a clash holds back the later task's close.
 
 **The issue closes itself.** It closes once it has a task, none is in progress, in review, approved or failed, and every done task's commit is on the base branch: its feature branch merged, or it went done `merged_locally` or `base_holds_change` (the base branch already held its change). Its body must also list required outcomes with none unmet ([ISSUES.md](../architecture/ISSUES.md#closing-an-issue)). tmb checks after each move that can finish the work: a task going done by a merge, a feature branch merging, a task abandoned, and an edit that settles the last outcome. The record names tmb, and a mirrored issue closes on the remote first; a remote that refuses or fails the close leaves the issue open and never fails the move. Where no remote writer is at hand, as when the syncer records a merge, a mirrored issue stays open for the remote to close.
 
