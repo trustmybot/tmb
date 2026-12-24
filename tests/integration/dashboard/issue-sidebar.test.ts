@@ -151,6 +151,8 @@ describe("what the sidebar shows", () => {
   test("the pull requests of its feature branches and tasks, with state and checks in words", async () => {
     const [view] = await page(ids.issueId, [{ wait: "Participants" }]);
     expect(view!.sections["Development"]).toContain("Pull Requestso/r#11openchecks failedo/r#12draftchecks pending");
+    const [first] = (await detail(ids.issueId)).pull_requests;
+    expect(view!.links["o/r#11"]).toBe(`#/pulls/${first!.id}`);
   });
 
   test("a mirrored issue shows the pull request that closes its number, and no other", async () => {
@@ -178,10 +180,11 @@ describe("a mirrored issue", () => {
     expect((await detail(made["Plain"]!)).changed_on_remote).toEqual([]);
   });
 
-  test("shows its labels, type, priority and milestone with no control, and the link to change them on GitHub", async () => {
-    const [view] = await page(ids.mirroredIssueId, [{ wait: "Participants" }]);
-    for (const field of ["Assignees", "Labels", "Type", "Priority", "Milestone"]) expect(view!.sections[field]).toBe(`${field}NoneChange it on GitHub`);
-    expect(view!.menus).toEqual({});
+  test("shows its assignees, labels, type and priority with no control and the link to change them on GitHub, and its milestone with a menu", async () => {
+    const [view] = await page(ids.mirroredIssueId, [{ wait: "Milestone: " }]);
+    for (const field of ["Assignees", "Labels", "Type", "Priority"]) expect(view!.sections[field]).toBe(`${field}NoneChange it on GitHub`);
+    expect(Object.keys(view!.menus)).toEqual(["Milestone"]);
+    expect(view!.sections["Milestone"]).not.toContain("Change it on GitHub");
     expect(view!.links["Change it on GitHub"]).toBe(SEED.mirroredUrl);
   });
 });

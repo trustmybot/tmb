@@ -9,8 +9,8 @@ export interface ChoiceFieldProps {
   title: string;
   field: 'labels' | 'type' | 'priority' | 'milestone';
   issue: Row;
-  /** The issue lives on its remote, so its value is only shown. */
-  mirrored: boolean;
+  /** The fields changed on the issue's remote and not here, as the engine refuses them; their values are only shown. */
+  changedOnRemote: readonly string[];
   /** The one change under way in the sidebar: each starts from the issue as the one before it left it, never from an older read. */
   write: ReturnType<typeof useIssueWrite>;
   /** The repo's own values; undefined until they are read. */
@@ -24,7 +24,7 @@ export interface ChoiceFieldProps {
 const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value) => b.includes(value));
 
 /** A sidebar section whose menu saves each choice as it is made, and says beside itself why one was not saved. */
-export function ChoiceField({ title, field, issue, mirrored, write, choices, multi = false, children }: ChoiceFieldProps) {
+export function ChoiceField({ title, field, issue, changedOnRemote, write, choices, multi = false, children }: ChoiceFieldProps) {
   const saved = valuesOf(issue, field);
   const sent = write.variables !== undefined && field in write.variables ? valuesOf(write.variables, field) : null;
   const stale = isStale(write.error);
@@ -45,11 +45,12 @@ export function ChoiceField({ title, field, issue, mirrored, write, choices, mul
   const held = [...new Set([...saved, ...chosen])].filter((value) => !choices?.some((choice) => choice.value === value)).map((value) => ({ value, name: value }));
   const options = [...(choices ?? []), ...held];
   const value = shown.length === 0 ? <None /> : children ? children(shown) : <span className="break-words text-fg">{named(shown)}</span>;
-  if (mirrored || choices === undefined) {
+  const onRemote = changedOnRemote.includes(field);
+  if (onRemote || choices === undefined) {
     return (
       <Section title={title}>
         {value}
-        {mirrored && <ChangedOnGitHub row={issue} />}
+        {onRemote && <ChangedOnGitHub row={issue} />}
       </Section>
     );
   }

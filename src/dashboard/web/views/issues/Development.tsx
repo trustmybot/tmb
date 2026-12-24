@@ -1,19 +1,19 @@
 import { GitBranchIcon } from '@primer/octicons-react';
 import type { IssuePullRequest, Row } from '../../api/index.ts';
-import { Badge, checksStatus, ENTITY_LINK, hrefFor, statusText } from '../../shared/index.ts';
+import { Badge, checksStatus, ENTITY_LINK, hrefFor, pullRequestStatus, statusText } from '../../shared/index.ts';
 import { ProgressBar } from '../../ui/index.ts';
 import { remoteName } from './remote.tsx';
 import { Group, None, Section } from './Section.tsx';
 
-function PullRequest({ pullRequest: { url, state, draft, checks } }: { pullRequest: IssuePullRequest }) {
+function PullRequest({ pullRequest: { id, url, state, draft, checks } }: { pullRequest: IssuePullRequest }) {
   const result = checksStatus(checks);
   return (
     <li className="space-y-1">
-      <a href={url} target="_blank" rel="noreferrer noopener" className="tmb-link break-all">
+      <a href={hrefFor('pull_request', id)} className={`${ENTITY_LINK} break-all`}>
         {remoteName(url)}
       </a>
       <span className="flex flex-wrap gap-1">
-        <Badge value={state === 'open' && draft ? 'draft' : state} />
+        <Badge value={pullRequestStatus({ state, draft })} />
         {result && <Badge value={result}>{`checks ${statusText(result)}`}</Badge>}
       </span>
     </li>

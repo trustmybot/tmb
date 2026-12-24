@@ -4,9 +4,7 @@ import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, 
 import { DescriptionList, Label, RelativeTime } from '../../ui/index.ts';
 import { remoteName } from '../issues/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
-import { ChecksCell, NOTHING_LINKED, StatusWord } from './looks.tsx';
-
-const NOT_READ = <span className="text-fg-muted">Not read yet</span>;
+import { ChecksCell, NOT_READ, NOTHING_LINKED, StatusWord } from './looks.tsx';
 
 const FAILED_CHECK_COLUMNS: Column[] = [
   {
@@ -89,14 +87,14 @@ function PullRequestSidebar({ pull }: { pull: Row }) {
     <aside aria-label="Pull request details" className="min-w-0 md:order-last">
       <DescriptionList
         items={[
-          { term: 'State', detail: <StatusWord value={String(pull['state'])} /> },
+          { term: 'State', detail: <StatusWord value={pullRequestStatus({ state: pull['state'] })} /> },
           { term: 'Draft', detail: pull['draft'] === true ? 'Yes' : 'No' },
           { term: 'Checks', detail: <ChecksCell row={pull} /> },
           { term: 'Review Decision', detail: pull['review_decision'] ? capitalized(String(pull['review_decision'])) : MUTED_DASH },
           { term: 'Author', detail: pull['author'] ? String(pull['author']) : MUTED_DASH },
           {
             term: 'Labels',
-            detail: pull['labels'] === null ? NOT_READ : labels.length === 0 ? MUTED_DASH : <span className="flex flex-wrap gap-1">{labels.map((label) => <Label key={label}>{label}</Label>)}</span>,
+            detail: pull['labels'] === null ? <span className="text-fg-muted">{NOT_READ}</span> : labels.length === 0 ? MUTED_DASH : <span className="flex flex-wrap gap-1">{labels.map((label) => <Label key={label}>{label}</Label>)}</span>,
           },
           { term: 'Milestone', detail: pull['milestone'] ? String(pull['milestone']) : MUTED_DASH },
           { term: 'Head Commit', detail: <Sha sha={pull['head_commit']} /> },

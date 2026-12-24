@@ -17,8 +17,11 @@ const CHECKS: Readonly<Record<string, string>> = { success: 'passed', failure: '
 /** The status of a pull request's checks as a whole; null when the record holds none. */
 export const checksStatus = (checks: unknown): string | null => (typeof checks === 'string' && checks !== '' ? (CHECKS[checks] ?? checks) : null);
 
-/** The status a pull request is shown under: an open one that is a draft reads as a draft. */
-export const pullRequestStatus = ({ state, draft }: { state?: unknown; draft?: unknown }): string => (state === 'open' && draft === true ? 'draft' : String(state));
+/** The status a pull request is shown under: an open one that is a draft reads as a draft, and one closed without merging has a mark apart from a closed issue's. */
+export function pullRequestStatus({ state, draft }: { state?: unknown; draft?: unknown }): string {
+  if (state === 'closed') return 'pr_closed';
+  return state === 'open' && draft === true ? 'draft' : String(state);
+}
 
 /** `#12` from a pull request's address, or the address itself when it names no number. */
 export function pullRequestName(url: string): string {

@@ -2,6 +2,7 @@ import type { Row } from '../../api/index.ts';
 import { capitalized, checksStatus, MUTED_DASH, statusLook, toneClass } from '../../shared/index.ts';
 
 export const NOTHING_LINKED = 'No task or feature branch recorded';
+export const NOT_READ = 'Not read yet';
 
 /** A status as its icon and its word. */
 export function StatusWord({ value }: { value: string }) {

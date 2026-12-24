@@ -27,17 +27,18 @@ import {
 } from '../../shared/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
 import { remoteName } from '../issues/index.ts';
-import { ChecksCell, NOTHING_LINKED, StatusWord } from './looks.tsx';
+import { ChecksCell, NOT_READ, NOTHING_LINKED, StatusWord } from './looks.tsx';
 
 const STATE_ORDER = ['open', 'draft', 'merged', 'closed'];
+const stateWord = (r: Row) => statusLook(pullRequestStatus(r)).word;
 const CHECKS_ORDER = ['failed', 'pending', 'passed'];
-const LINKED_NAME: Readonly<Record<string, string>> = { task: 'Task', feature: 'Feature branch', issue: 'Issue only', nothing: 'Nothing' };
+const LINKED_NAME: Readonly<Record<string, string>> = { task: 'Task', feature: 'Feature branch', issue: 'Issue only', unread: NOT_READ, nothing: 'Nothing' };
 const LINKED_ORDER = Object.keys(LINKED_NAME);
 
 export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
 export const PULL_REQUEST_FILTERS: readonly FilterField[] = [
-  { key: 'state', label: 'State', icon: GitPullRequestIcon, values: (r) => [pullRequestStatus(r)], name: capitalized, order: STATE_ORDER },
+  { key: 'state', label: 'State', icon: GitPullRequestIcon, values: (r) => [stateWord(r)], name: capitalized, order: STATE_ORDER },
   { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'] },
   { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: textValues('linked_to'), name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
 ];
@@ -47,6 +48,7 @@ const rank = (order: readonly string[], value: string) => (order.includes(value)
 function LinkedCell({ row }: { row: Row }) {
   const linked = String(row['linked_to']);
   if (linked === 'nothing') return <span className="text-fg-muted">{NOTHING_LINKED}</span>;
+  if (linked === 'unread') return <span className="text-fg-muted">{NOT_READ}</span>;
   if (linked === 'issue') {
     return (
       <span className="inline-flex items-center gap-1.5 text-fg-muted">
@@ -72,7 +74,7 @@ function LinkedCell({ row }: { row: Row }) {
 const titleOf = (r: Row) => remoteName(String(r['url']));
 
 export const PULL_REQUEST_COLUMNS: Column[] = [
-  { key: 'state', header: 'State', sortValue: (r) => rank(STATE_ORDER, pullRequestStatus(r)), cell: (r) => <StatusWord value={pullRequestStatus(r)} /> },
+  { key: 'state', header: 'State', sortValue: (r) => rank(STATE_ORDER, stateWord(r)), cell: (r) => <StatusWord value={pullRequestStatus(r)} /> },
   {
     key: 'title',
     header: 'Title',

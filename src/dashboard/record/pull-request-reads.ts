@@ -12,8 +12,8 @@ import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
 export const MERGED_ON_FEATURE_SQL = "p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id)";
 export const PULL_REQUEST_STATE_SQL = `CASE WHEN ${MERGED_ON_FEATURE_SQL} THEN 'merged' ELSE p.state END`;
 
-/** What a pull request is tied to: its task or feature branch, else only the issues it closes, else nothing. */
-export type PullRequestLink = "task" | "feature" | "issue" | "nothing";
+/** What a pull request is tied to: its task or feature branch, else only the issues it closes, `unread` while those have not been read, else nothing. */
+export type PullRequestLink = "task" | "feature" | "unread" | "issue" | "nothing";
 
 type Mirrored = {
   id: string;
@@ -57,15 +57,14 @@ SELECT p.id, p.url, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.che
   p.task_id, t.title AS task_title, p.feature_id, f.name AS feature_name, m.title AS milestone,
   COALESCE(p.remote_created_at, p.created_at) AS opened_at, COALESCE(p.remote_updated_at, p.updated_at) AS updated_at,
   (SELECT count(*) FROM failed_checks c WHERE c.pull_request_id = p.id) AS failed_checks,
-  CASE WHEN p.task_id IS NOT NULL THEN 'task' WHEN p.feature_id IS NOT NULL THEN 'feature' WHEN json_array_length(p.closes) > 0 THEN 'issue' ELSE 'nothing' END AS linked_to
+  CASE WHEN p.task_id IS NOT NULL THEN 'task' WHEN p.feature_id IS NOT NULL THEN 'feature' WHEN p.closes_read IS NOT 1 THEN 'unread' WHEN json_array_length(p.closes) > 0 THEN 'issue' ELSE 'nothing' END AS linked_to
 FROM pull_requests p JOIN repos r ON r.id = p.repo_id
 LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN milestones m ON m.id = p.milestone_id`;
 
 type StoredRow = Mirrored & { draft: number; labels: string | null; closes: string; closes_read: number | null };
 
 function shaped({ closes_read, ...row }: StoredRow): PullRequestRow {
-  const closes = JSON.parse(row.closes) as number[];
-  return { ...row, draft: row.draft === 1, labels: row.labels === null ? null : (JSON.parse(row.labels) as string[]), closes: closes_read === null && closes.length === 0 ? null : closes };
+  return { ...row, draft: row.draft === 1, labels: row.labels === null ? null : (JSON.parse(row.labels) as string[]), closes: closes_read === 1 ? (JSON.parse(row.closes) as number[]) : null };
 }
 
 /** Every pull request the record holds, of `repo` when it names one, oldest first. */

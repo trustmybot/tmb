@@ -27,6 +27,7 @@ import {
   IssueTrackedByIcon,
   LawIcon,
   ListUnorderedIcon,
+  NoEntryIcon,
   NoteIcon,
   PlayIcon,
   QuestionIcon,
@@ -93,6 +94,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   close_missed: look('warn', IssueTrackedByIcon, 'close missed'),
 
   closed: look('neutral', IssueClosedIcon, 'closed'),
+  pr_closed: look('neutral', GitPullRequestClosedIcon, 'closed'),
   abandoned: look('neutral', TrashIcon, 'abandoned'),
   draft: look('neutral', IssueDraftIcon, 'draft'),
   backlog: look('neutral', InboxIcon, 'backlog'),
@@ -109,7 +111,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   check_rerun: look('ok', SyncIcon, 'passed on a rerun'),
   check_merged_red: look('bad', AlertIcon, 'merged while failing'),
   check_open: look('bad', StopIcon, 'still failing'),
-  check_closed: look('neutral', GitPullRequestClosedIcon, 'closed while failing'),
+  check_closed: look('neutral', NoEntryIcon, 'closed while failing'),
   check_not_known: look('neutral', QuestionIcon, 'not known yet'),
 };
 

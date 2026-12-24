@@ -33,7 +33,7 @@ let record: TestRecord;
 let store: Store;
 let db: Database;
 let queries: RecordQueries;
-let ids: { issue: string; ownTask: string; branchTask: string; plainTask: string; feature: string; task: string; branch: string; issueOnly: string; nothing: string };
+let ids: { issue: string; ownTask: string; branchTask: string; plainTask: string; feature: string; task: string; branch: string; issueOnly: string; nothing: string; unread: string };
 
 function pullRequest(number: number, fields: AnyRow): string {
   return store.mirror.createMirrored(SYNCER, "pull_request", { url: `https://${REMOTE}/pull/${number}`, repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: `P${number}`, ...fields });
@@ -51,10 +51,11 @@ beforeEach(() => {
   const [ownTask, branchTask, plainTask] = [task("Own pull request", feature), task("On the branch", feature), task("Alone")];
   ids = {
     issue, ownTask, branchTask, plainTask, feature,
-    task: pullRequest(11, { task_id: ownTask, checks: "failure", author: "ada", closes: JSON.stringify([5, 99]), head_commit: "abcdef1234567" }),
+    task: pullRequest(11, { task_id: ownTask, checks: "failure", author: "ada", closes: JSON.stringify([5, 99]), closes_read: 1, head_commit: "abcdef1234567" }),
     branch: pullRequest(12, { feature_id: feature, checks: "success", draft: 1 }),
-    issueOnly: pullRequest(13, { closes: JSON.stringify([5]), state: "merged", checks: "pending" }),
-    nothing: pullRequest(14, { state: "closed" }),
+    issueOnly: pullRequest(13, { closes: JSON.stringify([5]), closes_read: 1, state: "merged", checks: "pending" }),
+    nothing: pullRequest(14, { state: "closed", closes_read: 1 }),
+    unread: pullRequest(15, { closes: "[]", closes_read: 0 }),
   };
   store.recordFailedChecks(SYNCER, ids.task, [
     { remoteId: "lint", name: "lint", headCommit: "abcdef1234567", conclusion: "failure", endedAt: "2026-12-20T10:00:00Z", url: "https://ci.example/lint" },
@@ -80,21 +81,23 @@ describe("the Pull Requests list", () => {
       ["o/r#12", "Draft", "Passed|1 failed check recorded", "feat/charts"],
       ["o/r#13", "Merged", "Pending", "Issue only"],
       ["o/r#14", "Closed", "—", "No task or feature branch recorded"],
+      ["o/r#15", "Open", "—", "Not read yet"],
     ]);
   });
 
   test("each filter keeps the right rows, alone and combined", () => {
     const kept = (choice: Record<string, string[]>) => applyFilters(queries.pullRequests(), PULL_REQUEST_FILTERS, choice).map((row: PullRequestRow) => row.id);
-    for (const [state, id] of [["open", ids.task], ["draft", ids.branch], ["merged", ids.issueOnly], ["closed", ids.nothing]]) expect(kept({ state: [state!] })).toEqual([id!]);
-    for (const [linked, id] of [["task", ids.task], ["feature", ids.branch], ["issue", ids.issueOnly], ["nothing", ids.nothing]]) expect(kept({ linked_to: [linked!] })).toEqual([id!]);
+    for (const [state, id] of [["draft", ids.branch], ["merged", ids.issueOnly], ["closed", ids.nothing]]) expect(kept({ state: [state!] })).toEqual([id!]);
+    expect(kept({ state: ["open"] })).toEqual([ids.task, ids.unread]);
+    for (const [linked, id] of [["task", ids.task], ["feature", ids.branch], ["issue", ids.issueOnly], ["unread", ids.unread], ["nothing", ids.nothing]]) expect(kept({ linked_to: [linked!] })).toEqual([id!]);
     expect(kept({ failed_check: ["yes"] })).toEqual([ids.task, ids.branch]);
-    expect(kept({ failed_check: ["no"] })).toEqual([ids.issueOnly, ids.nothing]);
+    expect(kept({ failed_check: ["no"] })).toEqual([ids.issueOnly, ids.nothing, ids.unread]);
     expect(kept({ failed_check: ["yes"], state: ["draft"] })).toEqual([ids.branch]);
   });
 
   test("narrows to a repo, and a merge known only from the feature branch reads as merged", () => {
     expect(queries.pullRequests("shop")).toEqual([]);
-    expect(queries.pullRequests("tools")).toHaveLength(4);
+    expect(queries.pullRequests("tools")).toHaveLength(5);
     store.updateFeature(PLANNER, ids.feature, { state: "merged" });
     expect(queries.pullRequests().find((row) => row.id === ids.branch)!.state).toBe("merged");
   });
@@ -115,6 +118,31 @@ describe("a pull request's page", () => {
     expect(markup).not.toContain(`href="#/tasks/${ids.plainTask}"`);
     expect(page(ids.nothing)).toContain("No task or feature branch recorded");
     expect(queries.pullRequestDetail("no-such-id")).toBeNull();
+  });
+
+  test("says its closing issues are not read yet until the record holds them as read, whatever list it holds", () => {
+    const NOT_READ = "The issues it closes have not been read yet";
+    const neverRead = pullRequest(16, {});
+    const stale = pullRequest(17, { closes: JSON.stringify([5]), closes_read: 0 });
+    for (const id of [ids.unread, neverRead, stale]) {
+      expect(page(id)).toContain(NOT_READ);
+      const row = queries.pullRequests().find((pull) => pull.id === id)!;
+      expect([row.closes, row.linked_to]).toEqual([null, "unread"]);
+    }
+    expect(page(ids.nothing)).toContain("It closes no issue");
+    expect(page(ids.nothing)).not.toContain(NOT_READ);
+  });
+
+  test("closed without merging, it shows the closed pull request icon and the word, on the list and its page; merged shows the merge icon", () => {
+    for (const [id, icon, word] of [[ids.nothing, "git-pull-request-closed", "Closed"], [ids.issueOnly, "git-merge", "Merged"]] as const) {
+      const row = queries.pullRequests().find((pull) => pull.id === id)!;
+      const cell = renderToStaticMarkup(PULL_REQUEST_COLUMNS.find((c: { key: string }) => c.key === "state").cell(row));
+      for (const markup of [cell, page(id)]) {
+        expect(markup).toContain(`octicon-${icon}`);
+        expect(markup).toContain(word);
+        expect(markup).not.toContain("octicon-issue-closed");
+      }
+    }
   });
 
   test("offers no control that changes it: its only buttons sort the failed checks", () => {

@@ -32,10 +32,9 @@ export function Sidebar({ detail }: { detail: IssueDetail }) {
   const { issue, comments, tasks } = detail;
   const { repos, ready } = useRepoFilter();
   const repo = chosenRepo(detail.repo, repos);
-  const mirrored = issue['remote_id'] !== null;
-  const { data: options, error: optionsError } = useApi<IssueOptions>(repoRead('issues/new', repo), { enabled: ready && !mirrored });
+  const { data: options, error: optionsError } = useApi<IssueOptions>(repoRead('issues/new', repo), { enabled: ready });
   const write = useIssueWrite(String(issue['id']), 'edit');
-  const choice = { issue, mirrored, write };
+  const choice = { issue, changedOnRemote: detail.changed_on_remote, write };
   const participants = [...new Set([issue, ...comments].map((row) => String(row['author'] ?? '')).filter((name) => name !== ''))];
   return (
     <aside aria-label="Issue details" className="min-w-0">
