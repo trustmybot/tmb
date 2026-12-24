@@ -17,9 +17,6 @@ export const listed = (group: GroupHeading): Listing => ({ kind: "listed", group
 export const HIDDEN: Listing = { kind: "hidden" };
 export const REMOVED: Listing = { kind: "removed" };
 
-/** The actor every command acts as: the Human at the command line. */
-export const HUMAN: Actor = { kind: "human" };
-
 /** Where a command writes; `colour` says whether what goes to `err` may be coloured. */
 export type Output = { readonly out: (text: string) => void; readonly err: (text: string) => void; readonly colour?: boolean };
 

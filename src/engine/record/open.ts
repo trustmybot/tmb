@@ -2,13 +2,13 @@
 // the path; the store never works out where the file lives.
 import { Database, SQLiteError } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { notWritableParts, runningProgram, unwritableOf } from "../platform/index.ts";
+import { notWritableParts, runningProgram, unwritableOf, DAMAGED } from "../platform/index.ts";
 import { version as tmbVersion } from "../platform/index.ts";
 import { newerRecordMessage, readShapeWriter, SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "./schema.ts";
 import { Store } from "./store.ts";
 
-const BUSY_TIMEOUT_MS = 5000;
+export const BUSY_TIMEOUT_MS = 5000;
 
 export type StoreOpenFailure = "missing" | "unreadable" | "unwritable" | "newer";
 
@@ -40,7 +40,6 @@ function describe(error: unknown): string {
 }
 
 /** What SQLite says of a file that is not the database it was. */
-const DAMAGED = /not a database|malformed|database corruption/i;
 
 /**
  * Why the record at `dbPath` could not be opened, when its file or folder may not be written; null

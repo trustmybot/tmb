@@ -8,17 +8,13 @@ import path from "node:path";
 import { projectRootOf, worktreeProjectOf } from "../../../../src/engine/index.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { git } from "../../../lib/git.ts";
 
 setDefaultTimeout(30_000);
 
 let scratch: string;
 let gitLog: string;
 let testFlag: string | undefined;
-
-const git = (dir: string, ...args: string[]) => {
-  const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8" });
-  if (result.status !== 0) throw new Error(result.stderr);
-};
 
 function repoAt(dir: string): string {
   mkdirSync(dir, { recursive: true });

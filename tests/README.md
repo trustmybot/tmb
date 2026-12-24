@@ -41,17 +41,21 @@ One more folder runs beside the layers:
 - **Edge case 1.** The Workflow simulation layer is not split by component: each of its tests walks one flow through every component. Each built flow's scenario test there is named by its flow number, such as [workflow/flow-3.1-task.test.ts](workflow/flow-3.1-task.test.ts) ([flows](workflow/README.md#flows)).
 - **Edge case 2.** A test of another test's fixture tests no component, so it sits at its layer's root: [integration/worker-fixture.test.ts](integration/worker-fixture.test.ts).
 
-**A unit test imports the source of its own module only,** type imports aside, as a pull request runs the unit tests of the modules it changes alone ([below](#what-a-change-runs)). The `unit-tests-of-<module>` rules of [.dependency-cruiser.json](../.dependency-cruiser.json) hold it (`bun run lint:boundaries`). Move a test to the module it tests, or take its setup from `tests/lib`. The files that broke a rule when it came are listed in it as exceptions, and [lint/test-boundaries.test.ts](lint/test-boundaries.test.ts) fails on one that no longer needs its exception.
+**A unit test imports the source of its own module only,** type imports aside, as a pull request runs the unit tests of the modules it changes alone ([below](#what-a-change-runs)). The `unit-tests-of-<module>` rules of [.dependency-cruiser.json](../.dependency-cruiser.json) hold it (`bun run lint:boundaries`). Nor does it build a path into another module's source, to read, import or start it, which [lint/test-boundaries.test.ts](lint/test-boundaries.test.ts) checks; a case that needs two modules is an integration test. Move a test to the module it tests, or take its setup from `tests/lib`. The files that broke a rule when it came are listed in it as exceptions, and [lint/test-boundaries.test.ts](lint/test-boundaries.test.ts) fails on one that no longer needs its exception.
 
-Setup that more than one test needs lives once in [tests/lib](lib/), and a test imports it rather than keeping a copy:
+**A helper that more than one test file needs lives once,** and a test imports it rather than keeping a copy: in its folder's `*-fixtures.ts` when one folder uses it, in [tests/lib](lib/) when several modules do. [lint/duplicate-helpers.test.ts](lint/duplicate-helpers.test.ts) fails on a body that two files hold, unless the body is under the lint's minimum size ([lint/README.md](lint/README.md)). What `tests/lib` gives:
 
 | Module | Gives |
 |---|---|
 | [paths.ts](lib/paths.ts) | The repo's root, `src/`, and tmb run from source |
 | [values.ts](lib/values.ts) | Fixed values, such as the author of every test commit |
 | [git.ts](lib/git.ts) | git run in a folder as that author |
-| [project.ts](lib/project.ts) | Files written and committed, and a new repo with its first commit |
-| [record.ts](lib/record.ts) | An open record in a fresh folder with given settings, for a test of a module above the engine |
+| [project.ts](lib/project.ts) | Files written and committed, a new repo with or without its first commit, and a record broken on purpose |
+| [record.ts](lib/record.ts) | An open record in a fresh folder with given settings, a store used and closed, and rows read from or mirrored into it |
+| [refusal.ts](lib/refusal.ts) | The `HandlerError` a refused call throws |
+| [tmb-command.ts](lib/tmb-command.ts) | A tmb command run from source that must pass, the Human's step included |
+| [wired-project.ts](lib/wired-project.ts) | What an init leaves in a project: the program tied, the push hook and the role's hook |
+| [session-meta.ts](lib/session-meta.ts), [sync-answer.ts](lib/sync-answer.ts) | The session id in a tool call's `_meta`, and GitHub's answer as a stand-in gives it to the syncer |
 | [feedback.ts](lib/feedback.ts), [workspace.ts](lib/workspace.ts) | The feedback tests' fake environment and `gh`, and a workspace's repos and fake host |
 | [config.ts](lib/config.ts) | A project's settings written to `.tmb/config.toml` by tmb's own writer, as the Human sets them |
 | [env.ts](lib/env.ts) | An environment variable set for one test and put back after it |

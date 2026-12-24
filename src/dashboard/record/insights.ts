@@ -4,6 +4,7 @@
 import { MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay } from "../../engine/index.ts";
 import { type AmountTotal, type HeldAmount, taskAmountOf } from "./amounts.ts";
+import { DAY_MS, MINUTE_MS } from "../../engine/index.ts";
 
 /** The presets the Insights page offers, in days back from today, today included. */
 export const INSIGHT_RANGES = [7, 30, 90] as const;
@@ -24,8 +25,6 @@ export type PeriodParams = { days: string | null; from: string | null; to: strin
 /** A period the parameters cannot name: the message says what was wrong. */
 export class PeriodError extends Error {}
 
-const DAY_MS = 86_400_000;
-const MINUTE_MS = 60_000;
 
 /** `day` moved `by` calendar days. */
 export function addDays(day: string, by: number): string {

@@ -7,6 +7,7 @@ import path from "node:path";
 import { openProjectStore, type Store, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import { detachRoleFromProjectSkills, projectSkillsOf, SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
+import { usingStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -28,14 +29,8 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-function withStore<T>(use: (store: Store) => T, create = false): T {
-  const opened = openProjectStore(project, { create });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+function withStore<T>(use: (s: Store) => T, create = false): T {
+  return usingStore(openProjectStore(project, { create }), use);
 }
 
 /** Records a project skill row the way `tmb skill install` writes it. */

@@ -1,8 +1,8 @@
 // What the command line asks GitHub, through the user's own gh.
 import { spawnSync } from "node:child_process";
+import { GH_TIMEOUT_MS } from "../../engine/index.ts";
 
 /** How long a question to GitHub may take. */
-const GH_TIMEOUT_MS = 30_000;
 /** The most merged pull requests one question lists. */
 const MERGED_LIMIT = "1000";
 

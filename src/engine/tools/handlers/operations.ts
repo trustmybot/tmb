@@ -36,6 +36,7 @@ import {
   type Store,
   type StoredEvent,
   ValueError,
+  ISSUE_STATES,
 } from "../../record/index.ts";
 import {
   AREA_GROUP,
@@ -57,7 +58,6 @@ import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from
 import { issueFormAtBase } from "./issue-forms.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 
-const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;

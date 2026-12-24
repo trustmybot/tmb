@@ -45,3 +45,9 @@ export function setUpEachTest(bindings: Shared): void {
     rmSync(shared.project, { recursive: true, force: true });
   });
 }
+
+/** The list lines of the first block under `heading` in the text a session start told. */
+export function linesUnder(told: string, heading: string): string[] {
+  const after = told.split(heading)[1];
+  return after === undefined ? [] : after.split("\n\n")[1]!.split("\n").filter((line) => line.startsWith("- "));
+}

@@ -4,10 +4,9 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HostAdapter } from "../../../../src/adapters/index.ts";
 import { openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { git } from "../../../lib/git.ts";
 import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
@@ -72,7 +71,7 @@ describe("setting changes and imports name their repo by repo_id (trustmybot/tmb
     store = result.store;
 
     const pathOf = peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       for (const table of ["setting_changes", "imports"]) {
         const columns = (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
         expect(columns).toContain("repo_id");

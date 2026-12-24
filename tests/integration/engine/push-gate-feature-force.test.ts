@@ -11,6 +11,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
+import { usingStore } from "../../lib/record.ts";
 
 const { git, commitFile, connect, cleanup, push, pushDecisions, setUpProject } = pushGateProcesses("tmb-push-gate-force-");
 afterAll(cleanup);
@@ -21,13 +22,7 @@ const SYNCER = { kind: "tmb", source: "syncer", remote: "the-merger" } as const;
 const OLD_PR = "https://github.com/o/r/pull/1";
 
 function withStore<T>(project: string, use: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create: false }), use);
 }
 
 /** Commits `file` on `branch` in the project folder, back on the base branch after; returns the commit. */

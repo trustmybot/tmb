@@ -9,6 +9,7 @@ import { type Actor, openProjectStore, PINS_PER_LIST, type Store, writeSetting }
 import { pinRow } from "../../../src/engine/record/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { readApi } from "./api-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -55,11 +56,7 @@ afterAll(() => {
 });
 
 async function read<T>(route: string, repo?: string): Promise<T> {
-  const url = new URL(`api/${route}`, dashboard.url);
-  if (repo !== undefined) url.searchParams.set("repo", repo);
-  const res = await fetch(url);
-  expect(res.status).toBe(200);
-  return (await res.json()) as T;
+  return readApi<T>(new URL(`api/${route}`, dashboard.url), repo);
 }
 
 async function change(list: string, action: "pin" | "unpin", body: Row): Promise<Response> {

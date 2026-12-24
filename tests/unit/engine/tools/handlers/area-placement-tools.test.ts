@@ -3,7 +3,7 @@
 // whose symbol is gone, and find, symbol and scope name a placed function's own areas and keep or
 // drop it by them when they stay inside an area or leave one out.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { indexProject } from "../../../../../src/engine/workspace/fresh.ts";
@@ -15,7 +15,7 @@ import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
-import { gitRepo } from "../../../../lib/project.ts";
+import { gitRepo, writeFiles } from "../../../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,10 +29,7 @@ let store: Store;
 const context = () => ({ projectDir: project });
 
 function write(files: Record<string, string>): void {
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
-    writeFileSync(path.join(project, file), text);
-  }
+  writeFiles(project, files);
 }
 
 function commit(message: string): void {

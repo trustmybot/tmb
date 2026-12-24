@@ -10,7 +10,8 @@ import { startedConversationId } from "../../../../src/adapters/antigravity/hook
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { openRecord } from "../../../lib/record.ts";
+import { openRecord, withRecordAt } from "../../../lib/record.ts";
+import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 
 /** The engine's headings these tests look for, and the outcome of a run that ran to its end. */
 const OPEN_WORK_HEADING = "## Open work in the record";
@@ -43,19 +44,12 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-function withStore<T>(read: (store: Store) => T): T {
-  const opened = openRecord({}, project);
-  try {
-    return read(opened.store);
-  } finally {
-    opened.store.close();
-  }
+function breakRecord(): void {
+  breakRecordOf(project);
 }
 
-function breakRecord(): void {
-  const dbFile = path.join(project, ".tmb", "trajectory.db");
-  for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
-  writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
+function withStore<T>(read: (store: Store) => T): T {
+  return withRecordAt(project, read);
 }
 
 /** The fixture's payload, in this test's project, with `fields` over its own. */

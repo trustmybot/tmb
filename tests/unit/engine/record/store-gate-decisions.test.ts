@@ -8,7 +8,7 @@ import path from "node:path";
 import { decide, openProjectStore, type TmbEvent } from "../../../../src/engine/index.ts";
 import type { OpenRecord } from "../../../../src/engine/hooks/decide.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
+import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -92,7 +92,7 @@ describe("a gate decision is pending, then answered once (trustmybot/tmb#445)", 
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(kept.map((row) => ({ ...row, updated_at: row.created_at, session_id: null, run_id: null })));
       expect(columnsOf(db, "gate_decisions").find((column) => column.name === "reason")?.notnull).toBe(0);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);

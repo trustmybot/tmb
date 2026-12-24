@@ -3,7 +3,7 @@
 // from the project folder or any subfolder of it.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
@@ -11,6 +11,7 @@ import { writeSettings } from "../../lib/config.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
+import { breakRecord } from "../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -70,12 +71,6 @@ function runPreToolUse(
   const hookEnv = where.claudeProjectDir === undefined ? env : { ...env, CLAUDE_PROJECT_DIR: where.claudeProjectDir };
   const result = spawnSync(preToolUseCommand(project), { shell: true, cwd, env: hookEnv, input, encoding: "utf8", timeout: 30_000 });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-}
-
-function breakRecord(project: string): void {
-  const dbFile = path.join(project, ".tmb", "trajectory.db");
-  for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
-  writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
 }
 
 function expectDeny(result: ReturnType<typeof runPreToolUse>): void {

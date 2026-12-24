@@ -13,7 +13,8 @@ export { isKeptGap, keptFile, MarkedFiles, type MarkedFilesResult } from "./mark
 export { oncePerRead } from "./once-per-read.ts";
 export { keptRecordLine, listed, setUpRecord, shown } from "./record.ts";
 export { markedSkillFileText, SkillFiles, type SkillFilesSpec } from "./skill-files.ts";
-export { TmbMark, type TmbMarkSpec } from "./tmb-mark.ts";
-export { RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "./tmb-tools.ts";
+export { CHECKSUM_LINE_PREFIX, MARKERS, TmbMark, type TmbMarkSpec } from "./tmb-mark.ts";
+export { RUN_TOOL_NAMES, SERVER_KEY, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "./tmb-tools.ts";
 export { promptRange, type RequestUsage, usageParts } from "./usage-parts.ts";
 export { writeWhole } from "./whole-file.ts";
+export { LISTENER_LEASE_MS } from "./listener-lease.ts";

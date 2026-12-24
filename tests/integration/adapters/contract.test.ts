@@ -15,10 +15,11 @@ import { antigravityHarness } from "./antigravity.ts";
 import { claudeCodeHarness } from "./claude-code.ts";
 import { codexHarness } from "./codex.ts";
 import type { ContractEvent, HostHarness } from "./harness.ts";
-import { asHuman } from "../../lib/as-human.ts";
 import { excludeLines } from "../../lib/git.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { usingStore } from "../../lib/record.ts";
+import { humanTmb } from "../../lib/tmb-command.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -68,9 +69,7 @@ test("a host awaiting its hooks is registered and not supported", () => {
 
 /** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
 function human(args: string[], cwd: string): string {
-  const result = asHuman(process.execPath, [CLI, ...args], { cwd, env });
-  if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.output}`);
-  return result.output;
+  return humanTmb(args, cwd, env);
 }
 
 function tmb(args: string[], cwd: string): string {
@@ -110,13 +109,7 @@ function snapshot(project: string): Record<string, string> {
 }
 
 function withStore<T>(project: string, read: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return read(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create: false }), read);
 }
 
 for (const harness of HARNESSES) {

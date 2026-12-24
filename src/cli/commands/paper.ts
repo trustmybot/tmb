@@ -3,7 +3,7 @@
 // and puts its review snapshot beside the paper in the working tree (docs/architecture/PAPER_REVIEW.md section 7).
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type ClaimFlip, type ClaimReview, type PaperComparison, type PaperCompareSummary, type PaperEvaluateSummary, type PaperScanSummary, placePaperSnapshot, resolveRepo, type Store } from "../../engine/index.ts";
+import { type ClaimFlip, type ClaimReview, type PaperComparison, type PaperCompareSummary, type PaperEvaluateSummary, type PaperScanSummary, placePaperSnapshot, resolveRepo, type Store, COMPARISON_FILE, VERDICTS_FILE } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 
@@ -28,8 +28,6 @@ type PaperAction = keyof typeof ACTION_USAGE;
 /** A parsed call with the action typed, since snapshot runs the same tool as evaluate. */
 type PaperRequest = RecordRequest & { readonly action: PaperAction };
 
-const VERDICTS_FILE = "verdicts.json";
-const COMPARISON_FILE = "comparison.json";
 
 /** A usage error of one action, with that action's usage after it. */
 function actionUsageError(action: PaperAction, message: string): UsageError {

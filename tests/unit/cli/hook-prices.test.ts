@@ -2,11 +2,12 @@
 // build only and never with TMB_NO_UPDATE=1. Every process is a stand-in: no network, no detached process.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import { followPrices, HookCommand, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
+import { followPrices, HookCommand } from "../../../src/cli/commands/hook.ts";
 import type { HostAdapter } from "../../../src/adapters/host-adapter.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { openSplitSession } from "../../lib/prices.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { noPoll } from "./session-sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -31,8 +32,6 @@ afterEach(() => {
   else process.env.CLAUDE_PROJECT_DIR = savedProjectDir;
   record.close();
 });
-
-const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });
 
 type HookFields = { event?: string; main?: string; env?: Record<string, string | undefined>; host?: string; spawnThrows?: boolean };
 

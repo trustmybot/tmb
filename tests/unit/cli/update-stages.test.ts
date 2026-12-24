@@ -2,7 +2,7 @@
 // hashing it. These run against a local release server, never the real release repo.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { applyAtSessionEnd, checkAtSessionStart } from "../../../src/cli/commands/mcp.ts";
@@ -14,6 +14,7 @@ import { Updater } from "../../../src/cli/updates/updater.ts";
 import { updateLeftovers } from "../../../src/cli/commands/doctor/update-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { embeddedCodeGraph } from "./code-graph-command/embedded.ts";
+import { partFiles } from "./update-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -128,11 +129,6 @@ async function runUpdate(program: string, args: string[], options: { tty: boolea
   const ports = { env, stdout: out, stderr: err, stdin: { isTTY: false }, cwd: () => scratch, main: "/src/main.ts", pid: process.pid, ppid: process.ppid, platform: process.platform, execPath: process.execPath } as unknown as ProcessPorts;
   const status = await new UpdateCommand(new Runtime(ports), options.codeGraph).run(args);
   return { status, stdout, stderr, requestsAtFirstLine, file };
-}
-
-/** Every half-written file left under `dir`: the download's `.tmp` or an older build's `.part`. */
-function partFiles(dir: string): string[] {
-  return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".part") || name.endsWith(".tmp"));
 }
 
 describe("tmb update prints each stage to stderr", () => {

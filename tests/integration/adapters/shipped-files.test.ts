@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, roleFiles, skillFiles } from "../../../src/adapters/claude-code/index.ts";
 import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
-import { skillFileText } from "../../../src/adapters/claude-code/skill-files.ts";
+import { skillFileText } from "../../lib/claude-skill-text.ts";
 import { parseRoleFolder, parseSkillFolder, SKILLS, skillOf, SUBAGENT_ROLES, withRules } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 

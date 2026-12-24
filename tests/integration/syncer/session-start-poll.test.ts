@@ -10,6 +10,8 @@ import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts"
 import { openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { type Ask, LISTENER_ROW, syncBriefly } from "../../../src/syncer/index.ts";
 import { everyList, onePage, recorded, type Recording, recordedAsk } from "../../unit/syncer/sync-fixtures.ts";
+import { usingStore } from "../../lib/record.ts";
+import { wireRoleHook } from "../../lib/wired-project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -18,13 +20,6 @@ const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 const UNREAD = "The remote could not be read";
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 let project: string;
-
-/** Settings that wire the role's hook as `tmb init` does, so the role goes out in its own hook and not in the state's text (trustmybot/tmb#558). */
-function wireRoleHook(project: string): void {
-  mkdirSync(path.join(project, ".claude"), { recursive: true });
-  const command = `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role`;
-  writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
-}
 
 beforeEach(() => {
   delete process.env.CLAUDE_PROJECT_DIR;
@@ -92,13 +87,7 @@ const realPoll =
     syncBriefly(projectDir, waitMs ?? hookWaitMs, { askFor: () => ask });
 
 function withRecord<T>(work: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return work(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create: false }), work);
 }
 
 test("a session start whose poll folds a merged pull request moves its feature branch to merged, and still briefs", async () => {

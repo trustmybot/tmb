@@ -5,8 +5,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { SlidingNumber } from './SlidingNumber.tsx';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import { TmbMark } from './TmbMark.tsx';
-
-const TICK_MS = 1000;
+import { TICK_MS } from './time.ts';
 
 const CONTROL = 'tmb-control flex h-(--tmb-ctl-h) items-center text-[0.8125rem]';
 

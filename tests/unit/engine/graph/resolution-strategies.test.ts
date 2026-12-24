@@ -18,6 +18,7 @@ import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { writeFiles } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
@@ -30,10 +31,7 @@ let project: string;
 let store: Store | undefined;
 
 function write(files: Record<string, string>): void {
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
-    writeFileSync(path.join(project, file), text);
-  }
+  writeFiles(project, files);
 }
 
 /** Commits the files, and writes the untracked ones (installed packages) beside them. */

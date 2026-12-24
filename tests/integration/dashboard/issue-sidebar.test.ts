@@ -13,6 +13,7 @@ import type { NewIssueAction, NewIssueView } from "./new-issue-render.ts";
 import { SEED, type SeededIds, seedRecord } from "./record.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
+import { usingStore } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,13 +30,7 @@ let ids: SeededIds;
 const made: Record<string, string> = {};
 
 function withStore<T>(use: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create: false }), use);
 }
 
 function pullRequest(store: Store, number: number, data: Record<string, unknown>): void {

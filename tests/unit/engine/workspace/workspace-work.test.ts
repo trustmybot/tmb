@@ -85,7 +85,7 @@ describe("features and tasks in a workspace", () => {
     expect(closed.checks.map((check) => [check.command, check.status])).toEqual([["touch checked-in-a", "passed"]]);
     expect(closed.fold).toMatchObject({ feature: "feat/x", to: head });
     expect(git(a, "rev-parse", "feat/x")).toBe(head);
-    // The backup push goes through a's own pre-push hook, which runs this tmb's gate.
+    // The hook lets the backup push through here; tmb's own gate judges it in the integration tests.
     expect(closed.push).toMatchObject({ result: "pushed" });
     expect(git(a, "ls-remote", "origin", "refs/heads/feat/x")).toStartWith(head);
   });

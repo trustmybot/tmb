@@ -4,7 +4,7 @@
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { pushActorEnv } from "../../gates/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { PR_OPEN } from "./common.ts";
+import { PR_OPEN, ORIGIN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { coveredThisRound } from "./review-coverage.ts";
 import { replacedTip } from "./feature-branch-push.ts";
@@ -13,7 +13,6 @@ export const PUSH_RESULTS = ["pushed", "failed", "skipped"] as const;
 export type PushResult = (typeof PUSH_RESULTS)[number];
 export type PushOutcome = { result: PushResult; detail: string };
 
-const ORIGIN = "origin";
 
 /** Whether the repo at `dir` has a remote named origin; with none, nothing is pushed and no pull request opens (trustmybot/tmb#183). */
 export function hasOrigin(dir: string): boolean {

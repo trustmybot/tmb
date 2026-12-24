@@ -1,7 +1,7 @@
 // Two tmb programs and Codex's one entry for all projects: only init changes the program that entry
 // names, a refresh after an update never does, and doctor names a host that runs another program.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById, HOST_ADAPTERS, type HostAdapter } from "../../../src/adapters/index.ts";
@@ -12,7 +12,7 @@ import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { wiredProgramAt } from "../../../src/cli/updates/index.ts";
 import { openProjectStore, readSettings, type Store, tiedProgram } from "../../../src/engine/index.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
-import { git } from "../../lib/git.ts";
+import { newRepoIn } from "../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -35,10 +35,7 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function newProject(name: string): string {
-  const dir = path.join(root, name);
-  mkdirSync(dir);
-  git(dir, "init", "-q");
-  return dir;
+  return newRepoIn(root, name);
 }
 
 function withStore<T>(dir: string, use: (store: Store) => T): T {

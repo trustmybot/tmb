@@ -7,6 +7,10 @@ import { isId } from "../platform/index.ts";
 export const ROLES = ["planner", "worker", "reviewer"] as const;
 export type Role = (typeof ROLES)[number];
 
+export const PLANNER_ROLE = "planner" satisfies Role;
+export const WORKER = "worker" satisfies Role;
+export const REVIEWER = "reviewer" satisfies Role;
+
 /** How an agent's role is named: lowercase letters, digits and -, starting with a letter. */
 const AGENT_ROLE = /^[a-z][a-z0-9-]*$/;
 
@@ -61,6 +65,9 @@ export type TmbSource = (typeof TMB_SOURCES)[number];
  * tmb's syncer also names the remote account that made the change, when the remote says.
  */
 export type Actor = { kind: "human" } | { kind: "agent"; role: string; host: string; session?: string } | { kind: "tmb"; source: TmbSource; remote?: string | null };
+
+/** The Human as the caller of a tool or a write. */
+export const HUMAN: Actor = { kind: "human" };
 
 export class ActorError extends Error {
   override name = "ActorError";

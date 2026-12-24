@@ -365,3 +365,14 @@ export function expectOnlyRepoRequiredEvents(db: Database, before: unknown[]): v
     expect([event.actor_source, event.type, Object.keys(JSON.parse(event.data))]).toEqual(["upgrade", ...shape]);
   }
 }
+
+/** Rebuilds the store's projections from its events and expects the tables it had. */
+export function expectRebuildEqual(store: Store): void {
+  const before = peek(snapshot);
+  store.rebuildProjections();
+  expect(peek(snapshot)).toEqual(before);
+}
+
+export function eventCount(): number {
+  return peek((db) => (db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n);
+}

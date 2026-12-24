@@ -5,7 +5,6 @@ setDefaultTimeout(30_000);
 // published in a git repository, installs it pinned to a commit, and removes it. Every source here is
 // a local git repository in a temporary folder, reached by a file:// url: no test uses the network.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +22,8 @@ import {
   type TeamFilesHost,
   vetPublishedSkill,
 } from "../../../../src/engine/team/index.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
+import { git } from "../../../lib/git.ts";
 
 const HUMAN = { kind: "human" } as const;
 
@@ -48,12 +48,6 @@ const files: TeamFilesHost = {
   },
   agentFiles: () => [],
 };
-
-function git(cwd: string, ...args: string[]): string {
-  const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
-  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-  return result.stdout.trim();
-}
 
 function write(dir: string, file: string, text: string): void {
   mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -97,13 +91,7 @@ afterEach(() => {
 });
 
 function withStore<T>(read: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return read(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create: false }), read);
 }
 
 const skillRows = () => withStore((store) => store.listExtensions({ kind: "skill" }));

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { InsightModels } from '../../api/index.ts';
 import { goQuery, useListParams } from '../../shared/index.ts';
-import { BarList, type BarListProps, BoxPlot, Donut } from '../../ui/index.ts';
+import { BarList, type BarListProps, BoxPlot, Donut, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { exactCount, plural, shortCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
@@ -10,11 +10,8 @@ import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChan
 import { type InsightScope, useInsight } from './reads.ts';
 import { Remarks } from './Section.tsx';
 
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
 /** The times a duration axis may mark: round ones on a clock, not powers of ten in milliseconds. */
-const DURATION_TICKS = [1, 10, 100, SECOND, 5 * SECOND, 15 * SECOND, 30 * SECOND, MINUTE, 2 * MINUTE, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 5 * HOUR, 10 * HOUR, 24 * HOUR, 100 * HOUR, 1000 * HOUR];
+const DURATION_TICKS = [1, 10, 100, SECOND_MS, 5 * SECOND_MS, 15 * SECOND_MS, 30 * SECOND_MS, MINUTE_MS, 2 * MINUTE_MS, 5 * MINUTE_MS, 10 * MINUTE_MS, 30 * MINUTE_MS, HOUR_MS, 2 * HOUR_MS, 5 * HOUR_MS, 10 * HOUR_MS, 24 * HOUR_MS, 100 * HOUR_MS, 1000 * HOUR_MS];
 
 const useModels = (scope: InsightScope) => useInsight<InsightModels>('models', scope);
 

@@ -8,7 +8,7 @@ import path from "node:path";
 import { decide, openProjectStore } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
-import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
+import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -77,7 +77,7 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       const columns = columnsOf(db, "reviews");
       expect(columns.map((column) => column.name)).not.toContain("target_kind");
       expect(columns.map((column) => column.name)).not.toContain("target");

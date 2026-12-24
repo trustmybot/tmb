@@ -6,14 +6,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  featureBrief,
-  featureStart,
-  HandlerError,
-  issueCreate,
-  taskClose,
-  taskStart,
-} from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureBrief, featureStart, issueCreate, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
@@ -62,16 +55,6 @@ function moveOriginMain(file: string, text?: string): string {
 
 const context = () => ({ projectDir: project });
 const tip = () => git(project, "rev-parse", FEATURE);
-
-function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
 
 /** Starts a task on the feature, commits `file` in its worktree and closes it, folding it in; returns the folded commit. */
 async function landTask(file: string, text?: string): Promise<{ id: string; commit: string }> {

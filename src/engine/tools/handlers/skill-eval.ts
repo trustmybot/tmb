@@ -7,6 +7,7 @@ import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext, type SkillEvaluator } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
+import { SKILL_NAME } from "../../team/index.ts";
 
 /** The longest SKILL.md, in lines. */
 export const SKILL_MAX_LINES = 500;
@@ -14,7 +15,6 @@ export const SKILL_MAX_LINES = 500;
 export const SKILL_DESCRIPTION_MAX = 1024;
 /** The longest skill name, in characters. */
 export const SKILL_NAME_MAX = 64;
-const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const FENCE = "---";
 
 export const NO_EVALUATOR = "skill_eval: this host has no skill evaluation yet";

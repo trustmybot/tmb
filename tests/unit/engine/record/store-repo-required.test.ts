@@ -6,10 +6,11 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import path from "node:path";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, dir, peek, snapshot, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
+import { dbPath, dir, peek, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE, expectRebuildEqual } from "./store-fixtures.ts";
+import { openedStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -52,9 +53,7 @@ function version38Database() {
 }
 
 function upgrade(): Store {
-  const result = openStore(dbPath, { create: false });
-  if (!result.ok) throw result.error;
-  return (store = result.store);
+  return (store = openedStore(openStore(dbPath, { create: false })));
 }
 
 type Column = { name: string; type: string; notnull: number; dflt_value: string | null };
@@ -68,13 +67,6 @@ const upgradeEvents = (db: Database) =>
     (row) => [row.record_kind, row.record_id, row.type, JSON.parse(row.data), row.at],
   );
 const folderOf = (db: Database) => (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string } | null)?.id;
-
-/** Rebuilds the projections from the events and expects every table, and the search index, as the upgrade left it. */
-function expectRebuildEqual(s: Store): void {
-  const before = peek(snapshot);
-  s.rebuildProjections();
-  expect(peek(snapshot)).toEqual(before);
-}
 
 describe("an upgrade from v38 makes every issue, task and feature branch name its repo (trustmybot/tmb#466)", () => {
   test("with no `.` row: one repo event makes it, each row that names none gets it at its own time, and the rest keep theirs", () => {
@@ -95,7 +87,7 @@ describe("an upgrade from v38 makes every issue, task and feature branch name it
 
     const s = upgrade();
     const folder = peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       for (const table of TABLES) expect(repoColumn(d, table)).toMatchObject({ type: "TEXT", notnull: 1 });
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const id = folderOf(d)!;

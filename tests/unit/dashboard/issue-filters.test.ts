@@ -4,6 +4,7 @@
 // sort live in the address so a reload or a copied link restores them.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { ISSUE_STATUS_CATEGORIES, ISSUE_STATUSES, STARTED } from "./engine-values.ts";
 import type { IssueListView } from "./issue-filters-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -77,7 +78,6 @@ describe("the Issues page's filters", () => {
   });
 
   test("the Status filter lists the statuses in the engine's order", async () => {
-    const { ISSUE_STATUSES } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
     expect(field("status").order).toEqual([...ISSUE_STATUSES]);
   });
 
@@ -151,7 +151,6 @@ describe("the Open, Active and Closed tabs", () => {
   });
 
   test("Active holds exactly the open issues whose status category is started, whatever the status is named", async () => {
-    const { ISSUE_STATUS_CATEGORIES, STARTED } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
     const { STARTED_CATEGORY } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
     expect(STARTED_CATEGORY).toBe(STARTED);
     const rows: Row[] = [
@@ -218,7 +217,6 @@ describe("the Issues page in a browser", () => {
   test("each row's spotlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
     expect(step("loaded").titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(step("loaded").spotTones).toEqual(["ok", "ok", "run"]);
-    const { ISSUE_STATUS_CATEGORIES } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
     const { issueTone } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
     // The state is one no issue has, so a category without a tone of its own would show.
     const tones = ISSUE_STATUS_CATEGORIES.map((category: string) => [category, issueTone({ status: "Any name", status_category: category, state: "failed" })]);

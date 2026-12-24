@@ -6,8 +6,9 @@ import { spawnSync } from "node:child_process";
 import { type Actor, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { type Answer, type Ask, Folder, foldPullRequest, remoteIssueReader, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { type Ask, Folder, foldPullRequest, remoteIssueReader, type Send, writeIssue } from "../../../src/syncer/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -27,7 +28,6 @@ beforeEach(() => {
 });
 afterEach(() => record.close());
 
-const json = (body: unknown): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(body) });
 const rawIssue = (over: Record<string, unknown> = {}) => ({ node_id: "I1", number: 1, html_url: `${URL}/issues/1`, title: "Mirror the remote", body: "", state: "open", state_reason: null, labels: [], assignees: [], user: { login: "octocat" }, created_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-26T00:00:00Z", ...over });
 
 /** The issue as a poll reads it, closed once `closed`. */

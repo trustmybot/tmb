@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CodexConfigFile, serverEntry } from "../../../../src/adapters/codex/config-toml.ts";
+import { writeText } from "../../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -30,8 +31,7 @@ const read = () => readFileSync(file, "utf8");
 const parsed = () => Bun.TOML.parse(read()) as { mcp_servers?: Record<string, unknown> } & Record<string, unknown>;
 
 function seed(text: string): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, text);
+  writeText(file, text);
 }
 
 describe(".codex/config.toml", () => {

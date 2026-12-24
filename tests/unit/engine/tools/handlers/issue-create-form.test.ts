@@ -4,7 +4,7 @@ setDefaultTimeout(30_000);
 // issue_create with form and fields: the body is the project's own issue form filled in, as GitHub's
 // web form writes it, from the form on the base branch tip (ISSUES.md "One board, two authors").
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, issueCreate, issueList, issueUpdate, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -13,7 +13,8 @@ import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
-import { gitRepo } from "../../../../lib/project.ts";
+import { gitRepo, commitFiles as commitIn } from "../../../../lib/project.ts";
+import { refusal as thrownBy } from "../../../../lib/refusal.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const HUMAN: Actor = { kind: "human" };
@@ -55,12 +56,7 @@ let project: string;
 let store: Store;
 
 function commitFiles(files: Record<string, string>): void {
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
-    writeFileSync(path.join(project, file), text);
-  }
-  git(project, "add", "-A");
-  git(project, "commit", "-q", "-m", "forms");
+  commitIn(project, files, "forms");
 }
 
 beforeEach(() => {
@@ -80,13 +76,7 @@ afterEach(() => {
 const create = (input: Record<string, unknown>) => issueCreate(store, PLANNER, input, { projectDir: project });
 
 function refusal(input: Record<string, unknown>): HandlerError {
-  try {
-    create(input);
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but issue_create succeeded");
+  return thrownBy(() => create(input));
 }
 
 const issueCount = () => issueList(store, HUMAN, { state: "all" }).total;

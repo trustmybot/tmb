@@ -11,6 +11,7 @@ import { proseOnly, splitClauses } from "./inline.ts";
 import { longestPhrases } from "./phrases.ts";
 import { AVAILABILITY_PHRASES } from "./prose.ts";
 import type { Artifact } from "./settings.ts";
+import { TEXT_KINDS } from "./document.ts";
 
 /** The paper's files at the commit and at its release tag, by repo path to blob hash; `atTag` null when the tag is not in the repo. */
 export type ReleaseFacts = { artifact: string; tag: string; atCommit: Readonly<Record<string, string>>; atTag: Readonly<Record<string, string>> | null };
@@ -23,7 +24,6 @@ export function paperReleases(artifacts: readonly Artifact[], paper: string): { 
   return artifacts.filter((artifact) => artifact.path === paper && artifact.release !== null).map((artifact) => ({ artifact: artifact.id, tag: artifact.release! }));
 }
 
-const TEXT_KINDS: readonly DocumentGraph["sentences"][number]["kind"][] = ["prose", "heading", "caption", "table"];
 
 /**
  * Each clause naming an artifact with an availability phrase its access does not allow, and, when the

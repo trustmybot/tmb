@@ -2,12 +2,11 @@
 // only so long, answers from the record either way, and gives up a poll still running once it has
 // answered, so nothing runs on after the hook. The role's hook only reads, and other events never poll.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { HookCommand, SESSION_START_SYNC_WAIT_MS, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { SyncOutcome } from "../../../src/syncer/index.ts";
 import { existingRecord, openRecord, type TestRecord } from "../../lib/record.ts";
+import { wireRoleHook } from "../../lib/wired-project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -18,13 +17,6 @@ let record: TestRecord;
 let project: string;
 /** What happened, in order: each poll asked for, each answer written, each poll given up. */
 let steps: string[];
-
-/** Settings that wire the role's hook as `tmb init` does, so the role goes out in its own hook and not in the state's text (trustmybot/tmb#558). */
-function wireRoleHook(project: string): void {
-  mkdirSync(path.join(project, ".claude"), { recursive: true });
-  const command = `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role`;
-  writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
-}
 
 beforeEach(() => {
   // The host's own variable would name the project this test runs in, not the one under test.

@@ -7,3 +7,4 @@ export { type Milestone, type MilestoneDetail } from './client.ts';
 export { type LabelList, type ListSource, type ProjectLabels, type ProjectTypes, useLabelsSave, useTypesSave } from './client.ts';
 export { readTheme, saveTheme } from './client.ts';
 export { type RunListPage, useApiPages } from './client.ts';
+export { AREA_GROUP } from './label-groups.ts';

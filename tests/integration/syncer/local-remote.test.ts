@@ -6,6 +6,7 @@ import { openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { LISTS, syncProject } from "../../../src/syncer/index.ts";
 import { githubStandIn, REMOTE, REMOTE_ACCOUNT } from "../../lib/github-stand-in.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
+import { usingStore } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -33,13 +34,7 @@ beforeEach(() => {
 });
 
 function withStore<T>(work: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return work(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create: false }), work);
 }
 
 const eventCount = (): number => withStore((store) => store.recentEventKinds(100_000).length);

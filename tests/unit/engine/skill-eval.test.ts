@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, NO_EVALUATOR, OPERATIONS, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "../../../src/engine/tools/handlers/index.ts";
+import { NO_EVALUATOR, OPERATIONS, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "../../../src/engine/tools/handlers/index.ts";
 import { DEFAULT_ROLES } from "../../../src/engine/gates/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
+import { asyncRefusal as refusal } from "../../lib/refusal.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -62,16 +63,6 @@ function writeSkill(lines: readonly string[] | null = [...VALID_HEAD, "# My skil
     for (const file of files) writeFileSync(path.join(folder, "evals", name, file), "x\n");
   }
   return folder;
-}
-
-async function refusal(run: () => unknown): Promise<HandlerError> {
-  try {
-    await run();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a refusal");
 }
 
 const evaluate = (evaluator: SkillEvaluator | undefined, input: unknown, actor: Actor = PLANNER) =>
