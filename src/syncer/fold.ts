@@ -7,7 +7,8 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { keepJudged, linkByEvidence } from "./pull-request-links.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -158,7 +159,7 @@ function matchesDelivery(
   return matchesRepository(pullRequest.baseRemote, destination) && matchesRepository(pullRequest.headRemote, githubRepoOf(repo.dir));
 }
 
-/** The feature branch or truest task a pull request no row links belongs to. */
+/** The feature branch or truest task a pull request tmb has not linked yet delivers. */
 type Work = { featureId: string | null; taskId: string | null };
 
 /** Whether the remote says the pull request was opened at or after `start`; the remote keeps whole seconds. */
@@ -219,6 +220,10 @@ export class Folder {
 
   readonly count: FoldCount = { created: 0, updated: 0, skipped: 0 };
   private repoId: string | null = null;
+  /** What the record holds to link a pull request by, read once a fold, when one first needs it. */
+  private evidence: LinkEvidence | null = null;
+  /** The pull requests this fold applied the evidence rule to. */
+  private judged: string[] = [];
   /** The issues and pull requests this folder made rows for. */
   readonly taken: Taken[] = [];
 
@@ -313,6 +318,8 @@ export class Folder {
    */
   fold(changes: Changes, details: ReadonlyMap<string, RemoteDetails> = new Map()): FoldCount {
     this.details = details;
+    this.evidence = null;
+    this.judged = [];
     for (const found of details.values()) for (const [remoteId, columns] of threadColumns(found)) this.threadMarks.set(remoteId, columns);
     this.store.transaction(() => {
       for (const milestone of changes.milestones) this.milestone(milestone);
@@ -322,6 +329,7 @@ export class Folder {
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
       for (const comment of changes.comments) this.comment(comment);
       for (const pullRequest of changes.pullRequests) this.reviewsAndThreads(pullRequest.remoteId, details.get(pullRequest.remoteId));
+      for (const remote of new Set(changes.pullRequests.map((pullRequest) => pullRequest.remote))) keepJudged(this.store, remote, this.judged);
     });
     this.sendMarks(changes.pullRequests);
     return this.count;
@@ -478,7 +486,7 @@ export class Folder {
   }
 
   /**
-   * Creates the row, or writes only the columns the remote changed; one event either way, or none.
+   * Creates the row, or writes only the columns the remote changed; one event either way, or none, and returns whether it did either.
    * `closedBy` is the account an update that closes or merges the item names; `held` is the row
    * already found, when the caller looked it up some other way than by remote id.
    */
@@ -489,11 +497,11 @@ export class Folder {
     firstOnly: Record<string, unknown> = {},
     closedBy: string | null = null,
     held: MirroredRow | null = this.store.mirror.findMirrored(kind, item.remoteId),
-  ): void {
+  ): boolean {
     if (held === null) {
       this.store.mirror.createMirrored(syncerActor(item.author), kind, { ...firstOnly, ...next });
       this.count.created += 1;
-      return;
+      return true;
     }
     const changed = differences(held, next);
     // The checks belong to the head commit: a new head carries them even when its run ended as the
@@ -502,7 +510,7 @@ export class Folder {
     if (Object.keys(changed).length === 0) {
       // Only the remote's time moved: kept by one event carrying only it, so the next poll does not ask for this item's details again.
       if (held.remote_updated_at !== item.remoteUpdatedAt) this.store.mirror.keepRemoteTime(syncerActor(null), kind, held.id, item.remoteUpdatedAt);
-      return;
+      return false;
     }
     // A list does not say who changed an item, only who wrote it, so an update names no account,
     // unless it closes or merges the item and the batched ask said who did. A comment has no updated_at of its own, so a comment's edit carries the remote's time.
@@ -512,6 +520,7 @@ export class Folder {
     this.store.mirror.updateMirrored(syncerActor(account), kind, held.id, { ...changed, ...edited, remote_updated_at: item.remoteUpdatedAt });
     if (account !== null) this.named.add(item.remoteId);
     this.count.updated += 1;
+    return true;
   }
 
   private milestoneId(remoteId: string | null): string | null {
@@ -687,25 +696,24 @@ export class Folder {
   }
 
   private pullRequest(pullRequest: RemotePullRequest): void {
-    const opener = this.store.mirror.openerOf(pullRequest.url);
-    const ours = opener.featureId !== null || opener.taskId !== null;
     // A row an older tmb made when it opened the pull request has no remote id yet: it is found by its address (trustmybot/tmb#405).
     const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId) ?? this.store.mirror.pullRequestAt(pullRequest.url);
-    // A pull request is linked once to the feature branch or task it belongs to, and stays linked.
-    const unlinked = held === null || (held.feature_id === null && held.task_id === null);
+    // Linked once as the one that delivers its feature branch or task, it stays so. One linked by evidence may still turn out to deliver it.
+    const ours = held?.link_source === "tmb";
     if (held === null && !this.takes("pull_request", pullRequest)) {
       this.count.skipped += 1;
       return;
     }
-    const found = unlinked && !ours ? workOf(this.store, pullRequest) : null;
-    const link = unlinked ? { feature_id: found?.featureId ?? opener.featureId, task_id: found?.taskId ?? opener.taskId } : {};
-    const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : (found?.featureId ?? opener.featureId);
-    const taskId = held !== null && held.task_id !== null ? String(held.task_id) : (found?.taskId ?? opener.taskId);
+    const found = ours ? null : workOf(this.store, pullRequest);
+    const link = found === null ? {} : { feature_id: found.featureId, task_id: found.taskId, link_source: "tmb" };
+    // Only the pull request that delivers work moves it, so one linked by evidence names none here.
+    const featureId = ours && held.feature_id !== null ? String(held.feature_id) : (found?.featureId ?? null);
+    const taskId = ours && held.task_id !== null ? String(held.task_id) : (found?.taskId ?? null);
     const details = this.details.get(pullRequest.remoteId);
     // A closing list read before this change no longer stands unless it was read again.
     const stale = held?.closes_read === 1 && held.remote_updated_at !== pullRequest.remoteUpdatedAt && details?.closes === undefined;
     const { body, ...attribution } = this.attributed(pullRequest);
-    this.put(
+    const written = this.put(
       "pull_request",
       pullRequest,
       {
@@ -745,6 +753,7 @@ export class Folder {
       held,
     );
     if (held === null) this.taken.push({ kind: "pull_request", remoteId: pullRequest.remoteId, number: pullRequest.number, createdAt: pullRequest.createdAt });
+    if (written) this.linkIfUnlinked(pullRequest);
     // A merge or a close the syncer learns of moves the feature branch it belongs to, by the rule
     // `tmb feature list` applies, only while it is the feature's current pull request; one already
     // folded is not applied again. A merge makes the truest task it belongs to done, naming who merged
@@ -769,6 +778,23 @@ export class Folder {
         this.issuesToClose.add(task.issueId);
       }
     }
+  }
+
+  /** Links a pull request this fold brought in or changed, when nothing links it yet, by the record's evidence. It moves no work. */
+  private linkIfUnlinked(pullRequest: RemotePullRequest): void {
+    const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
+    if (held === null || held.feature_id !== null || held.task_id !== null) return;
+    this.evidence ??= this.store.mirror.linkEvidence();
+    linkByEvidence(this.store, syncerActor(null), this.evidence, {
+      id: held.id,
+      url: pullRequest.url,
+      author: pullRequest.author,
+      repo_id: String(held.repo_id),
+      head_commit: pullRequest.headCommit,
+      head_branch: pullRequest.headBranch,
+      head_remote: pullRequest.headRemote,
+    });
+    this.judged.push(held.id);
   }
 
   /**

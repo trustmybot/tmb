@@ -12,6 +12,7 @@ import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
+import { type LinkCandidate, LinkEvidence } from "./pull-request-links.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
 
@@ -20,6 +21,9 @@ export type MirrorKind = "issue" | "comment" | "milestone" | "pull_request";
 
 /** A mirrored row as stored: its columns by name. */
 export type MirroredRow = Record<string, string | number | null> & { id: string };
+
+/** A pull request with no link, as the rule that links by evidence reads it, and the remote account that opened it. */
+export type UnlinkedPullRequest = LinkCandidate & { id: string; url: string; author: string | null };
 
 /** One list of one remote, as the syncer keeps it between polls. */
 export type SyncRow = {
@@ -158,24 +162,18 @@ export class MirrorRepository {
     return this.log.db.query("SELECT id, remote_url AS remoteUrl FROM issues WHERE remote_url LIKE ? ORDER BY id").all(`%/issues/${number}`) as { id: string; remoteUrl: string }[];
   }
 
-  /** The feature branch or task the pull request at this address is linked to (trustmybot/tmb#405). */
-  openerOf(url: string): { featureId: string | null; taskId: string | null } {
-    const row = this.log.db.query("SELECT feature_id, task_id FROM pull_requests WHERE url = ?").get(url) as { feature_id: string | null; task_id: string | null } | null;
-    return { featureId: row?.feature_id ?? null, taskId: row?.task_id ?? null };
-  }
-
   /** The pull request row at this address, one an older tmb made when it opened it included; null when there is none. */
   pullRequestAt(url: string): MirroredRow | null {
     return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.url = ?`).get(url) as MirroredRow | null;
   }
 
-  /** The feature branch's current pull request row, the newest linked to it; null when it has none. */
+  /** The feature branch's current pull request row, the newest tmb linked to it; null when it has none. */
   currentPullRequestOf(featureId: string): MirroredRow | null {
-    return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.feature_id = ? ORDER BY pull_requests.id DESC LIMIT 1`).get(featureId) as MirroredRow | null;
+    return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.feature_id = ? AND pull_requests.link_source = 'tmb' ORDER BY pull_requests.id DESC LIMIT 1`).get(featureId) as MirroredRow | null;
   }
 
   /**
-   * The open pull requests of tmb's own work: linked to a feature branch not merged, closed or
+   * The open pull requests of tmb's own work: linked by tmb, not by evidence, to a feature branch not merged, closed or
    * abandoned, or to a task not done or abandoned, and not marked gone, oldest first.
    */
   openPullRequestsOfOpenWork(): { id: string; url: string }[] {
@@ -184,7 +182,7 @@ export class MirrorRepository {
         `SELECT pull_requests.id, pull_requests.url FROM pull_requests
          LEFT JOIN features ON features.id = pull_requests.feature_id
          LEFT JOIN tasks ON tasks.id = pull_requests.task_id
-         WHERE pull_requests.state = 'open' AND pull_requests.remote_gone_at IS NULL
+         WHERE pull_requests.state = 'open' AND pull_requests.remote_gone_at IS NULL AND pull_requests.link_source = 'tmb'
            AND ((features.id IS NOT NULL AND features.state NOT IN ('merged', 'closed', 'abandoned'))
              OR (tasks.id IS NOT NULL AND tasks.state NOT IN ('done', 'abandoned')))
          ORDER BY pull_requests.id`,
@@ -216,13 +214,13 @@ export class MirrorRepository {
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
   }
 
-  /** The remote ids of the pull requests linked to a feature branch or a task on one remote, not gone from it, the newest opened first. */
+  /** The remote ids of the pull requests tmb linked to a feature branch or a task on one remote, not gone from it, the newest opened first. */
   pullRequestsTmbOpened(remote: string): string[] {
     const rows = this.log.db
       .query(
         `SELECT pull_requests.remote_id AS remoteId FROM pull_requests JOIN remotes ON remotes.id = pull_requests.remote
          WHERE remotes.url = ? AND pull_requests.remote_id IS NOT NULL AND pull_requests.remote_gone_at IS NULL
-           AND (pull_requests.feature_id IS NOT NULL OR pull_requests.task_id IS NOT NULL)
+           AND pull_requests.link_source = 'tmb'
          ORDER BY julianday(coalesce(pull_requests.remote_created_at, pull_requests.created_at)) DESC, pull_requests.id DESC`,
       )
       .all(remote) as { remoteId: string }[];
@@ -239,6 +237,40 @@ export class MirrorRepository {
       )
       .all(remote) as { remoteId: string }[];
     return rows.map((row) => row.remoteId);
+  }
+
+  /**
+   * The issues and pull requests of one repo, not gone from their remote, whose fields that only the syncer's
+   * batched ask gives were never read, the newest pull requests first and then the newest issues, each with who
+   * wrote it; `ours` is a pull request of tmb's own work, whose row names no author. Every GitHub answers a pull
+   * request's commit count; an older GitHub Enterprise Server gives no pin, so there an issue asked for stays here.
+   */
+  detailsUnread(repoId: string): { kind: "issue" | "pull_request"; remoteId: string; author: string | null; ours: boolean }[] {
+    const unread = (kind: "issue" | "pull_request", columns: string, unreadColumn: string) =>
+      (
+        this.log.db
+          .query(`SELECT remote_id AS remoteId, ${columns} FROM ${tableOf(kind)} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL AND ${unreadColumn} IS NULL ORDER BY id DESC`)
+          .all(repoId) as { remoteId: string; author: string | null; ours: number }[]
+      ).map((row) => ({ ...row, kind, ours: row.ours === 1 }));
+    return [
+      ...unread("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours", "commit_count"),
+      ...unread("issue", "remote_author AS author, 0 AS ours", "pinned"),
+    ];
+  }
+
+  /** The pull requests of one repo linked to no feature branch or task and not gone from their remote, oldest first. */
+  unlinkedPullRequests(repoId: string): UnlinkedPullRequest[] {
+    return this.log.db
+      .query(
+        `SELECT id, url, author, repo_id, head_commit, head_branch, head_remote FROM pull_requests
+         WHERE repo_id = ? AND feature_id IS NULL AND task_id IS NULL AND remote_id IS NOT NULL AND remote_gone_at IS NULL ORDER BY id`,
+      )
+      .all(repoId) as UnlinkedPullRequest[];
+  }
+
+  /** What the record holds now to link a pull request by; one is read for all the pull requests judged together. */
+  linkEvidence(): LinkEvidence {
+    return new LinkEvidence(this.log);
   }
 
   /** The pull requests the record holds with this number, on any remote, oldest first. */

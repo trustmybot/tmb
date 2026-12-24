@@ -196,6 +196,7 @@ test("the first poll after the upgrade to version 52 reads each list again and f
   try {
     downgradeGithubFieldsToV51(db);
     runStepTo(db, 52);
+    runStepTo(db, 53);
   } finally {
     db.close();
   }

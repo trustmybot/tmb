@@ -7,7 +7,7 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings } from "../workspace/index.ts";
@@ -444,6 +444,8 @@ class SessionStart {
       const newNames = newRemoteNames(opened.store, projectDir);
       this.markNewNames = newNames.text === "" ? null : newNames.mark;
       const fromRemote = newNames.text === "" ? "" : `\n\n${newNames.text}`;
+      const missingData = backfillsSection(opened.store, projectDir);
+      const backfills = missingData === "" ? "" : `\n\n${namingProgram(missingData)}`;
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);
       const told = outside === "" ? "" : `\n\n${outside}`;
@@ -460,7 +462,7 @@ class SessionStart {
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${fromRemote}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${fromRemote}${backfills}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

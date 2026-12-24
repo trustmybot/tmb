@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { type Actor, projectDbPath, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { type Ask, Folder, foldPullRequest, remoteIssueReader, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { type Ask, Folder, foldPullRequest, remoteIssueReader, runBackfill, type Send, writeIssue } from "../../../src/syncer/index.ts";
 import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
 import { runStepTo } from "../../lib/older-record.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -108,6 +108,7 @@ describe("the engine's tools with the syncer", () => {
     try {
       downgradeGithubFieldsToV51(db);
       runStepTo(db, 52);
+      runStepTo(db, 53);
     } finally {
       db.close();
     }
@@ -116,5 +117,24 @@ describe("the engine's tools with the syncer", () => {
     expect(takeOutsideChanges(store)).toBe("");
     fold({ title: "Another title", updated_at: "2026-12-24T00:00:00Z" });
     expect(takeOutsideChanges(store)).toContain('retitled "Another title", by the remote');
+  });
+
+  test("what a backfill fills tells the planner nothing: size, reviews, thread marks, a pin, and checks that finished since", async () => {
+    const { store, dir } = record;
+    record.set("sync", { issues: { state: "all" } });
+    record.set("account", "octocat");
+    const node = JSON.parse(readFileSync(join(import.meta.dir, "../../unit/syncer/fixtures/details-fields.json"), "utf8")) as { issue: Record<string, any>; pull_request: Record<string, any> };
+    const commentId: string = node.pull_request.reviewThreads.nodes[0].comments.nodes[0].id;
+    const feature = store.createFeature(PLANNER, { name: "feat/ci", baseBranch: "dev", baseCommit: "abc1234" });
+    store.updateFeature(PLANNER, feature, { prUrl: `${URL}/pull/2`, state: "pr_open" });
+    const pull = { ...rawIssue(), html_url: `${URL}/pull/2`, node_id: node.pull_request.id, number: 2, state: "closed", merged_at: "2026-11-27T00:00:00Z", head: { sha: "abc1234", ref: "feat/ci" }, base: { sha: "def5678", ref: "dev" } };
+    const comment = { ...rawIssue(), node_id: commentId, html_url: `${URL}/pull/2#discussion_r1`, body: "words" };
+    new Folder(store, ".").fold({ issues: [toIssue(rawIssue({ node_id: node.issue.id }), REMOTE)], pullRequests: [toPullRequest(pull, REMOTE)], comments: [toComment(comment, REMOTE, true)], milestones: [] });
+    takeOutsideChanges(store);
+    const outcome = await runBackfill(dir, dir, "github-fields", { askFor: () => async () => json({ data: { nodes: [node.issue, node.pull_request] } }) });
+    expect(outcome).toMatchObject({ read: 2, left: 0, owed: 0 });
+    expect(store.mirror.findMirrored("pull_request", node.pull_request.id)).toMatchObject({ commit_count: 3, checks: null });
+    expect(store.mirror.findMirrored("comment", commentId)).toMatchObject({ thread_resolved: 1 });
+    expect(takeOutsideChanges(store)).toBe("");
   });
 });

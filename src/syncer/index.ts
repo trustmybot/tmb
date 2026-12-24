@@ -16,6 +16,8 @@ export { keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW } from "../engine/in
 export { remoteName } from "./github.ts";
 export { askThroughGh, sendThroughGh } from "./transport.ts";
 export { remoteIssueWriter, writeIssue } from "./writer.ts";
+export { PULL_REQUEST_LINKS_ROW } from "./pull-request-links.ts";
+export { BACKFILL_KINDS, type BackfillOptions, type BackfillOutcome, type LinkCount, declineBackfill, GITHUB_FIELDS_ROW, listBackfills, runBackfill } from "./backfill.ts";
 export { Folder, type FoldCount, syncerActor, UNTITLED } from "./fold.ts";
 export { type BriefSync, FETCH_ROW, FETCH_TIMEOUT_MS, type FetchGit, fetchThroughGit, foldPullRequest, FULL_PASS_MS, GONE_CHECKS_MAX, SETTINGS_ROW, keptOf, listsSynced, LOOKUP_WAIT_MS, type PullRequestFold, remoteIssueReader, type SyncOptions, type SyncOutcome, syncBriefly, syncProject, syncTrigger } from "./sync.ts";
 export {

@@ -1,12 +1,11 @@
 // The fields only the batched ask gives, from a saved GitHub answer: an issue's pin, branches and duplicate, and a
 // pull request's size, merge state, reviews and review threads, each following the remote. No network.
-import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { toDetails } from "../../../src/syncer/github.ts";
 import { type Answer, type Changes, Folder, readDetails, type RemoteComment, type RemoteDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, item, pullRequestNode, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, item, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -42,17 +41,9 @@ function lists(comments: string[] = THREAD_COMMENTS): Changes {
 const detailsOf = (raw: { issue: Raw; pull_request: Raw }): Map<string, RemoteDetails> => new Map(Object.values(raw).map((node) => [node.id as string, toDetails(node)!]));
 const fold = (raw = nodes(), answer = lists()) => withStore((store) => new Folder(store, ".").fold(answer, detailsOf(raw)));
 
-const query = (sql: string): Raw[] => {
-  const db = new Database(recordFile(), { readonly: true });
-  try {
-    return db.query(sql).all() as Raw[];
-  } finally {
-    db.close();
-  }
-};
-const reviews = (): Raw[] => query("SELECT * FROM pull_request_reviews ORDER BY id");
+const reviews = (): Raw[] => queryRecord("SELECT * FROM pull_request_reviews ORDER BY id");
 const comment = (remoteId: string): Raw => withStore((store) => store.mirror.findMirrored("comment", remoteId)!);
-const rows = () => withStore((store) => ({ issue: store.mirror.findMirrored("issue", ISSUE)! as Raw, pull_request: store.mirror.findMirrored("pull_request", PULL)! as Raw, comments: query("SELECT * FROM comments ORDER BY id"), reviews: reviews() }));
+const rows = () => withStore((store) => ({ issue: store.mirror.findMirrored("issue", ISSUE)! as Raw, pull_request: store.mirror.findMirrored("pull_request", PULL)! as Raw, comments: queryRecord("SELECT * FROM comments ORDER BY id"), reviews: reviews() }));
 
 const review = (id: string, over: Raw = {}): Raw => ({ id, state: "APPROVED", body: "", author: { login: "ann" }, authorAssociation: "MEMBER", commit: { oid: "c1" }, submittedAt: LATER, url: `https://${REMOTE}/pull/964#pullrequestreview-${id}`, ...over });
 const thread = (commentId: string, over: Raw = {}): Raw => ({ isResolved: false, isOutdated: false, resolvedBy: null, comments: { totalCount: 1, nodes: [{ id: commentId, isMinimized: false, minimizedReason: null }] }, ...over });

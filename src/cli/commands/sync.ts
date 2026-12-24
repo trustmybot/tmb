@@ -2,21 +2,23 @@
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
-import { projectRootOf } from "../../engine/index.ts";
-import { copyPrices, type CopyPricesOptions, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
+import { counted, projectRootOf } from "../../engine/index.ts";
+import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
 import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
 
 /** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read. */
 export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions };
 
-/** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file. */
-type SyncAction = "poll" | "listen" | "prices";
+/** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file; `tmb sync backfill` lists or runs the backfills. */
+type SyncAction = "poll" | "listen" | "prices" | BackfillCall;
+/** A `tmb sync backfill`: with no kind it lists them all. */
+type BackfillCall = { kind: string | null; authors: string[]; dryRun: boolean; decline: boolean };
 
 export class SyncCommand extends ParsedCommand<SyncAction> {
   readonly name = "sync";
   readonly summary = "Bring the remote's changes into the record now";
   readonly listing = listed("Work");
-  override readonly actions = ["prices", "listen"] as const;
+  override readonly actions = ["prices", "backfill", "listen"] as const;
 
   constructor(
     private readonly runtime: Runtime,
@@ -36,6 +38,14 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             as totals only from the host's transcripts, so it can be priced. tmb
                             does it by itself once a day. Prints one line; exits 1 when the
                             prices could not be copied
+  tmb sync backfill [<kind>] [--author <login>]... [--dry-run | --decline]
+                            Fill past data the record lacks, for this folder's repo and the items
+                            your own account wrote, and those of each --author. No backfill starts
+                            by itself. With no kind, list each with what it owes and costs.
+                            --dry-run says what it would do, and sends and writes nothing;
+                            --decline keeps your no, so the planner names it again only once
+                            more is owed. After a rate limit it asks nothing before the time
+                            the remote named. Exits 1 when it stopped before the end; the rest stays owed
   tmb sync listen           Run the session listener in the foreground. Started by tmb itself
                             when a session opens, never typed by the Human: it waits for the
                             remote's events on the open pull requests of tmb's own work and
@@ -43,6 +53,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   }
 
   protected parse(args: readonly string[]): SyncAction {
+    if (args[0] === "backfill") return parseBackfill(args.slice(1));
     const { positionals } = parseArgs({ args: [...args], options: {}, allowPositionals: true, strict: true });
     const [action, ...rest] = positionals;
     if (action === undefined) return "poll";
@@ -54,6 +65,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   protected async execute(action: SyncAction): Promise<number> {
     if (action === "listen") return this.listen();
     if (action === "prices") return this.copyPrices();
+    if (action !== "poll") return this.backfill(action);
     const outcomes = await syncProject(projectRootOf(this.runtime.cwd()), { ...this.options, force: true });
     for (const outcome of outcomes) this.runtime.out(syncLine(outcome));
     return outcomes.every(polled) ? 0 : 1;
@@ -71,6 +83,31 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     return 0;
   }
 
+  /** Lists the backfills, runs one or keeps the Human's no to it, for the repo of the folder the command runs in. */
+  private async backfill({ kind, authors, dryRun, decline }: BackfillCall): Promise<number> {
+    const folder = this.runtime.cwd();
+    const projectDir = projectRootOf(folder);
+    const say = (line: string): void => this.runtime.out(line);
+    const refused = (why: string): number => (say(`backfill: ${why}`), 1);
+    if (kind === null) {
+      const kinds = await listBackfills(projectDir, folder);
+      if ("refused" in kinds) return refused(kinds.refused);
+      for (const each of kinds) say(`${each.kind}: ${counted(each.owed, "item")} owed${each.everyAuthor ? ", whoever wrote them" : ""}, ${counted(each.requests, "request")}: ${each.what}`);
+      return 0;
+    }
+    if (decline) {
+      const kept = await declineBackfill(projectDir, folder, kind);
+      if ("refused" in kept) return refused(kept.refused);
+      say(`${kind}: declined at ${counted(kept.owed, "item")} owed; the planner names it again only once more is owed`);
+      return 0;
+    }
+    const outcome = await runBackfill(projectDir, folder, kind, { authors, dryRun, askFor: this.options.askFor, now: this.options.now });
+    if ("refused" in outcome) return refused(outcome.refused);
+    say(`${kind} (${outcome.remote}): ${outcome.links !== undefined ? linksLine(outcome, outcome.links, dryRun) : dryRun ? dryRunLine(outcome) : ranLine(outcome)}`);
+    for (const { url, by, ambiguous } of outcome.links?.ambiguous ?? []) say(`  ambiguous: ${url}: its ${by === "commit" ? "head commit" : "head branch"} names ${namedWork(ambiguous)}`);
+    return outcome.stopped === null ? 0 : 1;
+  }
+
   /** Runs the listener until it ends, or until the process is asked to stop; its lines go to its log. */
   private async listen(): Promise<number> {
     const stop = new AbortController();
@@ -78,6 +115,42 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     const ended = await runListener(projectRootOf(this.runtime.cwd()), { ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(line) });
     return ended.end === "no_record" ? 1 : 0;
   }
+}
+
+function parseBackfill(args: readonly string[]): BackfillCall {
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    options: { author: { type: "string", multiple: true, default: [] }, "dry-run": { type: "boolean", default: false }, decline: { type: "boolean", default: false } },
+    allowPositionals: true,
+    strict: true,
+  });
+  const [kind = null, ...rest] = positionals;
+  if (rest.length > 0) throw new UsageError(`sync backfill takes one kind, got ${positionals.join(" ")}`);
+  if (kind !== null && !BACKFILL_KINDS.includes(kind)) throw new UsageError(`no backfill named ${kind}; the kinds are ${BACKFILL_KINDS.join(", ")}`);
+  const call = { kind, authors: values.author, dryRun: values["dry-run"], decline: values.decline };
+  if (kind === null && args.length > 0) throw new UsageError(`sync backfill needs a kind with an option: ${BACKFILL_KINDS.join(", ")}`);
+  if (call.decline && (call.dryRun || call.authors.length > 0)) throw new UsageError("sync backfill --decline takes no other option");
+  if (call.authors.some((login) => login.trim() === "")) throw new UsageError("sync backfill --author needs a login");
+  return call;
+}
+
+const leftLine = (left: number): string => `${left} left, as another account wrote them (--author <login> covers one)`;
+
+const whoseLine = ({ left, everyAuthor }: BackfillOutcome): string => (everyAuthor ? "the user's account is not known yet, so this counts everyone's items, and the run covers only theirs" : leftLine(left));
+
+function dryRunLine(outcome: BackfillOutcome): string {
+  return `would read ${counted(outcome.owed, "item")} in ${counted(outcome.requests, "request")}; ${whoseLine(outcome)}`;
+}
+
+/** What a run of the backfill that links did, or its dry run would do, to the pull requests with no link. */
+function linksLine(outcome: BackfillOutcome, { commit, branchName, ambiguous, unlinked }: LinkCount, dryRun: boolean): string {
+  return `${dryRun ? "would link" : "linked"} ${commit} by commit and ${branchName} by branch name in ${counted(outcome.requests, "request")}; ${ambiguous.length} ambiguous and ${unlinked} with no evidence, left unlinked; ${whoseLine(outcome)}`;
+}
+
+const namedWork = ({ tasks, features }: { tasks: string[]; features: string[] }): string => [...tasks.map((id) => `task ${id}`), ...features.map((name) => `feature branch ${name}`)].join(", ");
+
+function ranLine({ read, requests, left, owed, stopped }: BackfillOutcome): string {
+  return `read ${counted(read, "item")} in ${counted(requests, "request")}; ${leftLine(left)}; ${owed} still owed${stopped === null ? "" : `; stopped: ${stopped}`}`;
 }
 
 /** True when the poll read the remote, or rightly did not: held by a claim or the remote's wait, sync off, or an origin not on GitHub, which has nothing to sync. */

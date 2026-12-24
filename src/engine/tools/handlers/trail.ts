@@ -189,7 +189,7 @@ export type FailedCheckView = {
 
 export type FailedCheckList = { failedChecks: FailedCheckView[]; total: number; more?: string; nextOffset?: number };
 
-/** Whose a failure is: ours when its pull request is linked to a feature branch or a task, or its author is `account`; not known with no account set, or no author on the row. */
+/** Whose a failure is: ours when its pull request is linked to a feature branch or a task, by evidence too, or its author is `account`; not known with no account set, or no author on the row. */
 function isOurs(linked: boolean, author: string | null, account: string | null): boolean | null {
   if (linked) return true;
   return account === null || author === null ? null : author.toLowerCase() === account.toLowerCase();

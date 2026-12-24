@@ -6,7 +6,7 @@ import type { EventLog } from "./event-log.ts";
 import { type AttributionRow, authorField } from "./issues.ts";
 import { flagOf, type Given, given, jsonOf } from "./remote-fields.ts";
 import { PROJECT_FOLDER_PATH } from "./repos.ts";
-import type { PullRequestState } from "./values.ts";
+import type { PullRequestLinkSource, PullRequestState } from "./values.ts";
 
 /** Who opened the pull request: one feature branch or one task, and the repo it was cut in. */
 export type PullRequestOpener = { featureId: string; taskId?: undefined; repoId: string } | { taskId: string; featureId?: undefined; repoId: string };
@@ -16,12 +16,12 @@ const PULL_REQUEST_URL = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+/;
 
 /**
  * The SQL expression for the address of the pull request linked to the row of `table` under
- * `alias`, NULL when none is: the newest linked row, so a pull request opened after one that closed
- * is the one read.
+ * `alias`, NULL when none is: the newest row tmb linked, so a pull request opened after one that closed
+ * is the one read. One linked by evidence only traces to the work, and never delivers it.
  */
 export function linkedPullRequestUrl(table: "features" | "tasks", alias: string = table): string {
   const column = table === "features" ? "feature_id" : "task_id";
-  return `(SELECT pull_requests.url FROM pull_requests WHERE pull_requests.${column} = ${alias}.id ORDER BY pull_requests.id DESC LIMIT 1)`;
+  return `(SELECT pull_requests.url FROM pull_requests WHERE pull_requests.${column} = ${alias}.id AND pull_requests.link_source = 'tmb' ORDER BY pull_requests.id DESC LIMIT 1)`;
 }
 
 /** The `remotes` row of the remote repository the pull request is on, when the record holds one. */
@@ -39,11 +39,12 @@ function remoteOfUrl(log: EventLog, url: string): string | null {
  * its branch is in, as host/owner/name: the text the syncer keeps in head_remote (trustmybot/tmb#411).
  */
 export function recordOpenedPullRequest(log: EventLog, actor: Actor, opener: PullRequestOpener, url: string, headCommit: string | null, headRemote: string | null = null): string {
-  const link = { feature_id: opener.featureId ?? null, task_id: opener.taskId ?? null };
-  const held = log.db.query("SELECT id, feature_id, task_id, state, head_commit, head_remote FROM pull_requests WHERE url = ?").get(url) as {
+  const link = { feature_id: opener.featureId ?? null, task_id: opener.taskId ?? null, link_source: "tmb" satisfies PullRequestLinkSource };
+  const held = log.db.query("SELECT id, feature_id, task_id, link_source, state, head_commit, head_remote FROM pull_requests WHERE url = ?").get(url) as {
     id: string;
     feature_id: string | null;
     task_id: string | null;
+    link_source: PullRequestLinkSource | null;
     state: string;
     head_commit: string | null;
     head_remote: string | null;
@@ -62,7 +63,7 @@ export function recordOpenedPullRequest(log: EventLog, actor: Actor, opener: Pul
   }
   // Only what changes, so a second record of the same pull request writes no event.
   const changes: Record<string, unknown> = {};
-  if (held.feature_id !== link.feature_id || held.task_id !== link.task_id) Object.assign(changes, link);
+  if (held.feature_id !== link.feature_id || held.task_id !== link.task_id || held.link_source !== link.link_source) Object.assign(changes, link);
   if (held.state !== "open") changes.state = "open";
   if (headCommit !== null && held.head_commit !== headCommit) changes.head_commit = headCommit;
   if (headRemote !== null && held.head_remote?.toLowerCase() !== headRemote.toLowerCase()) changes.head_remote = headRemote;
@@ -80,6 +81,8 @@ export type PullRequest = {
   author?: string;
   /** The remote account that opened it: left out on one of tmb's own work, null on any other whose account the remote did not name. */
   remoteAuthor?: string | null;
+  /** How its link to a feature branch or a task was made; left out with no link. */
+  linkSource?: PullRequestLinkSource;
 } & Given<{
   title: string | null;
   body: string | null;
@@ -116,7 +119,7 @@ export type PullRequest = {
 const REVIEWS_CUT = "It has more reviews than the syncer reads: only the newest are in the record, and the older ones are at its url.";
 const THREADS_CUT = "It has more review threads or replies than the syncer reads: a review comment with no threadResolved may be in a resolved or outdated thread, which its url shows.";
 
-type PullRequestRow = AttributionRow & { id: string; url: string; state: PullRequestState; feature_id: string | null; task_id: string | null } & Record<
+type PullRequestRow = AttributionRow & { id: string; url: string; state: PullRequestState; link_source: PullRequestLinkSource | null } & Record<
     "title" | "body" | "base_branch" | "head_branch" | "author" | "author_association" | "requested_reviewers" | "requested_teams" | "review_decision" | "checks" | "remote_closed_at" | "remote_merged_at" | "merge_commit" | "auto_merge" | "lock_reason" | "mergeable" | "merge_state" | "reactions" | "remote_gone_at",
     string | null
   > &
@@ -131,7 +134,7 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
   const rows = log.db
     .query(
       `SELECT p.*,
-        CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id) THEN 'merged' ELSE p.state END AS state
+        CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id AND n.link_source = 'tmb') THEN 'merged' ELSE p.state END AS state
       FROM pull_requests p
       JOIN issues i ON i.id = ?
       LEFT JOIN features f ON f.id = p.feature_id
@@ -145,8 +148,8 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
 }
 
 function toPullRequest(row: PullRequestRow): PullRequest {
-  // Text the syncer read on a pull request of no feature branch or task is someone else's, whoever wrote it.
-  const unnamed = row.author === null && row.feature_id === null && row.task_id === null && (row.title !== null || row.body !== null);
+  // Text the syncer read on a pull request tmb did not link as its own work is someone else's, whoever wrote it.
+  const unnamed = row.author === null && row.link_source !== "tmb" && (row.title !== null || row.body !== null);
   return {
     id: row.id,
     url: row.url,
@@ -154,6 +157,7 @@ function toPullRequest(row: PullRequestRow): PullRequest {
     draft: row.draft === 1,
     ...authorField(row),
     ...(row.author !== null || unnamed ? { remoteAuthor: row.author } : {}),
+    ...(row.link_source === null ? {} : { linkSource: row.link_source }),
     ...given({
       title: row.title,
       body: row.body,
@@ -212,8 +216,8 @@ export function ungatedMergedPullRequests(log: EventLog): UngatedPullRequest[] {
         coalesce(
           (SELECT json_extract(events.data, '$.base_branch') FROM events
             WHERE events.record_id = pr.id AND json_extract(events.data, '$.base_branch') IS NOT NULL ORDER BY events.id DESC LIMIT 1),
-          (SELECT features.base_branch FROM features WHERE features.id = pr.feature_id),
-          (SELECT features.base_branch FROM tasks JOIN features ON features.id = tasks.feature_id WHERE tasks.id = pr.task_id)
+          (SELECT features.base_branch FROM features WHERE features.id = pr.feature_id AND pr.link_source = 'tmb'),
+          (SELECT features.base_branch FROM tasks JOIN features ON features.id = tasks.feature_id WHERE tasks.id = pr.task_id AND pr.link_source = 'tmb')
         ) AS baseBranch
       FROM pull_requests pr JOIN repos ON repos.id = pr.repo_id
       WHERE pr.state = 'merged' AND pr.head_commit IS NOT NULL AND trim(pr.head_commit) <> ''

@@ -73,8 +73,9 @@ function tipMoves(store: Store, featureId: string): TipMove[] {
 }
 
 /**
- * What the record holds of a feature branch: its tips in order, the commits on which its pull requests' checks are
- * recorded as passed as a whole, and when its pull requests first showed each commit, as a head or with a failed check ended on it.
+ * What the record holds of a feature branch: its tips in order, the commits on which the checks of the pull requests
+ * tmb linked to it are recorded as passed as a whole, and when any pull request linked to it, by evidence too, first showed each
+ * commit, as a head or with a failed check ended on it.
  */
 type Branch = { moves: TipMove[]; passed: Set<string>; shown: Map<string, number> };
 
@@ -82,12 +83,12 @@ function readBranch(store: Store, featureId: string): Branch {
   const passed = new Set<string>();
   const shown = new Map<string, number>();
   const show = (commit: string, at: number) => shown.set(commit, Math.min(at, shown.get(commit) ?? at));
-  for (const pullRequestId of store.failedChecks.pullRequestsOfFeature(featureId)) {
+  for (const { id: pullRequestId, own } of store.failedChecks.pullRequestsOfFeature(featureId)) {
     let head: unknown = null;
     for (const { at, data } of store.history(pullRequestId)) {
       if (typeof data.head_commit === "string") show(data.head_commit, Date.parse(at));
       head = data.head_commit ?? head;
-      if (data.checks === CHECKS_PASSED && typeof head === "string") passed.add(head);
+      if (own && data.checks === CHECKS_PASSED && typeof head === "string") passed.add(head);
     }
     for (const check of store.listFailedChecks(pullRequestId)) show(check.headCommit, endOf(check));
   }
