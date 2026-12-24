@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, type TmbEvent } from "../../../../src/engine/index.ts";
-import type { GateDecision } from "../../../../src/engine/record/index.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import type { Actor, GateDecision, Store } from "../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
 
 export let project: string;
 
@@ -39,4 +39,18 @@ export function gateDecisions(): GateDecision[] {
   } finally {
     opened.store.close();
   }
+}
+
+/** Runs `use` on the project's record, made when it has none, and closes it. */
+export function withStore<T>(use: (store: Store) => T): T {
+  return usingStore(openCopiedProjectStore(project), use);
+}
+
+/** A task in progress in a new folder of the project, added by `planner`. */
+export function openTaskInFolder(planner: Actor): string {
+  const worktree = mkdtempSync(path.join(project, "wt-"));
+  return withStore((store) => {
+    const issueId = store.createIssue(planner, { title: "goal" });
+    return store.appendTask(planner, { issueId, title: "task", spec: "{}", state: "in_progress", worktree });
+  });
 }

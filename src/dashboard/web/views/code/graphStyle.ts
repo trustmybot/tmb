@@ -25,9 +25,6 @@ export const GRAPH_PALETTE = {
 export const LANGUAGE_SWATCHES = ['tmb-lang-0', 'tmb-lang-1', 'tmb-lang-2', 'tmb-lang-3', 'tmb-lang-4'] as const;
 export const languageSwatch = (index: number) => LANGUAGE_SWATCHES[Math.min(index, LANGUAGE_SWATCHES.length - 1)]!;
 
-/** The chip radius, for an SVG shape, which takes no CSS radius. */
-export const CHIP_RADIUS = 7;
-
 export const MUTED = 'text-fg-muted';
 export const FAINT = 'text-(--fgColor-disabled)';
 export const SURFACE = 'bg-(--tmb-graph-node)';
@@ -62,11 +59,6 @@ export function edgeOpacity(sharing: number): number {
   return Math.min(EDGE_OPACITY_CEILING, Math.max(EDGE_OPACITY_FLOOR, each));
 }
 
-/** The opacity of `sharing` edges overlaid, each drawn at edgeOpacity(sharing). */
-export function bundleOpacity(sharing: number): number {
-  const n = Math.max(1, sharing);
-  return 1 - Math.pow(1 - edgeOpacity(n), n);
-}
 export const SEG = `tmb-control inline-flex overflow-hidden p-0.5 gap-0.5`;
 export const SEG_BTN = `cursor-pointer rounded-inner border border-transparent bg-transparent ${MUTED} hover:text-fg aria-pressed:tmb-selected aria-pressed:font-semibold aria-pressed:text-fg`;
 /** A graph's frame: a glass card, its header a band on the card, not a grey bar. */
@@ -93,10 +85,10 @@ export function curve(x1: number, y1: number, x2: number, y2: number): string {
 
 /** A node's height and the gap below it; a group's padding, label height and the gap between groups; a column's top margin. */
 export const NH = 28;
-const GAP = 4;
+export const GAP = 4;
 export const CPAD = 8;
-const CHEAD = 22;
-const CGAP = 12;
+export const CHEAD = 22;
+export const CGAP = 12;
 export const TOP = 16;
 
 /**

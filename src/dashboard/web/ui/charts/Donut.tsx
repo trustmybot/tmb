@@ -5,7 +5,7 @@ import { Arc } from '@visx/shape';
 import { motion } from 'motion/react';
 import { useId } from 'react';
 import { barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, Legend, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { BAR_GROW_MS, defaultFormat, foldValues, seriesLooks, type SeriesValue, sharePercent, svgId } from './series.ts';
+import { BAR_GROW_MS, defaultFormat, foldValues, seriesLooks, type SeriesValue, sharePercent, svgId, LINE_HEIGHT, SMALL } from './series.ts';
 
 /** How many slices the ring names before the rest are one "other" slice. */
 export const MAX_SLICES = 5;
@@ -13,10 +13,8 @@ const RADIUS = 78;
 const HOLE = 46;
 const MARGIN = 38;
 const HEIGHT = 2 * (RADIUS + MARGIN);
-const LABEL_GAP = 10;
-const LINE = 14;
+const LABEL_OFFSET = 10;
 const SLICE_GAP = 0.03;
-const SMALL = 0.9;
 /** A slice whose middle is this near the top or the bottom has its label centred there. */
 const UPRIGHT = 0.25;
 
@@ -43,15 +41,15 @@ const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.t
 
 /** Where a slice's two label lines stand, outside the ring at the slice's middle angle. */
 function labelSpot(angle: number, width: number, centre: number) {
-  const out = RADIUS + LABEL_GAP;
+  const out = RADIUS + LABEL_OFFSET;
   const x = centre + Math.sin(angle) * out;
   const y = HEIGHT / 2 - Math.cos(angle) * out;
   const upright = Math.abs(Math.sin(angle)) < UPRIGHT;
   const right = Math.sin(angle) >= 0;
   const anchor: 'start' | 'middle' | 'end' = upright ? 'middle' : right ? 'start' : 'end';
   const left = anchor === 'middle' ? x - width / 2 : anchor === 'start' ? x : x - width;
-  const top = y - LINE * (1 + Math.cos(angle));
-  return { x, anchor, box: { left, right: left + width, top, bottom: top + 2 * LINE } };
+  const top = y - LINE_HEIGHT * (1 + Math.cos(angle));
+  return { x, anchor, box: { left, right: left + width, top, bottom: top + 2 * LINE_HEIGHT } };
 }
 
 function Plot({ label, slices: given, unit, format = defaultFormat, width }: DonutProps & { width: number }) {
@@ -100,7 +98,7 @@ function Plot({ label, slices: given, unit, format = defaultFormat, width }: Don
                 {slice.fits && (
                   <text x={slice.spot.x} y={slice.spot.box.top + 11} textAnchor={slice.spot.anchor} className={`${LABEL_CLASS} pointer-events-none fill-(--tmb-chart-marker)`}>
                     <tspan className="font-semibold">{slice.name}</tspan>
-                    <tspan x={slice.spot.x} dy={LINE}>
+                    <tspan x={slice.spot.x} dy={LINE_HEIGHT}>
                       {slice.share}
                     </tspan>
                   </text>
@@ -111,7 +109,7 @@ function Plot({ label, slices: given, unit, format = defaultFormat, width }: Don
           <text x={centre} y={HEIGHT / 2 + 2} textAnchor="middle" className="fill-(--tmb-chart-marker) text-xl font-semibold tabular-nums" data-donut-total="">
             {format(total)}
           </text>
-          <text x={centre} y={HEIGHT / 2 + 2 + LINE} textAnchor="middle" className={LABEL_CLASS}>
+          <text x={centre} y={HEIGHT / 2 + 2 + LINE_HEIGHT} textAnchor="middle" className={LABEL_CLASS}>
             {unit}
           </text>
         </ChartSvg>

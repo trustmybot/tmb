@@ -2,6 +2,10 @@
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
 import { PROJECT_DIR_NAME, type SpawnNameKind } from "../../engine/index.ts";
+import { SERVER_KEY } from "../common/index.ts";
+
+export { SERVER_KEY };
+export { MARKERS, CHECKSUM_LINE_PREFIX, LISTENER_LEASE_MS } from "../common/index.ts";
 
 export const HOST_ID = "codex";
 export const HOST_NAME = "Codex";
@@ -9,9 +13,6 @@ export const HOST_NAME = "Codex";
 export const HOST_COMMAND = "codex";
 /** Codex starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit Codex and start it again in this folder";
-
-/** tmb's key among Codex's tool servers. */
-export const SERVER_KEY = "tmb";
 
 /** The table of tool servers in Codex's config, one sub-table per server. */
 export const SERVERS_TABLE = "mcp_servers";
@@ -22,12 +23,6 @@ export const APPROVAL_NONE_PER_CALL = "approve";
 
 /** A tmb tool as Codex names it in a hook's `tool_name`. */
 export const toolName = (tool: string): string => `mcp__${SERVER_KEY}__${tool}`;
-
-/**
- * How long a hook's start or renew holds the session listener's lease. Codex has no session timeout
- * a hook can read, so the lease is tmb's own guess, kept here in the adapter.
- */
-export const LISTENER_LEASE_MS = 30 * 60_000;
 
 /** The exit code with which a PreToolUse hook denies the call; Codex gives the hook's stderr to the model as the reason. */
 export const DENY_EXIT_CODE = 2;
@@ -69,19 +64,6 @@ export const FILES = {
 
 /** A file or folder of tmb's under the project in `/` form: its parts joined by `/`. */
 export const posixPath = (relative: string): string => relative.split(path.sep).join("/");
-
-/**
- * A TOML comment as the first line of an agent file, and a YAML comment opening a skill's frontmatter:
- * Codex ignores both, and they tell tmb the file is its own. A file whose marker line the Human deleted is
- * no longer tmb's, and tmb never touches it again. No earlier build wrote Codex's files.
- */
-export const MARKERS = {
-  current: "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.",
-  earlier: [] as readonly string[],
-} as const;
-
-/** Opens the comment line right after the marker that holds the file's own checksum, `sha256:<hex>` of its whole text without that line. */
-export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 
 /**
  * The Codex models a role may name, which its agent file then sets with its effort, each one a real run of

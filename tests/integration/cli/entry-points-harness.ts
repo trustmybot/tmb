@@ -9,11 +9,11 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
-import { asHuman } from "../../lib/as-human.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import type { ToolAnswer } from "../../lib/tmb-processes.ts";
 import type { OperationName } from "../../../src/engine/index.ts";
+import { humanTmb, stdoutOf } from "../../lib/tmb-command.ts";
 
 const ROOT = REPO_ROOT;
 export const CLI = path.join(ROOT, "src", "cli", "index.ts");
@@ -116,15 +116,11 @@ export function run(args: string[], cwd: string, input?: string) {
 /** Runs a tmb command that must succeed and returns its stdout. */
 /** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
 export function human(args: string[], cwd: string): string {
-  const result = asHuman(process.execPath, [CLI, ...args], { cwd, env });
-  if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.output}`);
-  return result.output;
+  return humanTmb(args, cwd, env);
 }
 
 export function tmb(args: string[], cwd: string): string {
-  const result = run(args, cwd);
-  if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.stderr}`);
-  return result.stdout;
+  return stdoutOf(args, run(args, cwd));
 }
 
 export function tmbJson<T = any>(args: string[], cwd: string): T {

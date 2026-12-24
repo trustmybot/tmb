@@ -1,12 +1,8 @@
 // The freeze at the gate (trustmybot/tmb#64): while the Human has frozen the project, no worker,
 // reviewer or created role's agent starts; the denial is a recorded gate decision, and after the freeze is lifted they start again.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import path from "node:path";
 import { type Decision, decide } from "../../../../src/engine/index.ts";
-import type { Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { useDecideProject, event, createRecord, gateDecisions, withStore, openTaskInFolder } from "./decide-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -16,22 +12,8 @@ useDecideProject();
 const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 const HUMAN = { kind: "human" } as const;
 
-function withStore<T>(use: (store: Store) => T): T {
-  const opened = openCopiedProjectStore(project);
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
-
 function openTask(): string {
-  const worktree = mkdtempSync(path.join(project, "wt-"));
-  return withStore((store) => {
-    const issueId = store.createIssue(PLANNER, { title: "goal" });
-    return store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "in_progress", worktree });
-  });
+  return openTaskInFolder(PLANNER);
 }
 
 function start(role: "worker" | "reviewer", prompt: string): Decision {

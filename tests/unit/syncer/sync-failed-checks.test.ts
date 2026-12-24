@@ -6,6 +6,7 @@ import type { Actor, FailedCheck } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type FetchGit, foldPullRequest, keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
 import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -45,7 +46,6 @@ const pull = (number: number, head = "aaa1111", updatedAt = "2026-12-21T00:00:00
   created_at: "2026-12-20T00:00:00Z",
   updated_at: updatedAt,
 });
-const json = (body: unknown): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(body) });
 const down: Answer = { sent: true, status: 502, headers: {}, body: JSON.stringify({ message: "Bad Gateway" }) };
 
 const namesOf = (request: Request): string[] => Object.entries(request.graphql?.variables ?? {}).flatMap(([key, value]) => (key.startsWith("name") ? [String(value)] : []));

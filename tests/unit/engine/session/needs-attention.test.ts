@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { memoisedTipOf, needsAttention, OPEN_WORK_MAX, openWork, pendingExceptions } from "../../../../src/engine/session/index.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { openCopiedProjectStore, openedStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -22,9 +22,7 @@ let project: string;
 let store: Store;
 
 function open(): Store {
-  const opened = openCopiedProjectStore(project);
-  if (!opened.ok) throw opened.error;
-  return opened.store;
+  return openedStore(openCopiedProjectStore(project));
 }
 
 beforeEach(() => {

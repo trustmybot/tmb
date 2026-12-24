@@ -14,6 +14,7 @@ import { asHuman } from "../../lib/as-human.ts";
 import { roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
+import { humanTmb } from "../../lib/tmb-command.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -51,9 +52,7 @@ afterAll(() => {
 
 /** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
 function human(args: string[], cwd: string): string {
-  const result = asHuman(process.execPath, [CLI, ...args], { cwd, env });
-  if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.output}`);
-  return result.output;
+  return humanTmb(args, cwd, env);
 }
 
 function tmb(args: string[], cwd: string): string {

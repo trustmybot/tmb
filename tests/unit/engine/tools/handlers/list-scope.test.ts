@@ -8,10 +8,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, issueList, issueUpdate, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import { issueList, issueUpdate, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { asyncRefusal as refusal } from "../../../../lib/refusal.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const HUMAN: Actor = { kind: "human" };
@@ -45,16 +46,6 @@ const taskList = (input: Record<string, unknown>) => OPERATIONS.task_list.run(st
 const featureList = (input: Record<string, unknown>) => OPERATIONS.feature_list.run(store, PLANNER, input, context()) as { name: string; repo: string | null }[];
 const issue = (title: string, repoId?: string, milestone?: string) =>
   store.createIssue(PLANNER, { title, ...(repoId === undefined ? {} : { repoId }), ...(milestone === undefined ? {} : { milestone }) });
-
-async function refusal(call: () => unknown): Promise<HandlerError> {
-  try {
-    await call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
 
 /** Issues of web and api, a task cut in each repo and a feature branch in each. */
 function seed(): { webIssues: [string, string, string]; apiIssue: string; tasks: { web: string; api: string } } {

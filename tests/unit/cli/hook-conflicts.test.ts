@@ -1,12 +1,12 @@
 // trustmybot/tmb#461: while .tmb/init-conflicts.log names files of tmb's the Human edited, the session
 // start says so in one line, for the planner to ask the Human; with no log it says nothing of it.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
-import { HookCommand, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
+import { HookCommand } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { logConflicts } from "../../lib/real-host.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { wireRoleHook } from "../../lib/wired-project.ts";
+import { noPoll } from "./session-sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -14,13 +14,6 @@ setDefaultTimeout(30_000);
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 let record: TestRecord;
 let project: string;
-
-/** Settings that wire the role's hook as `tmb init` does, so the role goes out in its own hook and not in the state's text (trustmybot/tmb#558). */
-function wireRoleHook(project: string): void {
-  mkdirSync(path.join(project, ".claude"), { recursive: true });
-  const command = `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role`;
-  writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
-}
 
 beforeEach(() => {
   // The host's own variable would name the project this test runs in, not the one under test.
@@ -35,8 +28,6 @@ afterEach(() => {
   else process.env.CLAUDE_PROJECT_DIR = savedProjectDir;
   record.close();
 });
-
-const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });
 
 /** The session start's state text, as `tmb hook session-start` answers it in this process. */
 async function sessionStart(): Promise<string> {

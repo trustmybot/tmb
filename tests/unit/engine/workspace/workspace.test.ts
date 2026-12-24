@@ -4,27 +4,18 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
+import { settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor } from "../../../../src/engine/record/index.ts";
 import { SRC } from "../../../lib/paths.ts";
 import { gitRepo } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { refusal } from "../../../lib/refusal.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
-
-function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
 
 describe("settings in a workspace", () => {
   test("settings_set takes repos for a registered repo, and refuses base_branch and checks", () => {

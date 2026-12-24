@@ -35,6 +35,7 @@ import {
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
 import { graphFault, issueRemoteOf, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
+import { PLANNER_ROLE } from "../../record/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
 export class FeatureReviewService {
@@ -339,7 +340,6 @@ function baseMoved(feature: Feature, from: string, to: string): string {
 }
 
 // The role of a session whose subagents share it; see refuseReviewerWhoWrote.
-const PLANNER_ROLE = "planner";
 
 // The operations as the operation table and the command line call them.
 export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => new FeatureReviewService(store, actor, context).brief(input);

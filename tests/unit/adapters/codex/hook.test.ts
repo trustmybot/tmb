@@ -8,7 +8,9 @@ import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
-import { openRecord } from "../../../lib/record.ts";
+import { openRecord, withRecordAt } from "../../../lib/record.ts";
+import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
+import { appendOpenTask } from "../task-fixtures.ts";
 
 /** The engine's heading these tests look for. */
 const OPEN_WORK_HEADING = "## Open work in the record";
@@ -37,19 +39,12 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-function withStore<T>(read: (store: Store) => T): T {
-  const opened = openRecord({}, project);
-  try {
-    return read(opened.store);
-  } finally {
-    opened.store.close();
-  }
+function breakRecord(): void {
+  breakRecordOf(project);
 }
 
-function breakRecord(): void {
-  const dbFile = path.join(project, ".tmb", "trajectory.db");
-  for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
-  writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
+function withStore<T>(read: (store: Store) => T): T {
+  return withRecordAt(project, read);
 }
 
 const sessionStart = () =>
@@ -162,9 +157,7 @@ const PLANNER = { kind: "agent", role: "planner", host: "codex" } as const;
 
 /** A task in progress whose worktree folder exists. */
 function openTask(): string {
-  const worktree = path.join(project, ".tmb", "worktrees", "a");
-  mkdirSync(worktree, { recursive: true });
-  return withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+  return withStore((store) => appendOpenTask(store, project, PLANNER));
 }
 
 const lastEvent = () => JSON.parse(withStore((store) => store.listGateDecisions()).at(-1)!.event) as Record<string, unknown>;

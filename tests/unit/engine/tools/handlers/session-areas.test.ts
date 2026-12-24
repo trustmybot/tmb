@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { HandlerError, OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
+import { openCopiedProjectStore, openedStore } from "../../../../lib/record.ts";
+import { refusal } from "../../../../lib/refusal.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -15,11 +16,9 @@ setDefaultTimeout(30_000);
 let project: string;
 let store: Store;
 
-const open = (): Store => {
-  const opened = openCopiedProjectStore(project);
-  if (!opened.ok) throw opened.error;
-  return opened.store;
-};
+function open(): Store {
+  return openedStore(openCopiedProjectStore(project));
+}
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-areas-"));
@@ -42,16 +41,6 @@ const config = () => {
   const file = path.join(project, ".tmb", "config.toml");
   return existsSync(file) ? readFileSync(file, "utf8") : "";
 };
-
-function refusal(run: () => unknown): HandlerError {
-  try {
-    run();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a refusal");
-}
 
 describe("settings_set: session_areas", () => {
   test("the calling session reads its areas back after a restart, and no other session does", () => {

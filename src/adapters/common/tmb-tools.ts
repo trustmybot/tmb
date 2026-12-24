@@ -12,3 +12,6 @@ export const TASK_NAMING_TOOL_NAMES = ["task_brief", TASK_CLOSE_TOOL_NAME] as co
  * resumed subagent's call of one reopens the run its earlier stop ended (trustmybot/tmb#736).
  */
 export const RUN_TOOL_NAMES = ["feature_brief", "feature_review"] as const;
+
+/** tmb's key among a host's tool servers. */
+export const SERVER_KEY = "tmb";

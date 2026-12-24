@@ -7,6 +7,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, dbPath, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { openedStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -59,16 +60,13 @@ function version36Database() {
 }
 
 function upgrade(): Store {
-  const result = openStore(dbPath, { create: false });
-  if (!result.ok) throw result.error;
-  return (store = result.store);
+  return (store = openedStore(openStore(dbPath, { create: false })));
 }
 
 type MilestoneRow = { id: string; title: string; repo_id: string; state: string; remote: string | null; remote_id: string | null };
 
 describe("an upgrade from v36 moves each issue's milestone title into a milestones row (decision 01M902CCS99MF4A471FYVSQSQA)", () => {
   test("each title gets its repo's milestones row, made with no remote or reused, the column goes, old events stay, and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(50);
     const { db, event, repo, issue } = version36Database();
     const web = repo("web", 1);
     const api = repo("api", 2);
@@ -95,7 +93,7 @@ describe("an upgrade from v36 moves each issue's milestone title into a mileston
 
     const s = upgrade();
     const rows = peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       const columns = (d.query("PRAGMA table_info(issues)").all() as { name: string }[]).map((column) => column.name);
       expect(columns).not.toContain("milestone");
       expect(columns).toContain("milestone_id");

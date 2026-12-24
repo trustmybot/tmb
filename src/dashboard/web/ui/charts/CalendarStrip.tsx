@@ -4,16 +4,14 @@
 import { motion } from 'motion/react';
 import { STEP_FILLS, StepKey } from './Heatmap.tsx';
 import { ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, Mark, textWidth, useArrowKeys, useGrowOnce, useTip } from './parts.tsx';
-import { BAR_GROW_MS, CHIP_RADIUS } from './series.ts';
+import { BAR_GROW_MS, CHIP_RADIUS, CELL_GAP, SMALL } from './series.ts';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 const NAME_WIDTH = 30;
 const HEAD = 18;
-const GAP = 3;
 const SMALLEST = 20;
 const LARGEST = 34;
 const STRIP_GAP = 12;
-const SMALL = 0.9;
 
 export interface StripDay {
   /** The day, YYYY-MM-DD. */
@@ -46,16 +44,16 @@ function Plot({ label, days, stepLabels, width }: CalendarStripProps & { width: 
   const lead = days.length === 0 ? 0 : weekdayOf(days[0]!.day);
   const weeks = Math.ceil((lead + days.length) / DAYS.length);
   const room = width - NAME_WIDTH;
-  const perStrip = Math.max(1, Math.min(weeks, Math.floor(room / (SMALLEST + GAP))));
-  const size = Math.min(LARGEST, room / perStrip - GAP);
-  const stripHeight = HEAD + DAYS.length * (size + GAP);
+  const perStrip = Math.max(1, Math.min(weeks, Math.floor(room / (SMALLEST + CELL_GAP))));
+  const size = Math.min(LARGEST, room / perStrip - CELL_GAP);
+  const stripHeight = HEAD + DAYS.length * (size + CELL_GAP);
   const strips = Math.ceil(weeks / perStrip);
   const place = (i: number) => {
     const week = Math.floor((lead + i) / DAYS.length);
     const strip = Math.floor(week / perStrip);
-    return { x: NAME_WIDTH + (week % perStrip) * (size + GAP), top: strip * (stripHeight + STRIP_GAP), row: (lead + i) % DAYS.length };
+    return { x: NAME_WIDTH + (week % perStrip) * (size + CELL_GAP), top: strip * (stripHeight + STRIP_GAP), row: (lead + i) % DAYS.length };
   };
-  const headEvery = Math.ceil((textWidth('Dec 30') + GAP) / (size + GAP));
+  const headEvery = Math.ceil((textWidth('Dec 30') + CELL_GAP) / (size + CELL_GAP));
 
   return (
     <div className="space-y-2">
@@ -63,7 +61,7 @@ function Plot({ label, days, stepLabels, width }: CalendarStripProps & { width: 
         <ChartSvg label={label} width={width} height={strips * stripHeight + (strips - 1) * STRIP_GAP} focusable={days.length > 0}>
           {Array.from({ length: strips }, (_, strip) =>
             DAYS.map((name, row) => (
-              <text key={`${strip} ${name}`} x={0} y={strip * (stripHeight + STRIP_GAP) + HEAD + row * (size + GAP) + size / 2 + 4} className={LABEL_CLASS}>
+              <text key={`${strip} ${name}`} x={0} y={strip * (stripHeight + STRIP_GAP) + HEAD + row * (size + CELL_GAP) + size / 2 + 4} className={LABEL_CLASS}>
                 {name}
               </text>
             )),
@@ -71,7 +69,7 @@ function Plot({ label, days, stepLabels, width }: CalendarStripProps & { width: 
           <g ref={marks} onKeyDown={onKeyDown}>
             {days.map((day, i) => {
               const { x, top, row } = place(i);
-              const y = top + HEAD + row * (size + GAP);
+              const y = top + HEAD + row * (size + CELL_GAP);
               const column = Math.floor((lead + i) / DAYS.length) % perStrip;
               const heads = (row === 0 || i === 0) && column % headEvery === 0;
               return (

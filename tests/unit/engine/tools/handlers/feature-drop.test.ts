@@ -11,6 +11,7 @@ import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { codeSpec } from "./tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -43,7 +44,7 @@ afterEach(() => {
 const context = () => ({ projectDir: project });
 
 function spec(fields: Record<string, unknown> = {}) {
-  return { issue_id: issueId, kind: "code", intent: "Add the feature", files: ["src/a"], criteria: ["SC1: it works"], ...fields };
+  return codeSpec(issueId, fields);
 }
 
 function refusal(call: () => unknown): HandlerError {

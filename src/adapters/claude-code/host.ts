@@ -2,15 +2,16 @@
 // One place, so no other file spells a Claude Code path or number of its own.
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../engine/index.ts";
+import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
+
+export { SERVER_KEY };
+export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
 
 export const HOST_ID = "claude-code";
 export const HOST_NAME = "Claude Code";
 /** The program the Human runs to start Claude Code. */
 export const HOST_COMMAND = "claude";
 export const RESTART_HOST = "restart Claude";
-
-/** tmb's key among the project's tool servers, and the prefix Claude Code gives tmb's tools. */
-export const SERVER_KEY = "tmb";
 
 /** The user's own config file, in the folder CLAUDE_CONFIG_DIR names or in the user's home folder: each repo's private tool servers are in it. */
 export const USER_CONFIG_FILE = ".claude.json";
@@ -44,18 +45,12 @@ export const SYMLINK_DIRECTORIES_KEY = "symlinkDirectories";
  * whose marker line the Human deleted is no longer tmb's, and tmb never touches it again.
  */
 export const MARKERS = {
-  current: "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.",
+  current: SHARED_MARKERS.current,
   earlier: [
     "# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.",
     "# Written by tmb setup and deleted by tmb remove; tmb setup replaces any edit.",
   ],
 } as const;
-
-/**
- * Opens the YAML comment right after the marker that holds the file's own checksum, `sha256:<hex>`
- * of its whole text without that line: a file whose text no longer matches it was edited since tmb wrote it.
- */
-export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 
 /** What Claude Code's sandbox writes into each folder it let a command write to, relative to that folder. */
 export const WRITE_MARKERS: readonly string[] = [".claude/.cc-writes"];

@@ -2,7 +2,7 @@
 // GitHub calls through `gh`, the browser opener and the repo a report goes to.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { homedir, platform, release } from "node:os";
-import { type Channel, channelOf, type Program } from "../platform/index.ts";
+import { type Channel, channelOf, type Program, GH_TIMEOUT_MS } from "../platform/index.ts";
 import { FEEDBACK_REPO, type FeedbackRepo, fetchBugForm } from "./form.ts";
 import { feedbackStatus, type FeedbackStatus } from "./setting.ts";
 
@@ -51,7 +51,6 @@ export function statusOf(env: FeedbackEnv): FeedbackStatus {
   return feedbackStatus(env.stateDir, channelFor(env), env.env);
 }
 
-const GH_TIMEOUT_MS = 30_000;
 
 /** The GitHub issue type a feedback report is filed with: it is a bug report (trustmybot/tmb#403). */
 export const FEEDBACK_ISSUE_TYPE = "Bug";

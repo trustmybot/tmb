@@ -7,7 +7,7 @@ import { analysisViolations, readPlan } from "./analyses.ts";
 import { availabilityViolations, type ReleaseFacts, releaseViolations } from "./artifacts.ts";
 import { type ComparisonCheck, describeDifferences, uncontrolledFactorId } from "./comparisons.ts";
 import { type BibliographyCheck, checkBibliography } from "./bibliography.ts";
-import type { DocumentGraph, Sentence } from "./document.ts";
+import { type DocumentGraph, type Sentence, TEXT_KINDS } from "./document.ts";
 import { absenceNotEquivalence } from "./equivalence.ts";
 import { compareText } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
@@ -56,7 +56,6 @@ type VerdictContext = StructureContext & { verdicts: ReadonlyMap<string, Propaga
 type NormBase = { id: string; source: NormSource; kind: NormKind; settings: readonly NormSetting[] };
 export type Norm = NormBase & ({ over: "structure"; check: (context: StructureContext) => Outcome } | { over: "verdicts"; check: (context: VerdictContext) => Outcome });
 
-const TEXT_KINDS: readonly Sentence["kind"][] = ["prose", "heading", "caption", "table"];
 const SECTION_NUMBER = /^\s*\d+(?:\.\d+)*\.?\s+/;
 const LINK = /\[[^\]]*\]\([^)]*\)/g;
 const URL = /\bhttps?:\/\/[^\s)<>\]"'`]+/g;

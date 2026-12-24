@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { env, newRecord, repo, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
+import { mirrorPull } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -14,16 +15,7 @@ const REMOTE = "github.com/acme/app";
 
 /** A pull request the syncer brought in, with the base branch it named and its head commit. */
 function mirroredPull(store: Store, number: number, fields: { state: string; head: string | null; base: string }): string {
-  const repoId = store.mirror.repoId(SYNCER, ".");
-  return store.mirror.createMirrored(SYNCER, "pull_request", {
-    url: `https://${REMOTE}/pull/${number}`,
-    repo_id: repoId,
-    state: fields.state,
-    head_commit: fields.head,
-    base_branch: fields.base,
-    remote: REMOTE,
-    remote_id: `PR${number}`,
-  });
+  return mirrorPull(store, SYNCER, REMOTE, number, fields);
 }
 
 const sha = (c: string) => c.repeat(40);

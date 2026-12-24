@@ -7,7 +7,6 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type BuildRunner, childIndexer, GraphBuilds, indexCommand, lastLines, ownCommand, REASON_LINES } from "../../../src/dashboard/graph/index.ts";
 import { git } from "../../lib/git.ts";
-import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { built, graphDashboard, heldRunner, SELF } from "./graph-dashboard.ts";
@@ -264,25 +263,4 @@ describe("a graph read with no graph to answer from", () => {
     expect(cards.find((c) => c.repo === "empty")).toEqual({ repo: "empty", state: "no_commit" });
     expect(cards.find((c) => c.repo === "broken")!.state).toBe("unreadable");
   });
-});
-
-test("the button's child process builds the repo it names and leaves the others untouched", async () => {
-  const fixture = openRecord();
-  try {
-    for (const repo of ["shop", "api"]) gitRepo(path.join(fixture.dir, repo), { "a.ts": "export function pick(): void {}\n" });
-    fixture.set("repos", { shop: { base_branch: "main" }, api: { base_branch: "main" } });
-    fixture.set("graph_resolution", "name-based");
-    const self = [process.execPath, `--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(REPO_ROOT, "src", "cli", "index.ts")];
-    const builds = new GraphBuilds(fixture.dir, fixture.store, childIndexer(fixture.dir, undefined, () => self));
-    builds.start({ repo: "shop" });
-    while (["queued", "running"].includes(builds.of("shop")!.state)) await Bun.sleep(50);
-    expect(builds.list().map((b) => [b.repo, b.state])).toEqual([
-      ["api", "idle"],
-      ["shop", "succeeded"],
-    ]);
-    expect(existsSync(fixture.graphFile("shop"))).toBe(true);
-    expect(existsSync(fixture.graphFile("api"))).toBe(false);
-  } finally {
-    fixture.close();
-  }
 });

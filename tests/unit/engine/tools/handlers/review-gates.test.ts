@@ -10,22 +10,13 @@ import { featureList, featureStart, featureWaive, reviewRecord, taskClose, taskS
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { type PrTests, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER, featureWithWork } from "./feature-branch-fixtures.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useFeatureProject();
-
-/** A feature branch with one task folded into it; returns its id and tip. */
-async function featureWithWork(): Promise<{ featureId: string; tip: string }> {
-  featureStart(store, HUMAN, { name: FEATURE }, context());
-  const started = startTask(["a.txt"], { feature: FEATURE });
-  commitFile(started.worktree, "a.txt");
-  await taskClose(store, WORKER, { id: started.id }, context());
-  return { featureId: store.findFeature(FEATURE)!.id, tip: tip() };
-}
 
 /** A pass at `commit` by `reviewer`, from a reviewer run that reviewer's host started. */
 async function passFeature(commit: string, reviewer: Actor = REVIEWER) {

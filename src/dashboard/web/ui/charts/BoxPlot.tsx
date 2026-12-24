@@ -5,21 +5,18 @@ import { scaleLog } from '@visx/scale';
 import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, defaultFormat } from './series.ts';
+import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, defaultFormat, AXIS_HEIGHT, CAP, SMALL } from './series.ts';
 
 const ROW = 62;
 const NAME_LINE = 11;
 const BAND_TOP = 17;
 const BAND = 20;
 const TEXT_LINE = BAND_TOP + BAND + 13;
-const AXIS_HEIGHT = 18;
 const EDGE = 7;
 const DIAMOND = 5;
 const POINT = 3.5;
 /** Points take turns at these heights, so that equal values stay apart. */
 const POINT_LANES = [0, -5, 5];
-const CAP = 5;
-const SMALL = 0.9;
 const LABEL_GAP = 10;
 
 const BOX = { fill: 'var(--tmb-chart-heat-2)', stroke: 'var(--tmb-chart-series-0)' };

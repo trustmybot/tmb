@@ -107,7 +107,6 @@ test("the copy's state is empty before the first try, then what was last noted, 
 });
 
 test("a v43 record opens at the current version with every row and event kept, and a rebuild leaves the copied prices in place", () => {
-  expect(SCHEMA_VERSION).toBe(50);
   const current = openTestStore();
   openSplitSession(current, "a");
   const taskId = current.appendTask(PLANNER, { issueId: current.createIssue(HUMAN, { title: "Goal" }), title: "Work" });
@@ -138,7 +137,7 @@ test("a v43 record opens at the current version with every row and event kept, a
     sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null })),
   };
   peek((now) => {
-    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
+    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(snapshot(now)).toEqual(upgraded);
     expect(events(now)).toEqual(before.events);
   });

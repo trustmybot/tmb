@@ -9,16 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER, buildLayer, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, machinePlaces, newerGraphRefusal, openGraphDb, openGraphDbReadOnly, recordMiss } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
-import {
-  featureStart,
-  graphConcepts,
-  graphConceptUpsert,
-  graphMiss,
-  HandlerError,
-  issueCreate,
-  taskClose,
-  taskStart,
-} from "../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, graphConcepts, graphConceptUpsert, graphMiss, issueCreate, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { GRAPH_LOOKUPS } from "../../../../src/engine/tools/handlers/graph.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING, PROJECT_MAP_MAX_DIRS } from "../../../../src/engine/session/project-map.ts";
@@ -28,6 +19,7 @@ import { git } from "../../../lib/git.ts";
 import { graphFind, graphMap, graphScope, graphSymbol } from "../tools/code-graph-calls.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
+import { asyncRefusal as refusal } from "../../../lib/refusal.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -62,16 +54,6 @@ function commit(dir: string, files: Record<string, string | null>, message = "ch
 }
 
 const context = () => ({ projectDir: project });
-
-async function refusal(call: () => Promise<unknown>): Promise<HandlerError> {
-  try {
-    await call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
 
 const FILES: Record<string, string> = {
   ".gitignore": ".tmb/\n",

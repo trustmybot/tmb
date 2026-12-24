@@ -4,24 +4,15 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { featureStart, reviewRecord, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import { reviewRecord } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { asyncRefusal, commitFile, mergeInto, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, mergeInto, context, FEATURE, PLANNER, project, refusal, REVIEWER, scratch, store, tip, useFeatureProject, featureWithWork } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useFeatureProject();
-
-/** A feature branch with one task folded into it; returns its id and tip. */
-async function featureWithWork(): Promise<{ featureId: string; tip: string }> {
-  featureStart(store, HUMAN, { name: FEATURE }, context());
-  const started = startTask(["a.txt"], { feature: FEATURE });
-  commitFile(started.worktree, "a.txt");
-  await taskClose(store, WORKER, { id: started.id }, context());
-  return { featureId: store.findFeature(FEATURE)!.id, tip: tip() };
-}
 
 /** The files a Claude Code init writes for tmb, as its adapter names them. */
 const HOST_OWN_FILES = [".claude/agents/reviewer.md", ".claude/agents/worker.md", ".mcp.json", ".claude/settings.local.json"];

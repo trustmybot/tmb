@@ -8,6 +8,7 @@ import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { COMMENT_ASKS_MAX, LINKED_TAKES_MAX } from "../../../src/syncer/late.ts";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { dir, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { syncRowOf } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -145,7 +146,7 @@ const sync = (value: SyncSettings): void => {
 
 const heldIssue = (number: number) => withStore((store) => store.mirror.findMirrored("issue", `I_${number}`));
 const commentIds = () => withStore((store) => Array.from({ length: 40 }, (_, id) => id).filter((id) => store.mirror.findMirrored("comment", `C_${id}`) !== null));
-const rowOf = (list: string) => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === list));
+const rowOf = (list: string) => withStore((store) => syncRowOf(store, REMOTE, list));
 const linksOf = (number: number) => withStore((store) => (store.getIssue(String(heldIssue(number)!.id))!.links ?? []).filter((link) => link.issueId === String(heldIssue(number)!.id)).map((link) => `${link.kind} ${link.targetId === String(heldIssue(1)?.id) ? 1 : store.getIssue(link.targetId)!.title.slice(6)}`).sort());
 
 /** Another issue's comment moves the comment list's place to day 20, past the late item's own comments. */

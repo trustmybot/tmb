@@ -9,3 +9,4 @@ export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } fro
 export { detachRoleFromProjectSkills, installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, projectSkillsOf, removeProjectSkill } from "./project-skills.ts";
 export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./published-skills.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./extension-drift.ts";
+export { SKILL_NAME } from "./prompt-headers.ts";

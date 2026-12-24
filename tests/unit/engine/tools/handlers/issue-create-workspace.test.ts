@@ -12,6 +12,7 @@ import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { gitRepo } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { refusal as thrownBy } from "../../../../lib/refusal.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const HUMAN: Actor = { kind: "human" };
@@ -47,13 +48,7 @@ afterEach(() => {
 const create = (input: Record<string, unknown>) => issueCreate(store, PLANNER, input, { projectDir: workspace });
 
 function refusal(input: Record<string, unknown>): HandlerError {
-  try {
-    create(input);
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but issue_create succeeded");
+  return thrownBy(() => create(input));
 }
 
 const issueCount = () => issueList(store, HUMAN, { state: "all" }).total;

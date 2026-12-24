@@ -8,6 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { escapeRegExp, inlineScript } from "./html-text.ts";
 import type { ClosingReport, ScrimHole, ThemeMenuReport } from "./theme-menu-render.ts";
+import { stepNamed } from "./steps-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -37,11 +38,7 @@ beforeAll(async () => {
   closingStalled = JSON.parse(stalled) as ClosingReport;
 });
 
-const step = (name: string) => {
-  const found = report.steps.find((s) => s.step === name);
-  if (!found) throw new Error(`no step "${name}"`);
-  return found;
-};
+const step = (name: string) => stepNamed(report.steps, name);
 
 describe("the Theme menu", () => {
   test("never has more than one row expanded, whatever the pointer, keyboard or tap did", () => {

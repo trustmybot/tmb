@@ -3,17 +3,16 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { ANSWER_CUT_FIELD, capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
 import { featureBriefSchema } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { OPERATIONS, taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { git } from "../../../../lib/git.ts";
-import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject, featureBriefNow as featureBrief } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTaskProject();
 
-const featureBrief = async (): Promise<FeatureBrief> => (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
 const start = (fields: Record<string, unknown> = {}) => taskStart(store, PLANNER, spec(fields), context());
 const pick = (review: string, review_reason = `why ${review}`) => ({ review, review_reason });
 

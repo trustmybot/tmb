@@ -5,18 +5,13 @@ import { scaleLinear } from '@visx/scale';
 import { motion } from 'motion/react';
 import { labelStep } from './ColumnChart.tsx';
 import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { BAR_GROW_MS, BAR_STAGGER_MS, defaultFormat } from './series.ts';
+import { BAR_GROW_MS, BAR_STAGGER_MS, defaultFormat, AXIS_LABEL_GAP, CAP, LINE_HEIGHT, SMALL, Y_TICKS } from './series.ts';
 
 const PLOT = 130;
 const TOP = 10;
-const LINE = 14;
 const AXIS_GAP = 14;
 const RIGHT = 6;
-const LABEL_GAP = 8;
 const POINT = 5;
-const CAP = 5;
-const SMALL = 0.9;
-const Y_TICKS = 4;
 const FEW_SHORT = 'few';
 
 const SOLID = { fill: 'var(--tmb-chart-series-0)', stroke: 'var(--tmb-chart-series-0)' };
@@ -133,15 +128,15 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
   const ticks = axisTicks(highest > 0 ? highest : 1, steps);
   const floor = TOP + PLOT;
   const y = scaleLinear<number>({ domain: [0, ticks.at(-1)!], range: [floor, TOP] });
-  const left = Math.max(...[...ticks.map(format), ...counts].map(textWidth)) + LABEL_GAP;
+  const left = Math.max(...[...ticks.map(format), ...counts].map(textWidth)) + AXIS_LABEL_GAP;
   const slot = (width - left - RIGHT) / Math.max(1, points.length);
   const x = (i: number) => left + slot * (i + 0.5);
-  const fits = (words: string) => textWidth(words) + LABEL_GAP <= slot;
+  const fits = (words: string) => textWidth(words) + AXIS_LABEL_GAP <= slot;
   const long = points.every((p) => fits(p.label));
   const shorts = points.map((p) => p.short ?? p.label);
   const step = long || shorts.every(fits) ? 1 : labelStep(points.length, width - left - RIGHT);
   const few = points.some((p) => p.few && p.value !== null);
-  const height = floor + AXIS_GAP + LINE * (counts.length + (few ? 1 : 0)) + LINE / 2;
+  const height = floor + AXIS_GAP + LINE_HEIGHT * (counts.length + (few ? 1 : 0)) + LINE_HEIGHT / 2;
   const joined = drawn.map((p) => `${x(points.indexOf(p))} ${y(p.value!)}`);
   const secondLine = (against?.values ?? []).flatMap((value, i) => (value === null ? [] : [{ x: x(i), y: y(value) }]));
 
@@ -152,13 +147,13 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
           {ticks.map((tick) => (
             <g key={tick} data-tick={tick}>
               <line x1={left} x2={width - RIGHT} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'stroke-(--tmb-chart-axis)' : 'stroke-(--tmb-chart-grid)'} />
-              <text x={left - LABEL_GAP} y={y(tick)} dy="0.32em" textAnchor="end" className={LABEL_CLASS}>
+              <text x={left - AXIS_LABEL_GAP} y={y(tick)} dy="0.32em" textAnchor="end" className={LABEL_CLASS}>
                 {format(tick)}
               </text>
             </g>
           ))}
           {counts.map((name, row) => (
-            <text key={name} x={left - LABEL_GAP} y={floor + AXIS_GAP + LINE * (row + 1)} textAnchor="end" className={LABEL_CLASS}>
+            <text key={name} x={left - AXIS_LABEL_GAP} y={floor + AXIS_GAP + LINE_HEIGHT * (row + 1)} textAnchor="end" className={LABEL_CLASS}>
               {name}
             </text>
           ))}
@@ -175,12 +170,12 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
                 </text>
               )}
               {point.counts.map((count, row) => (
-                <text key={counts[row]} data-count={counts[row]} x={x(i)} y={floor + AXIS_GAP + LINE * (row + 1)} textAnchor="middle" className={LABEL_CLASS}>
+                <text key={counts[row]} data-count={counts[row]} x={x(i)} y={floor + AXIS_GAP + LINE_HEIGHT * (row + 1)} textAnchor="middle" className={LABEL_CLASS}>
                   {defaultFormat(count)}
                 </text>
               ))}
               {point.few && point.value !== null && (
-                <text data-few-words="" x={x(i)} y={floor + AXIS_GAP + LINE * (counts.length + 1)} textAnchor="middle" className={LABEL_CLASS}>
+                <text data-few-words="" x={x(i)} y={floor + AXIS_GAP + LINE_HEIGHT * (counts.length + 1)} textAnchor="middle" className={LABEL_CLASS}>
                   {fits(fewLabel) ? fewLabel : FEW_SHORT}
                 </text>
               )}

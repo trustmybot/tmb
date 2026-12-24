@@ -1,11 +1,12 @@
 // hasProject: whether a folder has a tmb project, told from the files alone.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hasProject, installPushGate, projectDbPath, projectElsewhereLine } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
+import { writeText } from "../../../lib/project.ts";
+import { git } from "../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,13 +21,7 @@ beforeEach(() => {
 afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 
 function put(file: string, text = ""): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
-
-function git(dir: string, ...args: string[]): void {
-  const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8" });
-  if (result.status !== 0) throw new Error(result.stderr);
+  writeText(file, text);
 }
 
 test("an empty folder, a stray .tmb folder and a file named .tmb are no project", () => {

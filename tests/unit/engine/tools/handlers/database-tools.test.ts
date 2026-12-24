@@ -14,12 +14,12 @@ import {
   graphDatabases,
   graphDatabaseUpsert,
 } from "../../../../../src/engine/tools/handlers/graph-databases.ts";
-import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { gitRepo } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { asyncRefusal as refusal } from "../../../../lib/refusal.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -61,16 +61,6 @@ afterEach(() => {
   store.close();
   rmSync(project, { recursive: true, force: true });
 });
-
-async function refusal(call: () => Promise<unknown>): Promise<HandlerError> {
-  try {
-    await call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a refusal");
-}
 
 const shop = { name: "shop", purpose: "Orders and customers.", include: ["db/shop"] };
 

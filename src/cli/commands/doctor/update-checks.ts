@@ -6,6 +6,7 @@ import path from "node:path";
 import { formatBytes, keptBuilds, sessionEntries } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
+import { DAY_MS } from "../../../engine/index.ts";
 
 function readJson<T>(file: string): T | null {
   try {
@@ -85,7 +86,6 @@ export function oldBuildChecks(env: DoctorEnv): Finding[] {
 type Staged = { version?: unknown; from?: unknown; file?: unknown };
 type LastCheck = { at?: unknown; outcome?: unknown; error?: unknown };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A build's number on its channel: the N of 0.1.0-dev.N, with the version before it. */
 function buildNumber(version: string): { line: string; n: number } | null {

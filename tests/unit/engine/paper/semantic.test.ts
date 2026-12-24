@@ -4,7 +4,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ClaimEvaluation, evaluateClaims, propagateVerdicts, reviewStructure, type StructuralReview } from "../../../../src/engine/paper/index.ts";
+import { type ClaimEvaluation, evaluateClaims, propagateVerdicts } from "../../../../src/engine/paper/index.ts";
+import { reviewed as built } from "./paper-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -32,12 +33,6 @@ function paper(claims: Claim[], extra: Entry = {}): { markdown: string; registry
     ...extra,
   };
   return { markdown, registry };
-}
-
-function built(markdown: string, registry: unknown): Extract<StructuralReview, { ok: true }> {
-  const review = reviewStructure(markdown, registry);
-  if (!review.ok) throw new Error(`parse failed: ${review.error.reason}`);
-  return review;
 }
 
 function evaluate(claims: Claim[], extra: Record<string, unknown> = {}, data: ReadonlyMap<string, string> = DATA): ClaimEvaluation {

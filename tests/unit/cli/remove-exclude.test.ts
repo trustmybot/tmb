@@ -5,9 +5,10 @@ import { mkdtempSync, realpathSync, rmSync, existsSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PurgeCommand, RemoveCommand } from "../../../src/cli/commands/index.ts";
-import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
+import { Runtime } from "../../../src/cli/program/runtime.ts";
 import { excludeLines, git } from "../../lib/git.ts";
 import { setUpRealHost } from "../../lib/real-host.ts";
+import { runtimeIn } from "./remove-exclude-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -24,8 +25,7 @@ afterEach(() => {
 });
 
 function runtime(): Runtime {
-  const sink = { isTTY: false, write: () => true };
-  return new Runtime({ env: {}, stdin: { isTTY: false }, stdout: sink, stderr: sink, cwd: () => project, main: "/src/main.ts", execPath: process.execPath, pid: 1, ppid: 1, platform: process.platform } as unknown as ProcessPorts);
+  return runtimeIn(project);
 }
 
 describe("tmb remove and tmb purge", () => {

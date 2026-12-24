@@ -4,7 +4,7 @@
 // rules covers a linked worktree, a project in a subfolder of its repository and a path with special characters.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { gitFailure, runGit } from "./git.ts";
+import { gitFailure, runGit, GIT_ENV } from "./git.ts";
 
 /** Raised when a path cannot be kept out of git: the project is in no git repository, or the path is outside the project. */
 export class ExcludeError extends Error {
@@ -12,7 +12,6 @@ export class ExcludeError extends Error {
 }
 
 /** git never asks for a password on a terminal here. */
-const GIT_ENV = { GIT_TERMINAL_PROMPT: "0" };
 
 /** A file or folder of tmb's: its path, absolute or from the project, and whether it is a folder, whose contents all go. */
 export type GitTarget = { path: string; folder?: boolean };
