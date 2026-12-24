@@ -14,7 +14,7 @@ export function agentStartLine(name: string): string {
 
 /** Where a created role's instructions go, told with its start, since its command ends at the start line. */
 export const AGENT_INSTRUCTIONS =
-  "What the agent is to do goes after this command, as further words quoted as the shell needs, or on its standard input. tmb puts it on the lines after the start line, so write no line break and no \\n in the command.";
+  "What the agent is to do goes after this command, as further words quoted as the shell needs. tmb puts it on the lines after the start line, so write no line break and no \\n in the command. A lone - among those words stands for what the command's standard input holds, which is read only then.";
 
 /** The role a prompt's first line names with agentStartLine, or null when it opens with none. */
 export function agentNameInPrompt(prompt: string): string | null {

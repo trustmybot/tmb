@@ -161,12 +161,33 @@ describe.skipIf(!POSIX)("a created role and the agent files of the host that sta
       expect(prompted([...START, ...WORDS], "")).toContain(TOLD);
     });
 
-    test("on standard input, gets it after its start line, and after the words typed when both are given", () => {
-      expect(prompted(START, "Count the lines of lines.txt.\n")).toContain(TOLD);
-      expect(prompted([...START, ...WORDS], "Answer with one number.\n")).toContain(`${TOLD}\nAnswer with one number.`);
+    test("with a lone - argument, gets what standard input holds after its start line, in the place the - stands", () => {
+      expect(prompted([...START, "-"], "Count the lines of lines.txt.\n")).toContain(TOLD);
+      expect(prompted([...START, ...WORDS, "-"], "Answer with one number.\n")).toContain(`${TOLD}\nAnswer with one number.`);
+      expect(prompted([...START, ...WORDS, "-", "Then", "stop."], "Answer with one number.\n")).toContain(`${TOLD}\nAnswer with one number.\nThen stop.`);
     });
 
-    test("with nothing after its start line and an empty standard input, gets its start line alone", () => {
+    test("with no - argument, gets nothing of what standard input holds", () => {
+      expect(prompted(START, PIPED)).toContain("agent=counter");
+      expect(prompted([...START, ...WORDS], PIPED)).toContain(TOLD);
+      expect(JSON.stringify(prompted([...START, ...WORDS], PIPED))).not.toContain(PIPED);
+    });
+
+    test("with no - argument, returns while its standard input is a pipe that stays open", async () => {
+      const told = path.join(project, "told.json");
+      const { program, start, stop } = HOSTS[0]!;
+      const env = withReplayingHost(project, program, { host: HOSTS[0]!.id, output: readFileSync(hostRunFile(HOSTS[0]!.id), "utf8"), hooks: [start, stop], exitCode: 0, told }, process.env);
+      const child = Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", ...START, ...WORDS], { cwd: project, env: withParentClimb(env) as Record<string, string>, stdin: "pipe", stdout: "ignore", stderr: "pipe" });
+      try {
+        expect({ status: await child.exited, stderr: await new Response(child.stderr).text() }).toEqual({ status: 0, stderr: "" });
+        expect((JSON.parse(readFileSync(told, "utf8")) as ReplayedStart).args).toContain(TOLD);
+      } finally {
+        child.kill();
+        void child.stdin.end();
+      }
+    });
+
+    test("with nothing after its start line, gets its start line alone", () => {
       expect(prompted(START, "")).toContain("agent=counter");
     });
 

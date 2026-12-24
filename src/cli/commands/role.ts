@@ -17,6 +17,9 @@ function roleLine(view: RoleView): string {
 /** The roles whose brief holds their work, so their start takes a start line and nothing after it. */
 const BRIEFED_ROLES: readonly string[] = [WORKER, REVIEWER];
 
+/** The argument that stands for what standard input holds. */
+const STDIN_ARGUMENT = "-";
+
 /** A start's request, its prompt the start line alone, and the instructions typed after the start line. */
 function startRequest(args: readonly string[]): { request: RoleStartRequest; instructions: string[] } {
   const { values, positionals } = parseArgs({ args: [...args], options: { review: { type: "string" } }, allowPositionals: true, strict: true });
@@ -56,8 +59,9 @@ export class RoleCommand extends RecordCommand {
                             exits with its exit code. A brief's startOn holds the whole command.
                             The start line is the prompt's first line. For a role the project
                             created, what it is to do comes after the start line, as further
-                            arguments or on standard input; tmb puts it on the lines after
-                            the start line, the arguments first
+                            arguments; tmb puts it on the lines after the start line. A lone -
+                            among them stands for what standard input holds, which is read
+                            only then
 ${JSON_NOTE}`;
   }
 
@@ -65,14 +69,19 @@ ${JSON_NOTE}`;
     const [action, ...rest] = args;
     if (action !== "start") return super.run(args);
     const { request, instructions } = startRequest(rest);
-    const prompt = [request.prompt, instructions.join(" "), await this.pipedInstructions(request.role)].filter((part) => part.trim() !== "").join("\n");
+    const prompt = [request.prompt, ...(await this.instructionLines(instructions))].filter((part) => part.trim() !== "").join("\n");
     return new RoleStarter(this.context.output, this.adapters, this.ports).start(this.context.cwd(), { ...request, prompt });
   }
 
-  /** What standard input holds for a role that takes instructions; nothing from a terminal, which never ends. */
-  private async pipedInstructions(role: string): Promise<string> {
-    if (BRIEFED_ROLES.includes(role) || this.ports.stdin.isTTY) return "";
-    return (await this.ports.readStdin()).trim();
+  /**
+   * The lines after the start line: the arguments joined with spaces, and what standard input holds where a lone
+   * `-` stands among them. With no `-` standard input is not read, as a planner's shell may leave it open for good.
+   */
+  private async instructionLines(instructions: readonly string[]): Promise<string[]> {
+    const at = instructions.indexOf(STDIN_ARGUMENT);
+    if (at === -1) return [instructions.join(" ")];
+    if (instructions.includes(STDIN_ARGUMENT, at + 1)) throw new UsageError(`role start reads standard input once, got more than one ${STDIN_ARGUMENT} argument`);
+    return [instructions.slice(0, at).join(" "), (await this.ports.readStdin()).trim(), instructions.slice(at + 1).join(" ")];
   }
 
   protected parse(args: readonly string[]): RecordRequest {

@@ -116,7 +116,7 @@ describe("a created role on another host", () => {
 
   test("team_role_list answers with the tmb command that starts it and the main folder, for that role alone", () => {
     roleHosts({ designer: OTHER, worker: OTHER });
-    expect(designer().startOn).toEqual({ host: OTHER, argv: [...TMB, "role", "start", "designer", "agent=designer"], command: "'/opt/my tmb' entry role start designer agent=designer", folder: project, instructions: expect.stringMatching(/as further words.*or on its standard input.*no line break/u) });
+    expect(designer().startOn).toEqual({ host: OTHER, argv: [...TMB, "role", "start", "designer", "agent=designer"], command: "'/opt/my tmb' entry role start designer agent=designer", folder: project, instructions: expect.stringMatching(/as further words.*no line break.*A lone - among those words stands for what the command's standard input holds, which is read only then/u) });
     expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
   });
 
