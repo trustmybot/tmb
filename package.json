@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
-    "@swc/core": "1.16.31",
+    "@swc/core": "1.16.32",
     "@types/bun": "^1.5.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
@@ -45,7 +45,7 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "@primer/octicons-react": "19.44.0",
     "@tanstack/react-query": "5.108.9",
-    "@tanstack/react-table": "9.3.1",
+    "@tanstack/react-table": "9.3.3",
     "@tree-sitter-grammars/tree-sitter-toml": "0.7.0",
     "@tree-sitter-grammars/tree-sitter-yaml": "0.7.1",
     "@trustmybot/code-graph": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.32.gh104/trustmybot-code-graph-0.1.0-dev.32.gh104.tgz",

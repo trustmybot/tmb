@@ -1,5 +1,5 @@
 // `tmb issue`: list and show issues. The planner records and changes them, with its tools.
-import type { Comment, Issue, IssueDetail, IssueList, IssueProgress, IssueSummary } from "../../engine/index.ts";
+import { type Comment, type Issue, type IssueDetail, type IssueList, type IssueProgress, type IssueSummary, isPullRequestDetail, type PullRequest, type PullRequestDetail, type PullRequestReview } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
 
@@ -14,7 +14,9 @@ export class IssueCommand extends RecordCommand {
                             List issues, newest first: the open ones unless --state
                             names others, one page at a time; --repo keeps one repo's,
                             --milestone those in the milestone of that title
-  tmb issue show <id>       Show an issue with its notes and decisions
+  tmb issue show <id>       Show an issue with its notes and decisions, or a pull
+                            request the record holds with its reviews and comments;
+                            <id> is a record id or owner/repo#N
 ${JSON_NOTE}`;
   }
 
@@ -35,7 +37,7 @@ ${JSON_NOTE}`;
       }
       case "show": {
         const { values, positionals } = parseWithJson(rest, {});
-        return { operation: "issue_get", input: { id: only(positionals, "issue id") }, json: values.json === true, format: formatDetail };
+        return { operation: "issue_get", input: { id: only(positionals, "issue or pull request id") }, json: values.json === true, format: formatDetail };
       }
       default:
         throw this.actionError(action);
@@ -59,17 +61,81 @@ function formatList({ issues, total, nextOffset }: IssueList): string {
   return lines.join("\n");
 }
 
+/** A comment's writer: the remote account and its role there for one mirrored from the remote, else who recorded it. */
 function commentLine(comment: Comment): string {
-  return `- ${comment.createdAt} ${comment.kind} by ${who(comment.createdBy)} (${comment.id}):\n  ${comment.body.replace(/\n/g, "\n  ")}`;
+  const by = comment.remoteAuthor === null ? who(comment.createdBy) : `${remoteWriter(comment.remoteAuthor, comment.authorAssociation)} on the remote`;
+  return `- ${comment.createdAt} ${comment.kind} by ${by} (${comment.id}):\n  ${comment.body.replace(/\n/g, "\n  ")}`;
 }
 
-function formatDetail({ issue, comments, newestDecision, intent, progress }: IssueDetail): string {
-  const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`];
+/** A remote account with its role there; `an unnamed account` when the remote names none. */
+function remoteWriter(login: string | null | undefined, role: string | null | undefined): string {
+  return `${login ?? "an unnamed account"}${role ? ` (${role})` : ""}`;
+}
+
+function formatDetail(detail: IssueDetail | PullRequestDetail): string {
+  if (isPullRequestDetail(detail)) return formatPullRequestDetail(detail);
+  const { issue, comments, newestDecision, intent, progress, pullRequests = [], pullRequestReviews = [] } = detail;
+  const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`, ...remoteIssueLines(issue)];
   if (issue.body.trim() !== "") lines.push("", issue.body.trimEnd());
   if (intent.parents.length > 0) lines.push("", "Parents, nearest first:", ...intent.parents.flatMap(parentLines));
   lines.push("", ...progressLines(progress));
+  if (pullRequests.length > 0) lines.push("", "Pull requests, newest first:", ...pullRequests.flatMap((each) => pullRequestLines(each, pullRequestReviews)));
   if (newestDecision) lines.push("", `Newest decision: ${newestDecision.body}`);
   if (comments.length > 0) lines.push("", "Comments, oldest first:", ...comments.map(commentLine));
+  return lines.join("\n");
+}
+
+/** What the remote says of a mirrored issue, one line per fact it gave; none for a local issue. */
+function remoteIssueLines(issue: Issue): string[] {
+  const lines: string[] = [];
+  if (issue.remoteAuthor !== undefined) lines.push(`Opened by ${remoteWriter(issue.remoteAuthor, issue.authorAssociation)} on the remote.`);
+  if (issue.pinned === true) lines.push("Pinned.");
+  if (issue.pinnedComment === true) lines.push("A comment is pinned on it.");
+  if (issue.locked === true) lines.push(issue.lockReason === undefined ? "Locked." : `Locked: ${issue.lockReason}.`);
+  const duplicateOf = issue.links.filter((link) => link.kind === "duplicate_of" && link.issueId === issue.id).map((link) => link.targetId);
+  if (duplicateOf.length > 0) lines.push(`Duplicate of ${duplicateOf.join(", ")}.`);
+  if (issue.linkedBranches !== undefined) lines.push(`Linked branches: ${issue.linkedBranches.join(", ")}.`);
+  if (issue.reactions !== undefined) lines.push(`Reactions: ${reactionsText(issue.reactions)}.`);
+  return lines;
+}
+
+const reactionsText = (reactions: Record<string, number>): string => Object.entries(reactions).map(([name, count]) => `${name} ${count}`).join(", ");
+
+/** A pull request's lines: its address, state and title, then each fact the remote gave, then its reviews among `reviews`, in the order given. */
+function pullRequestLines(pullRequest: PullRequest, reviews: readonly PullRequestReview[], withText = false): string[] {
+  const { url, state, draft, title, commits, additions, deletions, changedFiles, mergeAsLastRead, checks, reactions } = pullRequest;
+  const lines = [`- ${url}  ${state}${draft ? ", draft" : ""}${title === undefined ? "" : `  ${title}`}`];
+  if (pullRequest.remoteAuthor !== undefined) lines.push(`  Opened by ${remoteWriter(pullRequest.remoteAuthor, pullRequest.authorAssociation)} on the remote.`);
+  const size = [
+    ...(commits === undefined ? [] : [`${commits} commits`]),
+    ...(additions === undefined ? [] : [`${additions} additions`]),
+    ...(deletions === undefined ? [] : [`${deletions} deletions`]),
+    ...(changedFiles === undefined ? [] : [`${changedFiles} changed files`]),
+  ];
+  if (size.length > 0) lines.push(`  Size: ${size.join(", ")}.`);
+  if (mergeAsLastRead !== undefined) lines.push(`  Merge state as last read: ${[mergeAsLastRead.mergeable, mergeAsLastRead.state].filter((word) => word !== undefined).join(", ")}.`);
+  if (checks !== undefined) lines.push(`  Checks: ${checks}.`);
+  if (pullRequest.locked === true) lines.push(pullRequest.lockReason === undefined ? "  Locked." : `  Locked: ${pullRequest.lockReason}.`);
+  if (reactions !== undefined) lines.push(`  Reactions: ${reactionsText(reactions)}.`);
+  const own = reviews.filter((review) => review.pullRequestId === pullRequest.id);
+  if (own.length > 0) lines.push("  Reviews, newest first:", ...own.flatMap((review) => reviewLine(review, withText)));
+  return lines;
+}
+
+/** A review's reviewer, role, verdict and time; with `withText`, its text below. */
+function reviewLine({ id, remoteAuthor, authorAssociation, state, submittedAt, body }: PullRequestReview, withText: boolean): string[] {
+  const line = `  - ${remoteWriter(remoteAuthor, authorAssociation)}: ${state}${submittedAt === undefined ? ", not submitted" : ` at ${submittedAt}`} (${id})`;
+  return withText && body !== undefined ? [`${line}:`, `    ${body.trimEnd().replace(/\n/g, "\n    ")}`] : [line];
+}
+
+/** A pull request read by itself: the notice for text written on the remote, its facts and reviews, its text, its commits and its comments. */
+function formatPullRequestDetail({ pullRequest, pullRequestCommits = [], pullRequestReviews = [], pullRequestComments = [], untrusted }: PullRequestDetail): string {
+  const lines = [`Pull request ${pullRequest.id}:`, ...pullRequestLines(pullRequest, pullRequestReviews, true)];
+  if (pullRequest.body !== undefined && pullRequest.body.trim() !== "") lines.push("", pullRequest.body.trimEnd());
+  const commits = pullRequestCommits.flatMap((each) => each.commits);
+  if (commits.length > 0) lines.push("", "Commits, oldest first:", ...commits.map((commit) => `- ${commit}`));
+  if (pullRequestComments.length > 0) lines.push("", "Comments, newest first:", ...pullRequestComments.map(commentLine));
+  if (untrusted !== undefined) lines.push("", untrusted);
   return lines.join("\n");
 }
 

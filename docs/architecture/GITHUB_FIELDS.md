@@ -148,7 +148,7 @@ A review is a verdict with a text. A thread groups the comments on one place of 
 | `reviews` | Each review of a pull request | A row each, tied by `pull_request_reviews.pull_request_id`: the 50 newest. `pull_requests.reviews_cut` says there are more |
 | `reviews.id` | GitHub's lasting id | `pull_request_reviews.remote_id` |
 | `reviews.state` | The verdict | `pull_request_reviews.state` |
-| `reviews.body` | Its text | `pull_request_reviews.body` |
+| `reviews.body` | Its text | `pull_request_reviews.body`, and the record's [word search](TRAJECTORY.md#search) |
 | `reviews.author`, `reviews.authorAssociation` | Who wrote it, and that account's role | `pull_request_reviews.remote_author`, `pull_request_reviews.author_association` |
 | `reviews.commit` | The commit it was made on | `pull_request_reviews.commit_sha` |
 | `reviews.submittedAt` | When it was submitted | `pull_request_reviews.submitted_at` |

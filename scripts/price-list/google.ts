@@ -12,8 +12,9 @@ export const FORMER_PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing
 const TIERS = ["standard", "batch", "flex", "priority", "contributor"] as const;
 type Variant = { over: number | null; upTo: number | null; steps: Step[] };
 
-function decode(text: string): string {
-  return text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+/** The text with its HTML entities decoded, each once: `&amp;` last, so text escaped twice is decoded once. */
+export function decode(text: string): string {
+  return text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 }
 
 /** The text prices of a cell (none = null); a cell that has prices in a form we do not know throws. */
