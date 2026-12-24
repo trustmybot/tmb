@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type InsightModels } from "../../../src/dashboard/record/index.ts";
+import { RUN_PAGE_SIZE } from "../../../src/dashboard/record/run-filters.ts";
 import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
@@ -146,4 +147,27 @@ test("the tab: shares with a bar list, spreads with points for few runs, and ave
   expect(compared!.labels.join("\n")).toContain("Anthropic: 22 of 23 runs");
   expect(compared!.found[CHANGE]).toHaveLength(1);
   expect(compared!.reads.some((url) => url.includes("/api/insights/models?") && url.includes(BASELINE))).toBe(true);
+});
+
+describe("the runs behind a mark", () => {
+  const LISTED = "section:nth-of-type(1) tbody tr[data-hover-highlight-row]";
+  const linkOf = (card: string, words: string) => `[data-insights-card="${card}"] a[aria-label^="${words}"]`;
+
+  test("a bar, a segment of a filtered card and a model's row each open Runs & Gates listing exactly the runs it counted", async () => {
+    const CASES: [hash: string, card: string, words: string, runs: number][] = [
+      ["#/insights/models", "model-share", "Claude Opus: 20 of 23 runs", 20],
+      ["#/insights/models?days=90", "model-share", "Claude Opus: 60 of 63 runs", 60],
+      ["#/insights/models?share_by=vendor", "model-share", "unknown: 1 of 23 runs", 1],
+      ["#/insights/models?share_by=vendor&effort=low", "model-share", "Anthropic: 2 of 2 runs", 2],
+      ["#/insights/models", "model-averages", "claude-haiku-5-5. Opens", 2],
+      ["#/insights/hosts", "host-share", "codex: 1 of 1 run", 1],
+    ];
+    for (const [hash, card, words, runs] of CASES) {
+      const [opened] = render([{ hash, texts: ["Per Day"], press: [linkOf(card, words)], selectors: [LISTED] }]);
+      expect(opened!.hash).toStartWith("#/runs?kind=run&");
+      expect([words, opened!.found[LISTED]!.length]).toEqual([words, Math.min(runs, RUN_PAGE_SIZE)]);
+      const res = await fetch(new URL(`api/run-totals?${opened!.hash.split("?")[1]}&tz_offset=${-new Date().getTimezoneOffset()}`, dashboard.url));
+      expect([words, ((await res.json()) as { runs: number }).runs]).toEqual([words, runs]);
+    }
+  });
 });

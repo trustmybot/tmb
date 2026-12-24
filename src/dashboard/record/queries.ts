@@ -809,6 +809,7 @@ const listedRunOf = (run: Row): ListedRun => ({
   outcome: run.ended_at ? String(run.outcome ?? "ended") : "running",
   ending: null,
   host: run.host as string | null,
+  stopCause: run.stop_cause as string | null,
   startedAt: run.started_at as string,
   durationMs: durationMs(run.started_at, run.ended_at),
   tokens: () => usageOf(run)?.total ?? null,
@@ -836,6 +837,7 @@ function listedCheckOf(check: Row): ListedRun {
     outcome: check.ended_at ? String(check.result ?? "ended") : "running",
     ending: null,
     host,
+    stopCause: null,
     startedAt: check.started_at as string,
     durationMs: durationMs(check.started_at, check.ended_at),
     ...NO_USAGE,
@@ -853,6 +855,7 @@ const listedRemoteCheckOf = (check: FailedRemoteCheck): ListedRun => ({
   outcome: `check_${check.ending ?? "not_known"}`,
   ending: check.ending,
   host: null,
+  stopCause: null,
   startedAt: check.ended_at,
   durationMs: null,
   ...NO_USAGE,
@@ -1145,7 +1148,8 @@ export class RecordQueries {
   }
 
   tasks(repo?: string): Row[] {
-    const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
+    const closedAt = new Map(this.closings(repo).map((task) => [task.id, task.at]));
+    const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map((task) => ({ ...taskRow(task), closed_at: closedAt.get(task.id) ?? null }));
     return this.withRemoteChecks(this.withTotals(withPullRequests(this.db, tasks)), failedRemoteChecks(this.store));
   }
 
@@ -2358,11 +2362,15 @@ export class RecordQueries {
     return { granularity: window.granularity, minSample: MIN_SAMPLE, buckets, notMeasured };
   }
 
-  private closedTasks(window: InsightWindow, repo: string | undefined): { tasks: Array<{ day: string; issueKey: string }>; notMeasured: number } {
+  /** The done tasks, each with when it was last marked done, null when no event tells. */
+  private closings(repo: string | undefined): Row[] {
     const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
-    const read = narrowed(repo, `SELECT t.issue_id, ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
-    const params = repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [repo, JSON.stringify(DONE_NAMES), DONE];
-    const closed = this.all(read.sql, ...params).map((task) => ({ at: task.at as string | null, issueKey: String(task.issue_id) }));
+    const read = narrowed(repo, `SELECT t.id, t.issue_id, ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
+    return this.all(read.sql, ...(repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [repo, JSON.stringify(DONE_NAMES), DONE]));
+  }
+
+  private closedTasks(window: InsightWindow, repo: string | undefined): { tasks: Array<{ day: string; issueKey: string }>; notMeasured: number } {
+    const closed = this.closings(repo).map((task) => ({ at: task.at as string | null, issueKey: String(task.issue_id) }));
     return {
       tasks: closed.flatMap(({ at, issueKey }) => {
         const day = at === null ? null : placeIn(window, at);

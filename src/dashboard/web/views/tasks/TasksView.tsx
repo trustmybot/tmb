@@ -1,4 +1,4 @@
-import { CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import { CalendarIcon, CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { Row, TaskAmountTotal, TaskPullRequest } from '../../api/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
@@ -27,6 +27,7 @@ import {
   TokenFigure,
   taskState,
   textValues,
+  timeRangeField,
   time,
   unpinned,
   useListPins,
@@ -69,6 +70,7 @@ export function taskFilters(rows: readonly Row[]): ListField[] {
     { key: 'feature', label: 'Feature branch', icon: GitBranchIcon, values: textValues('feature_id'), name: namesBy(rows, 'feature_id', 'feature_name'), noneLabel: 'No feature branch' },
     { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
     { key: 'remote_check', label: 'Remote check', icon: CloudIcon, values: listValues('remote_checks'), name: (v) => REMOTE_CHECK_NAME[v] ?? v, order: Object.keys(REMOTE_CHECK_NAME) },
+    timeRangeField({ key: 'closed', label: 'Closed', icon: CalendarIcon }, (r) => (typeof r['closed_at'] === 'string' ? r['closed_at'] : null)),
     { kind: 'number', key: 'agent_runs', label: 'Agent runs', icon: PlayIcon, number: agentRuns },
   ];
 }

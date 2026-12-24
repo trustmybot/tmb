@@ -68,7 +68,7 @@ describe("the Tasks page", () => {
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(TASKS, fields, choice));
 
   test("filters by state, kind, feature branch and issue, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "remote_check", "agent_runs"]);
+    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "remote_check", "closed", "agent_runs"]);
     expect(filtered({ state: ["done"] })).toEqual(["t2", "t4"]);
     expect(filtered({ kind: ["docs"] })).toEqual(["t2"]);
     expect(filtered({ feature: ["f1"] })).toEqual(["t1", "t2"]);
@@ -344,7 +344,7 @@ describe("the Runs & Gates page", () => {
   });
 
   test("filters by kind, role, outcome and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host"]);
+    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host", "stop_cause", "started"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ kind: ["run", "check"] })).toEqual(["run:1", "run:2", "run:3", "check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);

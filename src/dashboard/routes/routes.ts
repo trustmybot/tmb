@@ -26,8 +26,18 @@ function tzOffsetOf(req: Request): number {
   return offset;
 }
 
+/** What `parse` reads from a request's parameters, a period or a range of days it refuses answered as invalid input. */
+function refusingPeriods<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch (error) {
+    if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
+    throw error;
+  }
+}
+
 /** The runs the Runs & Gates reads keep, from the parameters the page's own address names its filters and search by. */
-const runFiltersOf = (req: Request): RunFilters => parseRunFilters(new URL(req.url).searchParams);
+const runFiltersOf = (req: Request): RunFilters => refusingPeriods(() => parseRunFilters(new URL(req.url).searchParams, tzOffsetOf(req)));
 
 /** How many rows of the list the page already shows, 0 when it sends none. */
 function offsetOf(req: Request): number {
@@ -216,15 +226,12 @@ export class DashboardRoutes {
   private insightScopeOf(req: Request): InsightScope {
     const tzOffset = tzOffsetOf(req);
     const params = new URL(req.url).searchParams;
-    try {
+    return refusingPeriods(() => {
       const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
       const granularity = parseGranularity(params.get("by"));
       checkGranularity(granularity, [period]);
       return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity };
-    } catch (error) {
-      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
-      throw error;
-    }
+    });
   }
 
   /** The runs a read keeps, from `role`, `vendor`, `family`, `model` and `effort`, each repeated, `~none` for runs that name none. */
@@ -235,12 +242,7 @@ export class DashboardRoutes {
 
   /** What `parse` reads of the request's parameters, a name it does not allow refused with 400. */
   private chosenOf<T>(req: Request, parse: (params: URLSearchParams) => T): T {
-    try {
-      return parse(new URL(req.url).searchParams);
-    } catch (error) {
-      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
-      throw error;
-    }
+    return refusingPeriods(() => parse(new URL(req.url).searchParams));
   }
 
   /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */

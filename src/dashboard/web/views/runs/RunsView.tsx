@@ -1,7 +1,7 @@
-import { ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
+import { CalendarIcon, ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { type ReactNode, useMemo } from 'react';
 import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
-import { Button } from '../../ui/index.ts';
+import { browserTzOffset, Button } from '../../ui/index.ts';
 import {
   amountColumn,
   Avatar,
@@ -36,6 +36,7 @@ import {
   statusText,
   type TableSort,
   textValues,
+  timeRangeField,
   time,
   Loading,
   Subhead,
@@ -153,6 +154,8 @@ export const RUN_FILTERS: readonly FilterField[] = [
   { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
   ...RUN_MODEL_FIELDS,
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
+  { key: 'stop_cause', label: 'Stop cause', icon: StopIcon, values: textValues('stop_cause'), name: capitalized, chipOnly: true, filteredByRead: true },
+  timeRangeField({ key: 'started', label: 'Started', icon: CalendarIcon, filteredByRead: true }, (r) => (typeof r['started_at'] === 'string' ? r['started_at'] : null)),
 ];
 
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
@@ -346,14 +349,13 @@ function RunsPage() {
   const chosen = fieldParams(MODEL_FIELDS, filters);
   const search: Array<[string, string]> = query.needle ? [['q', query.needle]] : [];
   const everyFilter = [...fieldParams(RUN_FILTERS, filters), ...search];
-  // The browser's time zone, as minutes east of UTC.
-  const tzOffset = -new Date().getTimezoneOffset();
+  const tzOffset = browserTzOffset();
   const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, [...(filters['role'] ?? []).map((role): [string, string] => ['role', role]), ...chosen]), { keepPrevious: true });
   useDropExcluded(filters, options);
   const { chosen: repo, ready } = useRepoFilter();
   const sort = sortInForce(query);
-  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, everyFilter), repo), { enabled: ready });
-  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
+  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?tz_offset=${tzOffset}&sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, everyFilter), repo), { enabled: ready });
+  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?tz_offset=${tzOffset}&limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
   const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
   const guards = useRepoRead<Row[]>(`gate-decisions?limit=${GATE_LIMIT}`);
   const totals = useRepoRead<RunTotals>(withParams(`run-totals?tz_offset=${tzOffset}`, everyFilter), { keepPrevious: true }).data;

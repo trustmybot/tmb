@@ -4,6 +4,7 @@ import { useParentSize } from '@visx/responsive';
 import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { type ChartLink, linkWords } from './csv.ts';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, type SeriesPattern, svgId, TOOLTIP_OFFSET } from './series.ts';
 
 const PATTERN_SIZE = 6;
@@ -240,15 +241,26 @@ export interface BarProps {
   tip: Tip;
   onShow: (tip: Tip) => void;
   onHide: () => void;
+  /** The list the bar leads to, which makes it a link. */
+  link?: ChartLink;
+  /** What stands in a linked bar's link beside it, such as its own label. */
+  children?: ReactNode;
 }
 
+const BAR_CLASS = 'stroke-(--series) [stroke-width:var(--series-stroke)] outline-none';
+
 /** A focusable bar with its own label, showing its tooltip on focus and hover. */
-export function Bar({ x, y, width, height, corner, grows, grow, order, style, label, tip, onShow, onHide }: BarProps) {
+export function Bar({ x, y, width, height, corner, grows, grow, order, style, label, tip, onShow, onHide, link, children }: BarProps) {
   if (width <= 0 || height <= 0) return null;
   const scale = grows === 'up' ? { scaleY: 0 } : { scaleX: 0 };
   const done = grows === 'up' ? { scaleY: 1 } : { scaleX: 1 };
   const origin = grows === 'up' ? { originY: 1 } : { originX: grows === 'right' ? 0 : 1 };
-  return (
+  const show = () => onShow(tip);
+  const events = { onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
+  const own = link
+    ? { className: `${BAR_CLASS} group-focus-visible/bar:stroke-(--tmb-chart-marker) group-focus-visible/bar:[stroke-width:2]` }
+    : { tabIndex: 0, 'aria-label': label, className: `cursor-default ${BAR_CLASS} focus-visible:stroke-(--tmb-chart-marker) focus-visible:[stroke-width:2]`, ...events };
+  const bar = (
     <motion.g data-bar="" initial={grow ? scale : false} animate={done} transition={{ duration: BAR_GROW_MS / 1000, delay: (order * BAR_STAGGER_MS) / 1000, ease: 'easeOut' }} style={origin}>
       <BarRounded
         x={x}
@@ -259,16 +271,17 @@ export function Bar({ x, y, width, height, corner, grows, grow, order, style, la
         top={corner === 'top'}
         right={corner === 'right'}
         left={corner === 'left'}
-        tabIndex={0}
-        aria-label={label}
+        {...own}
         style={style}
-        className="cursor-default stroke-(--series) [stroke-width:var(--series-stroke)] outline-none focus-visible:stroke-(--tmb-chart-marker) focus-visible:[stroke-width:2]"
-        onFocus={() => onShow(tip)}
-        onBlur={onHide}
-        onMouseEnter={() => onShow(tip)}
-        onMouseLeave={onHide}
       />
     </motion.g>
+  );
+  if (!link) return bar;
+  return (
+    <a href={link.href} aria-label={linkWords(label, link)} className="group/bar cursor-pointer outline-none" {...events}>
+      {children}
+      {bar}
+    </a>
   );
 }
 
@@ -277,6 +290,8 @@ export interface MarkProps {
   words: string;
   /** The page the mark opens. */
   href?: string;
+  /** The list the mark leads to, named after its words. */
+  link?: ChartLink;
   /** What pressing the mark does, when it opens no page. */
   onOpen?: () => void;
   tip: Omit<Tip, 'text'>;
@@ -291,9 +306,9 @@ export interface MarkProps {
 const MARK_CLASS = 'outline-none [&:focus-visible>rect]:stroke-(--tmb-chart-marker) [&:focus-visible>rect]:[stroke-width:2] [&:focus-visible>path[data-shape]]:stroke-(--tmb-chart-marker) [&:focus-visible>path[data-shape]]:[stroke-width:2]';
 
 /** A focusable area of a chart, a link, a button or neither, showing its tooltip on focus and hover. */
-export function Mark({ words, href, onOpen, tip, tabIndex = 0, onShow, onHide, children }: MarkProps) {
+export function Mark({ words, link, href = link?.href, onOpen, tip, tabIndex = 0, onShow, onHide, children }: MarkProps) {
   const show = () => onShow({ ...tip, text: words });
-  const shared = { 'data-mark': '', 'aria-label': words, tabIndex, onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
+  const shared = { 'data-mark': '', 'aria-label': link ? linkWords(words, link) : words, tabIndex, onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
   if (href !== undefined) {
     return (
       <a href={href} {...shared} className={`cursor-pointer ${MARK_CLASS}`}>

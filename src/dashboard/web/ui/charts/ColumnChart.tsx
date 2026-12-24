@@ -5,6 +5,7 @@ import { Group } from '@visx/group';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
+import type { ChartLink } from './csv.ts';
 import { defaultFormat, groupSeriesIntoOther, ownColour, type Series, seriesLooks, svgId, Y_TICKS } from './series.ts';
 
 const HEIGHT = 200;
@@ -26,6 +27,8 @@ export interface ColumnCategory {
   basis?: string;
   /** What else a series' tooltip says, after `basis`, by the key of its series. */
   tips?: Readonly<Record<string, string>>;
+  /** The list each series' part of the column leads to, by the key of its series. */
+  links?: Readonly<Record<string, ChartLink>>;
 }
 
 export interface ColumnChartProps {
@@ -141,6 +144,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                       tip={{ x: barX + barWidth / 2, y: base, text, colour: ownColour(s) }}
                       onShow={show}
                       onHide={hide}
+                      link={c.links?.[s.key]}
                     />
                   );
                 })}

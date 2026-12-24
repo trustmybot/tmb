@@ -13,7 +13,7 @@ import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, I
 import { gitRepo } from "../../lib/project.ts";
 import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
-import { readApi } from "./api-fixtures.ts";
+import { readApi, renderSteps } from "./api-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -361,6 +361,45 @@ describe("checks", () => {
     });
     const wide = await read<InsightChecks>("checks?days=90");
     expect(wide.commands[0]).toEqual({ command: "bun test", runs: 3, p50Ms: 30_000, p90Ms: null });
+  });
+});
+
+describe("the runs and tasks behind a mark", () => {
+  const DRILL = /\. Opens (?:these|this) (\d+) (runs?|tasks?) in (Runs & Gates|Tasks)$/;
+  const ROWS = "tbody tr[data-hover-highlight-row]";
+  const drawn = (steps: Parameters<typeof renderSteps>[1]) => renderSteps(dashboard.url, steps, [], { TZ: "UTC" });
+  const marksOn = (hash: string, card: string) =>
+    drawn([{ hash, texts: [card] }])[0]!.links.flatMap(({ name, href }) => {
+      const count = DRILL.exec(name)?.[1];
+      return count === undefined ? [] : [{ href, count: Number(count) }];
+    });
+  const RUN_ROWS = `section:nth-of-type(1) ${ROWS}`;
+  const listed = (hrefs: string[]) => drawn(hrefs.map((hash) => ({ hash, texts: ["Per Day"], selectors: [RUN_ROWS] }))).map((step) => step.found[RUN_ROWS]!.length);
+
+  test("every column and segment of the outcomes and the stop causes opens as many runs as it counted, by week and by hour", () => {
+    const byWeek = marksOn("#/insights/quality", "Stop causes");
+    const byHour = marksOn(`#/insights/quality?from=${dayBack(1)}&to=${dayBack(0)}&by=hour`, "Stop causes");
+    expect(byWeek.map(({ href }) => new URLSearchParams(href.split("?")[1]).getAll("stop_cause")).flat().sort()).toEqual(["max_turns"]);
+    expect(byHour.map(({ href }) => href).join(" ")).toContain(`started=${dayBack(1)}T23`);
+    for (const marks of [byWeek, byHour]) {
+      expect(marks.length).toBeGreaterThanOrEqual(3);
+      expect(listed(marks.map(({ href }) => href))).toEqual(marks.map(({ count }) => count));
+    }
+  });
+
+  test("a filtered card hands its filters on, and the period stays with a mark that covers all of it", () => {
+    const marks = marksOn("#/insights/quality?days=7&role=worker", "Stop causes");
+    const cause = marks.find(({ href }) => href.includes("stop_cause=max_turns"))!;
+    expect(cause.href).toBe(`#/runs?kind=run&role=worker&outcome=stopped&stop_cause=max_turns&started=${dayBack(6)}..${dayBack(0)}`);
+    expect(listed([cause.href])).toEqual([1]);
+  });
+
+  test("a column of closed tasks opens the tasks closed that day on Tasks, with a chip that says the day", () => {
+    const marks = marksOn("#/insights/flow?days=7", "Closed tasks");
+    expect(marks.map(({ href, count }) => [href, count])).toEqual([[`#/tasks?closed=${dayBack(3)}`, 1], [`#/tasks?closed=${dayBack(0)}`, 1]]);
+    const [old] = drawn([{ hash: marks[0]!.href, texts: ["Closed under the old name"], selectors: [ROWS] }]);
+    expect(old!.found[ROWS]).toHaveLength(1);
+    expect(old!.labels.join("\n")).toContain("Remove filter Closed: ");
   });
 });
 

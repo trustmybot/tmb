@@ -9,7 +9,7 @@ export { CodeBlock } from './CodeBlock.tsx';
 export { CounterLabel } from './CounterLabel.tsx';
 export { COUNT_UP_MS, countAt, CountUp } from './CountUp.tsx';
 export { Elapsed, elapsedParts, elapsedSeconds, elapsedText, elapsedWords } from './Elapsed.tsx';
-export { addDays, addMonths, dayWords, daysIn, type DaySpan, firstOfMonth, lastOfMonth, localToday, monthOf, quarterNumber, quarterSpan, spanWords, weekStart } from './days.ts';
+export { addDays, addMonths, browserTzOffset, clockHour, dayWords, daysIn, type DaySpan, firstOfMonth, lastOfMonth, localToday, monthOf, quarterNumber, quarterSpan, spanWords, timeRangeWords, weekStart } from './days.ts';
 export { DescriptionList } from './DescriptionList.tsx';
 export { Disclosure } from './Disclosure.tsx';
 export { ExpandingSearch, searchButtonName } from './ExpandingSearch.tsx';
@@ -41,7 +41,7 @@ export { CalendarHeatmap, type CalendarHeatmapProps, type CalendarHeatmapDay } f
 export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
 export { type ColumnPanel, ColumnPanels } from './charts/ColumnPanels.tsx';
-export { type Cell, type ChartLink, type ChartTable, csvCell, csvFileName, downloadCsv, toCsv } from './charts/csv.ts';
+export { type Cell, type ChartLink, type ChartTable, csvCell, csvFileName, downloadCsv, linkWords, toCsv } from './charts/csv.ts';
 export { Donut, type DonutProps, type DonutSlice, MAX_SLICES } from './charts/Donut.tsx';
 export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';

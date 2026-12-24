@@ -3,6 +3,7 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
+import type { ChartLink } from './csv.ts';
 import { defaultFormat, type LoneSeries, loneLook, type OrdinarySeries, seriesLook, svgId, AXIS_HEIGHT } from './series.ts';
 
 const ROW = 34;
@@ -22,6 +23,8 @@ export interface BarListItem {
   marker?: { label: string; value: number };
   /** The page the item's label links to. */
   href?: string;
+  /** The list the bar and its label lead to. */
+  link?: ChartLink;
   /** The ends of the value's interval, drawn as a whisker under the bar; null draws none. */
   interval?: { low: number; high: number } | null;
   /** What the value rests on, written under its bar, such as "on 12 runs". */
@@ -95,8 +98,9 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
           const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}${tipEnd(item)}`;
           const shown = fitText(item.label, width - textWidth(text) - LABEL_GAP);
           const whiskerY = top + BAR_TOP + BAR_HEIGHT + WHISKER_LINE / 2;
+          const linked = item.link !== undefined && item.value > 0;
           const name = (
-            <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}${item.href ? ' underline' : ''}`}>
+            <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}${item.href || linked ? ' underline' : ''}`}>
               {shown !== item.label && <title>{item.label}</title>}
               {shown}
             </text>
@@ -108,7 +112,7 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
                   {name}
                 </a>
               ) : (
-                name
+                !linked && name
               )}
               <text x={width} y={top + 11} textAnchor="end" className={LABEL_CLASS}>
                 {text}
@@ -128,7 +132,10 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
                 tip={{ x: Math.max(x(item.value) / 2, 40), y: top + BAR_TOP, text: tipText }}
                 onShow={show}
                 onHide={hide}
-              />
+                link={item.link}
+              >
+                {linked && name}
+              </Bar>
               {item.interval && (
                 <Mark words={tipText} tip={{ x: Math.min(Math.max(x((item.interval.low + item.interval.high) / 2), width / 4), (3 * width) / 4), y: top + BAR_TOP }} onShow={show} onHide={hide}>
                   <rect x={1} y={whiskerY - WHISKER_LINE / 2} width={Math.max(width - 2, 0)} height={WHISKER_LINE} style={{ fill: 'transparent' }} />

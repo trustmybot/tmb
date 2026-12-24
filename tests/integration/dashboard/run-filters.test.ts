@@ -90,12 +90,26 @@ const CASES: ReadonlyArray<[query: string, kept: string]> = [
   ["q=max_turns", "c"],
   ["q=claude-code", "abc"],
   ["q=nothing-holds-this", ""],
+  ["started=2026-01-02", "cd"],
+  ["started=2026-01-01..2026-01-02", "abcd"],
+  ["started=2026-01-04..2026-01-09", ""],
+  ["started=2026-01-01T12", "ab"],
+  ["started=2026-01-01T13", ""],
+  ["stop_cause=max_turns", "c"],
+  ["stop_cause=~none&outcome=finished", "abd"],
+  ["stop_cause=interrupted", ""],
   ["role=worker&outcome=finished", "ad"],
   ["role=reviewer&host=codex&outcome=running&q=checkout&kind=run", "e"],
 ];
 
+const ZONED_CASES: typeof CASES = [
+  ["started=2026-01-01T13&tz_offset=60", "ab"],
+  ["started=2026-01-01T12&tz_offset=60", ""],
+  ["started=2026-01-02&tz_offset=720", "ab"],
+];
+
 describe("the three reads", () => {
-  test.each(CASES)("under %p keep the same runs", async (query, kept) => {
+  test.each([...CASES, ...ZONED_CASES])("under %p keep the same runs", async (query, kept) => {
     const [list, sessions, days] = await Promise.all([read("runs", query), read("run-measures/sessions", query), read("run-measures/days", query)]);
     expect(list.map((run) => nameOf.get(String(run["id"]))).sort().join("")).toBe(kept);
     expect(runsIn(sessions)).toBe(kept.length);
@@ -105,6 +119,13 @@ describe("the three reads", () => {
   test.each(CASES)("under %p the totals count the runs, the sessions and the days the lists hold, whatever their limit", async (query) => {
     const [totals, list, sessions, days] = await Promise.all([read("run-totals", `${query}&limit=1`), read("runs", query), read("run-measures/sessions", query), read("run-measures/days", query)]);
     expect(totals).toMatchObject({ runs: list.length, sessions: sessions.length, days: days.length });
+  });
+
+  test.each(["2026-1-2", "2026-02-30", "2026-01-03..2026-01-01", "2026-01-01..2026-01-02..2026-01-03", "2026-01-01T09..2026-01-01T11", "2026-01-01T24", "yesterday"])("a start of %p is refused, never read as every run", async (started) => {
+    for (const route of ["runs", "run-list", "run-totals", "run-measures/sessions", "run-measures/days"]) {
+      const res = await fetch(new URL(`api/${route}?started=${encodeURIComponent(started)}`, dashboard.url));
+      expect([res.status, await res.text()]).toEqual([400, expect.stringContaining("started must be a day")]);
+    }
   });
 
   test("a run is found by its own id, as the list names it", async () => {
@@ -146,6 +167,18 @@ describe("the page", () => {
     expect(counts(typed!)).toEqual([3, 3, 3]);
     expect(counts(chosen!)).toEqual([2, 2, 2]);
     expect(chosen!.found[ROLES]!.map((text) => text.replace(/\d+$/, "").trim())).toContain("reviewer");
+  });
+
+  test("the days a run started in and its stop cause have a chip in words that removes each, and no menu", () => {
+    const [both, hour] = render([
+      { hash: "#/runs?started=2026-01-01..2026-01-02&stop_cause=max_turns", texts: ["Per Day"], selectors: ["[data-filter-menu]", ...selectors] },
+      { hash: "#/runs?started=2026-01-01T12", texts: ["Per Day"], selectors },
+    ]);
+    for (const chip of ["Remove filter Started: 1 Jan to 2 Jan 2026", "Remove filter Stop cause: Max turns"]) expect(both!.labels).toContain(chip);
+    expect(both!.found["[data-filter-menu]"]!.join(" ")).not.toMatch(/Started|Stop cause/);
+    expect(counts(both!)).toEqual([1, 1, 1]);
+    expect(hour!.labels).toContain("Remove filter Started: 1 Jan 2026, 12:00 to 13:00");
+    expect(counts(hour!)).toEqual([2, 2, 2]);
   });
 
   test("where the filters leave nothing, both tables say so and name every filter and the search", () => {

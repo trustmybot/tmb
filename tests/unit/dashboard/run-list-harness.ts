@@ -28,6 +28,7 @@ function listed(kind: "run" | "check", row: Row): ListedRun {
     outcome: row.ended_at ? String(kind === "run" ? row.outcome : row.result) : "running",
     ending: null,
     host: actor.host,
+    stopCause: null,
     startedAt: String(row.started_at),
     durationMs: msBetween(row),
     tokens: () => (row.usage as { total: number } | null | undefined)?.total ?? null,

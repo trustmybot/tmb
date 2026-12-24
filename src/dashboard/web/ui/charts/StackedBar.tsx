@@ -54,6 +54,7 @@ function Plot({ label, segments: givenSegments, format = defaultFormat, width }:
                 tip={{ x: left + segmentWidth / 2, y: 0, text }}
                 onShow={show}
                 onHide={hide}
+                link={s.link}
               />
             );
           })}

@@ -17,6 +17,7 @@ import {
   RATE_WORDS,
   reviewAttempts,
   reviewsPassed,
+  runHref,
   type StoppedRunsModel,
   stoppedRunList,
 } from './mappings.ts';
@@ -35,7 +36,7 @@ export function StoppedRunList({ model }: { model: StoppedRunsModel }) {
     <ul className="space-y-2 text-xs" aria-label={model.label} data-stopped-runs="">
       {model.runs.map((run) => (
         <li key={run.key} className="min-w-0">
-          <a href={run.taskId === null ? pageHref('runs', { q: run.key }) : hrefFor('task', run.taskId)} className={`${ENTITY_LINK} break-words text-sm`}>
+          <a href={runHref(run)} className={`${ENTITY_LINK} break-words text-sm`}>
             {run.name}
           </a>
           <p className="text-fg-muted tabular-nums">
@@ -45,7 +46,7 @@ export function StoppedRunList({ model }: { model: StoppedRunsModel }) {
       ))}
       {model.more && (
         <li>
-          <a href={pageHref('runs', { outcome: 'stopped' })} className={`${ENTITY_LINK} text-fg-muted`}>
+          <a href={model.allHref} className={`${ENTITY_LINK} text-fg-muted`}>
             {model.more}
           </a>
         </li>
@@ -144,7 +145,7 @@ export function ExpensiveTasksCard({ scope }: { scope: InsightScope }) {
 export function StoppedRunsCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
-    <InsightCard title="Stopped runs" subtitle="Agent runs that stopped before they finished, newest first" q={q} scope={scope} model={stoppedRunList}>
+    <InsightCard title="Stopped runs" subtitle="Agent runs that stopped before they finished, newest first" q={q} scope={scope} model={(data) => stoppedRunList(data, scope)}>
       {(m) => <StoppedRunList model={m} />}
     </InsightCard>
   );

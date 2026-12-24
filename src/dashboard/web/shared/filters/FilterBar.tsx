@@ -33,7 +33,7 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, overflow
     <div className="space-y-2" data-filter-bar="">
       <div className="flex flex-wrap items-center gap-2">
         <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className="min-w-0" />
-        {list.fields.map((f) =>
+        {list.fields.filter((f) => isNumberField(f) || !f.chipOnly).map((f) =>
           inOverflow(f) ? (
             f === firstOverflow && <Fragment key={f.key}>{overflow!.menu}</Fragment>
           ) : isNumberField(f) ? (

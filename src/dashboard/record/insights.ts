@@ -1,6 +1,7 @@
 // The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
 // its day and week buckets, every percentile and histogram, and Compare Periods' measures and their change,
 // computed here and nowhere else.
+import { dayOfPlace, placeAt } from "../../local-times.ts";
 import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay } from "../../engine/index.ts";
 import { type AmountTotal, type HeldAmount, taskAmountOf } from "./amounts.ts";
@@ -166,6 +167,8 @@ export const defaultGranularity = (dayCount: number): Granularity => (dayCount >
 /** What one column covers, both ends inclusive: days as YYYY-MM-DD, or one hour of a day as YYYY-MM-DDTHH; `partial` marks a week the period's edge cut short. */
 export type TimeBucket = { from: string; to: string; partial: boolean };
 
+export { dayOfPlace, placeAt };
+
 const DAYS_IN_WEEK = 7;
 const HOURS_IN_DAY = 24;
 
@@ -174,18 +177,6 @@ export function mondayOf(day: string): string {
   const daysSinceMonday = (new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % DAYS_IN_WEEK;
   return addDays(day, -daysSinceMonday);
 }
-
-const DAY_LENGTH = "YYYY-MM-DD".length;
-const HOUR_LENGTH = "YYYY-MM-DDTHH".length;
-
-/** The place a UTC instant has in a chart over time at `tzOffset` minutes east of UTC: its local hour when the chart draws hours, else its local day; null for no instant. */
-export function placeAt(instant: string, tzOffset: number, granularity: Granularity): string | null {
-  const ms = Date.parse(instant);
-  return Number.isNaN(ms) ? null : new Date(ms + tzOffset * MINUTE_MS).toISOString().slice(0, granularity === "hour" ? HOUR_LENGTH : DAY_LENGTH);
-}
-
-/** The day a place is on. */
-export const dayOfPlace = (place: string): string => place.slice(0, DAY_LENGTH);
 
 /** `days`, consecutive and oldest first, as one bucket per day, per hour of each, or per week from Monday. */
 export function timeBuckets(days: readonly string[], granularity: Granularity): TimeBucket[] {

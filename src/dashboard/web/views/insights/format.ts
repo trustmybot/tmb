@@ -3,7 +3,7 @@
 // percents, and what a figure rests on.
 import type { BasisWords, Granularity, Interval, TimeBucket } from '../../api/index.ts';
 import { exactCount, shortCount } from '../../shared/index.ts';
-import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
+import { clockHour, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 
 export { exactCount, shortCount };
 
@@ -85,9 +85,6 @@ const placeParts = (place: string): { day: string; hour?: number } => {
   const [day, hour] = place.split('T');
   return { day: day!, ...(hour !== undefined && { hour: Number(hour) }) };
 };
-
-/** An hour of the day on the clock: "09:00". */
-const clockHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 /** A column's days: "Dec 21", or for a week "Dec 14 to Dec 20", one the period cut short marked partial; an hour with its day, "Dec 21, 09:00 to 10:00". */
 export function bucketName(bucket: TimeBucket): string {

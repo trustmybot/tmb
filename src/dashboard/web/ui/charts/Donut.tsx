@@ -82,7 +82,7 @@ function Plot({ label, slices: given, unit, format = defaultFormat, width }: Don
             {drawn.map((slice, i) => (
               <g key={slice.look.key} data-slice={slice.look.key}>
                 <g transform={`translate(${centre} ${HEIGHT / 2})`}>
-                  <Mark words={`${slice.name}: ${format(slice.value)} of ${format(total)} ${unit}, ${slice.share}`} tip={{ x: centre, y: HEIGHT / 2 - RADIUS }} onShow={show} onHide={hide}>
+                  <Mark words={`${slice.name}: ${format(slice.value)} of ${format(total)} ${unit}, ${slice.share}`} link={slice.link} tip={{ x: centre, y: HEIGHT / 2 - RADIUS }} onShow={show} onHide={hide}>
                     <Arc
                       data-shape=""
                       startAngle={slice.start}

@@ -1,8 +1,9 @@
 // The filters and the sort of the Runs & Gates page: which of the record's agent runs, check runs and
 // failed remote checks its address keeps, as its list, Per Session and Per Day reads take them, and
 // the page of them the list shows. The page's own menus (web/views/runs) name the same fields.
+import { isInTimeRange, parseTimeRange, type TimeRange } from "../../local-times.ts";
 import type { AmountTotal } from "./amounts.ts";
-import { type DimensionValues, hasFilters, type InsightFilters, MODEL_DIMENSIONS, NO_FILTERS, parseChosen, parseFilters, passesFilters } from "./insights.ts";
+import { type DimensionValues, hasFilters, type InsightFilters, MODEL_DIMENSIONS, NO_FILTERS, parseChosen, parseFilters, passesFilters, PeriodError } from "./insights.ts";
 
 /** The values chosen per field, null for "names none"; an empty list, or an empty search, keeps every run. */
 export type RunFilters = InsightFilters & {
@@ -11,13 +12,25 @@ export type RunFilters = InsightFilters & {
   /** How a remote check ended: no agent run has such an ending, so any choice keeps none. */
   endedAs: Array<string | null>;
   host: Array<string | null>;
+  /** Why a run stopped: no check has a cause, so any choice keeps none. */
+  stopCause: Array<string | null>;
+  /** The days, or the hour, a row started in, at `tzOffset` minutes east of UTC. */
+  started: (TimeRange & { tzOffset: number }) | null;
   search: string;
 };
 
-export const NO_RUN_FILTERS: RunFilters = { ...NO_FILTERS, kind: [], outcome: [], endedAs: [], host: [], search: "" };
+export const NO_RUN_FILTERS: RunFilters = { ...NO_FILTERS, kind: [], outcome: [], endedAs: [], host: [], stopCause: [], started: null, search: "" };
 
-/** The filters the address's parameters name, each value repeated under its field's, `q` the search. */
-export function parseRunFilters(params: URLSearchParams): RunFilters {
+/** The range `started` names, null when it names none; throws PeriodError for one that is no range, never keeping every row in its place. */
+function parseStarted(text: string | null, tzOffset: number): RunFilters["started"] {
+  if (!text) return null;
+  const range = parseTimeRange(text);
+  if (range === null) throw new PeriodError(`started must be a day, YYYY-MM-DD, two days with .. between them, or an hour, YYYY-MM-DDTHH, got ${JSON.stringify(text)}`);
+  return { ...range, tzOffset };
+}
+
+/** The filters the address's parameters name, each value repeated under its field's, `q` the search, `started` read at `tzOffset` minutes east of UTC. */
+export function parseRunFilters(params: URLSearchParams, tzOffset = 0): RunFilters {
   const chosen = (name: string) => parseChosen(params.getAll(name));
   return {
     ...parseFilters((name) => params.getAll(name)),
@@ -25,12 +38,14 @@ export function parseRunFilters(params: URLSearchParams): RunFilters {
     outcome: chosen("outcome"),
     endedAs: chosen("ended_as"),
     host: chosen("host"),
+    stopCause: chosen("stop_cause"),
+    started: parseStarted(params.get("started"), tzOffset),
     search: (params.get("q") ?? "").trim().toLowerCase(),
   };
 }
 
 export const hasRunFilters = (filters: RunFilters): boolean =>
-  hasFilters(filters) || filters.search !== "" || [filters.kind, filters.outcome, filters.endedAs, filters.host].some((chosen) => chosen.length > 0);
+  hasFilters(filters) || filters.search !== "" || filters.started !== null || [filters.kind, filters.outcome, filters.endedAs, filters.host, filters.stopCause].some((chosen) => chosen.length > 0);
 
 export type RunKind = "run" | "check" | "remote_check";
 
@@ -42,6 +57,10 @@ export type FilteredRun = {
   /** How a remote check ended, null while that is not known and for every other kind. */
   ending: string | null;
   host: string | null;
+  /** Why it stopped, null for a run that names no cause and for every other kind. */
+  stopCause: string | null;
+  /** When a run started; for a remote check, when it ended. */
+  startedAt: string | null;
   texts: readonly unknown[];
 };
 
@@ -57,8 +76,12 @@ const found = (row: FilteredRun, search: string) =>
 /** Whether a filter of the Model menu is chosen: only an agent run has a model, so any choice keeps no other kind. */
 const choosesModel = (filters: RunFilters) => MODEL_DIMENSIONS.some((d) => filters[d].length > 0);
 
+/** Whether a row passes the filters no menu offers, which only a link or an address names. */
+const passesLinked = (row: FilteredRun, { started, stopCause }: RunFilters) =>
+  (started === null || isInTimeRange(started, row.startedAt, started.tzOffset)) && (stopCause.length === 0 || (row.kind === "run" && stopCause.includes(row.stopCause)));
+
 export function passesRunFilters(row: FilteredRun, filters: RunFilters): boolean {
-  if (!holds(filters.kind, row.kind) || !found(row, filters.search)) return false;
+  if (!holds(filters.kind, row.kind) || !found(row, filters.search) || !passesLinked(row, filters)) return false;
   if (row.kind !== "run" && choosesModel(filters)) return false;
   if (row.kind === "remote_check") return holds(filters.endedAs, row.ending) && [filters.role, filters.outcome, filters.host].every((chosen) => chosen.length === 0);
   return filters.endedAs.length === 0 && holds(filters.outcome, row.outcome) && holds(filters.host, row.host) && passesFilters(row.dimensions, filters);
@@ -69,8 +92,6 @@ export type ListedRun = FilteredRun & {
   id: string;
   title: string | null;
   feature: string | null;
-  /** When a run started; for a remote check, when it ended. */
-  startedAt: string | null;
   durationMs: number | null;
   /** Read from the stored usage only when the list sorts by them. */
   tokens: () => number | null;
@@ -153,7 +174,7 @@ export type RunPage = {
   matching: number;
   /** How many rows there are without a filter. */
   total: number;
-  /** The rows the search and the Model menu leave, which the other menus count. */
+  /** The rows the search, the Model menu and the filters no menu offers leave, which the other menus count. */
   offered: OfferedRuns[];
 };
 
@@ -162,7 +183,7 @@ function offeredOf(rows: readonly ListedRun[], filters: RunFilters): OfferedRuns
   const byModel: RunFilters = { ...NO_RUN_FILTERS, vendor, family, model, effort };
   const groups = new Map<string, OfferedRuns>();
   for (const row of rows) {
-    if (!found(row, filters.search) || (row.kind === "run" && !passesRunFilters(row, byModel))) continue;
+    if (!found(row, filters.search) || !passesLinked(row, filters) || (row.kind === "run" && !passesRunFilters(row, byModel))) continue;
     const values = { kind: row.kind, role: row.dimensions.role, status: row.outcome, ending: row.ending, host: row.host };
     const key = JSON.stringify(Object.values(values));
     const group = groups.get(key);

@@ -5,4 +5,5 @@ export { FilterMenu } from './FilterMenu.tsx';
 export { fieldParams, MODEL_FIELDS, optionsOf, useDropExcluded } from './modelFilters.ts';
 export { ModelMenu } from './ModelMenu.tsx';
 export { goQuery, ORDER_PARAM, queryHref, readSort, SORT_PARAM, sortChanges, type QueryChanges } from './hashQuery.ts';
+export { timeRangeField } from './timeRange.ts';
 export { type ListQuery, useListQuery } from './useListQuery.ts';

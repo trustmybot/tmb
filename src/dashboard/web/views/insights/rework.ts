@@ -6,7 +6,9 @@ import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
 import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop, TASKS } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
-import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote } from './mappings.ts';
+import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TASK_LINK_NAME } from './mappings.ts';
+
+const taskRowLink = ({ id }: { id: string }) => ({ href: hrefFor('task', id), name: TASK_LINK_NAME });
 
 const BRANCHES = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
 
@@ -129,7 +131,7 @@ export function taskRuns(read: InsightQuality, measure: UsageMeasure = DEFAULT_M
     empty: tasks.length === 0,
     emptyText: notMeasured > 0 ? 'No task in this period has all its tokens measured' : undefined,
     label: `${exactCount(several)} of ${plural(tasks.length, 'task')} took more than one run.`,
-    table: { columns: ['Task', 'Runs', 'Output tokens', 'Outcome', ...AMOUNT_COLUMNS], rows: tasks.map((task) => [task.title, task.runs, task.outputTokens, OUTCOME_WORDS[task.outcome], ...amountCells(task.amount)]) },
+    table: { columns: ['Task', 'Runs', 'Output tokens', 'Outcome', ...AMOUNT_COLUMNS], rows: tasks.map((task) => [task.title, task.runs, task.outputTokens, OUTCOME_WORDS[task.outcome], ...amountCells(task.amount)]), rowLinks: tasks.map(taskRowLink) },
     ...(inTokens ? {} : state),
     ...view.state,
     basis: sampleWords(tasks.length, TASKS, read.minSample),
@@ -148,7 +150,7 @@ export function rerunTasks(read: InsightQuality): ListedModel {
     empty: top === undefined,
     emptyText: withRuns > 0 ? 'No task took more than one worker run' : undefined,
     label: top === undefined ? 'No task took more than one worker run' : `${exactCount(rerun)} of ${plural(withRuns, 'task')} took more than one worker run. ${top.title} took the most, ${exactCount(top.runs)}.`,
-    table: { columns: ['Task', 'Worker runs'], rows: tasks.rows.map((task) => [task.title, task.runs]) },
+    table: { columns: ['Task', 'Worker runs'], rows: tasks.rows.map((task) => [task.title, task.runs]), rowLinks: tasks.rows.map(taskRowLink) },
     basis: `${rerun > 0 ? `${plural(rerun, 'task')} with more than one run, of ` : ''}${measuredWords(withRuns, TASKS_WITH_RUNS, read.minSample)}`,
   };
 }

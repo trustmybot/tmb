@@ -3,6 +3,7 @@
 // down the teal and end on the neutral grey; a status series takes its status's tone, icon and word,
 // which the caller passes in from the dashboard's one status map.
 import type { ComponentType } from 'react';
+import type { ChartLink } from './csv.ts';
 
 export const SERIES_PATTERNS = [
   'solid', 'hatch', 'dots', 'outline', 'crosshatch', 'vertical', 'horizontal', 'dense-dots',
@@ -136,6 +137,8 @@ export function groupSeriesIntoOther(series: readonly Series[], most: number = M
 export interface SeriesValue {
   series: Series;
   value: number;
+  /** The list its mark leads to; the parts drawn as one "other" lead nowhere. */
+  link?: ChartLink;
 }
 
 /** The parts of a whole a chart draws, those of the grouped series summed as one. */
@@ -144,7 +147,7 @@ export function groupValuesIntoOther(given: readonly SeriesValue[], most?: numbe
   if (series.length === given.length) return [...given];
   const values = new Map<string, number>();
   for (const s of given) values.set(drawnKey(s.series.key), (values.get(drawnKey(s.series.key)) ?? 0) + s.value);
-  return series.map((s) => ({ series: s, value: values.get(s.key) ?? 0 }));
+  return series.map((s) => ({ ...(s.other ? {} : given.find((held) => held.series.key === s.key)), series: s, value: values.get(s.key) ?? 0 }));
 }
 
 /** An id safe inside `url(#…)`, from React's useId. */

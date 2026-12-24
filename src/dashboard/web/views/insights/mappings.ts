@@ -2,9 +2,10 @@
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
-import { hrefFor, runModelText, statusLook } from '../../shared/index.ts';
-import { type BarListItem, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
+import { hrefFor, pageHref, runModelText, statusLook } from '../../shared/index.ts';
+import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
 import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS } from './format.ts';
+import { closedTasksLink, type DrillScope, runsLink } from './drill.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
@@ -86,6 +87,12 @@ const MEASURED_ISSUES: BasisWords = { one: 'closed issue with measured runs', ma
 const PRICED_ISSUES: BasisWords = { one: 'closed issue with priced runs', many: 'closed issues with priced runs', few: TOO_FEW };
 const REVIEWED_THINGS: BasisWords = { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: TOO_FEW };
 const CHECK_RUNS: BasisWords = { one: 'check run', many: 'check runs', few: TOO_FEW };
+
+/** A column's links by its series, without those that lead nowhere. */
+const linksOf = (links: Record<string, ChartLink | undefined>) => {
+  const held = Object.entries(links).flatMap(([key, link]) => (link ? [[key, link] as const] : []));
+  return held.length === 0 ? {} : { links: Object.fromEntries(held) };
+};
 
 /** A bucket's place on a chart over time: in full for the tooltip, short under the column. */
 export const bucketColumn = (bucket: TimeBucket) => ({ key: bucket.from, label: bucketName(bucket), axis: bucketAxis(bucket) });
@@ -226,16 +233,20 @@ export function columnRests(view: UsageView, bucket: TokenCounts & { amount: Usa
   return all > 0 ? { notMeasured: true } : {};
 }
 
-export function throughputChart(read: InsightThroughput, period: InsightPeriod): ColumnModel {
+/** What the card is drawn over, for the links from its marks to their runs or tasks, which it has none of when left out. */
+type Drill = Omit<DrillScope, 'period'>;
+
+export function throughputChart(read: InsightThroughput, period: InsightPeriod, drill?: Drill): ColumnModel {
+  const linkOf = (b: InsightThroughput['buckets'][number]) => (drill && b.closed > 0 ? closedTasksLink({ ...drill, period }, b.closed, b) : undefined);
   const total = sum(read.buckets.map((b) => b.closed));
   const peak = peakOf(read.buckets, (b) => b.closed);
   return {
     series: [{ key: 'closed', label: 'closed tasks', slot: 0 }],
-    categories: read.buckets.map((b) => ({ ...bucketColumn(b), values: { closed: b.closed } })),
+    categories: read.buckets.map((b) => ({ ...bucketColumn(b), values: { closed: b.closed }, ...linksOf({ closed: linkOf(b) }) })),
     empty: total === 0,
     subtitle: `Tasks that reached done, ${perWords(read.granularity)}`,
     label: peak === null ? `No tasks closed ${periodPhrase(period)}` : `${plural(total, 'task')} closed ${periodPhrase(period)}, most ${bucketPhrase(peak.bucket, read.granularity)} with ${exactCount(peak.value)}.`,
-    table: { columns: [GRANULARITY_NAME[read.granularity], 'Closed tasks'], rows: read.buckets.map((b) => [bucketCell(b), b.closed]) },
+    table: { columns: [GRANULARITY_NAME[read.granularity], 'Closed tasks'], rows: read.buckets.map((b) => [bucketCell(b), b.closed]), rowLinks: read.buckets.map(linkOf) },
     basis: sampleWords(total, CLOSED_TASKS, read.minSample),
     note: notMeasuredNote(read.notMeasured, 'closed task'),
   };
@@ -493,10 +504,16 @@ export function expensiveTasks(read: InsightQuality, measure: UsageMeasure = DEF
 export interface StoppedRunsModel extends CardModel {
   runs: { key: string; taskId: string | null; name: string; role: string; model: string; startedAt: string; duration: string; cause: string }[];
   more?: string;
+  /** Every stopped run the card counts, on Runs & Gates. */
+  allHref: string;
 }
 
-/** The stopped runs, newest first, each measure it lacks said in words. */
-export function stoppedRunList(read: InsightQuality): StoppedRunsModel {
+/** Where one run opens: its task, or itself on Runs & Gates when it has none. */
+export const runHref = ({ key, taskId }: { key: string; taskId: string | null }) => (taskId === null ? pageHref('runs', { q: key }) : hrefFor('task', taskId));
+export const TASK_LINK_NAME = 'Opens the task';
+
+/** The stopped runs, newest first, each measure it lacks said in words; without a scope the list of them all is every period's. */
+export function stoppedRunList(read: InsightQuality, scope?: DrillScope): StoppedRunsModel {
   const { runs: listedRuns, stopped, ended, notMeasured } = read.stoppedRuns;
   const runs = listedRuns.rows.map((run) => ({
     key: run.runId,
@@ -511,10 +528,11 @@ export function stoppedRunList(read: InsightQuality): StoppedRunsModel {
   return {
     runs,
     more: moreWords(listedRuns.more, 'stopped run'),
+    allHref: scope ? runsLink(scope, stopped, { values: { outcome: 'stopped' } }).href : pageHref('runs', { outcome: 'stopped' }),
     empty: stopped === 0,
     emptyText: ended > 0 ? 'No run stopped' : undefined,
     label: stopped === 0 ? 'No run stopped' : `${exactCount(stopped)} of ${plural(ended, 'ended run')} stopped.`,
-    table: { columns: ['Run', 'Role', 'Model', 'Started', 'Duration', 'Cause'], rows: runs.map((r) => [r.name, r.role, r.model, r.startedAt, r.duration, r.cause]) },
+    table: { columns: ['Run', 'Role', 'Model', 'Started', 'Duration', 'Cause'], rows: runs.map((r) => [r.name, r.role, r.model, r.startedAt, r.duration, r.cause]), rowLinks: runs.map((r) => ({ href: runHref(r), name: r.taskId === null ? 'Opens the run in Runs & Gates' : TASK_LINK_NAME })) },
     basis: `${stopped > 0 ? `${plural(stopped, 'stopped run')} of ` : ''}${measuredWords(ended, ENDED_RUNS, read.minSample)}`,
     note: notMeasuredNote(notMeasured),
   };
@@ -749,13 +767,14 @@ export function reviewAttempts(read: InsightQuality): BarListModel {
   };
 }
 
-export function outcomesOverTime(read: InsightOutcomes, period: InsightPeriod): ColumnModel {
+export function outcomesOverTime(read: InsightOutcomes, period: InsightPeriod, drill?: Drill): ColumnModel {
+  const linkOf = (outcome: 'finished' | 'stopped', bucket: InsightOutcomes['buckets'][number]) => (drill && bucket[outcome] > 0 ? runsLink({ ...drill, period }, bucket[outcome], { values: { outcome }, bucket }) : undefined);
   const finished = sum(read.buckets.map((b) => b.finished));
   const stopped = sum(read.buckets.map((b) => b.stopped));
   const series = [statusSeries('finished', 0), statusSeries('stopped', 1)];
   return {
     series,
-    categories: read.buckets.map((b) => ({ ...bucketColumn(b), values: { finished: b.finished, stopped: b.stopped } })),
+    categories: read.buckets.map((b) => ({ ...bucketColumn(b), values: { finished: b.finished, stopped: b.stopped }, ...linksOf({ finished: linkOf('finished', b), stopped: linkOf('stopped', b) }) })),
     legend: [
       { series: series[0]!, value: exactCount(finished) },
       { series: series[1]!, value: exactCount(stopped) },
@@ -776,16 +795,17 @@ export const causeWord = (cause: string) => cause.replace(/_/g, ' ');
 
 const causeSeries = (cause: StopCause, slot: number): Series => (STATUS_CAUSES.has(cause) ? statusSeries(cause, slot) : { key: cause, label: causeWord(cause), slot });
 
-export function stopCauses(read: InsightOutcomes): StackedModel {
+export function stopCauses(read: InsightOutcomes, scope?: DrillScope): StackedModel {
+  const linkOf = ({ cause, value }: { cause: StopCause; value: number }) => (scope && value > 0 ? runsLink(scope, value, { values: { outcome: 'stopped', stop_cause: cause } }) : undefined);
   const totals = read.causes.map(({ cause, slot }) => ({ cause, slot, value: sum(read.buckets.map((b) => b.stopCauses[cause] ?? 0)) }));
   const named = totals.filter((t) => t.value > 0);
   const total = sum(named.map((t) => t.value));
   const top = [...named].sort((a, b) => b.value - a.value)[0];
   return {
-    segments: named.map((t) => ({ series: causeSeries(t.cause, t.slot), value: t.value })),
+    segments: named.map((t) => ({ series: causeSeries(t.cause, t.slot), value: t.value, ...(scope && { link: linkOf(t) }) })),
     empty: total === 0,
     label: top === undefined ? 'No stopped run names its cause' : `${plural(total, 'stopped run')} named a cause; the most common was ${causeWord(top.cause)}, ${exactCount(top.value)}.`,
-    table: { columns: ['Cause', 'Runs'], rows: totals.map((t) => [causeWord(t.cause), t.value]) },
+    table: { columns: ['Cause', 'Runs'], rows: totals.map((t) => [causeWord(t.cause), t.value]), rowLinks: totals.map(linkOf) },
     basis: sampleWords(total, STOPPED_RUNS, read.minSample),
     note: notMeasuredNote(read.stopCauseNotMeasured, 'stopped run'),
   };

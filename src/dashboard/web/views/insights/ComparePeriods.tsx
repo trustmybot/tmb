@@ -5,7 +5,7 @@ import { ArrowDownIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@prime
 import type { ComparedMeasure, InsightCompare, MeasureChange } from '../../api/index.ts';
 import { useApi } from '../../api/index.ts';
 import { type Column, DataTable, useRepoFilter } from '../../shared/index.ts';
-import { Box, BoxHeader, Button, ColumnChart, Flash, periodColour } from '../../ui/index.ts';
+import { browserTzOffset, Box, BoxHeader, Button, ColumnChart, Flash, periodColour } from '../../ui/index.ts';
 import {
   betterWords,
   changeLook,
@@ -27,7 +27,7 @@ import { durationWords, percentileBasis, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure } from './measure.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { browserTzOffset, type InsightScope } from './reads.ts';
+import type { InsightScope } from './reads.ts';
 
 const ARROWS = { up: ArrowUpIcon, down: ArrowDownIcon, flat: DashIcon } as const;
 const WORD_TONE: Record<string, string | undefined> = { better: 'tmb-tone-ok', worse: 'tmb-tone-bad' };

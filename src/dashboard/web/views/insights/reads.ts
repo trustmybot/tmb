@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { type Granularity, type InsightFilterOptions, useApi } from '../../api/index.ts';
 import { MAX_HOURLY_DAYS } from '../../../../compare-periods.ts';
 import { type FilterChoice, repoRead, useListParams, useRepoFilter } from '../../shared/index.ts';
-import { daysIn } from '../../ui/index.ts';
+import { browserTzOffset, daysIn } from '../../ui/index.ts';
 import { activeFilterCount, filterParams, filtersOf, NO_FILTERS } from './filters.ts';
 import { DEFAULT_MEASURE, measureOf, type UsageMeasure } from './measure.ts';
 import { comparedParams, comparedPeriods, DEFAULT_PERIOD, type InsightPeriod, localToday, periodOf, periodParams, periodSpan } from './period.ts';
@@ -82,9 +82,6 @@ export function useInsightScope(): InsightScope {
     return { ...drawn, filters: filtersOf(params), by: granularityOf(params, granularityChoices(drawn)), labelGroup: params.get(LABEL_GROUP_PARAM) || null, milestone: params.get(MILESTONE_PARAM) || null, measure: measureOf(params) };
   }, [params, today]);
 }
-
-/** The browser's offset from UTC in minutes east, as the reads take it. */
-export const browserTzOffset = () => -new Date().getTimezoneOffset();
 
 /** The path of a read over the scope's period, filters and, for a chart over time, granularity at `tzOffset`, for the repo `repo` names, null for every repo. */
 export const insightRead = (name: InsightName, scope: Pick<InsightScope, 'period' | 'filters' | 'by'> & Partial<Pick<InsightScope, 'labelGroup' | 'milestone' | 'compared'>>, tzOffset: number, repo: string | null) =>

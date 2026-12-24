@@ -7,7 +7,7 @@ export { FIELD } from './classes.ts';
 export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, type TableSort } from './DataTable.tsx';
-export { ANY_VALUE, applyFilters, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, FilterBar, FilteredEmpty, FilterMenu, goQuery, type ListField, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type TabField, tabCounts, textValues, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
+export { ANY_VALUE, applyFilters, CHIP, CHIP_CLEAR, CLEAR_ALL, fieldParams, type FilterChoice, type FilterField, FilterBar, FilteredEmpty, FilterMenu, goQuery, type ListField, listValues, type ListQuery, matchesSearch, MODEL_FIELDS, ModelMenu, NO_VALUE, optionsOf, paramValues, queryHref, readChoice, type TabField, tabCounts, textValues, timeRangeField, useDropExcluded, useListQuery, valueName } from './filters/index.ts';
 export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { ISSUES_VIEW_PARAM, IssuesArea, PINNED_VIEW } from './IssuesArea.tsx';

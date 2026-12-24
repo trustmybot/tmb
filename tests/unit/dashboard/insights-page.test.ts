@@ -852,7 +852,7 @@ describe("rework", () => {
     const m = rework.rerunTasks(quality);
     expect(m.items).toEqual([{ key: "t1", label: "Dear", value: 6, href: "#/tasks/t1" }, { key: "t3", label: "Again", value: 2, href: "#/tasks/t3" }]);
     expect(m).toMatchObject({ empty: false, more: "and 1 more task", basis: "3 tasks with more than one run, of 12 tasks with a worker run", label: "3 of 12 tasks took more than one worker run. Dear took the most, 6." });
-    expect(m.table).toEqual({ columns: ["Task", "Worker runs"], rows: [["Dear", 6], ["Again", 2]] });
+    expect(m.table).toEqual({ columns: ["Task", "Worker runs"], rows: [["Dear", 6], ["Again", 2]], rowLinks: [{ href: "#/tasks/t1", name: "Opens the task" }, { href: "#/tasks/t3", name: "Opens the task" }] });
     const none = { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 4 };
     expect(rework.rerunTasks({ ...quality, rerunTasks: none })).toMatchObject({ empty: true, emptyText: "No task took more than one worker run", basis: "4 tasks with a worker run, too few to compare" });
     expect(rework.rerunTasks({ ...quality, rerunTasks: { ...none, withRuns: 0 } })).toMatchObject({ empty: true, emptyText: undefined });

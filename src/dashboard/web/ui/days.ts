@@ -20,6 +20,9 @@ export function localToday(now: Date = new Date()): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * MINUTE_MS).toISOString().slice(0, 10);
 }
 
+/** The browser's offset from UTC in minutes east, as the reads take it. */
+export const browserTzOffset = () => -new Date().getTimezoneOffset();
+
 export const addDays = (day: string, by: number) => new Date(utc(day).getTime() + by * DAY_MS).toISOString().slice(0, 10);
 
 export const daysIn = (from: string, to: string) => (utc(to).getTime() - utc(from).getTime()) / DAY_MS + 1;
@@ -85,4 +88,13 @@ export const dayWords = (day: string) => `${dayMonth(day)} ${day.slice(0, 4)}`;
 export function spanWords(from: string, to: string): string {
   if (from === to) return dayWords(to);
   return from.slice(0, 4) === to.slice(0, 4) ? `${dayMonth(from)} to ${dayWords(to)}` : `${dayWords(from)} to ${dayWords(to)}`;
+}
+
+/** An hour of the day on the clock: "09:00". */
+export const clockHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
+
+/** A stretch of days, or an hour of one named YYYY-MM-DDTHH, in words: "14 Dec to 20 Dec 2026", "14 Dec 2026, 09:00 to 10:00". */
+export function timeRangeWords({ from, to }: { from: string; to: string }): string {
+  const [day, hour] = from.split('T');
+  return hour === undefined ? spanWords(from, to) : `${dayWords(day!)}, ${clockHour(Number(hour))} to ${clockHour(Number(hour) + 1)}`;
 }
