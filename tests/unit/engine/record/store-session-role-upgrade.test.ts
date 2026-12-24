@@ -3,7 +3,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { PLANNER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, dbPath, downgradeRunHostReportToV51, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,6 +23,7 @@ test("a v50 record keeps its sessions and events, and a role set after the upgra
   current.close();
   const db = new Database(dbPath);
   try {
+    downgradeRunHostReportToV51(db);
     db.run("PRAGMA user_version = 50");
   } finally {
     db.close();

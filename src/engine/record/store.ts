@@ -53,6 +53,7 @@ import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRoot
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import type { UsualDuration } from "./run-durations.ts";
+import type { HostProcess, HostRunReading } from "./host-report.ts";
 import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
@@ -72,6 +73,7 @@ export * from "./milestones.ts";
 export * from "./mirror.ts";
 export * from "./prices.ts";
 export * from "./reviews.ts";
+export * from "./host-report.ts";
 export * from "./runs.ts";
 export * from "./sessions.ts";
 export * from "./tasks.ts";
@@ -324,7 +326,9 @@ export class Store {
   boundAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.boundAgentRun(role, host, hostAgentId); }
   unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null { return this.runs.unboundOpenRun(role, host, sessionId); }
   boundAgentId(id: string): string | null { return this.runs.boundAgentId(id); }
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string): void { this.runs.bindRunAgent(actor, id, hostAgentId); }
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId); }
+  runOfStart(startId: string): Run | null { return this.runs.runOfStart(startId); }
+  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess): void { this.runs.setHostReport(actor, id, reading, process); }
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }
   reopenRun(actor: Actor, id: string, hostAgentId: string): void { this.runs.reopenRun(actor, id, hostAgentId); }
   openRuns(role: RoleName, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }

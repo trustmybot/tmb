@@ -137,7 +137,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is its effort, which replaces the one the start asked for.
     // The model asked for and the runner are set at the start; later only by the upgrade to version 48, on runs that held the model in
     // `model`, and by the claim of a run its reviewer host had opened at the session's start.
-    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source"],
+    // The host's own report is set once its process ends, by the tmb that started it (trustmybot/tmb#802).
+    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report"],
     hasUpdatedAt: false,
     searchable: false,
     // A run's role may name a role the project created, so RunRepository.appendRun checks it against the record (trustmybot/tmb#437).

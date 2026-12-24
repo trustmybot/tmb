@@ -111,8 +111,14 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database, whose runs hold no host report, back into what version 51 stored: a run has no `host_report`. The caller sets the user_version. */
+export function downgradeRunHostReportToV51(db: Database): void {
+  db.run("ALTER TABLE runs DROP COLUMN host_report");
+}
+
 /** Turns a current database back into what version 49 stored: a milestone has no `due_on`, in its row or in the events that wrote it. The caller sets the user_version. */
 export function downgradeMilestoneDueOnToV49(db: Database): void {
+  downgradeRunHostReportToV51(db);
   db.run("ALTER TABLE milestones DROP COLUMN due_on");
   rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.due_on') WHERE record_kind = 'milestone'"));
 }

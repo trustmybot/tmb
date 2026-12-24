@@ -133,7 +133,7 @@ test("a v43 record opens at the current version with every row and event kept, a
     failed_checks: [],
     issues: before.rows.issues!.map((row) => ({ ...(row as object), fields: null })),
     // The step after that one fills the ended run's effort, by an event EVENTS_SQL leaves out.
-    runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT })),
+    runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT, host_report: null })),
     sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null })),
   };
   peek((now) => {

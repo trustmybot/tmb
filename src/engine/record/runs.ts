@@ -6,11 +6,10 @@ import { version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
 import { installedAgentOf } from "./extensions.ts";
-import { type ModelUsage, runCostOf } from "./usage.ts";
+import type { HostProcess, HostReport, HostRunReading, HostToolCounts } from "./host-report.ts";
+import { mainModelOf, type ModelUsage, runCostOf, type ToolUse } from "./usage.ts";
 import { type EffortSource, type StopCause, type UsageSource, ValueError } from "./values.ts";
 
-/** One tool's use in a run: how many calls, and the characters its results held in all (trustmybot/tmb#256). */
-export type ToolUse = { calls: number; resultChars: number };
 /** What a run's stop says of its usage: where its tokens came from, and its tool calls when the host's transcript gave them. */
 export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; tools?: Record<string, ToolUse> | null };
 /** The event data key that names the host's subagent whose stop ended a run (trustmybot/tmb#736). */
@@ -19,6 +18,8 @@ const HOST_AGENT_ID = "host_agent_id";
 const BOUND_AT_START = "bound_at_start";
 /** The event data key that names the subagent a host resumed, on the event that reopened its run. */
 const REOPENED_FOR = "reopened_for";
+/** The event data key that names the start by tmb of the host whose main session a run is bound to (trustmybot/tmb#802). */
+const START_ID = "start_id";
 
 /**
  * The runs a row of `sessions` claimed: runs of its role, bound at their start to the session's own host id
@@ -257,6 +258,29 @@ function effortData(effort: string | null | undefined, source: EffortSource): { 
   return effort === undefined || effort === null ? {} : { effort, effort_source: source };
 }
 
+/** The tokens a host reported as the record keeps them; a host that names no model gives them to `ranOn`, and to none when that is not known either. */
+function reportedCost({ usage }: HostRunReading, ranOn: string | null): ModelUsage[] | null {
+  if (usage === null) return null;
+  const cost = usage.flatMap(({ model, ...tokens }): ModelUsage[] => ((model ?? ranOn) === null ? [] : [{ model: (model ?? ranOn)!, ...tokens }]));
+  return cost.length === 0 ? null : cost;
+}
+
+function addedTools(counted: HostToolCounts, more: HostToolCounts): HostToolCounts {
+  const tools = { ...counted.tools };
+  for (const [name, use] of Object.entries(more.tools)) {
+    const held = tools[name] ?? { calls: 0, resultChars: 0 };
+    tools[name] = { calls: held.calls + use.calls, resultChars: held.resultChars + use.resultChars };
+  }
+  return { toolCalls: counted.toolCalls + more.toolCalls, tools };
+}
+
+/** Why the host's run failed, in words; null when its process and its report name no failure. */
+function failureOf(report: HostReport, { exitCode, signal }: HostProcess): string | null {
+  if (exitCode === 0 && report.isError !== true) return null;
+  const ended = signal === null ? `the host exited with code ${exitCode}` : `the host was ended by ${signal}`;
+  return report.error === null ? ended : `${ended}: ${report.error}`;
+}
+
 export class RunRepository {
   constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
 
@@ -435,11 +459,50 @@ export class RunRepository {
 
   /**
    * Names on an open run the host's subagent that runs it, when its start comes after the spawn that
-   * opened the run, so its stop ends that run among several open ones.
+   * opened the run, so its stop ends that run among several open ones. `startId` names tmb's own start of the
+   * host, when tmb started it.
    */
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string): void {
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void {
     // An update must set a column; the run is open, so its end stays none.
-    this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true });
+    this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }) });
+  }
+
+  /** The run the start `startId` of a host by tmb was claimed for; null while no session has claimed it. */
+  runOfStart(startId: string): Run | null {
+    const row = this.log.db
+      .query(`SELECT runs.* FROM runs JOIN events ON events.record_id = runs.id WHERE events.record_kind = 'run' AND events.type = 'updated' AND json_extract(events.data, '$.${START_ID}') = ? LIMIT 1`)
+      .get(startId) as RunRow | null;
+    return row === null ? null : toRun(row);
+  }
+
+  /**
+   * Stores what the host reported of the run it ran, once its process ended (trustmybot/tmb#802): the whole
+   * report, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
+   * made inside another tool's call are added to the counted ones, as no transcript counts them.
+   */
+  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess): void {
+    this.log.transaction(() => {
+      const run = this.getRun(id);
+      if (run === null) throw new ValueError(`no run ${id}`);
+      const cost = run.cost === null ? reportedCost(reading, run.model) : null;
+      const model = run.model ?? reading.model ?? (cost === null ? null : mainModelOf(cost));
+      const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
+      const failure = failureOf(reading.report, process);
+      const report: HostReport & HostProcess = { ...process, ...reading.report };
+      this.log.update(actor, "run", id, {
+        host_report: report,
+        ...(run.model === null ? modelData(model) : {}),
+        ...(cost === null ? {} : { ...this.costData(cost), usage_source: "host_report" }),
+        ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
+        ...(run.outcome === STOPPED_OUTCOME && run.stopCause === null && failure !== null ? { stop_cause: "failed", stop_detail: failure } : {}),
+      });
+    });
+  }
+
+  /** The report stored by setHostReport; null on a run tmb did not start the host of. */
+  hostReport(id: string): (HostReport & HostProcess) | null {
+    const row = this.log.db.query("SELECT host_report FROM runs WHERE id = ?").get(id) as { host_report: string | null } | null;
+    return row === null || row.host_report === null ? null : (JSON.parse(row.host_report) as HostReport & HostProcess);
   }
 
   /** True when a run of the same role started after `run` and names the same task and feature branch: a newer start superseded it. */
