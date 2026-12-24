@@ -15,7 +15,7 @@ This skill judges the written contract: whether it is accurate against the code,
 
 ## Instructions
 
-Once Step 1 has picked the scope, copy its list into your working notes and tick each item as you finish it; one you could not finish goes in your report, with why. An audit's list is in `references/audit.md`; a refusal is its own.
+Once Step 1 has picked the scope, copy its list into your working notes and tick each item as you finish it; one you could not finish goes in your report, with why. An audit's is in `references/audit.md`.
 
 ```markdown
 A branch's changed rules (Phase 3)
@@ -24,7 +24,7 @@ A branch's changed rules (Phase 3)
 - [ ] Each judged: contradiction, gap or drift; new or on the base
 
 A focused check (Phases 4 and 5)
-- [ ] Commit written down; docs and decisions found (Step 5)
+- [ ] Docs and decisions found (Step 5)
 - [ ] Each rule named, with its checker or none (Step 6)
 - [ ] Each model run, its result read (Steps 7-9)
 - [ ] Findings sorted and recorded, or reported (Step 14)
