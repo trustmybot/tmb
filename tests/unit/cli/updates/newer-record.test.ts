@@ -40,6 +40,7 @@ describe("the tool server with a task in progress and a live run of its own", ()
       onWait: (reason) => waits.push(reason),
       onMoveFailed: () => {},
       restartHost: "restart it",
+      reloadTools: "a new chat",
       program: "tmb",
       input,
       output,

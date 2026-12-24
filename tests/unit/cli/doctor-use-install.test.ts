@@ -53,6 +53,7 @@ describe("tasks that name no repo once the project is a workspace", () => {
       name: "Host A",
       command: "host-a",
       restartHost: "restart Host A",
+      reloadTools: "A new session",
       limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
       detect: () => ({ installed: true }),
       setup: () => ["wired a"],

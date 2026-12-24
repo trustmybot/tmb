@@ -233,6 +233,7 @@ function stubAdapter(sessionListener?: HostAdapter["sessionListener"], overrides
     name: "Stub",
     command: "stub",
     restartHost: "restart it",
+    reloadTools: "A new session",
     limits: { canDenyToolCall: false, modelPerRole: false, namesAgentOnToolCall: false, events: [] },
     detect: () => ({ installed: true }),
     setup: () => [],

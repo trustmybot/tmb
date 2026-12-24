@@ -3,7 +3,7 @@
 //   bun tests/agent-run/hot-update.ts
 // TMB_OLD_BIN     the older tmb, a built file (default: this checkout, built here)
 // TMB_NEW_BIN     the newer tmb, a built file (default: this checkout with a later version, one more
-//                 schema step and one more tool, built here)
+//                 schema step, one more tool and one more input of a tool, built here)
 // TMB_CLAUDE_BIN  the claude to run, such as the copy the desktop app bundles (default: claude on PATH)
 //
 // It proves what the host's real client does when tmb's tool server moves under it: which calls get
@@ -21,7 +21,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { cannotRun, git, IS_WINDOWS, tempDir } from "../lib/driver.ts";
-import { buildPair } from "./hot-update-builds.ts";
+import { buildPair, CHANGED_TOOL } from "./hot-update-builds.ts";
 import { canListProcesses, endProcesses, processesLeft } from "./hot-update-processes.ts";
 import { type Answer, Session, world, type World } from "./hot-update-session.ts";
 
@@ -31,9 +31,9 @@ const LONG_CALL_SECONDS = 12;
 /** How long what follows an answered call may take: the host reading the new tool list, the front moving. */
 const SETTLES_WITHIN_MS = 5_000;
 
-type Build = { bin: string; version: string; schema: number; tools: string[] };
-type Report = { check(passed: boolean, what: string, evidence: string): void; skip(what: string): void };
-type Scenario = { name: string; run(at: World, session: Session, report: Report): Promise<void> };
+type Build = { bin: string; version: string; schema: number; tools: { name: string; inputs: string[] }[] };
+type Report = { check(passed: boolean, what: string, evidence: string): void; skip(what: string): void; /** Tells what the host does; never fails the scenario. */ info(what: string, evidence: string): void };
+type Scenario = { name: string; /** Variables for claude beside the world's own. */ env?: Readonly<Record<string, string>>; run(at: World, session: Session, report: Report): Promise<void> };
 
 /** What a build says of itself, asked in a scratch project of its own. */
 async function describeBuild(name: string, bin: string, claude: string): Promise<Build> {
@@ -44,7 +44,7 @@ async function describeBuild(name: string, bin: string, claude: string): Promise
   await client.connect(new StdioClientTransport({ command: at.installed, args: ["mcp", "--host", "claude-code"], cwd: at.project, env: at.env, stderr: "ignore" }));
   const { tools } = await client.listTools();
   await client.close();
-  return { bin, version, schema: at.schema(), tools: tools.map((tool) => tool.name) };
+  return { bin, version, schema: at.schema(), tools: tools.map(({ name, inputSchema }) => ({ name, inputs: Object.keys(inputSchema.properties ?? {}) })) };
 }
 
 /** An answer in one line: a refusal's start, and both ends of another, since a move is told at the end. */
@@ -86,6 +86,20 @@ async function update(at: World, to: Build): Promise<void> {
   await at.typed(at.installed, "issue", "list");
 }
 
+/** The tool only the newer build has; undefined when there is none. */
+const addedTool = (old: Build, updated: Build) => updated.tools.find(({ name }) => !old.tools.some((tool) => tool.name === name))?.name;
+
+/** Takes empty turns until the model is offered the tool, as the host reads a new list on its own time; returns whether it was, and after how many turns. */
+async function offeredLater(session: Session, tool: string): Promise<{ offered: boolean; turns: number }> {
+  let turns = 0;
+  const offered = await eventually(async () => {
+    await session.turn([]);
+    turns += 1;
+    return session.model.offers(`mcp__tmb__${tool}`);
+  }, SETTLES_WITHIN_MS);
+  return { offered, turns };
+}
+
 /** Whether the record holds an issue with this title. */
 async function recorded(at: World, title: string): Promise<boolean> {
   return (await at.typed(at.installed, "issue", "list")).includes(title);
@@ -102,15 +116,9 @@ function scenarios(old: Build, updated: Build): Scenario[] {
       const after = await session.call("issue_create", issue("after the update"));
       report.check(!after.error && (await recorded(at, "after the update")), "the next call writes", short(after));
       report.check(at.entry()?.build === updated.version, "it ran on the newer build", at.evidence());
-      const added = updated.tools.find((tool) => !old.tools.includes(tool));
+      const added = addedTool(old, updated);
       if (added === undefined) return report.skip("the model is offered a tool only the newer build has: both builds have the same tools");
-      // The host reads the new list on its own time, so the model may get it a turn later.
-      let turns = 0;
-      const offered = await eventually(async () => {
-        await session.turn([]);
-        turns += 1;
-        return session.model.offers(`mcp__tmb__${added}`);
-      }, SETTLES_WITHIN_MS);
+      const { offered, turns } = await offeredLater(session, added);
       report.check(offered, "the model is offered a tool only the newer build has", `${added} ${offered ? "in" : "not in"} the model's request ${turns} turn(s) later`);
     },
   };
@@ -176,7 +184,48 @@ function scenarios(old: Build, updated: Build): Scenario[] {
     },
   };
 
-  return [idle, subagent, close, front];
+  const changedInput: Scenario = {
+    name: "5. a tool loaded through tool search gains an input",
+    env: { ENABLE_TOOL_SEARCH: "true" },
+    async run(at, session, report) {
+      const { name: tool, input } = CHANGED_TOOL;
+      const takesInput = (build: Build) => build.tools.find(({ name }) => name === tool)?.inputs.includes(input);
+      if (takesInput(old) !== false || takesInput(updated) !== true) return report.skip(`${tool} gains the input ${input}: the two builds do not differ in it, as only the newer build this run makes does`);
+      /** The inputs in the tool's entry of each request since the first `from`; null for a request without the entry. */
+      const sent = (from: number) =>
+        session.model.toolsSent.slice(from).map((tools) => {
+          const entry = tools.find(({ name }) => name === `mcp__tmb__${tool}`);
+          return entry === undefined ? null : Object.keys(entry.input_schema?.properties ?? {});
+        });
+
+      await session.turn([]);
+      const deferred = sent(0).every((inputs) => inputs === null);
+      const search = await session.loadTool(tool);
+      const first = await session.call(tool, {});
+      const loaded = sent(0).at(-1);
+      report.check(deferred && !search.error && !first.error && loaded?.includes(input) === false, "the session loads the tool through tool search and calls it on the older build", `${short(first)}; ${deferred ? "not in" : "in"} the requests before the search; inputs sent after it: ${loaded?.join(", ") ?? "none"}; ${at.evidence()}`);
+
+      await update(at, updated);
+      const updatedAt = session.model.toolsSent.length;
+      const moved = await session.call(tool, {});
+      const line = moved.text.slice(Math.max(0, moved.text.indexOf("moved this session")));
+      const named = line.includes(`from ${old.version} to ${updated.version}`) && line.includes(`- ${tool}:\n  - new input ${input} (boolean, optional)`);
+      report.check(!moved.error && named, "the next call's answer carries the move line, with the tool and its new input", line.replace(/\s+/g, " "));
+      const added = addedTool(old, updated);
+      // Once the host offers the added tool it has read the new list, so what it sends of this one is its choice.
+      const read = added === undefined ? null : await offeredLater(session, added);
+
+      const used = await session.call(tool, { [input]: true });
+      report.check(!used.error && at.entry()?.build === updated.version, "a call with the new input is answered by the newer build", `${short(used)}; ${at.evidence()}`);
+
+      const after = sent(updatedAt);
+      const fresh = after.filter((inputs) => inputs?.includes(input)).length;
+      const state = after.at(-1) == null ? "no longer sends the tool's definition" : after.at(-1)!.includes(input) ? "sends the tool's new definition" : "still sends the tool's old definition (anthropics/claude-code#97369)";
+      report.info(`after the update the host ${state}`, `the new input is in ${fresh} of ${after.length} requests since the update; the host ${read?.offered ? "had" : "had not"} read the newer build's tool list`);
+    },
+  };
+
+  return [idle, subagent, close, front, changedInput];
 }
 
 /** Runs one scenario in its own world and prints its lines together. Returns whether it passed. */
@@ -189,12 +238,13 @@ async function runScenario(scenario: Scenario, from: Build, claude: string): Pro
       lines.push(`${ok ? "PASS" : "FAIL"} ${what}\n     ${evidence}`);
     },
     skip: (what) => void lines.push(`SKIP ${what}`),
+    info: (what, evidence) => void lines.push(`INFO ${what}\n     ${evidence}`),
   };
   let session: Session | undefined;
   let at: World | undefined;
   try {
     at = await world(scenario.name.slice(0, 1), from.bin, claude);
-    session = new Session(at);
+    session = new Session(at, scenario.env);
     await scenario.run(at, session, report);
   } catch (error) {
     report.check(false, "the scenario runs to its end", error instanceof Error ? error.message : String(error));

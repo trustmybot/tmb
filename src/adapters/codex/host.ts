@@ -15,6 +15,8 @@ export const HOST_NAME = "Codex";
 export const HOST_COMMAND = "codex";
 /** Codex starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit Codex and start it again in this folder";
+/** Codex's docs name nothing that reloads a server's tools in a running session: `/mcp` lists them and signs in (developer-commands and extend/mcp, read 2026-12-23). */
+export const RELOAD_TOOLS = "A new Codex session";
 
 /** The table of tool servers in Codex's config, one sub-table per server. */
 export const SERVERS_TABLE = "mcp_servers";

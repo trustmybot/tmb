@@ -13,7 +13,7 @@ One more run uses the real host with a scripted model on a local port, so it nee
 
 | Test | Run | What it proves |
 |---|---|---|
-| [hot-update.ts](hot-update.ts) | `bun run test:hot-update` | A running Claude Code session goes through a tmb update that changes the record's schema: its next calls write, a subagent's long call and a `task_close` run across it, and its tool server's front moves too. |
+| [hot-update.ts](hot-update.ts) | `bun run test:hot-update` | A running Claude Code session goes through a tmb update that changes the record's schema: its next calls write, a subagent's long call and a `task_close` run across it, its tool server's front moves too, and a tool it loaded through tool search before the update is called with an input only the newer build takes, which the answer that tells of the move names. An INFO line says whether the host still sends the model the tool's old definition ([anthropics/claude-code#97369](https://github.com/anthropics/claude-code/issues/97369)); either passes. |
 
 It takes about a minute and builds both tmb versions from the checkout, unless `TMB_OLD_BIN` and `TMB_NEW_BIN` name built files, such as the last release and the candidate. What moves a session is in the build it started on, so a fix shows only when the older build has it. `TMB_CLAUDE_BIN` names another claude. Every process a scenario starts must end with its session: the run reports FAIL for one that does not, and ends it, also when it is stopped with Ctrl-C. It finds them with `ps`, so it cannot run where a sandbox forbids that. It runs on a release candidate only ([RELEASE.md](../../docs/contributing/RELEASE.md#5-the-local-chain-gates-an-rc)).
 

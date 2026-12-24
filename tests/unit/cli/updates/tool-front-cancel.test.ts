@@ -39,6 +39,7 @@ function session() {
     onWait: (reason) => waits.push(reason),
     onMoveFailed: () => {},
     restartHost: "restart it",
+    reloadTools: "a new chat",
     program: "tmb",
     input,
     output,
