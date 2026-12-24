@@ -1,12 +1,12 @@
 import type { ActivityRun, AttentionEntry, LiveWork, Row, Summary } from '../../api/index.ts';
-import { Loading, useAccountRepoRead, useRepoRead } from '../../shared/index.ts';
+import { Loading, useRepoRead } from '../../shared/index.ts';
 import { Overview } from './Overview.tsx';
 
 export function OverviewView() {
   const summary = useRepoRead<Summary>('summary');
   const live = useRepoRead<LiveWork>('live');
   const issues = useRepoRead<Row[]>('issues');
-  const attention = useAccountRepoRead<AttentionEntry[]>('needs-attention');
+  const attention = useRepoRead<AttentionEntry[]>('needs-attention');
   const activity = useRepoRead<ActivityRun[]>('live-activity');
   return (
     <div className="min-w-0 space-y-6">

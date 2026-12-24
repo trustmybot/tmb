@@ -4,17 +4,11 @@
 // that follow the account name it the same way. ALL_ACCOUNTS in its place chooses every account, and
 // then no login is selected.
 import { type Identity, useApi } from '../api/index.ts';
-import { useRepoRead } from './repo.ts';
 import { ACCOUNT_PARAM, hrefWith, readNaming, useHashParam } from './route.ts';
 
 /** A page's read of `path` for the selected account. */
 export function useAccountRead<T>(path: string, opts: { keepPrevious?: boolean; enabled?: boolean } = {}) {
   return useApi<T>(readNaming(path, { [ACCOUNT_PARAM]: useHashParam(ACCOUNT_PARAM) }), opts);
-}
-
-/** A page's read of `path` for the selected account and the chosen repo. */
-export function useAccountRepoRead<T>(path: string) {
-  return useRepoRead<T>(readNaming(path, { [ACCOUNT_PARAM]: useHashParam(ACCOUNT_PARAM) }));
 }
 
 /** GET /api/identity for the account the address names; the last answer stays while another selection loads. */

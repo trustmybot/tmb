@@ -117,11 +117,11 @@ describe("Needs attention's decisions that wait for the Human", () => {
     expect(shown!.text).not.toContain(EMPTY_TEXT);
   });
 
-  test("with an account selected, lists those assigned to it, whatever the case of its login; every account lists them all", async () => {
+  test("whichever account is selected, lists them all: the unassigned one and the one assigned to another account included", async () => {
     withStore((store) => writeSetting(store, HUMAN, "account", ["Mona", "hubot"]));
-    expect((await waiting()).map((e) => e.work_id)).toEqual([older]);
-    expect(await waiting("?account=hubot")).toEqual([]);
-    expect((await waiting(`?account=${encodeURIComponent(ALL_ACCOUNTS)}`)).map((e) => e.work_id)).toEqual([newer, older]);
+    for (const query of ["", "?account=hubot", `?account=${encodeURIComponent(ALL_ACCOUNTS)}`]) {
+      expect((await waiting(query)).map((e) => e.work_id)).toEqual([newer, older]);
+    }
     withStore((store) => unsetSetting(store, HUMAN, "account"));
     expect((await waiting()).map((e) => e.work_id)).toEqual([newer, older]);
   });

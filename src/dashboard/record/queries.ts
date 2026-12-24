@@ -3080,21 +3080,20 @@ export class RecordQueries {
   }
 
   /** The Overview's Needs attention: the engine's exceptions, then the open issues whose decision waits for the Human. */
-  needsAttention(projectDir: string, repo?: string, account: string | null = null): AttentionEntry[] {
-    return [...this.pendingExceptions(projectDir, repo), ...this.waitingDecisions(repo, account)];
+  needsAttention(projectDir: string, repo?: string): AttentionEntry[] {
+    return [...this.pendingExceptions(projectDir, repo), ...this.waitingDecisions(repo)];
   }
 
-  /** The open issues labelled NEEDS_HUMAN_LABEL, newest first; with `account`, those assigned to it, as the Issues list starts on them. */
-  private waitingDecisions(repo: string | undefined, account: string | null): AttentionEntry[] {
+  /** The open issues labelled NEEDS_HUMAN_LABEL, newest first, whichever account is selected. */
+  private waitingDecisions(repo?: string): AttentionEntry[] {
     const labelled = "i.state = 'open' AND EXISTS (SELECT 1 FROM json_each(i.labels) l WHERE l.value = ?)";
-    const assigned = "EXISTS (SELECT 1 FROM json_each(i.assignees) a WHERE lower(a.value) = lower(?))";
     const rows = this.allIn(
       repo,
       "SELECT i.id, i.title, i.updated_at FROM issues i",
       ISSUE_IN_REPO,
-      account === null ? [labelled] : [labelled, assigned],
+      [labelled],
       "ORDER BY COALESCE(i.remote_created_at, i.created_at) DESC, i.id DESC",
-      ...(account === null ? [NEEDS_HUMAN_LABEL] : [NEEDS_HUMAN_LABEL, account]),
+      NEEDS_HUMAN_LABEL,
     );
     return rows.map((issue) => ({
       work_id: String(issue.id),
