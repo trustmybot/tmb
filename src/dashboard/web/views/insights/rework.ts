@@ -4,7 +4,7 @@
 import type { InsightQuality, ReworkRates, TaskOutcome } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
-import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop, TASKS } from './format.ts';
+import { exactCount, intervalWords, measuredWords, NOT_MEASURED, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop, TASKS } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TASK_LINK_NAME } from './mappings.ts';
 
@@ -15,6 +15,7 @@ const BRANCHES = { one: 'feature branch', many: 'feature branches', few: TOO_FEW
 type RateKey = keyof ReworkRates;
 const RATE_NAMES: Record<RateKey, string> = { passedFirst: 'passed first time', reopened: 'reopened' };
 const RATE_KEYS = Object.keys(RATE_NAMES) as RateKey[];
+const isMeasured = (rate: ReworkRates[RateKey]): rate is ReworkRates['passedFirst'] => rate.total > 0 && rate.count !== null;
 
 export interface RateStrip {
   key: 'tasks' | 'branches';
@@ -36,15 +37,13 @@ export function reworkRates(read: InsightQuality): ReworkModel {
   const rated = strips.flatMap(({ title, rates, words }) => RATE_KEYS.map((key) => ({ title, name: RATE_NAMES[key], words, ...rates[key] })));
   return {
     strips: strips
-      .filter(({ rates }) => RATE_KEYS.some((key) => rates[key].total > 0))
       .map(({ key, title, rates, words, short }) => {
-        const held = RATE_KEYS.filter((rate) => rates[rate].total > 0);
+        const held = RATE_KEYS.flatMap((rate) => (isMeasured(rates[rate]) ? [{ rate, ...rates[rate] }] : []));
         return {
           key,
           title,
-          label: `${title}: ${held.map((rate) => `${percentWords(rates[rate].count / rates[rate].total)} ${RATE_NAMES[rate]}`).join(', ')}.`,
-          items: held.map((rate) => {
-            const { count, total, interval } = rates[rate];
+          label: `${title}: ${held.map(({ rate, count, total }) => `${percentWords(count / total)} ${RATE_NAMES[rate]}`).join(', ')}.`,
+          items: held.map(({ rate, count, total, interval }) => {
             return {
               key: rate,
               label: `${RATE_NAMES[rate]}${total < read.minSample ? ` (${words.few})` : ''}`,
@@ -54,17 +53,18 @@ export function reworkRates(read: InsightQuality): ReworkModel {
             };
           }),
         };
-      }),
-    empty: rated.every(({ total }) => total === 0),
+      })
+      .filter(({ items }) => items.length > 0),
+    empty: !rated.some(isMeasured),
     label: 'How often tasks and feature branches passed first time and were reopened',
     table: {
       columns: ['Work', 'Rate', 'Count', 'Of', 'Percent', '95% interval'],
-      rows: rated.map(({ title, name, count, total, interval }) => [title, name, count, total, total === 0 ? 'not measured' : percentWords(count / total), intervalCell(interval)]),
+      rows: rated.map(({ title, name, count, total, interval }) => [title, name, count ?? NOT_MEASURED, total, count === null || total === 0 ? NOT_MEASURED : percentWords(count / total), intervalCell(interval)]),
     },
     basis: `${sampleWords(read.rework.tasks.reopened.total, TASKS, read.minSample)}; ${sampleWords(read.rework.branches.reopened.total, BRANCHES, read.minSample)}`,
     remarks: [
       'A task passes first time by its first check run, a feature branch by its first review, so the two are not compared.',
-      ...rated.filter(({ total }) => total === 0).map(({ title, name }) => `${title}, ${name}: not measured in this period.`),
+      ...rated.filter((rate) => !isMeasured(rate)).map(({ title, name }) => `${title}, ${name}: not measured in this period.`),
     ],
   };
 }

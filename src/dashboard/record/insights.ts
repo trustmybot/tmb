@@ -459,7 +459,8 @@ export function bootstrapInterval(values: readonly IssueValue[], estimate: Estim
 /** A value with the interval around it, null where too little tells one. */
 export type IntervalValue = ComparedValue & { interval: Interval | null };
 
-export const rateValue = (count: number, total: number): IntervalValue => ({ value: total === 0 ? null : count / total, basis: total, interval: wilsonInterval(count, total) });
+/** A rate, null when `recorded` says that the record holds no event of the kind it counts: such a rate was never measured, so it is no zero. */
+export const rateValue = (count: number, total: number, recorded = true): IntervalValue => (recorded ? { value: total === 0 ? null : count / total, basis: total, interval: wilsonInterval(count, total) } : { value: null, basis: total, interval: null });
 export const medianValue = (values: readonly IssueValue[]): IntervalValue => ({ value: percentile(values.map((v) => v.value), 50), basis: values.length, interval: bootstrapInterval(values, "median") });
 export function meanValue(values: readonly IssueValue[]): IntervalValue {
   const weights = values.reduce((sum, v) => sum + (v.weight ?? 1), 0);
@@ -485,7 +486,8 @@ const overlap = (a: Interval, b: Interval) => a.low <= b.high && b.low <= a.high
 /** The change of `measure` between two groups, called only when both rest on MIN_SAMPLE rows or more and their intervals stand apart. */
 export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, before: IntervalValue, after: IntervalValue): MeasureChange {
   if (before.basis < MIN_SAMPLE || after.basis < MIN_SAMPLE) return { kind: "too_few", before: before.basis, after: after.basis };
-  if (before.interval === null || after.interval === null || overlap(before.interval, after.interval)) return { kind: "no_clear_difference" };
+  const measured = before.value !== null && after.value !== null;
+  if (measured && (before.interval === null || after.interval === null || overlap(before.interval, after.interval))) return { kind: "no_clear_difference" };
   return measureChange(measure, before.value, after.value);
 }
 

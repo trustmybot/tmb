@@ -871,6 +871,15 @@ describe("rework", () => {
     expect(unrated.table.rows).toContainEqual(["Tasks", "passed first time", 0, 0, "not measured", "not measured"]);
     expect(unrated.remarks).toContain("Tasks, passed first time: not measured in this period.");
     expect(m.basis).toBe("13 tasks; 4 feature branches, too few to compare");
+    expect(m.strips[1].items[1]).toMatchObject({ value: 0 });
+  });
+
+  test("a reopen rate in a period with no reopening is not measured and draws no 0%", () => {
+    const m = rework.reworkRates({ ...quality, rework: { ...quality.rework, branches: { ...quality.rework.branches, reopened: { count: null, total: 4, interval: null } } } });
+    expect(m.strips[1].items.map((item: { label: string }) => item.label)).toEqual(["passed first time (too few to compare)"]);
+    expect(m.strips[1].label).not.toContain("reopened");
+    expect(m.table.rows).toContainEqual(["Feature branches", "reopened", "not measured", 4, "not measured", "not measured"]);
+    expect(m.remarks).toContain("Feature branches, reopened: not measured in this period.");
   });
 
   test("the causes of reopening in words, and none where tasks were checked and none went back", () => {

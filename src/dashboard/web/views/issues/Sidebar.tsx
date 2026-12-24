@@ -3,7 +3,6 @@ import { actorText, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, repoRead, u
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
-import { EditableField } from './EditableField.tsx';
 import { capitalized, PRIORITIES } from './issueColumns.tsx';
 import { milestoneName } from './NewIssue.tsx';
 import { Relationships } from './Relationships.tsx';
@@ -14,14 +13,22 @@ import { WriteError } from './WriteError.tsx';
 const asChoice = (name: string) => ({ value: name, name });
 const PRIORITY_CHOICES = PRIORITIES.map((value) => ({ value, name: capitalized(value) }));
 
+function Person({ name }: { name: string }) {
+  return (
+    <span className="flex items-center gap-2 text-fg">
+      <Avatar author={name} size="small" />
+      <span className="min-w-0 break-words">{name}</span>
+    </span>
+  );
+}
+
 /** People and roles by name, each with its mark. */
 function Names({ names }: { names: string[] }) {
   return (
-    <ul className="space-y-1.5 text-fg">
+    <ul className="space-y-1.5">
       {names.map((name) => (
-        <li key={name} className="flex items-center gap-2">
-          <Avatar author={name} size="small" />
-          <span className="min-w-0 break-words">{name}</span>
+        <li key={name}>
+          <Person name={name} />
         </li>
       ))}
     </ul>
@@ -35,13 +42,18 @@ export function Sidebar({ detail }: { detail: IssueDetail }) {
   const { data: options, error: optionsError } = useApi<IssueOptions>(repoRead('issues/new', repo), { enabled: ready });
   const write = useIssueWrite(String(issue['id']), 'edit');
   const choice = { issue, changedOnRemote: detail.changed_on_remote, write };
+  const milestones = issue['remote_url'] ? options?.milestones.filter((m) => m.on_remote) : options?.milestones;
   const participants = [...new Set([issue, ...comments].map((row) => String(row['author'] ?? '')).filter((name) => name !== ''))];
   return (
     <aside aria-label="Issue details" className="min-w-0">
       {!options && <WriteError error={optionsError} />}
-      <EditableField title="Assignees" field="assignees" issue={issue} repo={repo} changedOnRemote={detail.changed_on_remote} multi typedName="Add a name" choicesOf={(o) => o.assignees.map(asChoice)}>
-        {(names) => <Names names={names} />}
-      </EditableField>
+      <ChoiceField title="Assignees" field="assignees" {...choice} multi choices={options?.assignees.map(asChoice)}>
+        {(names) => (
+          <span className="block space-y-1.5">
+            {names.map((name) => <Person key={name} name={name} />)}
+          </span>
+        )}
+      </ChoiceField>
       <ChoiceField title="Labels" field="labels" {...choice} multi choices={options?.label_groups.flatMap((group) => group.labels.map((l) => ({ ...asChoice(l.name), hint: l.description })))}>
         {(labels) => (
           <span className="flex flex-wrap gap-1">
@@ -51,7 +63,7 @@ export function Sidebar({ detail }: { detail: IssueDetail }) {
       </ChoiceField>
       <ChoiceField title="Type" field="type" {...choice} choices={options?.types.map(asChoice)} />
       <ChoiceField title="Priority" field="priority" {...choice} choices={PRIORITY_CHOICES} />
-      <ChoiceField title="Milestone" field="milestone" {...choice} choices={options?.milestones.map((m) => ({ value: m.title, name: milestoneName(m) }))} />
+      <ChoiceField title="Milestone" field="milestone" {...choice} choices={milestones?.map((m) => ({ value: m.title, name: milestoneName(m) }))} />
       {detail.intent && (
         <Section title="Intent">
           <span className="flex items-start gap-2">

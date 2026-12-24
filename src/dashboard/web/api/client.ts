@@ -516,7 +516,7 @@ export interface ReworkRate {
 }
 
 /** Which passed the first time, and were reopened later. */
-export type ReworkRates = Record<'passedFirst' | 'reopened', ReworkRate>;
+export type ReworkRates = { passedFirst: ReworkRate; reopened: Omit<ReworkRate, 'count'> & { /** Null when the period holds no reopening, so none was measured. */ count: number | null } };
 
 export type TaskOutcome = 'passed_first' | 'reworked' | 'not_checked';
 
@@ -1258,9 +1258,10 @@ export interface IssueOptions {
   forms: IssueForm[];
   /** Why the repo's forms could not be read, or null. */
   forms_problem: string | null;
-  milestones: { title: string; state: string }[];
+  /** `on_remote` marks those the repo's remote has, the only ones a mirrored issue takes. */
+  milestones: { title: string; state: string; on_remote: boolean }[];
   types: string[];
-  /** The names the repo's issues are assigned to. */
+  /** The names the repo's issues are assigned to, and the project's `account`. */
   assignees: string[];
   label_groups: { name: string; at_most: number | null; labels: { name: string; description: string }[] }[];
   /** The group that holds the engine's triage mark, or null when the project's labels have none. */

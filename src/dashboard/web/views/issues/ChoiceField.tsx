@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
 import { isStale, type Row, type useIssueWrite } from '../../api/index.ts';
 import { type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
-import { valuesOf } from './EditableField.tsx';
 import { ChangedOnGitHub } from './remote.tsx';
 import { None, Section } from './Section.tsx';
 
+type Field = 'assignees' | 'labels' | 'type' | 'priority' | 'milestone';
+
 export interface ChoiceFieldProps {
   title: string;
-  field: 'labels' | 'type' | 'priority' | 'milestone';
+  field: Field;
   issue: Row;
   /** The fields changed on the issue's remote and not here, as the engine refuses them; their values are only shown. */
   changedOnRemote: readonly string[];
@@ -19,6 +20,12 @@ export interface ChoiceFieldProps {
   multi?: boolean;
   /** The values as the sidebar shows them, for a field whose menu does not name them; called only when there are some. */
   children?: (values: string[]) => ReactNode;
+}
+
+function valuesOf(issue: Row, field: Field): string[] {
+  const value = issue[field];
+  if (Array.isArray(value)) return value.map(String);
+  return value === null || value === undefined || value === '' ? [] : [String(value)];
 }
 
 const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value) => b.includes(value));

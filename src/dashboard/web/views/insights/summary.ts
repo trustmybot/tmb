@@ -40,6 +40,8 @@ const endWords: Record<Exclude<SummaryValue['unit'], 'amount'>, (value: number) 
 const intervalOf = ({ unit, period }: Shown) => (period.interval === null || unit === 'count' ? undefined : intervalWords(period.interval, unit === 'amount' ? (value) => valueWords(value, unit, period.tally) : endWords[unit]));
 
 const basisOf = (m: Shown, count: number) => plural(count, m.basis.one, m.basis.many);
+/** A value in words; one with rows to rest on and yet no value was never measured, which is not a period with no data. */
+const figureWords = ({ value, basis, tally }: Pick<IntervalValue, 'value' | 'basis'> & Tallied, unit: SummaryValue['unit']) => (value === null && basis > 0 && tally === undefined ? 'Not measured' : valueWords(value, unit, tally));
 const coveredWords = ({ tally }: Tallied) => (tally === undefined ? '' : `, ${coverageWords(tally)}`);
 
 function sparklineOf(m: Shown, otherOf: (pointIndex: number) => string, granularity: InsightSummary['granularity']): SparklineProps | undefined {
@@ -66,7 +68,7 @@ function otherWords(m: SummaryValue, drawn: UsageMeasure, at: (of: { period: Int
 export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAULT_MEASURE): SummaryModel {
   const compares = read.baseline !== null;
   const later = read.later.map((_, i) => periodLabel(i + FIRST_LATER));
-  const comparedWords = (m: Shown, place: number, held: IntervalValue & Tallied) => `${periodLabel(place)}: ${valueWords(held.value, m.unit, held.tally)} on ${basisOf(m, held.basis)}${coveredWords(held)}${held.basis < read.minSample ? `, ${m.basis.few}` : ''}`;
+  const comparedWords = (m: Shown, place: number, held: IntervalValue & Tallied) => `${periodLabel(place)}: ${figureWords(held, m.unit)} on ${basisOf(m, held.basis)}${coveredWords(held)}${held.basis < read.minSample ? `, ${m.basis.few}` : ''}`;
   const buckets = read.measures.find((m) => m.series !== null)?.series ?? [];
   const tiles = read.measures.map((held): SummaryTile => {
     const m: Shown = (measure === 'amount' && amountOf(held)) || held;
@@ -76,7 +78,7 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
       key: m.key,
       title: m.name,
       href: queryHref({ [SECTION_PARAM]: MEASURE_CARD[m.key] }, sectionPath(sectionOfCard(MEASURE_CARD[m.key]).key)),
-      value: valueWords(value, m.unit, m.period.tally),
+      value: figureWords(m.period, m.unit),
       ...(held.amount !== null ? { exact: `${value === null ? valueWords(value, m.unit, m.period.tally) : m.unit === 'tokens' ? `${exactCount(value)} output tokens` : valueWords(value, m.unit, m.period.tally)}${otherWords(held, measure, (of) => of.period)}` } : {}),
       basis: m.key === 'outputTokensPerRun' && m.period.tally ? coverageWords(m.period.tally) : `on ${basisOf(m, basis)}${m.unit === 'amount' ? coveredWords(m.period) : m.notMeasured > 0 ? `, ${exactCount(m.notMeasured)} not measured` : ''}`,
       ...(!now && basis < read.minSample ? { few: m.basis.few } : {}),
@@ -90,7 +92,7 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
   });
   const laterCells = (m: Shown, i: number) => {
     const held = m.later[i];
-    return held === undefined ? ['', '', ''] : [valueWords(held.value, m.unit, held.tally), `${basisOf(m, held.basis)}${coveredWords(held)}`, changeText(held.change, i + FIRST_LATER)];
+    return held === undefined ? ['', '', ''] : [figureWords(held, m.unit), `${basisOf(m, held.basis)}${coveredWords(held)}`, changeText(held.change, i + FIRST_LATER)];
   };
   return {
     tiles,
@@ -101,11 +103,11 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
       columns: ['Measure', 'Value', 'Rests on', 'Not measured', '95% interval', ...(compares ? ['Period 1', 'Period 1 rests on', later.length === 0 ? 'Change' : 'Period 2 change', ...later.flatMap((name) => [name, `${name} rests on`, `${name} change`])] : []), ...buckets.map(bucketCell)],
       rows: read.measures.flatMap((held): Shown[] => [held, ...[amountOf(held)].filter((shown) => shown !== null)]).map((m) => [
         m.name,
-        m.period.value !== null && m.unit === 'tokens' ? exactCount(m.period.value) : valueWords(m.period.value, m.unit, m.period.tally),
+        m.period.value !== null && m.unit === 'tokens' ? exactCount(m.period.value) : figureWords(m.period, m.unit),
         [`${basisOf(m, m.period.basis)}${coveredWords(m.period)}`, m.series !== null && m.period.basis < read.minSample ? m.basis.few : undefined].filter(Boolean).join(', '),
         m.notMeasured,
         intervalOf(m)?.replace('95% interval ', '') ?? '',
-        ...(compares ? [m.baseline === null ? '' : valueWords(m.baseline.value, m.unit, m.baseline.tally), m.baseline === null ? '' : `${basisOf(m, m.baseline.basis)}${coveredWords(m.baseline)}`, m.change === null ? '' : changeText(m.change), ...later.flatMap((_, i) => laterCells(m, i))] : []),
+        ...(compares ? [m.baseline === null ? '' : figureWords(m.baseline, m.unit), m.baseline === null ? '' : `${basisOf(m, m.baseline.basis)}${coveredWords(m.baseline)}`, m.change === null ? '' : changeText(m.change), ...later.flatMap((_, i) => laterCells(m, i))] : []),
         ...buckets.map((_, b) => (m.series === null ? '' : m.series[b]!.value === null ? (m.unit === 'amount' ? valueWords(null, m.unit, m.series[b]!.tally) : NOT_MEASURED) : valueWords(m.series[b]!.value, m.unit, m.series[b]!.tally))),
       ]),
     }),

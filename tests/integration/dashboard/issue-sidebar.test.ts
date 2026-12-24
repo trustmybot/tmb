@@ -53,6 +53,7 @@ beforeAll(async () => {
   withStore((store) => {
     writeSetting(store, HUMAN, "sync", SYNC_OFF);
     writeSetting(store, HUMAN, "base_branch", "main");
+    writeSetting(store, HUMAN, "account", "mona");
     const issue = (title: string, state: "open" | "closed" = "open") => {
       made[title] = store.createIssue(HUMAN, { title, body: "" });
       if (state === "closed") store.updateIssue(HUMAN, made[title]!, { state });
@@ -69,6 +70,7 @@ beforeAll(async () => {
     link(centre, "blocked_by", issue("Unlinked again"));
     store.unlinkIssues(centre, "blocked_by", made["Unlinked again"]!, PLANNER);
     issue("Plain");
+    store.mirror.createMirrored(SYNCER, "milestone", { title: "On the remote", state: "open", repo_id: store.registerRepo(HUMAN, null), remote: REMOTE, remote_id: "M1", remote_updated_at: SEED.mirroredOpened });
     issue("Target of a link");
     pullRequest(store, 11, { feature_id: ids.featureId, link_source: "tmb", checks: "failure" });
     pullRequest(store, 12, { task_id: ids.taskId, link_source: "tmb", draft: 1, checks: "pending" });
@@ -115,9 +117,9 @@ describe("what the sidebar shows", () => {
   test("its sections stand in GitHub's order, then the record's own, and an empty one says None", async () => {
     const [view] = await page(made["Plain"]!, [{ wait: "Choose labels" }]);
     expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Recorded By", "Id"]);
-    expect(view!.sections).toMatchObject({ Assignees: "AssigneesEditNone", Relationships: "RelationshipsAddNone" });
+    expect(view!.sections).toMatchObject({ Relationships: "RelationshipsAddNone" });
     expect(view!.sections["Development"]).toBe("DevelopmentFeature BranchesNoneTasksNonePull RequestsNone");
-    for (const field of ["Labels", "Type", "Priority", "Milestone"]) expect(view!.sections[field]).toContain(`${field}: `);
+    for (const field of ["Assignees", "Labels", "Type", "Priority", "Milestone"]) expect(view!.sections[field]).toContain(`${field}: `);
     expect(view!.selects).toBe(0);
   });
 
@@ -160,8 +162,8 @@ describe("what the sidebar shows", () => {
     expect(pull_requests).toMatchObject([{ url: `https://${REMOTE}/pull/13`, state: "merged", draft: false, checks: "success" }]);
   });
 
-  test("the choices hold the names the repo's issues are assigned to", async () => {
-    expect((await get<IssueOptions>("issues/new")).assignees).toEqual(["zax"]);
+  test("the assignee choices are the names the repo's issues use and the project's account", async () => {
+    expect((await get<IssueOptions>("issues/new")).assignees).toEqual(["mona", "zax"]);
   });
 });
 
@@ -186,6 +188,13 @@ describe("a mirrored issue", () => {
     expect(Object.keys(view!.menus)).toEqual(["Milestone"]);
     expect(view!.sections["Milestone"]).not.toContain("Change it on GitHub");
     expect(view!.links["Change it on GitHub"]).toBe(SEED.mirroredUrl);
+  });
+
+  test("its Milestone menu offers only the remote's milestones, while a local issue's offers every one", async () => {
+    const [mirrored] = await page(ids.mirroredIssueId, [{ wait: "Milestone: " }]);
+    expect(mirrored!.menus["Milestone"]).toEqual(["None", "On the remote"]);
+    const [local] = await page(made["Plain"]!, [{ wait: "Milestone: " }]);
+    expect(local!.menus["Milestone"]).toEqual(["None", "On the remote", SEED.milestone]);
   });
 });
 
@@ -241,11 +250,10 @@ describe("what the Human changes there", () => {
   test("assignees, labels, type and priority, each recorded as the Human's", async () => {
     const id = made["Plain"]!;
     const views = await page(id, [
-      { click: "Edit assignees" },
-      { menu: "Assignees", pick: "zax" },
-      { type: "Add a name", text: " mona " },
-      { click: "Save assignees" },
-      { wait: "mona" },
+      { menu: "Assignees", pick: "ZAzax" },
+      { wait: "Assignees saved" },
+      { menu: "Assignees", pick: "MOmona" },
+      { wait: "ZAzaxMOmona" },
       { menu: "Labels", pick: "area/tests" },
       { wait: "Labels saved" },
       { menu: "Type", pick: "feature" },
@@ -267,10 +275,8 @@ describe("what the Human changes there", () => {
       { wait: "Type saved" },
       { menu: "Priority", pick: "None" },
       { wait: "Priority saved" },
-      { click: "Edit assignees" },
-      { menu: "Assignees", pick: "zax" },
-      { click: "Save assignees" },
-      { click: "Edit assignees" },
+      { menu: "Assignees", pick: "ZAzax" },
+      { wait: "Assignees saved" },
     ]);
     expect((await detail(id)).issue).toMatchObject({ type: null, priority: null, assignees: ["mona"] });
   });

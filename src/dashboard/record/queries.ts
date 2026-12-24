@@ -600,7 +600,9 @@ export type InsightQuality = ReviewQuality & {
 };
 /** How many of `total` tasks, feature branches or failed checks, and the Wilson interval of that share, null of none. */
 export type ReworkRate = { count: number; total: number; interval: Interval | null };
-export type ReworkRates = { passedFirst: ReworkRate; reopened: ReworkRate };
+/** `count` is null when the record holds no reopening in the period, so none was measured. */
+export type ReopenRate = Omit<ReworkRate, "count"> & { count: number | null };
+export type ReworkRates = { passedFirst: ReworkRate; reopened: ReopenRate };
 /**
  * How work held up after it first ended, over its whole life: tasks by the period of their first
  * check run, and feature branches by that of their first review. `causes` are why tasks went
@@ -907,6 +909,8 @@ const REWORK_CAUSES = ["reopened", "failed_check", "review_comment", "human_feed
 export type ReworkCause = (typeof REWORK_CAUSES)[number];
 
 const rateOf = (count: number, total: number): ReworkRate => ({ count, total, interval: wilsonInterval(count, total) });
+/** `inPeriod` says whether the period holds any reopening: without one, a zero was never measured. */
+const reopenRateOf = (count: number, total: number, inPeriod: boolean): ReopenRate => (count > 0 || total === 0 || inPeriod ? rateOf(count, total) : { count: null, total, interval: null });
 
 /** A check run that is its task's first. */
 const FIRST_CHECK_RUN = "NOT EXISTS (SELECT 1 FROM check_runs e WHERE e.task_id = c.task_id AND (e.started_at < c.started_at OR (e.started_at = c.started_at AND e.id < c.id)))";
@@ -1104,7 +1108,7 @@ export class RecordQueries {
   issueChoices(repo?: string): { milestones: Row[]; types: string[]; assignees: string[] } {
     const state = "CASE WHEN m.remote_gone_at IS NULL THEN m.state ELSE 'gone' END AS state";
     return {
-      milestones: this.allIn(repo, `SELECT m.title, ${state} FROM milestones m`, `m.repo_id = ${CHOSEN_ID}`, [], "ORDER BY m.title"),
+      milestones: this.allIn(repo, `SELECT m.title, ${state}, m.remote_id IS NOT NULL AND m.remote_gone_at IS NULL AS on_remote FROM milestones m`, `m.repo_id = ${CHOSEN_ID}`, [], "ORDER BY m.title").map((m) => ({ ...m, on_remote: m.on_remote === 1 })),
       types: this.allIn(repo, "SELECT DISTINCT i.type FROM issues i", ISSUE_IN_REPO, ["i.type <> ''"], "ORDER BY i.type").map((r) => String(r.type)),
       assignees: this.allIn(repo, "SELECT DISTINCT a.value AS name FROM issues i, json_each(i.assignees) a", ISSUE_IN_REPO, [], "ORDER BY lower(a.value), a.value").map((r) => String(r.name)),
     };
@@ -1802,19 +1806,18 @@ export class RecordQueries {
       (review) => String(review.feature_id),
     );
     const branches = [...reviews].filter(([id, held]) => inPeriod(held[0]!.created_at) && window.keeps({ feature: id }));
-    const branchesReopened = new Set(
-      this.allIn(repo, "SELECT e.record_id AS feature_id FROM events e JOIN features f ON f.id = e.record_id", FEATURE_IN_REPO, ["e.record_kind = 'feature'", "json_extract(e.data, '$.reopened') = 1"], "").map((row) => String(row.feature_id)),
-    );
+    const branchMoves = this.allIn(repo, "SELECT e.record_id AS feature_id, e.at FROM events e JOIN features f ON f.id = e.record_id", FEATURE_IN_REPO, ["e.record_kind = 'feature'", "json_extract(e.data, '$.reopened') = 1"], "");
+    const branchesReopened = new Set(branchMoves.map((move) => String(move.feature_id)));
 
     const movesInPeriod = moves.filter((move) => inPeriod(move.at) && window.keeps({ issue: move.issueId }));
     return {
       tasks: {
         passedFirst: rateOf(tasks.filter((id) => passedFirst.get(id)).length, tasks.length),
-        reopened: rateOf(checked.filter((id) => reopened.has(id)).length, checked.length),
+        reopened: reopenRateOf(checked.filter((id) => reopened.has(id)).length, checked.length, moves.some((move) => inPeriod(move.at))),
       },
       branches: {
         passedFirst: rateOf(branches.filter(([, held]) => held[0]!.verdict === VERDICT_PASS).length, branches.length),
-        reopened: rateOf(branches.filter(([id]) => branchesReopened.has(id)).length, branches.length),
+        reopened: reopenRateOf(branches.filter(([id]) => branchesReopened.has(id)).length, branches.length, branchMoves.some((move) => inPeriod(move.at))),
       },
       causes: [...Map.groupBy(movesInPeriod, (move) => move.cause)].map(([cause, held]) => ({ cause, count: held.length })).sort((a, b) => b.count - a.count || a.cause.localeCompare(b.cause)),
       tasksReopened: new Set(movesInPeriod.map((move) => move.taskId)).size,
@@ -2857,9 +2860,11 @@ export class RecordQueries {
   private headlines(window: InsightWindow, repo: string | undefined, timelines: ReadonlyMap<string, IssueTimeline>): Record<Exclude<SummaryMeasureKey, "waitingOnHuman">, Headline> {
     const checks = this.checksInWindow(window, repo, "c.task_id", [FIRST_CHECK_RUN]).map((check) => ({ day: check.day, issueKey: String(check.task_id) }));
     const passedFirst = this.firstCheckPassed(repo);
-    const reopened = new Set(this.reworkMoves(repo).map((move) => move.taskId));
+    const moves = this.reworkMoves(repo);
+    const reopened = new Set(moves.map((move) => move.taskId));
+    const reopeningRecorded = checks.some(({ issueKey }) => reopened.has(issueKey)) || moves.some((move) => isInWindow(window, move.at));
     const rate = (rows: Array<{ day: string; issueKey: string }>, counts: (id: string) => boolean): Headline["rows"] => rows.map((row) => ({ ...row, value: counts(row.issueKey) ? 1 : 0 }));
-    const share = (rows: readonly IssueValue[]) => rateValue(rows.filter(({ value }) => value === 1).length, rows.length);
+    const shareWhen = (recorded: boolean) => (rows: readonly IssueValue[]) => rateValue(rows.filter(({ value }) => value === 1).length, rows.length, recorded);
     const judged = checks.filter(({ issueKey }) => passedFirst.has(issueKey));
     const closed = this.closedTasks(window, repo);
     const leads = this.branchLeads(window, repo);
@@ -2872,8 +2877,8 @@ export class RecordQueries {
       return tokens === null ? [] : [{ day: run.day, issueKey: issueKeyOf(run), value: tokens.output }];
     });
     return {
-      firstCheckRate: { rows: rate(judged, (id) => passedFirst.get(id)!), valueOf: share, notMeasured: checks.length - judged.length },
-      reopenRate: { rows: rate(checks, (id) => reopened.has(id)), valueOf: share, notMeasured: 0 },
+      firstCheckRate: { rows: rate(judged, (id) => passedFirst.get(id)!), valueOf: shareWhen(true), notMeasured: checks.length - judged.length },
+      reopenRate: { rows: rate(checks, (id) => reopened.has(id)), valueOf: shareWhen(reopeningRecorded), notMeasured: 0 },
       closedTasks: { rows: closed.tasks.map((task) => ({ ...task, value: 1 })), valueOf: totalValue, notMeasured: closed.notMeasured },
       medianLeadMs: { rows: measuredLeads, valueOf: medianValue, notMeasured: leads.length - measuredLeads.length },
       tokensPerClosedIssue: { rows: measuredIssues, valueOf: medianValue, notMeasured: issues.length - measuredIssues.length, amount: issues.map(({ id, day, amounts }) => ({ day, issueKey: id, amounts })) },

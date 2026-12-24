@@ -115,7 +115,7 @@ describe("the route", () => {
   test("offers the repo's forms, milestones, types and labels", async () => {
     const options = await get<IssueOptions>(one, "issues/new");
     expect(options.forms.map((form) => [form.file, form.error === undefined])).toEqual([["broken.yml", false], ["bug.yml", true]]);
-    expect(options.milestones).toEqual([{ title: SEED.milestone, state: "open" }]);
+    expect(options.milestones).toEqual([{ title: SEED.milestone, state: "open", on_remote: false }]);
     expect(options.types).toEqual(["feature"]);
     const labels = options.label_groups.flatMap((group) => group.labels.map((label) => label.name));
     expect(labels).toContain("area/tests");
