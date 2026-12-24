@@ -69,6 +69,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 | Uninstall | See [Uninstall](#uninstall). |
 
 - **Whose command wins.** The programs share the one link, and one graph file per repo, so the newest code-graph has the link. A program takes the link when there is none, when it is broken, when it is its own, or when it leads to another tmb program's older copy.
+- **Which version.** `tmb-dev` takes the newest code-graph. `tmb-rc`, `tmb` and a `tmb-<version>` take the newest inside [a range each carries](../contributing/RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release).
 - **Which programs look for a newer one.** All but a `tmb-<version>`, unless `TMB_NO_UPDATE=1` is set. Those bring one only when they have none they can use.
 - **One copy is left.** An older copy is deleted when no running session has it loaded and another took its place over an hour ago, which leaves time to a command still running on it. This happens whenever the program looks for a newer one. A copy that cannot be deleted, as one Windows holds open, stays until the next time.
 - **Example.** `tmb` and `tmb-dev` are both installed, and `tmb-dev` uses the newer code-graph. The link leads to `tmb-dev`'s copy, and an update of `tmb` leaves it there until `tmb` uses a newer one.
