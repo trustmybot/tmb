@@ -22,10 +22,11 @@ Each item says what someone can see or run to tell it is met, never the work to 
 It is the spec's `criteria`, written at Step 5. Whoever closes the task marks each item done, with one line of proof, or not done, with why.
 
 - **All done.** The task is done, and nobody questions its list. Go on to the issue's checklist.
-- **An item not done.** Nothing was merged and the task stays in progress. Judge the reason:
+- **An item not actionable, or not done.** The worker reports the first before it codes and marks the second at the close. Either way nothing was merged and the task stays in progress. Judge the reason:
 
 | The reason shows | What you do |
 |---|---|
+| The item is unclear, or nothing could show it is done | Rewrite it so both are plain |
 | The item is wrong, impossible or not needed | Change or remove it |
 | The item belongs to other work | Remove it here and give it to another task |
 | Only that it is hard or was left out | Keep it, and say in the note how to do it |

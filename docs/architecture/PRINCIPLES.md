@@ -50,7 +50,7 @@ flowchart LR
     W -- "all done" --> R["The reviewer judges the branch<br/>and marks the review's checklist with the verdict"]
     R -- "fail: a fix task" --> T
     R -- pass --> V["The planner verifies the issue's checklist<br/>and ticks it with evidence"]
-    W -- "an item cannot be finished" --> A["The planner judges the reason<br/>and changes or removes the item"]
+    W -- "an item is not actionable, or cannot be finished" --> A["The planner judges the reason<br/>and changes or removes the item"]
     A --> T
     V --> C["The issue closes"]
 ```
