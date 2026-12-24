@@ -3,8 +3,7 @@
 // spaces, never cut, so an offset still maps to its source line.
 
 export type NumberFormat = "integer" | "decimal" | "apa_decimal" | "percentage" | "money";
-/** What a cross-reference names; "label" is a LaTeX \ref to a label no \label defines, its target the label. */
-export type CrossReferenceKind = "table" | "figure" | "section" | "equation" | "label";
+export type CrossReferenceKind = "table" | "figure" | "section";
 
 export type InlineCitation = { offset: number; text: string; numbers: number[] };
 export type InlineCrossReference = { offset: number; text: string; kind: CrossReferenceKind; target: string };
@@ -79,35 +78,6 @@ export function scanInline(text: string, withCitations: boolean): { citations: I
   }
   const numbers = [...rest.matchAll(NUMBER)].map((match) => numberOf(match, intervalOffsets.has(match.index), match.index));
   return { citations, crossReferences, numbers };
-}
-
-export type InlineClause = { start: number; end: number; text: string };
-
-/** The conjunctions after a comma that open a new clause, as in "Alpha was lower, and Beta was higher". */
-export const CLAUSE_CONJUNCTIONS = ["and", "but", "or", "nor", "yet", "so", "while", "whereas"] as const;
-const CLAUSE_BREAK = new RegExp(`[;:]|,(?=\\s+(?:${CLAUSE_CONJUNCTIONS.join("|")})(?![\\p{L}\\p{N}]))`, "giu");
-
-/**
- * A sentence's clauses, split at semicolons, colons and commas followed by a conjunction, outside
- * parentheses and brackets, so a parenthetical stays in its clause. Each keeps its start and end
- * offset, the delimiter left out; a sentence with none of them is one clause.
- */
-export function splitClauses(text: string): InlineClause[] {
-  let depth = 0;
-  const outside: boolean[] = [];
-  for (const char of text) {
-    if (char === "(" || char === "[") depth++;
-    for (let unit = 0; unit < char.length; unit++) outside.push(depth === 0);
-    if ((char === ")" || char === "]") && depth > 0) depth--;
-  }
-  const breaks = [...text.matchAll(CLAUSE_BREAK)].map((match) => match.index).filter((at) => outside[at] && !/\d/.test(text[at + 1] ?? ""));
-  const clauses: InlineClause[] = [];
-  let start = 0;
-  for (const end of [...breaks, text.length]) {
-    clauses.push({ start, end, text: text.slice(start, end) });
-    start = end + 1;
-  }
-  return clauses;
 }
 
 /**

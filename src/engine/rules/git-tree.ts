@@ -5,8 +5,6 @@ import { HandlerError, withoutHandOverVariables, GIT_TIMEOUT_MS } from "../platf
 
 /** Room for a large docs tree in one read; spawnSync's 1 MB default is too small for it. */
 const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
-/** The header `git cat-file --batch` writes before an object's content: its id, type and size. */
-const OBJECT_HEADER = /^[0-9a-f]+ (blob|tree|commit|tag) (\d+)$/;
 
 /** A commit as the scan reads it: its full id, its committer time, and every path tracked at it, sorted. */
 export type CommitTree = { commit: string; committedAt: string; files: string[] };
@@ -55,9 +53,9 @@ export function readFilesAt(dir: string, commit: string, paths: readonly string[
   for (const file of wanted) {
     const headerEnd = output.indexOf(0x0a, offset);
     if (headerEnd < 0) break;
-    const header = OBJECT_HEADER.exec(output.subarray(offset, headerEnd).toString("utf8"));
+    const header = output.subarray(offset, headerEnd).toString("utf8").split(" ");
     offset = headerEnd + 1;
-    if (header === null) continue; // "<name> missing", with no content after it; the name may hold spaces
+    if (header.length !== 3) continue; // "<name> missing"
     const size = Number(header[2]);
     if (header[1] === "blob") texts.set(file, output.subarray(offset, offset + size).toString("utf8"));
     offset += size + 1;

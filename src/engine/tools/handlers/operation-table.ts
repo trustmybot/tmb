@@ -349,29 +349,20 @@ const DEFINITIONS = {
   },
   paper_scan: {
     title: "Scan a paper's claims",
-    permission: "paper.review",
+    permission: "checks.dry-run",
     description:
-      "Scan a research paper's Markdown or LaTeX (.tex, with its includes and .bib files) and its claim registry at one commit, through git: the structural layer (references, captions, claim tags, untagged claim sentences, the argument graph), the norms over it, and missing paths, wrong counts and retired names. Use it to check a paper's structure. Writes argument-graph.json, findings.jsonl and summary.json to its out folder; no model is called. Returns the summary.",
+      "Scan a research paper's Markdown and its claim registry at one commit, through git: the structural layer (references, captions, claim tags, untagged claim sentences, the argument graph), the norms over it, and missing paths, wrong counts and retired names. Use it to check a paper's structure. Writes argument-graph.json, findings.jsonl and summary.json to its out folder; no model is called. Returns the summary.",
     inputSchema: paperReview.paperScanSchema,
     run: paperReview.paperScan,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   paper_evaluate: {
     title: "Evaluate a paper's claims",
-    permission: "paper.review",
+    permission: "checks.dry-run",
     description:
       "paper_scan's work, then each claim tested against the data files its registry's evidence queries name, verdicts propagated up the argument graph and the norms over verdicts. Use it to check a paper's claims against its data. Also writes verdicts.json and report.md, each claim with its final verdict, reason chain and per-claim fingerprint; since: an earlier out folder, to list the claims changed since. Returns the summary.",
     inputSchema: paperReview.paperEvaluateSchema,
     run: paperReview.paperEvaluate,
-    annotations: { readOnlyHint: false, openWorldHint: false },
-  },
-  paper_compare: {
-    title: "Compare a paper at two commits",
-    permission: "paper.review",
-    description:
-      "Compare one paper's review at two commits, both evaluated from git as paper_evaluate does: base, the commit to compare from (base_paper: its path there if renamed), and commit. Use it to see what a paper's edit changed. Writes comparison.json and comparison.md: the claims added, removed, changed and unchanged, each changed claim's differing parts before and after, the final verdicts and acceptance that flipped, the argument graph's nodes and edges added and removed, and the findings that appeared or went away. Returns the counts and the out folder.",
-    inputSchema: paperReview.paperCompareSchema,
-    run: paperReview.paperCompare,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   settings_answer: {
