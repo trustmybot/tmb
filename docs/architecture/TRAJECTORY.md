@@ -299,9 +299,9 @@ flowchart LR
 
 ### Prices are copied once a day
 
-**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-an-estimate-at-list-prices) that used its model again.
+**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
 
-- **What it does first.** It [looks for the split](#an-amount-is-an-estimate-at-list-prices) of older usage stored as totals only, so that the prices of those models are copied too.
+- **What it does first.** It [looks for the split](#an-amount-is-at-list-prices-not-the-bill) of older usage stored as totals only, so that the prices of those models are copied too.
 - **When it starts.** After the session start has given its answer, when a model was used with its usage split or some older usage still waits for that search, the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
 - **What stops it.** `TMB_NO_UPDATE=1` ([CONFIG.md](CONFIG.md#environment-variables)), or a tmb run from source. Turning sync off does not: the copy reads no issue and sends nothing about the user.
 - **By hand.** `tmb sync prices` copies at once, whatever the time of the last copy and whatever the switch says.
@@ -581,9 +581,9 @@ stateDiagram-v2
   { "firstUsedAt": "2026-12-21T10:00:00.000Z", "tier": "standard", "region": null, "promptOver": null, "promptUpTo": 100000, "inputTokens": 20, "outputTokens": 2, "cacheReadTokens": 0, "cacheWriteTokens": 80, "cacheWrites": { "5m": 35, "1h": 45 } }
   ```
 
-- **Edge case 1.** A cost is not split: it has its totals and no `parts`. So is a cost from before parts were kept, unless [its transcript still gives them](#an-amount-is-an-estimate-at-list-prices), and a model with one message without a time.
+- **Edge case 1.** A cost is not split: it has its totals and no `parts`. So is a cost from before parts were kept, unless [its transcript still gives them](#an-amount-is-at-list-prices-not-the-bill), and a model with one message without a time.
 - **Edge case 2.** A run whose usage cannot be read has no cost, and that is not an error.
-- **What it comes to** is stored beside it: [an amount is an estimate at list prices](#an-amount-is-an-estimate-at-list-prices).
+- **What it comes to** is stored beside it: [an amount is at list prices, not the bill](#an-amount-is-at-list-prices-not-the-bill).
 
 **A run names its host and its effort, and says where the effort came from.** The effort is the one the host's transcript says the run ran at. Until the stop brings it, it is the one the start asked for: the start's own, else its role's on that host. One tmb filled in later is marked `backfilled`, and an unknown one stays empty. A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
 
@@ -591,9 +591,26 @@ stateDiagram-v2
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
-### An amount is an estimate at list prices
+### An amount is at list prices, not the bill
 
-**A cost is stored with its amount: what its tokens come to at the vendor's list API prices, in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is an estimate, not a charge. Every run counts as one on a subscription until trustmybot/tmb#838 records how it was paid for. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
+**A cost is stored with its amount: what its tokens come to at the vendor's list API prices, in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is never the bill. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
+
+**Every amount of money names its source**, so that figures of different kinds are not taken for one another (trustmybot/tmb#949):
+
+| Source | Whose figure | When |
+|---|---|---|
+| `computed` | tmb's, at list prices | The run or session is [billed](#how-a-run-was-billed-and-by-whom-its-model-was-served) as `api`, so by the token |
+| `estimate` | tmb's, at list prices | It is on a subscription, where nobody is billed for these tokens one by one, or its `billing` is NULL, so not known |
+| `vendor_reported` | The host's own | The host [reported a cost](#runs) for a run tmb started it for |
+
+- **`computed` is still not the bill.** It is the tokens at list prices, as an `estimate` is; tmb does not know a discount or a contract rate.
+- **`vendor_reported` says whose figure it is, not that it was charged.** Claude Code's documentation calls its own cost figure an estimate too.
+- **It is worked out when it is read, not stored.** `billing` never changes after the start, so a column would hold the same fact twice. A run's and a session's record give it as `amountSource`, which is null when nothing was priced. An amount computed again keeps its source.
+- **tmb's figure and the host's stand side by side.** A run gives the host's as `vendorReportedCost`, `{source, amount, currency}`. Neither replaces the other, and no sum adds them. `run_list` gives `amount`, `amountSource` and `vendorReportedCost` of each run.
+- **Example.** A task has a run on Codex, billed as `api`, and one on Claude Code, on a subscription. Each used 1,000,000 input tokens of a model at $3 per million. The first is `computed`, $3, and the second `estimate`, $3. The host of the second reported $2.90, which stands beside its amount as `vendor_reported`.
+
+What holds for tmb's own figure, whichever its source:
+
 
 - **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
@@ -601,7 +618,7 @@ stateDiagram-v2
   - **A whole transcript fits** when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. It goes first.
   - **A stretch of a resumed agent's transcript fits** a run when the requests between the run's start and end have exactly its totals. Runs share a transcript only when their stretches share no request.
   - **Each is looked for once per number of the search.** The number is a constant in the code, raised when a host's reader can find more. A record whose [`meta`](#meta) holds a lower one looks once more for all that says `not_split`, then stores the new number.
-- **One query reads them.** `costAmounts` on the store gives the lines of runs and sessions for a period of UTC days, and every gap with its reason. A sum of lines is whole only when the period has no gap. Lines keep the vendor's currency; `exchangeRatesOn` gives the rates of a day, or of the last day before it.
+- **One query reads them.** `costAmounts` on the store gives the lines of runs and sessions for a period of UTC days, and every gap with its reason. A sum of lines is whole only when the period has no gap. Each line is of one run or session and names its `source`, `computed` or `estimate`, so a sum over both says so or keeps them apart; the host's own figure is in no line. Lines keep the vendor's currency; `exchangeRatesOn` gives the rates of a day, or of the last day before it.
 
 | A gap's reason | Means |
 |---|---|
@@ -673,7 +690,7 @@ stateDiagram-v2
 - **A tool call names its session too.** tmb's tool server reads the host's session id once, when the host starts it; Claude Code gives it as `CLAUDE_CODE_SESSION_ID`. A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with, so its calls name the earlier session's row while the hooks name the new one.
 - **A session with a start and no end is a finding,** like a run, unless its host shows it active ([what is listed](#10-stuck-work-is-listed-never-ended)): `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
-- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts. Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row, with its [`amount`](#an-amount-is-an-estimate-at-list-prices). The session's cost leaves out its runs, so the two amounts never count a token twice. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
+- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts. Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row, with its [`amount`](#an-amount-is-at-list-prices-not-the-bill). The session's cost leaves out its runs, so the two amounts never count a token twice. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-sessions) covers parallel sessions.
 
 ## 9. Nothing is skipped silently
@@ -754,7 +771,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | Why did the close fail? | The task's newest check run: each command and its result |
 | Why did the gate let this push through? | The gate decision: covered by a pass or waiver, or an exempt repo. With no record in the project nothing is recorded, and the hook says so in one line |
 | Who waived this review? | The waiver, with its reason and its commit |
-| What did this task cost? | Its runs: `cost` in tokens per model, and `costAmounts` for [the estimate at list prices](#an-amount-is-an-estimate-at-list-prices) |
+| What did this task cost? | Its runs: `cost` in tokens per model, and `costAmounts` for [the amount at list prices](#an-amount-is-at-list-prices-not-the-bill), each line `computed` or `estimate`. `run_list` gives both per run, with the cost the host itself reported |
 | Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
 | Will this check pass before the task starts? | A dry run of the checks on the branch tip the task will be cut from |
 | Why does this session never end? | Its `sessions` row: a start and no `ended_at`, as the host never reported its end. `tmb doctor` names it |
@@ -763,7 +780,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 64` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 65` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1351,6 +1368,8 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `launch_folder` | TEXT | nullable | The folder the host session was launched in, as its session start gave it: relative to the project root, with forward slashes, `.` for the root itself (trustmybot/tmb#1021). Written with the row and never changed after. NULL when it is not known or lies outside the project |
 | `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns, replaced by `settings_set`'s `session_areas` on the Human's word, as an updated event. NULL or empty when it owns none. The session start of a session that owns some lists their open issues first |
+| `billing` | TEXT | nullable | How the host was billed when the session started, by the Human's own answer in [`host_billing`](CONFIG.md#host_billing): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |
+| `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
@@ -1385,9 +1404,11 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `cost` | TEXT | nullable | Tokens per model. A usage entry's `firstUsedAt` or `lastUsedAt` earlier than the run's `started_at` is stored as `started_at`, without moving `started_at`. CHECK `cost IS NULL OR json_valid(cost)` |  |
 | `usage_source` | TEXT | nullable | Where the token count came from: `transcript`, `host_report` or `not_measured`, checked by the engine. Set by the stop; NULL on a run that ended with no stop, or before version 25 |  |
 | `tool_calls` | INTEGER | nullable | Its number of tool calls, counted from the run's transcript, else from its host's output |  |
-| `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-an-estimate-at-list-prices) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44 until the [price copy](#prices-are-copied-once-a-day) has looked for its split. CHECK `amount IS NULL OR json_valid(amount)` |  |
+| `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-at-list-prices-not-the-bill) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44 until the [price copy](#prices-are-copied-once-a-day) has looked for its split. CHECK `amount IS NULL OR json_valid(amount)` |  |
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `host_report` | TEXT | nullable | JSON: what the host reported of the run on its own output, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended. NULL on every other run, and on one from before version 61. See below. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
+| `billing` | TEXT | nullable | How the run's `host` was billed when the run started, by the Human's own answer in [`host_billing`](CONFIG.md#host_billing): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |  |
+| `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)). Set once the host names it, and a later reading that names none keeps it. NULL is unknown: the host named none, or the row is from before version 65 |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
@@ -1399,13 +1420,23 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `hostSessionId` | The host's own id for the session |
 | `models` | Every model that answered, as the host names it |
 | `tokens` | Per model, the tokens in every class the host names, under the host's own names; `model` is null when the host names none |
-| `vendorReportedCost` | `{amount, currency}`: the cost the host itself reports, never tmb's `amount` |
+| `vendorReportedCost` | `{amount, currency}`: the cost the host itself reports, never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported` |
 | `turns`, `durationMs`, `timeToFirstTokenMs` | As the host counted and measured them |
 | `stopReason`, `status`, `isError`, `error`, `serviceTier` | How the run ended, in the host's words, and the tier that served it |
 | `events` | Per kind of event of the output, `{count, kept}`: how many came, and up to 20 as read, less the fields above that hold the conversation. Prompts, answers, commands and tool results are left out, and a text over 1,000 characters is cut |
 | `exitCode`, `signal`, `wallMs` | The host's process: its exit code, the signal that ended it, and its time from start to end |
 
-The report also fills `model`, `cost` with its `amount`, `tool_calls` and `tools` where the host's transcript left them NULL, `usage_source` then being `host_report`, and gives a stopped run with no `stop_cause` one: `failed` when its host failed, else `stuck` when its work is still open. Calls made inside another tool's call, which no transcript counts, are added to `tool_calls` and `tools`.
+The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls` and `tools` where the host's transcript left them NULL, `usage_source` then being `host_report`, and gives a stopped run with no `stop_cause` one: `failed` when its host failed, else `stuck` when its work is still open. Calls made inside another tool's call, which no transcript counts, are added to `tool_calls` and `tools`.
+
+##### How a run was billed and by whom its model was served
+
+**`billing` is the Human's answer and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key (trustmybot/tmb#838).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+
+- **Example.** The Human answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
+- **Example.** The Human changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.
+- **Edge case.** The settings cannot be read when a run starts. It starts, with `billing` NULL.
+
+##### Examples and edge cases of a run
 
 - **Example.** The planner's session is on one vendor's host and the worker runs on a local model. The run's `host` and `runner` say so from its start and its `model` from its stop; the session's row does not change.
 - **Edge case.** A worker starts with `sonnet` asked for, and its host dies before any stop. Its `requested_model` is `sonnet` and its `model` stays NULL: no one reported what it ran on.
@@ -1587,7 +1618,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `key` | TEXT | PK |  |
 | `value` | TEXT | NOT NULL | CHECK `json_valid(value)` |
 
-- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest change the planner was told of ([ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, and the number of its last [search for splits](#an-amount-is-an-estimate-at-list-prices). Writing one is not an event.
+- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest change the planner was told of ([ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, and the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill). Writing one is not an event.
 
 #### `prices`
 
@@ -1763,7 +1794,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for the Human or for its own status moves and closes ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
 - **Checks are recorded, not re-run.** Each run of a task's checks is a `check_runs` row with each command it ran and the commit it ran at.
-- **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends, and its `amount` [the estimate of what they cost](#an-amount-is-an-estimate-at-list-prices). A total is a sum made when it is read.
+- **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends, and its `amount` [what they come to at list prices](#an-amount-is-at-list-prices-not-the-bill). A total is a sum made when it is read.
 - **Nothing is dropped silently.** An abandoned task or feature branch keeps its row and its `abandon_reason`.
 - **Roles are enforced by the engine, not the schema.** Each operation checks that the caller's role holds its permission: tmb's defaults with the project's `role_changes` on top ([`PERMISSIONS.md`](PERMISSIONS.md)).
 

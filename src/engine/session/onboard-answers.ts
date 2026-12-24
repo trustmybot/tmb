@@ -1,18 +1,18 @@
 // Onboard's answers: each one checked against its question and as the setting it becomes, and
 // the checked answers sorted, by question id, into the settings they are for.
-import { type Answer, AnswerError, type Answers, checkAnswer, type Question, YES } from "./questionnaire.ts";
+import { type Answer, AnswerError, type Answers, checkAnswer, type Question, refusedAnswer, YES } from "./questionnaire.ts";
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
 import { parseRoleModel } from "../team/index.ts";
-import { type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
+import { type HostBilling, type HostBillings, type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
 /**
  * Checks one answer against its question, as checkAnswer does, and a typed value as the setting
  * it becomes. Throws AnswerError, so the Human can answer again.
  */
 export function checkOnboardAnswer(question: Question, given: unknown): Answer {
-  const answer = checkAnswer(question, given);
   const kind = onboardQuestionOf(question.id)?.kind;
+  const answer = checkAnswer(question, given);
   try {
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
@@ -21,7 +21,7 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
       return roleModelText(parseRoleModel(answer as string));
     }
   } catch (error) {
-    if (error instanceof SettingError) throw new AnswerError(`${question.topic}: ${error.message}`);
+    if (error instanceof SettingError) throw refusedAnswer(question);
     throw error;
   }
   return answer;
@@ -40,6 +40,8 @@ export type OnboardAnswers = {
   lists?: ListsAnswer;
   /** Each role's model by the role's name: its pair, the session's included; the handler records them under the host that offered them. */
   role_models: Record<string, RoleModel>;
+  /** How each answered host is billed, by its id. */
+  host_billing: HostBillings;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;
   /** The folders whose pre-push hook the Human said yes to. */
@@ -48,10 +50,10 @@ export type OnboardAnswers = {
 
 /** Sorts checked answers, by question id, into the settings they are for. */
 export function onboardAnswers(answers: Answers): OnboardAnswers {
-  const sorted: OnboardAnswers = { role_models: {}, repos: {}, pushGates: [] };
+  const sorted: OnboardAnswers = { role_models: {}, host_billing: {}, repos: {}, pushGates: [] };
   for (const [id, answer] of Object.entries(answers)) {
     const named = onboardQuestionOf(id);
-    if (named === null) throw new AnswerError(`${JSON.stringify(id)} is not one of onboard's questions`);
+    if (named === null) throw new AnswerError("an answer is under an id that is not one of onboard's questions");
     const { kind, about } = named;
     if (kind === "push_gate") {
       if (answer === YES && about !== null) sorted.pushGates.push(about);
@@ -59,6 +61,10 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
     }
     if (kind === "role_model") {
       if (about !== null) sorted.role_models[about] = parseRoleModel(answer as string);
+      continue;
+    }
+    if (kind === "host_billing") {
+      if (about !== null) sorted.host_billing[about] = answer as HostBilling;
       continue;
     }
     const into: Record<string, unknown> = about === null ? sorted : (sorted.repos[about] ??= {});

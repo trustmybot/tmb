@@ -118,6 +118,7 @@ export class CodexRunReader {
       },
       answer: this.answer,
       model: null,
+      provider: null,
       usage: usage === null ? null : [this.totals(usage)],
       tools: this.first === null ? null : toolCountsOf(this.calls.all()),
       nestedTools: nested.length === 0 ? null : toolCountsOf(nested),

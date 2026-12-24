@@ -1,6 +1,6 @@
 // "Ask the Human" on Claude Code: a questionnaire laid out as the cards its AskUserQuestion tool
 // takes, and that tool's answers read back by question. The tool's limits live in host.ts.
-import { AnswerError, type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi } from "../../engine/index.ts";
+import { AnswerError, type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi, refusedAnswer } from "../../engine/index.ts";
 import { ASK_TOOL } from "./host.ts";
 
 /** One option of a card's question, as AskUserQuestion takes it. */
@@ -83,11 +83,11 @@ function layOutParts(questionnaire: Questionnaire): { parts: Part[]; typed: { id
   return { parts, typed };
 }
 
-/** What the Human picked in one card question: the labels, as the tool gives them or as a list. */
-function picked(part: Part, given: unknown): string[] {
+/** What the Human picked in one part of `question`: the labels, as the tool gives them or as a list. */
+function picked(question: Question, part: Part, given: unknown): string[] {
   const texts = Array.isArray(given) ? given : [given];
   return texts.flatMap((text) => {
-    if (typeof text !== "string") throw new AnswerError(`${part.card.header}: an answer is the label the Human picked or the text they typed, got ${JSON.stringify(text)}`);
+    if (typeof text !== "string") throw refusedAnswer(question);
     const known = (label: string) => part.values.has(label.trim().toLowerCase()) || label.trim().toLowerCase() === NOT_HERE.toLowerCase();
     // The tool joins the labels picked in a pick-several question with commas.
     const labels = text.split(",");
@@ -124,28 +124,29 @@ export const askUserQuestion: QuestionUi = {
 
   readAnswers(questionnaire: Questionnaire, given: Record<string, unknown>): Answers {
     const { parts, typed } = layOutParts(questionnaire);
-    const kinds = new Map(questionnaire.questions.map((question) => [question.id, question.kind]));
+    const questions = new Map(questionnaire.questions.map((question) => [question.id, question]));
     const lists = new Map<string, string[]>();
     for (const [key, answer] of Object.entries(given)) {
       const part = cardPartFor(parts, key);
       if (part !== undefined) {
-        const values = picked(part, answer)
+        const values = picked(questions.get(part.id)!, part, answer)
           .filter((label) => label.trim().toLowerCase() !== NOT_HERE.toLowerCase())
           .map((label) => part.values.get(label.trim().toLowerCase()) ?? label.trim());
         lists.set(part.id, [...(lists.get(part.id) ?? []), ...values]);
         continue;
       }
-      const id = typed.find((candidate) => candidate.question === key)?.id ?? (kinds.has(key) ? key : undefined);
-      if (id === undefined) throw new AnswerError(`${JSON.stringify(clip(key, 80))} is neither the text nor the id of a question on the cards; pass each answer under its question's text, exactly as the card had it, or under its id.`);
+      const id = typed.find((candidate) => candidate.question === key)?.id ?? (questions.has(key) ? key : undefined);
+      if (id === undefined) throw new AnswerError(`an answer is under neither the text nor the id of a question on the cards; pass each answer under its question's text, exactly as the card had it, or under its id: ${[...questions.keys()].join(", ")}. What it was under is not repeated here, as it may be a key pasted by mistake.`);
       const texts = Array.isArray(answer) ? answer : [answer];
       lists.set(id, [...(lists.get(id) ?? []), ...texts.map((text) => (typeof text === "string" ? text : JSON.stringify(text)))]);
     }
     const answers: Answers = {};
     for (const [id, values] of lists) {
-      if (kinds.get(id) === "pick_several") {
+      const question = questions.get(id)!;
+      if (question.kind === "pick_several") {
         if (values.length > 0) answers[id] = values;
       } else if (values.length > 1) {
-        throw new AnswerError(`${id}: the question takes one answer, got ${values.map((value) => JSON.stringify(value)).join(" and ")}`);
+        throw refusedAnswer(question, "the question takes one answer, and several were given to");
       } else if (values.length === 1) {
         answers[id] = values[0]!;
       }

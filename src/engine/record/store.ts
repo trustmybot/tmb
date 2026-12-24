@@ -331,6 +331,7 @@ export class Store {
   setSessionAreas(actor: Actor, id: string, areas: readonly string[]): boolean { return this.sessions.setAreas(actor, id, areas); }
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
+  setSessionProvider(host: string, hostSessionId: string, provider: string | null | undefined): void { this.sessions.setProvider(host, hostSessionId, provider); }
   setSessionRole(actor: Actor, id: string, role: string): void { this.sessions.setRole(actor, id, role); }
   sessionStartedInTask(id: string): string | null { return this.sessions.startedInTask(id); }
   sessionStartedInReview(id: string): string | null { return this.sessions.startedInReview(id); }
@@ -373,6 +374,7 @@ export class Store {
   runsEndedSince(role: RoleName, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId, sessionId, featureId); }
+  setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void { this.runs.setRunProvider(actor, id, provider); }
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId, effort); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
@@ -388,7 +390,7 @@ export class Store {
 
   // --- what runs and sessions cost ------------------------------------------------------
 
-  /** Every priced line and every gap of the period: a sum over lines is only whole when no gap falls in it (cost-amounts.ts). */
+  /** Every priced line and every gap of the period: a sum over lines is only whole when no gap falls in it, and mixes sources unless they are kept apart (cost-amounts.ts). */
   costAmounts(filter: CostPeriod = {}): CostAmounts { return costAmounts(this.log, this.prices, filter); }
   exchangeRatesOn(day: string): ExchangeDay | null { return this.prices.exchangeRatesOn(day); }
 

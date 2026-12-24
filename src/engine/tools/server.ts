@@ -11,7 +11,7 @@ import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isT
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
-import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
+import { billingOf, hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, NewerRecordError, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
@@ -227,7 +227,7 @@ export class ToolSession {
     if (hostSessionId === null) return null;
     let id = this.sessionIds.get(hostSessionId);
     if (id === undefined) {
-      id = store.sessionOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host) });
+      id = store.sessionOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host), billing: billingOf(store, this.host) });
       this.sessionIds.set(hostSessionId, id);
     }
     return id;

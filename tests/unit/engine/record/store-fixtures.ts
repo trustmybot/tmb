@@ -117,8 +117,14 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database, whose runs and sessions name no billing and no provider, back into what version 64 stored: neither has the columns. The caller sets the user_version. */
+export function downgradeBillingToV64(db: Database): void {
+  for (const table of ["runs", "sessions"]) for (const column of ["billing", "provider"]) db.run(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+}
+
 /** Turns a current database back into what version 63 stored: no issue, pull request or comment keeps a team it mentions, in its row or its events. The caller sets the user_version. */
 export function downgradeMentionedTeamsToV63(db: Database): void {
+  downgradeBillingToV64(db);
   for (const table of ["issues", "pull_requests", "comments"]) db.run(`ALTER TABLE ${table} DROP COLUMN mentioned_teams`);
   rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.mentioned_teams') WHERE record_kind IN ('issue', 'pull_request', 'comment')"));
 }

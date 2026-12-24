@@ -49,7 +49,7 @@ describe("an upgrade from v28 (trustmybot/tmb#468)", () => {
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT * FROM extensions").all()).toEqual([]);
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, extension_id: null, requested_model: null, amount: null, host_report: null, effort_source: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, extension_id: null, requested_model: null, amount: null, host_report: null, billing: null, provider: null, effort_source: null })));
       expect(db.query(EVENTS_SQL).all()).toEqual(oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });

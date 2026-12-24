@@ -8,7 +8,7 @@
 import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, reviewLine, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { hostRole } from "../workspace/index.ts";
+import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
 import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
@@ -50,6 +50,8 @@ export type TmbEvent = {
   tools?: Record<string, ToolUse>;
   /** For an agent starting or stopping: the effort its start's call names, or the one its host's transcript says it ran at; a stop's replaces what the start asked for. */
   effort?: string;
+  /** For an agent stopping: the provider that served its model, in its host's own word, when the host names one (trustmybot/tmb#838). */
+  provider?: string;
   /** For an agent starting, or a prompt of the main agent: the model its host was asked to run it on, when the event names one (trustmybot/tmb#834). */
   requestedModel?: string;
   /**
@@ -131,7 +133,7 @@ function actorOf(event: TmbEvent, session: string | null, main: boolean): Actor 
 export function eventSession(store: Store, host: string, hostSessionId: string | undefined, startedAs?: RoleName): string | null {
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: startedAs ?? hostRole(store, host) });
+    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: startedAs ?? hostRole(store, host), billing: billingOf(store, host) });
   } catch {
     return null;
   }
@@ -381,7 +383,7 @@ class EventRules {
     const frozen = this.frozen(`a ${role}'s start`);
     if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);
-    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.store, this.event) });
+    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.store, this.event), billing: billingOf(this.store, this.event.host) });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
@@ -596,6 +598,7 @@ class EventRules {
         this.store.setRunCost(this.actor, known.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId, event.effort);
         this.run = known.id;
       }
+      if (known.stopCause !== "not_started") this.store.setRunProvider(this.actor, known.id, event.provider);
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
     }
     const own = event.hostAgentId === undefined ? null : this.store.boundAgentRun(role, event.host, event.hostAgentId);
@@ -663,6 +666,7 @@ class EventRules {
       ...(event.effort === undefined ? {} : { effort: event.effort }),
       ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }),
     });
+    this.store.setRunProvider(this.actor, run.id, event.provider);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
   }
@@ -699,6 +703,7 @@ class EventRules {
     }
     const run = candidates[0]!;
     this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId, event.effort);
+    this.store.setRunProvider(this.actor, run.id, event.provider);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }

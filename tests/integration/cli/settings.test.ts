@@ -63,8 +63,8 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const project = newBunProject();
     expect(tmb(["init"], project)).toContain("Found Claude Code, the one supported host installed; setting tmb up for it.");
     writeSettings(project, { base_branch: "trunk", checks: ["bun run lint", "bun run test"] });
-    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", checks: ["bun run lint", "bun run test"], shared_folders: null, graph_resolution: null, sync: null, role_models: null, labels: null, account: null, issue_remote: null, attribution: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, types: null, fields: null, required: null });
-    expect(tmb(["config"], project)).toBe("host roles: claude-code planner\nrole hosts: each role a subagent of the planner's own host (not set)\nbase branch: trunk\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: (not set)\nsync: issues open, pull requests all, labels on, milestones on, releases off (not set)\nrole models: each role on its own default (not set)\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nattribution: true (not set)\nissue remote: origin (not set)\npull request merger: human (not set)\npull request tests: (not set; a pass or a waiver runs no tests)\ntmb files: private (not set)\ndashboard: each Theme setting on its default (not set)\n");
+    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", checks: ["bun run lint", "bun run test"], shared_folders: null, graph_resolution: null, sync: null, role_models: null, labels: null, account: null, issue_remote: null, attribution: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, types: null, fields: null, required: null });
+    expect(tmb(["config"], project)).toBe("host roles: claude-code planner\nrole hosts: each role a subagent of the planner's own host (not set)\nbase branch: trunk\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: (not set)\nsync: issues open, pull requests all, labels on, milestones on, releases off (not set)\nrole models: each role on its own default (not set)\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nattribution: true (not set)\nissue remote: origin (not set)\npull request merger: human (not set)\npull request tests: (not set; a pass or a waiver runs no tests)\ntmb files: private (not set)\ndashboard: each Theme setting on its default (not set)\nhost billing: unknown for each host (not set)\n");
   });
 
   test("a re-run of init keeps the settings and changes no file", () => {
@@ -74,7 +74,7 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const files = [userConfigFile(), ...[".claude/settings.local.json", ".git/info/exclude", ".tmb/config.toml"].map((file) => path.join(project, file))];
     const before = files.map((file) => readFileSync(file, "utf8"));
     tmb(["init"], project);
-    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "release", checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, sync: null, role_models: null, labels: null, account: null, issue_remote: null, attribution: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, types: null, fields: null, required: null });
+    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "release", checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, sync: null, role_models: null, labels: null, account: null, issue_remote: null, attribution: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, types: null, fields: null, required: null });
     expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(before);
   }, 30_000);
 
@@ -90,6 +90,22 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const refused = run(["config"], project);
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("pr_tests' report is a path relative to the checkout and inside it");
+  }, 30_000);
+
+  test("a host_billing line that holds a key pasted by mistake is refused by its line, and tmb config does not show it", () => {
+    const project = newBunProject();
+    tmb(["init", "--host", "claude-code"], project);
+    const file = path.join(project, ".tmb", "config.toml");
+    const kept = readFileSync(file, "utf8");
+    for (const line of ['host_billing."sk-made-up-0000" = "api"', "host_billing.claude-code = sk-made-up-0000"]) {
+      writeFileSync(file, `${kept}\n${line}\n`);
+      for (const args of [["config"], ["config", "--json"]]) {
+        const refused = run(args, project);
+        expect(refused.status).not.toBe(0);
+        expect(refused.stderr).toMatch(/config\.toml(:| does not parse as TOML at line )\d+/);
+        expect(`${refused.stdout}${refused.stderr}`).not.toContain("sk-made-up");
+      }
+    }
   }, 30_000);
 
   test("init with no host installed exits non-zero naming the supported hosts and writes nothing", () => {

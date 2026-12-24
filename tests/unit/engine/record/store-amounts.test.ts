@@ -2,7 +2,7 @@
 // arrives, and read back per period with every gap named.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { type Amount, type CostGap, type CostLine, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
+import { type Amount, type Billing, type CostGap, type CostLine, type HostRunReading, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
 import { WORKER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -35,13 +35,18 @@ const line = (low: number, prices: number[], day = "2026-12-21") => ({ model: "a
 const whole = (...lines: Amount["lines"]): Amount => ({ lines, missing: [] });
 
 /** An ended run with this cost. */
-function endedRun(s: Store, cost: ModelUsage[] | null, startedAt = DAY_1): string {
-  const id = s.appendRun(WORKER, { role: "worker", startedAt });
+function endedRun(s: Store, cost: ModelUsage[] | null, startedAt = DAY_1, billing: Billing | null = null): string {
+  const id = s.appendRun(WORKER, { role: "worker", startedAt, billing });
   s.endRun(WORKER, id, { outcome: "finished", cost });
   return id;
 }
-function openSession(s: Store, name = "s"): string {
-  return s.openSession({ host: "host-a", hostSessionId: name, role: "planner" });
+function openSession(s: Store, name = "s", billing: Billing | null = null): string {
+  return s.openSession({ host: "host-a", hostSessionId: name, role: "planner", billing });
+}
+/** Stores what a host reported of a run: this cost of its own, and no tokens. */
+function reportCost(s: Store, run: string, vendorReportedCost: HostRunReading["report"]["vendorReportedCost"]): void {
+  const report = { hostSessionId: null, models: [], tokens: [], vendorReportedCost, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} };
+  s.setHostReport({ kind: "tmb", source: "lifecycle" }, run, { report, answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 });
 }
 /** Gives the record these prices, first using their models so that the copy takes them. */
 function withPrices(s: Store, ...prices: PublishedPrice[]): void {
@@ -183,6 +188,57 @@ describe("a price that arrives", () => {
   });
 });
 
+describe("an amount names its source", () => {
+  const BILLED: [Billing | null, string][] = [["api", "computed"], ["subscription", "estimate"], [null, "estimate"]];
+
+  test("computed when billed as api, estimate on a subscription or unknown, on a run and a session", () => {
+    const s = open();
+    withPrices(s, price());
+    for (const [billing, amountSource] of BILLED) {
+      const run = endedRun(s, [used("a", part(DAY_1))], DAY_1, billing);
+      const session = openSession(s, `s-${billing}`, billing);
+      s.sessions.recordUsage("host-a", `s-${billing}`, [used("a", part(DAY_1))]);
+      for (const held of [s.getRun(run)!, s.getSession(session)!]) expect(held).toMatchObject({ billing, amount: whole(line(3, [1])), amountSource });
+    }
+  });
+
+  test("none with no amount or nothing priced; one with a gap beside a priced day still names it", () => {
+    const s = open();
+    withPrices(s, price());
+    const unmeasured = endedRun(s, null, DAY_1, "api");
+    const unpriced = endedRun(s, [used("b", part(DAY_1))], DAY_1, "api");
+    const inPart = endedRun(s, [used("a", part(DAY_1)), used("b", part(DAY_1))], DAY_1, "api");
+    expect([unmeasured, unpriced, inPart].map((id) => s.getRun(id)!.amountSource)).toEqual([null, null, "computed"]);
+    expect(s.getRun(unpriced)!.amount!.missing).toHaveLength(1);
+    expect(s.getSession(openSession(s, "new", "api"))).toMatchObject({ amount: null, amountSource: null });
+  });
+
+  test("a late price gives the source with the amount, and writes the amount alone", () => {
+    const s = open();
+    const run = endedRun(s, [used("a", part(DAY_1))], DAY_1, "api");
+    expect(s.getRun(run)!.amountSource).toBeNull();
+    s.prices.addPrices({ prices: [price()], days: [] });
+    expect(s.getRun(run)).toMatchObject({ amount: whole(line(3, [1])), amountSource: "computed" });
+    expect(Object.keys(lastEvent(s, run).data)).toEqual(["amount"]);
+  });
+
+  test("the vendor's own figure stands beside the amount, with or without one, and is in no line", () => {
+    const s = open();
+    withPrices(s, price());
+    const [both, alone, neither] = [endedRun(s, [used("a", part(DAY_1))]), endedRun(s, null), endedRun(s, null)];
+    for (const run of [both, alone]) reportCost(s, run, { amount: 0.5, currency: "USD" });
+    reportCost(s, neither, null);
+    const vendorReportedCost = { source: "vendor_reported", amount: 0.5, currency: "USD" };
+    expect(s.getRun(both)).toMatchObject({ amount: whole(line(3, [1])), amountSource: "estimate", vendorReportedCost });
+    expect(s.getRun(alone)).toMatchObject({ amount: null, amountSource: null, vendorReportedCost });
+    expect(s.getRun(neither)!.vendorReportedCost).toBeNull();
+    expect(s.runs.hostReport(both)!.vendorReportedCost).toEqual({ amount: 0.5, currency: "USD" });
+    const { lines, missing } = s.costAmounts({ from: "2026-12-01" });
+    expect(lines.map(({ id, low, source }) => [id, low, source])).toEqual([[both, 3, "estimate"]]);
+    expect(missing.map(({ id, why }) => [id, why])).toEqual([[alone, "not_measured"], [neither, "not_measured"]]);
+  });
+});
+
 describe("costAmounts", () => {
   const source = (s: Store, id: string) => {
     const run = s.getRun(id);
@@ -190,7 +246,7 @@ describe("costAmounts", () => {
       ? { of: "session" as const, id, role: "planner", host: "host-a", taskId: null, sessionId: id }
       : { of: "run" as const, id, role: "worker", host: "host-b", taskId: null, sessionId: null };
   };
-  const costLine = (s: Store, id: string, low: number, day: string, model = "a"): CostLine => ({ ...source(s, id), model, day, currency: "USD", low, high: low });
+  const costLine = (s: Store, id: string, low: number, day: string, model = "a"): CostLine => ({ ...source(s, id), model, day, currency: "USD", low, high: low, source: "estimate" });
   const gap = (s: Store, id: string, why: CostGap["why"], model: string | null, day: string | null = null): CostGap => ({ ...source(s, id), model, day, why });
 
   test("gives each line of the days asked for, both included, by day, kind, id and model", () => {
@@ -227,6 +283,26 @@ describe("costAmounts", () => {
     expect(s.costAmounts()).toEqual({ lines: [costLine(s, notSplit, 3, "2026-12-22")], missing: [earlyGap, ...lateGaps] });
     expect(s.costAmounts({ from: "2026-12-22", to: "2026-12-22" }).missing).toEqual(lateGaps);
     expect(s.costAmounts({ to: "2026-12-21" })).toEqual({ lines: [], missing: [earlyGap] });
+  });
+
+  test("one task's api run and subscription run on one model and day are two lines, each with its source", () => {
+    const s = open();
+    withPrices(s, price());
+    const issueId = s.createIssue(WORKER, { title: "an issue" });
+    const taskId = s.appendTask(WORKER, { issueId, title: "a task", state: "in_progress", kind: "code" });
+    const run = (billing: Billing) => {
+      const id = s.appendRun(WORKER, { role: "worker", taskId, startedAt: DAY_1, billing });
+      s.endRun(WORKER, id, { outcome: "finished", cost: [used("a", part(DAY_1))] });
+      return id;
+    };
+    const [api, subscription] = [run("api"), run("subscription")];
+    // An amount the record holds none for is priced at the read, with its source.
+    raw(`UPDATE runs SET amount = NULL WHERE id = '${api}'`);
+    openSession(s, "s", "api");
+    s.sessions.recordUsage("host-a", "s", [used("a", part(DAY_1))]);
+    const { lines } = s.costAmounts({ from: "2026-12-21" });
+    expect(lines.map(({ of, id, low, source }) => [of, id, low, source])).toEqual([["run", api, 3, "computed"], ["run", subscription, 3, "estimate"], ["session", s.sessionOf("host-a", "s")!.id, 3, "computed"]]);
+    expect(lines.slice(0, 2)).toMatchObject([{ taskId, model: "a", day: "2026-12-21" }, { taskId, model: "a", day: "2026-12-21" }]);
   });
 
   test("an ended session with no cost is not measured", () => {

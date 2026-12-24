@@ -3,18 +3,19 @@
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
-import { type Amount, storedAmountOf } from "./amounts.ts";
+import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
+import type { Billing } from "./values.ts";
 
 /**
  * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
- * started it, the task or the feature branch in whose task or review worktree it started, if any, and the
- * folder it was launched in, relative to the project root, when that is known.
+ * started it, the task or the feature branch in whose task or review worktree it started, if any, the
+ * folder it was launched in, relative to the project root, and how its host is billed, each when that is known.
  */
-export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null };
+export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null; billing?: Billing | null };
 
 /** The key of a session's created event that names the task in whose worktree it started (trustmybot/tmb#802). */
 const STARTED_IN_TASK = "started_in_task";
@@ -35,11 +36,17 @@ export type Session = {
   cost: ModelUsage[] | null;
   /** The labels of the areas the Human gave the session; empty when it owns none. */
   areas: string[];
-  /** What `cost` comes to at the vendors' list prices, an estimate that leaves out the session's runs; null until usage is read, or when not priced yet. */
+  /** What `cost` comes to at the vendors' list prices, without the session's runs; null until usage is read, or when not priced yet. */
   amount: Amount | null;
+  /** `computed` when the session was billed by the token, else `estimate`; null when `amount` holds no figure (trustmybot/tmb#949). */
+  amountSource: ListPriceSource | null;
   tmbVersion: string;
   /** The folder it was launched in, relative to the project root with forward slashes, `.` for the root; null when not known or outside the project. */
   launchFolder: string | null;
+  /** How its host was billed when its row was made, as the Human had answered; null for unknown (trustmybot/tmb#838). */
+  billing: Billing | null;
+  /** The provider that serves its main agent's model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
+  provider: string | null;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -58,12 +65,15 @@ type SessionRow = {
   amount: string | null;
   tmb_version: string;
   launch_folder: string | null;
+  billing: Billing | null;
+  provider: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
 };
 
 function toSession(row: SessionRow): Session {
+  const amount = storedAmountOf(row.amount);
   return {
     id: row.id,
     host: row.host,
@@ -74,9 +84,12 @@ function toSession(row: SessionRow): Session {
     endedAt: row.ended_at,
     cost: runCostOf(row.cost),
     areas: row.areas === null ? [] : (JSON.parse(row.areas) as string[]),
-    amount: storedAmountOf(row.amount),
+    amount,
+    amountSource: amountSourceOf(amount, row.billing),
     tmbVersion: row.tmb_version,
     launchFolder: row.launch_folder,
+    billing: row.billing,
+    provider: row.provider,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -171,7 +184,7 @@ export class SessionRepository {
       this.log.create(
         sessionActor({ id, host, role }),
         "session",
-        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version, ...(session.launchFolder == null ? {} : { launch_folder: session.launchFolder }), ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }), ...(session.startedInReview === undefined ? {} : { [STARTED_IN_REVIEW]: session.startedInReview }) },
+        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version, ...(session.launchFolder == null ? {} : { launch_folder: session.launchFolder }), ...(session.billing == null ? {} : { billing: session.billing }), ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }), ...(session.startedInReview === undefined ? {} : { [STARTED_IN_REVIEW]: session.startedInReview }) },
         id,
       );
       return id;
@@ -214,6 +227,12 @@ export class SessionRepository {
    */
   endTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
     return this.recordUsage(host, hostSessionId, cost, "again");
+  }
+
+  /** Stores the provider a known session's host names for its model, in the host's own word (trustmybot/tmb#838); writes nothing when it names none, or the one the session has. */
+  setProvider(host: string, hostSessionId: string, provider: string | null | undefined): void {
+    const held = provider == null ? null : this.sessionOf(host, hostSessionId);
+    if (held !== null && held.provider !== provider) this.log.update(sessionActor(held), "session", held.id, { provider });
   }
 
   /** Gives the session the role of the run its main agent claimed; writes nothing when it has it. */

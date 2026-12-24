@@ -1,7 +1,7 @@
 // A host set up as the reviewer reviews in its main agent, so no subagent start or stop marks
 // its run. Its run opens at the host's session start, or when it next reads a brief after a
 // verdict, and ends with the verdict it records or, failing that, with the session.
-import { hostRole } from "../workspace/index.ts";
+import { billingOf, hostRole } from "../workspace/index.ts";
 import { type Actor, type NewRun, type Role, type Run, type StopCause, type Store } from "../record/index.ts";
 
 /** A run that did what it was started for: a worker's task left the open state, a reviewer recorded its verdict (trustmybot/tmb#133). */
@@ -34,7 +34,7 @@ export function claimedRunOf(store: Store, host: string, hostSessionId: string):
 
 /** Opens a run for the reviewer host's main agent, in its session when one is known; returns its id. */
 export function openHostReviewerRun(store: Store, host: string, session?: string): string {
-  return store.appendRun(reviewerActor(host, session), { role: "reviewer" });
+  return store.appendRun(reviewerActor(host, session), { role: "reviewer", billing: billingOf(store, host) });
 }
 
 /** Opens a run for the reviewer host unless one is open already. */
@@ -70,11 +70,13 @@ export function startTaskRun(store: Store, actor: Actor, taskId: string, role: R
 /**
  * Opens `run` and returns its id; first, in the same transaction, every open run of its role that
  * `earlier` picks ends as stopped with no cost or cause: a new start there means the old agent is gone.
+ * The run is billed as the host it runs on, the one it names or else the actor's (trustmybot/tmb#838).
  */
 export function startRunAfter(store: Store, actor: Actor, run: NewRun, earlier: (open: Run) => boolean): string {
   return store.transaction(() => {
     for (const open of store.openRuns(run.role)) if (earlier(open)) store.endRun(actor, open.id, { outcome: STOPPED, cost: null });
-    return store.appendRun(actor, run);
+    const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
+    return store.appendRun(actor, host === null ? run : { ...run, billing: billingOf(store, host) });
   });
 }
 
