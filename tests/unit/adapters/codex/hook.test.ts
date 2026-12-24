@@ -8,6 +8,7 @@ import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
+import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { appendOpenTask } from "../task-fixtures.ts";
@@ -73,9 +74,32 @@ describe("the session start", () => {
     expect(text as string).toContain("bro");
     expect(text as string).toContain(OPEN_WORK_HEADING);
     expect(() => JSON.parse(text as string)).toThrow();
-    expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ host: "codex", hostSessionId: SESSION, endedAt: null });
+    expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ host: "codex", hostSessionId: SESSION, endedAt: null, launchFolder: "." });
   });
 
+  describe("in a folder of the project", () => {
+    // The record is found from a subfolder, a climb the test flag turns off.
+    useParentClimb();
+
+    test("records the input's cwd as the folder the session was launched in", () => {
+      const repo = path.join(project, "shop");
+      mkdirSync(repo);
+      adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: repo }), RUN);
+      expect(withStore((store) => store.sessionOf("codex", SESSION)!.launchFolder)).toBe("shop");
+    });
+  });
+
+  test("records no launch folder when the input holds no cwd, though the hook's own folder finds the project", () => {
+    const { cwd: _cwd, ...input } = JSON.parse(sessionStart()) as Record<string, unknown>;
+    const before = process.cwd();
+    process.chdir(project);
+    try {
+      expect(adapter.answerHook("session-start", JSON.stringify(input), RUN) as string).toContain(OPEN_WORK_HEADING);
+    } finally {
+      process.chdir(before);
+    }
+    expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ endedAt: null, launchFolder: null });
+  });
 });
 
 describe("a tool call", () => {

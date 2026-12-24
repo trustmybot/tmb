@@ -11,9 +11,10 @@ import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /**
  * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
- * started it, and the task or the feature branch in whose task or review worktree it started, if any.
+ * started it, the task or the feature branch in whose task or review worktree it started, if any, and the
+ * folder it was launched in, relative to the project root, when that is known.
  */
-export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string };
+export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null };
 
 /** The key of a session's created event that names the task in whose worktree it started (trustmybot/tmb#802). */
 const STARTED_IN_TASK = "started_in_task";
@@ -37,6 +38,8 @@ export type Session = {
   /** What `cost` comes to at the vendors' list prices, an estimate that leaves out the session's runs; null until usage is read, or when not priced yet. */
   amount: Amount | null;
   tmbVersion: string;
+  /** The folder it was launched in, relative to the project root with forward slashes, `.` for the root; null when not known or outside the project. */
+  launchFolder: string | null;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -54,6 +57,7 @@ type SessionRow = {
   areas: string | null;
   amount: string | null;
   tmb_version: string;
+  launch_folder: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -72,6 +76,7 @@ function toSession(row: SessionRow): Session {
     areas: row.areas === null ? [] : (JSON.parse(row.areas) as string[]),
     amount: storedAmountOf(row.amount),
     tmbVersion: row.tmb_version,
+    launchFolder: row.launch_folder,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -150,7 +155,7 @@ export class SessionRepository {
 
   /**
    * The session's id: its row is made on first sight, started now by this tmb, and an ended one is
-   * made active again by clearing its end. Opening an active session writes nothing.
+   * made active again by clearing its end, its launch folder kept. Opening an active session writes nothing.
    */
   openSession(session: NewSession): string {
     const host = nonBlank("host", session.host);
@@ -166,7 +171,7 @@ export class SessionRepository {
       this.log.create(
         sessionActor({ id, host, role }),
         "session",
-        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version, ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }), ...(session.startedInReview === undefined ? {} : { [STARTED_IN_REVIEW]: session.startedInReview }) },
+        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version, ...(session.launchFolder == null ? {} : { launch_folder: session.launchFolder }), ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }), ...(session.startedInReview === undefined ? {} : { [STARTED_IN_REVIEW]: session.startedInReview }) },
         id,
       );
       return id;
