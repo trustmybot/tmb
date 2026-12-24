@@ -10,7 +10,6 @@ import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { writeSetting } from "../../../src/engine/index.ts";
 import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
-import { roleCreate } from "../../../src/engine/tools/handlers/index.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
@@ -194,9 +193,10 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
     test("of a role the project created leaves none of the model asked for, effort, runner and extension null, from the main folder", () => {
       const file = transcript();
       const { task, extensionId } = withStore((store) => {
-        roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+        store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+        const extensionId = store.recordExtensionInstall({ kind: "agent", name: "designer", source: null }, HUMAN).id;
         writeSetting(store, HUMAN, "role_models", { [host.adapter.id]: { designer: { model: host.pair, effort: "low" } } });
-        return { task: appendOpenTask(store, project, PLANNER), extensionId: store.findExtension("agent", "designer", null)!.id };
+        return { task: appendOpenTask(store, project, PLANNER), extensionId };
       });
       const inProject = (hooks: Hook[]) => JSON.parse(JSON.stringify(hooks).replaceAll(worktree(), project).replaceAll('"agent_type":"worker"', '"agent_type":"designer"')) as Hook[];
       const claim = unnamed(inProject(host.claim(`agent=designer\ntask_id=${task}\nDraw it.`, file)));
