@@ -218,6 +218,16 @@ Every tmb call there runs the installed build from the moment it is installed: H
 
 A front that stays passes messages on as before: the session has the new build's tools, and gets what changed in the front when its host is next restarted. A call that is still running when the update lands ends on the engine it started on, and the calls after it run on the new one. The old engine ends with its last call. The record's schema moves forward with the newest build. tmb never closes or drops a task, nor ends a run, because of an update.
 
+**A moved session is told which tools changed, as its host may keep the old definitions.** A host can keep the description and input schema of each tool a conversation has already loaded, for the rest of that conversation, also after it is told that the tool list changed: Claude Code does ([anthropics/claude-code#97369](https://github.com/anthropics/claude-code/issues/97369)), and it passes a call on without checking it against that old schema. So at every move the front compares the tool lists of the engine it leaves and the one it moves to, and the line that says the session moved goes on with what differs:
+
+| What differs | What the line names |
+|---|---|
+| A tool's inputs | The tool; each new input with its type, whether it is required and its description; each input removed or changed |
+| A tool's description alone | The tool, as one whose description changed |
+| The tools themselves | Each tool only the new engine has, and each only the old one had |
+
+The line then says that the host may still show the old definition, that a call may use the inputs named there at once, and how to load the full new definitions, in the host's own words: in Claude Code `/compact`, or a subagent started after the move; in a host with no such way, a new session. A long list is shortened to tool names and a count, so the answer stays small. In the other direction, each build takes the call forms of the build before it, so a session that still calls a tool the old way is answered: a test guards it ([RELEASE.md](../contributing/RELEASE.md)).
+
 **A session moves the same way to a new [code-graph](#the-code-graph-command).** The installed build is the same and uses another code-graph than the session's engine loaded: the next tool call moves, and its line names the two code-graph versions. A session stays where it is while the installed build has not checked the one in use.
 
 - **Example 1.** A worker has a task in progress and a live run, and `tmb update` installs a newer build. `tmb --version` in the project shows the update at once. At the worker's next tool call its tool server moves to the new build and says so.
@@ -225,12 +235,14 @@ A front that stays passes messages on as before: the session has the new build's
 - **Example 3.** The Human quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
 - **Example 4.** A session's tool call runs git, as `task_close` does when it pushes. git's pre-push hook calls the installed build.
 - **Example 5.** A subagent's `task_close` is running its checks when the update lands. The session's other calls move to the new build at once and write.
+- **Example 6.** A session has loaded `issue_search`, and an update gives that tool the input `queries`. The session's next tool call moves it, and its answer names `issue_search` and its new input `queries`, with the type and the description. The host still shows `issue_search` without `queries`; the session's next `issue_search` call passes `queries` and is answered.
 - **Edge case 1.** The installed build cannot be started, does not answer its opening exchange or does not say its version, as while it still lacks [its code-graph](#the-code-graph-command). The old engine keeps serving, and when a move failed the session says why and to restart the host, in the host's own words. That move is not tried again; one to a newer build or a newer code-graph is.
 - **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
 - **Edge case 3.** A newer build reshapes the record while an old engine still runs a call. Every write checks the record's schema version under the write lock, in its own transaction, so the old engine writes nothing. The front runs that call once more on the new build by itself, and the host sees one answer, which says that it ran twice: a `task_close` runs its checks again. A call that had already changed something outside the record that a second run would repeat, such as a feedback report it sent, is not run again: its refusal says so. The session's listener ends at its next check, without looping.
 - **Edge case 4.** The host speaks MCP 2026-07-28: it opens with `server/discover`, not `initialize`. The session moves the same way, also after the engine refused its `server/discover`: the front then asks the engine for its version itself. An open `subscriptions/listen` holds neither move: the new engine takes it over, and the host is told there that the tool list changed.
 - **Edge case 5.** The session cannot move: a tool call names no protocol version and the host sent no `initialize`, the engine does not say which version it runs, or a move failed. It keeps its build, and `tmb update` and `tmb doctor` show why and to restart the host, not that it moves at its next tool call, until it moves. Every refused tool call also says to restart the host.
 - **Edge case 6.** The installed build cannot take a front over, as after a move back to an older build. The front asks it first, and stays when it does not say yes.
+- **Edge case 7.** An engine does not list its tools in time, or its list cannot be read. The session moves all the same, and its line says that the tool definitions may have changed, with the same way to load them.
 
 ### The record follows the program
 
