@@ -126,7 +126,7 @@ function countRule(group: LabelGroup): string {
   return "optional";
 }
 
-const cell = (text: string): string => text.replace(/\|/g, "\\|");
+const cell = (text: string): string => text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 
 /** One group's section of the page: its heading, its note and its table. */
 export function groupSection(group: LabelGroup): string {

@@ -2,7 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { parseAnthropic } from "../../../../scripts/price-list/anthropic.ts";
 import { parseAnthropicHtml } from "../../../../scripts/price-list/anthropic-html.ts";
 import { parseEcb } from "../../../../scripts/price-list/ecb.ts";
-import { parseCell, parseGoogle } from "../../../../scripts/price-list/google.ts";
+import { decode, parseCell, parseGoogle } from "../../../../scripts/price-list/google.ts";
 import { perMillion } from "../../../../scripts/price-list/amounts.ts";
 import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
 import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
@@ -374,5 +374,19 @@ describe("a cell with a price through a date", () => {
       { from: null, amount: 0.75 },
       { from: "2027-01-01", amount: 1.5 },
     ]);
+  });
+});
+
+describe("decoding a cell's HTML entities", () => {
+  test("decodes each entity once, so an escaped ampersand before quot; or #39; stays entity text", () => {
+    expect(decode("&amp;quot;")).toBe("&quot;");
+    expect(decode("&amp;#39;")).toBe("&#39;");
+    expect(decode("&amp;lt; &amp;gt; &amp;amp;")).toBe("&lt; &gt; &amp;");
+  });
+
+  test("decodes the five entities it knows and leaves other text alone", () => {
+    expect(decode("&lt;=200k &gt; &amp; &quot;text&quot; &#39;s")).toBe("<=200k > & \"text\" 's");
+    expect(decode("")).toBe("");
+    expect(decode("$1.25 & up")).toBe("$1.25 & up");
   });
 });
