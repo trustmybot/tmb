@@ -500,7 +500,7 @@ describe("TOML", () => {
         "docs folder": { git: false },
         "empty.policy": {},
       },
-      sync: { issues: { enabled: true, direction: "pull", state: "closed", filter: ["assigned"] }, pull_requests: { filter: ["assigned", "review-requested"] }, labels: { enabled: false }, milestones: {} },
+      sync: { issues: { enabled: true, direction: "bidirectional", push: ["fields"], state: "closed", filter: ["assigned"] }, pull_requests: { filter: ["assigned", "review-requested"] }, labels: { enabled: false }, milestones: {} },
       role_models: { "claude-code": { worker: { model: "opus", effort: "high" }, "my-role": { model: "session" } }, codex: {} },
       labels: {
         groups: {

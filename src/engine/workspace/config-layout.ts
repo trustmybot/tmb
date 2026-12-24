@@ -4,7 +4,7 @@
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { HOST_ROLES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, SYNC_KINDS, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { HOST_ROLES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, isSyncList, SYNC_KINDS, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
@@ -85,7 +85,7 @@ function syncBlocks(sync: SyncSettings): string[][] {
     const table = sync[kind] as Record<string, unknown> | undefined;
     if (table === undefined) return [];
     const values: Readonly<Record<string, readonly string[]>> = SYNC_VALUES[kind];
-    const comment = (key: string): string => (key === "enabled" ? "# true | false" : `# ${key === "filter" ? "a list of " : ""}${values[key]!.join(" | ")}`);
+    const comment = (key: string): string => (key === "enabled" ? "# true | false" : `# ${isSyncList(key) ? "a list of " : ""}${values[key]!.join(" | ")}`);
     const lines = ["enabled", ...Object.keys(values)].filter((key) => isSet(table[key])).flatMap((key) => [comment(key), ...tomlLines({ [key]: asToml(table[key]) })]);
     return [[`[sync.${kind}]`, ...lines]];
   });
