@@ -527,14 +527,14 @@ describe("sync", () => {
 
   test("every kind takes its defaults for the keys left out", () => {
     expect(syncOf(readSettings(store))).toEqual({
-      issues: { enabled: true, direction: "pull", state: "open", filter: [] },
+      issues: { enabled: true, direction: "pull", push: [], state: "open", filter: [] },
       pull_requests: { enabled: true, direction: "pull", state: "all", filter: [] },
       labels: { enabled: true, direction: "pull" },
       milestones: { enabled: true, direction: "pull" },
       releases: { enabled: false, direction: "pull" },
     });
     writeSetting(store, HUMAN, "sync", { issues: { state: "closed" } });
-    expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "pull", state: "closed", filter: [] });
+    expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "pull", push: [], state: "closed", filter: [] });
     expect(syncerRuns(readSettings(store))).toBe(true);
     writeSetting(store, HUMAN, "sync", { issues: { enabled: false } });
     expect(syncerRuns(readSettings(store))).toBe(true);
@@ -557,6 +557,9 @@ describe("sync", () => {
     [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
     [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored, mentioned and review-requested"],
     [{ issues: { direction: "push" } }, 'sync.issues.direction must be pull or bidirectional, got "push"'],
+    [{ issues: { direction: "bidirectional", push: "fields" } }, 'sync.issues.push takes a list whose only value is fields, got "fields"'],
+    ...["issues", "notes", "decisions", "labels"].map((entry) => [{ issues: { direction: "bidirectional", push: ["fields", entry] } }, `sync.issues.push takes a list whose only value is fields, got "${entry}"`] as [unknown, string]),
+    [{ pull_requests: { push: ["fields"] } }, "sync.pull_requests takes enabled, direction, state and filter, not push"],
     ...(["pull_requests", "labels", "milestones", "releases"] as const).map((kind) => [{ [kind]: { direction: "bidirectional" } }, `sync.${kind}.direction must be pull, got "bidirectional"`] as [unknown, string]),
   ];
   for (const [value, message] of refused) {
@@ -629,12 +632,50 @@ describe("sync", () => {
 
   test("issues take the direction bidirectional: it is in force once set, and the file is written with both values and read back", () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional" } });
-    expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "bidirectional", state: "open", filter: [] });
+    expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "bidirectional", push: [], state: "open", filter: [] });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(["[sync.issues]", "# pull | bidirectional", 'direction = "bidirectional"'].join("\n"));
     writeFileSync(configFilePath(dir), readFileSync(configFilePath(dir), "utf8").replace('direction = "bidirectional"', 'direction = "pull"'));
     expect(syncOf(readSettings(store)).issues.direction).toBe("pull");
     writeFileSync(configFilePath(dir), readFileSync(configFilePath(dir), "utf8").replace('direction = "pull"', 'direction = "bidirectional"'));
     expect(syncOf(readSettings(store)).issues.direction).toBe("bidirectional");
+  });
+
+  const PUSH_NEEDS = 'sync.issues.push needs sync.issues.direction = "bidirectional" in the same table: set the direction, or leave push empty';
+
+  test("a push that is not empty needs the same table's direction to be bidirectional, on a write and in the file", () => {
+    for (const issues of [{ push: ["fields"] }, { direction: "pull", push: ["fields"] }]) {
+      expect(() => writeSetting(store, HUMAN, "sync", { issues })).toThrow(PUSH_NEEDS);
+    }
+    expect(readSettings(store).sync).toBeNull();
+    writeSetting(store, HUMAN, "base_branch", "main");
+    writeFileSync(configFilePath(dir), '[sync.issues]\npush = ["fields"]\n');
+    expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:2: ${PUSH_NEEDS}`);
+    writeFileSync(configFilePath(dir), '[sync.issues]\ndirection = "pull"\npush = ["fields"]\n');
+    expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:3: ${PUSH_NEEDS}`);
+    writeFileSync(configFilePath(dir), '[sync.issues]\ndirection = "bidirectional"\npush = ["notes"]\n');
+    expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:3: sync.issues.push takes a list whose only value is fields, got "notes"`);
+    writeFileSync(configFilePath(dir), '[sync.issues]\npush = ["fields"]\ndirection = "bidirectional"\n');
+    expect(syncOf(readSettings(store)).issues).toMatchObject({ direction: "bidirectional", push: ["fields"] });
+  });
+
+  test("an empty push is valid under either direction, left out included", () => {
+    for (const issues of [{ push: [] }, { direction: "pull", push: [] }, { direction: "bidirectional", push: [] }] as const) {
+      writeSetting(store, HUMAN, "sync", { issues });
+      expect(syncOf(readSettings(store)).issues.push).toEqual([]);
+    }
+  });
+
+  test("push is named once, written under its values, shown in the settings lines, and kept by the issue sync card", () => {
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields", "fields"] } });
+    const { sync } = readSettings(store);
+    expect(sync).toEqual({ issues: { direction: "bidirectional", push: ["fields"] } });
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain(["# pull | bidirectional", 'direction = "bidirectional"', "# a list of fields", 'push = ["fields"]'].join("\n"));
+    expect(settingLines(readSettings(store))).toContain("sync: issues open (push: fields), pull requests all, labels on, milestones on, releases off");
+    for (const mode of ["open", "all", "off"] as const) {
+      writeSetting(store, HUMAN, "sync", withIssueSync(sync, mode));
+      expect(syncOf(readSettings(store)).issues).toMatchObject({ enabled: mode !== "off", direction: "bidirectional", push: ["fields"] });
+    }
+    expect(settingLines(readSettings(store)).find((one) => one.startsWith("sync:"))).toContain("issues off (push: fields)");
   });
 
   test("only issues or pull requests that take more are a widening; labels and milestones turned on, and narrowing, are not", () => {

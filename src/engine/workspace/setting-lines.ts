@@ -102,12 +102,13 @@ function followedText(name: "labels" | "types" | "fields", settings: Settings, l
   return `${FOLLOWS}: ${name === "types" ? typesText(read as IssueTypes) : fieldsText(read as IssueFields)}`;
 }
 
-/** Each kind in force in a line: off, else the state it takes and its filter. */
+/** Each kind in force in a line: off, else the state it takes and its filter; then what is pushed, which holds while the kind is off too. */
 function syncText(sync: SyncSettings | null): string {
   return SYNC_KINDS.map((kind) => {
-    const table: { enabled: boolean; state?: string; filter?: string[] } = { ...SYNC_DEFAULTS[kind], ...sync?.[kind] };
+    const table: { enabled: boolean; state?: string; filter?: string[]; push?: string[] } = { ...SYNC_DEFAULTS[kind], ...sync?.[kind] };
     const filter = table.filter === undefined || table.filter.length === 0 ? "" : ` (${table.filter.join(", ")})`;
-    return `${kind.replace("_", " ")} ${table.enabled ? `${table.state ?? "on"}${filter}` : "off"}`;
+    const push = table.push === undefined || table.push.length === 0 ? "" : ` (push: ${table.push.join(", ")})`;
+    return `${kind.replace("_", " ")} ${table.enabled ? `${table.state ?? "on"}${filter}` : "off"}${push}`;
   }).join(", ");
 }
 

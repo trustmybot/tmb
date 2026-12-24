@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
+import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
 import { keepBackfillAccount, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -303,11 +304,23 @@ describe("settings_set sync", () => {
     expect(readSettings(store).sync).toEqual({ issues: { direction: "bidirectional" } });
   });
 
+  test("takes push with bidirectional, and the tool's description names it", () => {
+    const issues = { direction: "bidirectional", push: ["fields"] };
+    expect(settingsSet(store, PLANNER, { sync: { issues } }, context()).settings.sync).toEqual({ issues } as never);
+    expect(JSON.stringify(settingsSetSchema)).toContain("issues also push (a list, empty by default, refused unless direction is bidirectional");
+    // The table given replaces the stored one, so its direction is left out and reads pull.
+    expect(refusal(() => settingsSet(store, PLANNER, { sync: { issues: { push: ["fields"] } } }, context())).message).toContain("sync.issues.push needs sync.issues.direction");
+    expect(readSettings(store).sync).toEqual({ issues } as never);
+  });
+
   test("refuses an unknown value or kind, naming what it takes, and writes nothing", () => {
     for (const [sync, message] of [
       [{ issues: { state: "some" } }, "open, closed or all"],
       [{ comments: {} }, "issues, pull_requests, labels, milestones and releases"],
       [{ issues: { direction: "push" } }, "sync.issues.direction must be pull or bidirectional"],
+      [{ issues: { push: ["fields"] } }, 'sync.issues.push needs sync.issues.direction = "bidirectional"'],
+      [{ issues: { direction: "pull", push: ["fields"] } }, 'sync.issues.push needs sync.issues.direction = "bidirectional"'],
+      ...["issues", "notes", "decisions"].map((entry) => [{ issues: { direction: "bidirectional", push: [entry] } }, "sync.issues.push takes a list whose only value is fields"] as const),
       [{ pull_requests: { direction: "bidirectional" } }, "sync.pull_requests.direction must be pull"],
       [{ issues: { filter: ["assigned"] } }, "needs the account setting"],
     ] as const) {

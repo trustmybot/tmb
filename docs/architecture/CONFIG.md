@@ -218,12 +218,13 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Type:** object: one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`, in the file `[sync.<kind>]`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
 - **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the tables of the kinds it gives and keeps the others
-- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; `sync.issues.direction` decides whether a change to its labels, type or assignees is too.
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type or assignees is too only with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
 
 | Key | Values | Default |
 |---|---|---|
 | `sync.issues.enabled` | `true`, `false` | `true` |
 | `sync.issues.direction` | `pull`, `bidirectional` | `pull` |
+| `sync.issues.push` | a list of `fields` | `[]` |
 | `sync.issues.state` | `open`, `closed`, `all` | `open` |
 | `sync.issues.filter` | a list of `assigned`, `authored`, `mentioned` | `[]` |
 | `sync.pull_requests.enabled` | `true`, `false` | `true` |
@@ -238,9 +239,22 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.releases.direction` | `pull` | `pull` |
 
 - **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. Only issues take `bidirectional`; the other kinds take `pull` alone. A filter that is not empty says whose items come in, so it needs `account`.
-- **`sync.issues.direction = "bidirectional"`** (trustmybot/tmb#948) lets the Human change a mirrored issue's labels, type or assignees from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Under `pull` such a change is refused, the record is unchanged, and the refusal names this value.
-    - **What it allows.** The change is written to the remote first, each list whole and the type by its name, and the record then holds what the remote answered. New labels are checked against the label list in force before anything is sent.
-    - **What it does not send.** Nothing else: no local issue, note or decision, and no priority. An agent's change to a mirrored issue stays refused. What comes in from the remote is the same as under `pull`, and the remote stays the truth: there is no merge rule.
+- **`sync.issues.push`** (trustmybot/tmb#948) says what `sync.issues.direction = "bidirectional"` sends to the remote. Its one value, `fields`, lets the Human change a mirrored issue's labels, type or assignees from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Without it such a change is refused, the record is unchanged, and the refusal names what to set: both keys under `pull`, `push` alone under `bidirectional`.
+    - **It needs `bidirectional`.** A `push` that is not empty is refused, in `settings_set` and when the file is read, unless the same table sets `direction = "bidirectional"`; a direction left out is `pull`. The refusal names both keys. An empty `push` is valid under either direction.
+    - **Example.** The table below lets the Human relabel a mirrored issue from tmb.
+
+      ```toml
+      [sync.issues]
+      # pull | bidirectional
+      direction = "bidirectional"
+      # a list of fields
+      push = ["fields"]
+      ```
+
+    - **Edge case.** `direction = "bidirectional"` with `push` empty or left out sends nothing more than `pull` does, so a change to the labels, type or assignees is refused. A project that set `bidirectional` before `push` existed adds `push = ["fields"]`.
+    - **An empty list reads the opposite way in `filter`.** An empty `push` sends nothing more; an empty `filter` leaves nothing out.
+    - **What `fields` allows.** The change is written to the remote first, each list whole and the type by its name, and the record then holds what the remote answered. New labels are checked against the label list in force before anything is sent.
+    - **What `fields` does not send.** Nothing else: no local issue, note or decision, and no priority. An agent's change to a mirrored issue stays refused. What comes in from the remote is the same as under `pull`, and the remote stays the truth: there is no merge rule.
     - **Risk.** A change made here is public on the remote at once, under the account `gh` is signed in to, and tmb cannot take it back; a watcher of the issue may be notified.
 - **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: its answers open and all leave them as they are, and off turns them off too.
 - **`authored`** matches an item one of the logins in `account` opened.

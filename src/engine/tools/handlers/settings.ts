@@ -113,7 +113,7 @@ export const settingsSetSchema: InputSchema = {
     sync: {
       type: "object",
       description:
-        "Only the Human's answer: what comes in from the remote, per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional: the Human's change to a remote issue's labels, type or assignees is written to the remote, public at once); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, mentioned; pull_requests also review-requested), which needs account. A kind given replaces its own table; the others stay.",
+        "Only the Human's answer: what comes in from the remote, per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional); issues also push (a list, empty by default, refused unless direction is bidirectional: fields writes the Human's change to a remote issue's labels, type or assignees to the remote, public at once); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, mentioned; pull_requests also review-requested), which needs account. A kind given replaces its own table; the others stay.",
       additionalProperties: { type: "object", additionalProperties: {} },
     },
     role_hosts: {

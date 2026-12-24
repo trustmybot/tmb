@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, SYNC_KINDS, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -452,11 +452,17 @@ function dashboardSettings(value: unknown): DashboardSettings {
   return settings as DashboardSettings;
 }
 
+/** What a kind's key takes, in a refusal's words. */
+function syncTakes(key: string, allowed: readonly string[]): string {
+  if (!isSyncList(key)) return `must be ${listed(allowed, "or")}`;
+  return allowed.length === 1 ? `takes a list whose only value is ${allowed[0]}` : `takes a list of ${listed(allowed, "and")}`;
+}
+
 /** Checks one value of a kind's key against the values it takes, and returns it. Throws SettingError. */
 function syncValue(kind: SyncKind, key: string, value: unknown, allowed: readonly string[]): string {
   const at = ["sync", kind, key];
   if (typeof value === "string" && allowed.includes(value)) return value;
-  throw new SettingError(`sync.${kind}.${key} ${key === "filter" ? "takes a list of" : "must be"} ${listed(allowed, key === "filter" ? "and" : "or")}, got ${JSON.stringify(value)}`, at);
+  throw new SettingError(`sync.${kind}.${key} ${syncTakes(key, allowed)}, got ${JSON.stringify(value)}`, at);
 }
 
 /** Checks the `sync` setting: each kind a table of its own keys, each value one it takes. Throws SettingError. */
@@ -479,10 +485,14 @@ function syncSettings(value: unknown): SyncSettings {
       if (key === "enabled") {
         if (typeof set !== "boolean") throw new SettingError(`sync.${kind}.enabled must be true or false, got ${JSON.stringify(set)}`, ["sync", kind, key]);
         table[key] = set;
-      } else if (key === "filter") {
-        if (!Array.isArray(set)) throw new SettingError(`sync.${kind}.filter takes a list of ${listed(values[key]!, "and")}, got ${JSON.stringify(set)}`, ["sync", kind, key]);
+      } else if (isSyncList(key)) {
+        if (!Array.isArray(set)) throw new SettingError(`sync.${kind}.${key} ${syncTakes(key, values[key]!)}, got ${JSON.stringify(set)}`, ["sync", kind, key]);
         table[key] = [...new Set(set.map((entry) => syncValue(kind, key, entry, values[key]!)))];
       } else table[key] = syncValue(kind, key, set, values[key]!);
+    }
+    // Under pull, or with the direction left out, a push that names something would be read as sent and never is.
+    if (Array.isArray(table.push) && table.push.length > 0 && table.direction !== "bidirectional") {
+      throw new SettingError(`sync.${kind}.push needs sync.${kind}.direction = "bidirectional" in the same table: set the direction, or leave push empty`, ["sync", kind, "push"]);
     }
     sync[kind] = table;
   }

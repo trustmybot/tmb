@@ -74,7 +74,7 @@ const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "ty
 export const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
 /** The field tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's is not changed. */
 const LOCAL_ONLY_FIELDS = ["priority"] as const;
-/** The fields of a mirrored issue tmb writes to its remote only under `sync.issues.direction = "bidirectional"` (trustmybot/tmb#948). */
+/** The fields of a mirrored issue tmb writes to its remote only under `sync.issues.direction = "bidirectional"` with `sync.issues.push` holding `fields` (trustmybot/tmb#948). */
 const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees"] as const;
 
 /** Whether two lists of names say the same, whatever their order and letter case, as GitHub reads a label's name and a login. */
@@ -599,8 +599,8 @@ export class IssueService {
    * fields and the links of one call are written together or not at all. A mirrored issue's links
    * are the record's alone; an agent changes nothing else of it. The Human's change to it is written
    * to its remote first and recorded only once the remote took it; its type, labels and assignees
-   * go there only under `sync.issues.direction = "bidirectional"`, and its priority cannot be
-   * written there yet, so a change to it is refused.
+   * go there only under `sync.issues.direction = "bidirectional"` with `fields` in
+   * `sync.issues.push`, and its priority cannot be written there yet, so a change to it is refused.
    */
   private async applyUpdate(input: unknown): Promise<IssueUpdateResult> {
     const named = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
@@ -692,11 +692,15 @@ export class IssueService {
       );
     }
     const remoteOnly = BIDIRECTIONAL_FIELDS.filter((field) => changes[field] !== undefined);
-    if (remoteOnly.length > 0 && syncOf(readSettings(this.store)).issues.direction !== "bidirectional") {
-      throw new HandlerError(
-        "refused",
-        `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: under sync.issues.direction = "pull" tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or set sync.issues.direction = "bidirectional" to change them from here. The record is unchanged.`,
-      );
+    if (remoteOnly.length > 0) {
+      const { direction, push } = syncOf(readSettings(this.store)).issues;
+      const pull = direction !== "bidirectional";
+      if (pull || !push.includes("fields")) {
+        throw new HandlerError(
+          "refused",
+          `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: ${pull ? 'under sync.issues.direction = "pull"' : 'while sync.issues.push does not hold "fields"'} tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or set ${pull ? 'sync.issues.direction = "bidirectional" and ' : ""}sync.issues.push = ["fields"] to change them from here. The record is unchanged.`,
+        );
+      }
     }
     // The labels the remote already gave the issue stay; a label this change adds is checked against the list in force, before anything is sent.
     if (changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, current.labels);
