@@ -1,6 +1,6 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes the code graph's areas, the named parts of the project such as login or billing, marks which code is test code, names its SQL databases so each gets its own entity-relationship diagram, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages") to say what is test code ("the qa folder is tests too") or to tell its databases apart ("the shop and audit schemas are two databases"), and when scoping a task makes you trace a flow or a rule that no concept names. Do NOT use for scoping one task from the graph (use tmb-planning instead).
+description: Writes the code graph's areas, the named parts of the project such as login or billing, marks which code is test code, names its SQL databases so each gets its own entity-relationship diagram, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages") to say what is test code ("the qa folder is tests too") or to tell its databases apart ("the shop and audit schemas are two databases"), and when you trace a flow or a rule that spans files and no concept names, most often while scoping a task. Do NOT use for scoping one task from the graph (use tmb-planning instead).
 metadata:
   mcp-server: tmb
 ---
@@ -66,7 +66,7 @@ Wait for: no database marked as holding no creating statement; one so marked has
 A database that is gone from the project: Call MCP tool: `code_graph_database_remove`, Parameters: name.
 
 ### Step 6: Record a concept
-Record one when scoping a task made you trace a flow or a rule, the scope's answer named no concept for it and its files cross areas: its symbols are in front of you then. Every anchor must be in the base branch's graph, so code a task is still adding gets its concept the next time it is scoped. Look for one by that name first.
+Record one when you traced a flow or a rule that spans files and no concept names it: while scoping a task, where the scope's answer lists the concepts on its files and its symbols are in front of you, from a worker's report, or answering a question. Every anchor must be in the base branch's graph, so code a task is still adding gets its concept the next time it is scoped. Look for one by that name first.
 Call MCP tool: `code_graph_concept_list`
 Parameters: name
 Wait for: the concept, or none.

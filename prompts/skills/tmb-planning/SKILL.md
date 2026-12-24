@@ -91,7 +91,7 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | The tests to run for the symbols a change touches, for the spec's checks | `code_graph_tests_for` |
 | How far to trust the graph for this repo, when an answer looks thin | `code_graph_stats` |
 
-A flow or a rule you traced to scope this, crossing areas, with no concept in the draft: record it now (tmb-code-graph-knowledge).
+A flow or a rule you traced to scope this, which the answer names no concept for: record it now (tmb-code-graph-knowledge).
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
 Call MCP tool: `code_graph_feedback`
@@ -115,7 +115,7 @@ Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as sign
 
 #### Step 6: Dry-run the checks
 Call MCP tool: `check_dry_run`
-Parameters: feature (the task's branch; leave it out for the base branch), commands (Step 5's checks)
+Parameters: feature (the task's feature branch; leave it out for the base branch), commands (Step 5's checks)
 Wait for: each command's exit code and its output's end
 The project's checks pass on the tip, and each new test check runs and fails only for the missing work; a type check or lint passes on the tip. A typo, a missing tool or a wrong path is a failure the worker cannot fix: correct the command and dry-run again.
 
