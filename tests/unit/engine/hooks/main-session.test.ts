@@ -1,7 +1,7 @@
 // A host's main session as a task's worker or a branch's reviewer (trustmybot/tmb#802): the first prompt that
 // claims the run, what the session is told and may do, and the end of the run with the session's own usage.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decide, decideClaimed, handleEvent, MAIN_AGENT, OPEN_WORK_HEADING, writeSetting } from "../../../../src/engine/index.ts";
@@ -286,6 +286,84 @@ describe("the end of a claimed session", () => {
     decide({ type: "before-agent-start", projectDir: project, host: HOST, hostSessionId: SESSION, role: "worker", action: `task_id=${task.id}` });
     handleEvent({ type: "main-agent-stop", projectDir: project, host: HOST, hostSessionId: SESSION, read: () => { throw new Error("read"); } });
     expect(runsOf(task.id)[0]!.endedAt).toBeNull();
+  });
+});
+
+describe("the folder a session was launched in", () => {
+  const launched = (folder: string | undefined, extra: { projectDir?: string; folderIsFallback?: boolean; prompt?: string; start?: { line: string; id: string } } = {}) => {
+    const hostSessionId = `launched-${store.unendedSessions().length}`;
+    const told = handleEvent({ type: "session-start", projectDir: project, unattended: false, host: HOST, hostSessionId, folder, ...extra }).context;
+    expect(told).not.toContain("could not");
+    return store.sessionOf(HOST, hostSessionId)!.launchFolder;
+  };
+  const folderAt = (...parts: string[]) => {
+    const folder = path.join(scratch, ...parts);
+    mkdirSync(folder, { recursive: true });
+    return folder;
+  };
+
+  test("is `.` at the root, and a path relative to it inside the project", () => {
+    expect(launched(project)).toBe(".");
+    expect(launched(`${project}${path.sep}`)).toBe(".");
+    expect(launched(folderAt("project", "shop"))).toBe("shop");
+    expect(launched(folderAt("project", "shop", "src", "api"))).toBe("shop/src/api");
+    // A name that only begins with two dots is no way out of the project.
+    expect(launched(folderAt("project", "..shop"))).toBe("..shop");
+  });
+
+  test("is judged on real paths, for the project and for the folder", () => {
+    const shop = folderAt("project", "shop");
+    const link = path.join(scratch, "link");
+    symlinkSync(project, link);
+    expect(launched(link)).toBe(".");
+    expect(launched(path.join(link, "shop"))).toBe("shop");
+    expect(launched(shop, { projectDir: link })).toBe("shop");
+    symlinkSync(folderAt("elsewhere"), path.join(project, "out"));
+    expect(launched(path.join(project, "out"))).toBeNull();
+  });
+
+  test("is null outside the project, when it does not resolve or is not absolute, and when the host named none", () => {
+    folderAt("project", "shop");
+    expect(launched(scratch)).toBeNull();
+    expect(launched(folderAt("project-two"))).toBeNull();
+    expect(launched(`${project}/shop/../../project-two`)).toBeNull();
+    expect(launched(path.join(project, "gone"))).toBeNull();
+    expect(launched("shop")).toBeNull();
+    expect(launched(".")).toBeNull();
+    expect(launched("")).toBeNull();
+    expect(launched(undefined)).toBeNull();
+    expect(launched(project, { folderIsFallback: true })).toBeNull();
+  });
+
+  test("is kept by a session whose first prompt came with its start, whatever it opens with, and by one tmb started for a role", () => {
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+    const shop = folderAt("project", "shop");
+    expect(launched(shop, { prompt: "Hello." })).toBe("shop");
+    expect(launched(shop, { prompt: "agent=designer" })).toBe("shop");
+    expect(launched(shop, { start: { line: "agent=designer", id: "start-1" } })).toBe("shop");
+    expect(store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs).toHaveLength(2);
+  });
+
+  test("is a task's worktree for its worker's session", () => {
+    const task = startTask();
+    expect(launched(task.worktree)).toBe(path.relative(project, realpathSync(task.worktree)).split(path.sep).join("/"));
+  });
+
+  test("is kept through a compaction and a resume in another folder", () => {
+    start(folderAt("project", "shop"));
+    start(project);
+    end(null);
+    start(project);
+    expect(session()).toMatchObject({ launchFolder: "shop", endedAt: null });
+  });
+
+  test("is null, and stays so, when a prompt or a tool call opened the row", async () => {
+    prompt("Hello.", project);
+    expect(session().launchFolder).toBeNull();
+    start(project);
+    expect(session().launchFolder).toBeNull();
+    decide({ type: "worker-in-folder", projectDir: project, host: HOST, hostSessionId: "by-gate", role: "worker", action: project, task: "01ARZ3NDEKTSV4RRFFQ69G5FAV" });
+    expect(store.sessionOf(HOST, "by-gate")!.launchFolder).toBeNull();
   });
 });
 
