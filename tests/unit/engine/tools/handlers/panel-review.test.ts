@@ -21,7 +21,7 @@ const YES = "Yes, run the panel";
 const LINE = `feature=${FEATURE}`;
 const ASK = { feature: FEATURE, review: "panel", approval: YES };
 const TMB = ["tmb"];
-for (const host of [A, B, C]) registerRoleCommand(host, (role, prompt, folder) => ({ argv: ["run", role.name, folder, prompt] }));
+for (const host of [A, B, C]) registerRoleCommand(host, (role, prompt, folder, projectDir) => ({ argv: ["run", role.name, folder, projectDir, prompt] }));
 
 beforeEach(() => writeSetting(store, HUMAN, "host_roles", { [A]: "planner", [B]: "planner", [C]: "planner", "host-no-adapter": "planner" }));
 
@@ -153,7 +153,8 @@ describe("the starts of a panel", () => {
     planner(ASK);
     writeSetting(store, HUMAN, "host_roles", { [A]: "planner", [B]: "planner", [C]: "planner" });
     const folder = reviewWorktreePath(project, feature(), B);
-    expect(panelOn(B)).toEqual({ host: B, argv: ["run", "reviewer", folder, `${LINE}\n\nReview: panel.`], folder });
+    // The host's command gets the project folder too: from it Codex finds the project's own config and hooks in a worktree.
+    expect(panelOn(B)).toEqual({ host: B, argv: ["run", "reviewer", folder, project, `${LINE}\n\nReview: panel.`], folder });
     expect(refusal(() => panelOn(C)).message).toContain(`names the hosts ${A}, ${B}, not ${C}`);
     expect(refusal(() => panelOn("host-gone")).message).toContain("--host: ");
     expect(refusal(() => plan({ review: "panel" })).message).toContain("needs --host <id>");
