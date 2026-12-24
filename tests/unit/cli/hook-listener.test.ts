@@ -11,6 +11,7 @@ import type { HookRun, HostAdapter } from "../../../src/adapters/host-adapter.ts
 import { followSession, HookCommand, type ListenerSeams } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { Store, SyncRow } from "../../../src/engine/index.ts";
+import { git } from "../../lib/git.ts";
 import { wireCodexInProject } from "../../lib/real-host.ts";
 import { existingRecord, openRecord, roleStartEnvironment, syncRowOf } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
@@ -358,8 +359,8 @@ describe("the hook all projects share, for a role tmb started on Codex in a work
 
   beforeEach(() => {
     worktree = path.join(project, ".tmb", "worktrees", "a");
-    spawnSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"]);
-    spawnSync("git", ["-C", project, "worktree", "add", "-q", "--detach", worktree]);
+    git(project, "commit", "-q", "--allow-empty", "-m", "first");
+    git(project, "worktree", "add", "-q", "--detach", worktree);
     wireCodexInProject(project, ["/opt/tmb/bin/tmb"]);
     const task = withStore((store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
     started = roleStartEnvironment({ line: `task_id=${task}`, id: "start-1" }, project);
