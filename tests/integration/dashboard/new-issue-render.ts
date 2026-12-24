@@ -3,11 +3,11 @@
 //
 // Usage: bun new-issue-render.ts <base url> <hash> '<actions as JSON>'
 // An action clicks the control of that name (its label, or its text), picks a menu's entry, types into the field of that
-// caption, ticks a box, waits for a text, or edits a milestone as another open page would; each is followed by a view of the page.
+// caption, ticks a box, waits for a text, or edits a milestone or an issue as another open page would; each is followed by a view of the page.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> };
+export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string> };
 export type NewIssueView = { hash: string; text: string; alerts: string[]; statuses: string[]; buttons: string[]; milestones: Record<string, string>; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
 
 type El = {
@@ -69,13 +69,13 @@ async function main(): Promise<void> {
       at.dispatchEvent(new Event("input", { bubbles: true }));
     } else if ("tick" in action) {
       (await until(`the box ${action.tick}`, () => all("label").find((l) => text(l).startsWith(action.tick))?.querySelector("input[type=checkbox]"))).click();
-    } else if ("milestoneEditedElsewhere" in action) {
+    } else if ("milestoneEditedElsewhere" in action || "issueEditedElsewhere" in action) {
       // The page's poll for a changed record never answers again, so the page is stale at the next action every time.
       const pageFetch = globalThis.fetch;
       globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => (String(input).endsWith("/api/version") ? new Promise<Response>(() => {}) : pageFetch(input, init))) as typeof fetch;
-      const at = `/api/milestones/${action.milestoneEditedElsewhere}`;
-      const [{ token }, { milestone }] = (await Promise.all(["/api/token", at].map(async (url) => (await fetch(url)).json()))) as [{ token: string }, { milestone: { updated_at: string } }];
-      const res = await fetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: milestone.updated_at, ...action.fields }) });
+      const [at, kind] = "issueEditedElsewhere" in action ? ([`/api/issues/${action.issueEditedElsewhere}`, "issue"] as const) : ([`/api/milestones/${action.milestoneEditedElsewhere}`, "milestone"] as const);
+      const [{ token }, held] = (await Promise.all(["/api/token", at].map(async (url) => (await fetch(url)).json()))) as [{ token: string }, Record<typeof kind, { updated_at: string }>];
+      const res = await fetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: held[kind].updated_at, ...action.fields }) });
       if (!res.ok) throw new Error(`the other page's edit answered ${res.status}`);
     } else await until(action.wait, () => text(root).includes(action.wait));
     await new Promise((resolve) => setTimeout(resolve, 60));

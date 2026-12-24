@@ -6,7 +6,7 @@ import { ChangedOnGitHub } from './remote.tsx';
 import { None, Section } from './Section.tsx';
 import { WriteError } from './WriteError.tsx';
 
-type Field = 'assignees' | 'labels' | 'type' | 'priority';
+type Field = 'assignees' | 'labels' | 'type' | 'priority' | 'milestone';
 
 export interface EditableFieldProps {
   title: string;
@@ -26,7 +26,7 @@ export interface EditableFieldProps {
   children: (values: string[]) => ReactNode;
 }
 
-function valuesOf(issue: Row, field: Field): string[] {
+export function valuesOf(issue: Row, field: Field): string[] {
   const value = issue[field];
   if (Array.isArray(value)) return value.map(String);
   return value === null || value === undefined || value === '' ? [] : [String(value)];

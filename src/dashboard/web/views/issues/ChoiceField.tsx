@@ -1,0 +1,77 @@
+import type { ReactNode } from 'react';
+import { isStale, type Row, type useIssueWrite } from '../../api/index.ts';
+import { type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
+import { valuesOf } from './EditableField.tsx';
+import { ChangedOnGitHub } from './remote.tsx';
+import { None, Section } from './Section.tsx';
+
+export interface ChoiceFieldProps {
+  title: string;
+  field: 'labels' | 'type' | 'priority' | 'milestone';
+  issue: Row;
+  /** The issue lives on its remote, so its value is only shown. */
+  mirrored: boolean;
+  /** The one change under way in the sidebar: each starts from the issue as the one before it left it, never from an older read. */
+  write: ReturnType<typeof useIssueWrite>;
+  /** The repo's own values; undefined until they are read. */
+  choices: readonly Choice[] | undefined;
+  /** Several values can be chosen; else one, or none. */
+  multi?: boolean;
+  /** The values as the sidebar shows them, for a field whose menu does not name them; called only when there are some. */
+  children?: (values: string[]) => ReactNode;
+}
+
+const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value) => b.includes(value));
+
+/** A sidebar section whose menu saves each choice as it is made, and says beside itself why one was not saved. */
+export function ChoiceField({ title, field, issue, mirrored, write, choices, multi = false, children }: ChoiceFieldProps) {
+  const saved = valuesOf(issue, field);
+  const sent = write.variables !== undefined && field in write.variables ? valuesOf(write.variables, field) : null;
+  const stale = isStale(write.error);
+  const refused = sent !== null && !stale ? write.error : null;
+  const saving = sent !== null && write.isPending;
+  const shown = saving ? sent : saved;
+  // A refused list stays in the menu, so it can be put right one value at a time.
+  const chosen = saving || (multi && refused) ? sent! : saved;
+  const nameOf = (value: string) => choices?.find((choice) => choice.value === value)?.name ?? value;
+  const named = (values: readonly string[]) => values.map(nameOf).join(', ') || 'None';
+
+  const choose = (wanted: string[]) => {
+    if (sameValues(wanted, saved)) return write.reset();
+    write.mutate({ updated_at: issue['updated_at'], [field]: multi ? wanted : (wanted[0] ?? '') });
+  };
+
+  // A value the project no longer offers can still be seen and taken off.
+  const held = [...new Set([...saved, ...chosen])].filter((value) => !choices?.some((choice) => choice.value === value)).map((value) => ({ value, name: value }));
+  const options = [...(choices ?? []), ...held];
+  const value = shown.length === 0 ? <None /> : children ? children(shown) : <span className="break-words text-fg">{named(shown)}</span>;
+  if (mirrored || choices === undefined) {
+    return (
+      <Section title={title}>
+        {value}
+        {mirrored && <ChangedOnGitHub row={issue} />}
+      </Section>
+    );
+  }
+  return (
+    <Section title={title} aside={saving && <span className="font-normal">Saving…</span>}>
+      <div className="space-y-2">
+        {children && value}
+        <ChoiceMenu label={title} none="None" prompt={children && `Choose ${title.toLowerCase()}`} multi={multi} busy={write.isPending} options={children ? options.map((choice) => ({ ...choice, look: children([choice.value]) })) : options} chosen={chosen} onChange={choose} />
+        <div role="status">
+          {sent !== null && stale && (
+            <Flash variant="warning">
+              This issue changed elsewhere, so your choice was not saved: {named(sent)}. This page now shows the issue as it is.
+            </Flash>
+          )}
+          {sent !== null && write.isSuccess && <span className="sr-only">{title} saved</span>}
+        </div>
+        {refused && (
+          <Flash variant="danger">
+            Not saved: {named(sent!)}. {refused.message}
+          </Flash>
+        )}
+      </div>
+    </Section>
+  );
+}

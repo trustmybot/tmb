@@ -49,7 +49,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
     { target: 'record-as', title: 'Note or decision', text: 'Pick [Decision] for something the work must follow, or [Note] for anything else. The planner reads both the next time it looks at this issue.' },
     { target: 'earlier-decision', title: 'Earlier decisions', text: 'An [Earlier decision] still counts unless a later one says it replaces it.' },
     { target: 'section-Development', title: 'Work on this issue', text: '[Development] lists the tasks and the pull requests that agents made for this issue.' },
-    { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'A name in this column with no [Edit] is changed on GitHub, where the issue comes from. Press this link to change it there.' },
+    { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'A name in this column with this link is changed on GitHub, where the issue comes from. Press the link to change it there.' },
   ],
   milestones: [
     { target: 'new-milestone', title: 'Make a milestone', text: 'Press [New milestone] to make one, with a due date if it has one. You can edit, close and reopen it from its row in the list.' },

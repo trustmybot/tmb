@@ -50,7 +50,7 @@ function PickOrName({ caption, none, options, value, onChange, children }: { cap
   );
 }
 
-const milestoneName = (m: IssueOptions['milestones'][number]) => (m.state === 'open' ? m.title : `${m.title} (${m.state === 'gone' ? 'gone from the remote' : m.state})`);
+export const milestoneName = (m: IssueOptions['milestones'][number]) => (m.state === 'open' ? m.title : `${m.title} (${m.state === 'gone' ? 'gone from the remote' : m.state})`);
 
 /** What saving does with a milestone title typed in: the engine makes a milestone its repo does not have. */
 function MilestoneNote({ milestone, options }: { milestone: Named; options: IssueOptions }) {

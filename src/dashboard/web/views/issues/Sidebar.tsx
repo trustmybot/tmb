@@ -1,13 +1,15 @@
-import type { ReactNode } from 'react';
-import type { IssueDetail } from '../../api/index.ts';
-import { actorText, Avatar, chosenRepo, useRepoFilter } from '../../shared/index.ts';
+import { type IssueDetail, type IssueOptions, useApi, useIssueWrite } from '../../api/index.ts';
+import { actorText, Avatar, chosenRepo, repoRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
+import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
 import { EditableField } from './EditableField.tsx';
 import { capitalized, PRIORITIES } from './issueColumns.tsx';
+import { milestoneName } from './NewIssue.tsx';
 import { Relationships } from './Relationships.tsx';
 import { MirroredFrom } from './remote.tsx';
 import { None, Section } from './Section.tsx';
+import { WriteError } from './WriteError.tsx';
 
 const asChoice = (name: string) => ({ value: name, name });
 const PRIORITY_CHOICES = PRIORITIES.map((value) => ({ value, name: capitalized(value) }));
@@ -26,32 +28,31 @@ function Names({ names }: { names: string[] }) {
   );
 }
 
-const Text = ({ children }: { children: ReactNode }) => <span className="break-words text-fg">{children}</span>;
-
 export function Sidebar({ detail }: { detail: IssueDetail }) {
   const { issue, comments, tasks } = detail;
-  const repo = chosenRepo(detail.repo, useRepoFilter().repos);
-  const field = { issue, repo, changedOnRemote: detail.changed_on_remote };
+  const { repos, ready } = useRepoFilter();
+  const repo = chosenRepo(detail.repo, repos);
+  const mirrored = issue['remote_id'] !== null;
+  const { data: options, error: optionsError } = useApi<IssueOptions>(repoRead('issues/new', repo), { enabled: ready && !mirrored });
+  const write = useIssueWrite(String(issue['id']), 'edit');
+  const choice = { issue, mirrored, write };
   const participants = [...new Set([issue, ...comments].map((row) => String(row['author'] ?? '')).filter((name) => name !== ''))];
   return (
     <aside aria-label="Issue details" className="min-w-0">
-      <EditableField title="Assignees" field="assignees" {...field} multi typedName="Add a name" choicesOf={(o) => o.assignees.map(asChoice)}>
+      {!options && <WriteError error={optionsError} />}
+      <EditableField title="Assignees" field="assignees" issue={issue} repo={repo} changedOnRemote={detail.changed_on_remote} multi typedName="Add a name" choicesOf={(o) => o.assignees.map(asChoice)}>
         {(names) => <Names names={names} />}
       </EditableField>
-      <EditableField title="Labels" field="labels" {...field} multi choicesOf={(o) => o.label_groups.flatMap((group) => group.labels.map((l) => ({ ...asChoice(l.name), hint: l.description })))}>
+      <ChoiceField title="Labels" field="labels" {...choice} multi choices={options?.label_groups.flatMap((group) => group.labels.map((l) => ({ ...asChoice(l.name), hint: l.description })))}>
         {(labels) => (
           <span className="flex flex-wrap gap-1">
             {labels.map((label) => <Label key={label}>{label}</Label>)}
           </span>
         )}
-      </EditableField>
-      <EditableField title="Type" field="type" {...field} choicesOf={(o) => o.types.map(asChoice)}>
-        {([type]) => <Text>{type}</Text>}
-      </EditableField>
-      <EditableField title="Priority" field="priority" {...field} choicesOf={() => PRIORITY_CHOICES}>
-        {([priority]) => <Text>{capitalized(priority!)}</Text>}
-      </EditableField>
-      <Section title="Milestone">{issue['milestone'] ? <Text>{String(issue['milestone'])}</Text> : <None />}</Section>
+      </ChoiceField>
+      <ChoiceField title="Type" field="type" {...choice} choices={options?.types.map(asChoice)} />
+      <ChoiceField title="Priority" field="priority" {...choice} choices={PRIORITY_CHOICES} />
+      <ChoiceField title="Milestone" field="milestone" {...choice} choices={options?.milestones.map((m) => ({ value: m.title, name: milestoneName(m) }))} />
       <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
       <Development tasks={tasks} pullRequests={detail.pull_requests} />
       <Section title="Participants">{participants.length > 0 ? <Names names={participants} /> : <None />}</Section>

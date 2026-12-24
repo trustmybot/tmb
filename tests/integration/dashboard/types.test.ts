@@ -204,9 +204,9 @@ describe("the Type menus", () => {
 
   test("on the issue page set a type no issue has yet, and still show the one the issue holds", async () => {
     setTypes({ "New feature": "It is not there yet." });
-    const actions: NewIssueAction[] = [{ click: "Edit type" }, { wait: "Bug" }, { menu: "Type", pick: "New feature" }, { click: "Save type" }, { wait: "TypeEditNew feature" }];
+    const actions: NewIssueAction[] = [{ menu: "Type", pick: "New feature" }, { wait: "Type saved" }];
     const views = await render<NewIssueView>("new-issue-render.ts", `#/issues/${issueId}`, actions);
-    expect(views[1]!.menus["Type"]).toEqual(["None", "New feature", "Bug"]);
+    expect(views[1]!.menus["Type"]).toEqual(["None", "New feature"]);
     expect(inStore((store) => store.getIssue(issueId)!.type)).toBe("New feature");
   });
 });
