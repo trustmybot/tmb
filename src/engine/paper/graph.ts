@@ -20,7 +20,7 @@ export type GraphEdge = { from: string; to: string; kind: EdgeKind };
 export type UntestedClaim = { id: string; reasons: FindingType[] };
 export type ArgumentGraph = { nodes: GraphNode[]; edges: GraphEdge[]; untested: UntestedClaim[] };
 
-const NODE_KIND_OF: Record<Exclude<keyof ClaimRegistry, "claims" | "norms" | "terms" | "version">, NodeKind> = { arguments: "argument", evidence: "evidence", context: "context", defeaters: "defeater" };
+const NODE_KIND_OF: Record<Exclude<keyof ClaimRegistry, "claims" | "norms">, NodeKind> = { arguments: "argument", evidence: "evidence", context: "context", defeaters: "defeater" };
 
 /** Builds the argument graph from the registry, the document's claim tags and the structural defects. */
 export function buildArgumentGraph(document: DocumentGraph, registry: ClaimRegistry, defects: readonly Defect[]): ArgumentGraph {
