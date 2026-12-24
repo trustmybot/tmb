@@ -177,7 +177,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** object: `{"<role>": "<host id>"}`, the role `worker`, `reviewer` or one the project created
 - **Default:** unset: each role is the planner's own subagent, as is a role left out, so the planner starts only its own host's agents
 - **Set by:** the planner via `settings_set` only when the Human asks for a role on another host, or the Human by hand in `config.toml`. The map given replaces the old one; `{}` names no host
-- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host, the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it with its stdin ended, the same command as a list in `argv`, which cannot say that, and the `folder` to run it in. The command names the role's model and effort on that host, from [`role_models`](#role_models). A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn`, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand.
+- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host, the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn`, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand.
 
 ### `role_models`
 
@@ -401,6 +401,7 @@ An old `branching_strategy` line is ignored; a write keeps a string value. <!-- 
 
 | Variable | Effect |
 |---|---|
+| `TMB_START_LINE`, `TMB_START_ID` | Set by `tmb role start` on the host it starts, never by hand: the start line of the role the session is for, and an id of that one start ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
 | `TMB_NO_UPDATE=1` | Turns self-update and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |

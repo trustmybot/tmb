@@ -8,11 +8,11 @@ import { adapter as antigravity } from "../../../src/adapters/antigravity/index.
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { HookRun, HostAdapter } from "../../../src/adapters/index.ts";
-import { type HostRunReading, recordHostRun } from "../../../src/engine/index.ts";
+import type { HostRunReading } from "../../../src/engine/index.ts";
 import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { hostRunLines } from "../../lib/host-runs/index.ts";
-import { withRecordAt } from "../../lib/record.ts";
+import { recordHostRun, withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { appendOpenTask } from "./task-fixtures.ts";

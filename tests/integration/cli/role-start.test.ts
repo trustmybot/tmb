@@ -13,7 +13,8 @@ import { withRecordAt } from "../../lib/record.ts";
 import { type Replay, type ReplayedStart, withReplayingHost } from "../../lib/replaying-host.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 
-setDefaultTimeout(60_000);
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
 
 const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
 const ANSWER = "<final answer>\n";

@@ -33,7 +33,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 
 - **Example 1: every rule is in the engine.** Each rule is written once, against tmb's own events. A host hook and git's hook only raise an event.
 - **Example 2: hooks are for gates.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a gate needs one, and git's own hook is used wherever git has one.
-- **Example 3: tmb leaves the rest to the host.** tmb starts no agent, runs no model and manages no parallel sessions, apart from `skill_eval`, which runs the host's own eval command under the Human's login. The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
+- **Example 3: tmb leaves the rest to the host.** tmb decides no start of an agent, runs no model and manages no parallel sessions. It runs a host's own command in two cases, both under the Human's login: `skill_eval`, the host's eval command, and `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
 - **Edge case.** An adapter grows a rule of its own. That is a defect.
 
 ## What an adapter provides
@@ -182,43 +182,52 @@ Why this way:
 
 ## A worker or reviewer on another host
 
-**The planner starts another host for one role, as a command in its own shell, and tmb records that host's main session as the run (trustmybot/tmb#802).** Another mix is a host set up as the project's reviewer ([CONFIG.md](CONFIG.md#host_roles)).
+**The planner runs one tmb command in its own shell; tmb starts the other host for that role, and records that host's main session, and what the host reports of it, as the run (trustmybot/tmb#802).** Another mix is a host set up as the project's reviewer ([CONFIG.md](CONFIG.md#host_roles)).
 
-The rule of [the section above](#the-planner-starts-every-subagent) stays: the planner starts every agent, and tmb starts none and handles no login. The other host runs under its own user's login, like any command the planner runs.
+The rule of [the section above](#the-planner-starts-every-subagent) stays: the planner decides every start, and tmb handles no login. The other host runs under its own user's login, like any command the planner runs.
 
 | Step | Who |
 |---|---|
 | Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`. Unset, each role is the planner's own subagent | The Human; the planner writes the setting only when the Human asks |
-| Prepare the task's branch, worktree and brief. When the role's host is not the planner's, the brief carries the command to run instead of the subagent start | Engine, from the adapter of the role's host |
+| Prepare the task's branch, worktree and brief. When the role's host is not the planner's, the brief carries the tmb command to run instead of the subagent start | Engine |
 | Run that command in the folder the brief names, in the background, and wait for it to exit: the task's worktree for a worker, the review folder for a reviewer | Planner |
-| Claim the task: the session's first prompt opens with the start line, `task_id=<id>` for a worker or `feature=<name>` for a reviewer | The started host's main agent |
+| Start the host's own run of one prompt in that folder, with its stdin ended and the start line in its environment: `task_id=<id>` for a worker, `feature=<name>` for a reviewer, `agent=<role>` for a created role | `tmb role start`, with the command the host's adapter builds |
+| Claim the task at the session's start, from that line | The started host's session start hook |
 | Check the claim and open the run | Engine, asked by that host's adapter |
 | Do the work and close the task, or record the verdict, through tmb's tools | That main agent |
 | End the run at each stop of the session's turn, and reopen it at the session's next prompt or tool call | Engine, asked by that host's adapter |
+| Read the host's output to its end, store what it reports on the run, print the final answer and exit with the host's exit code | `tmb role start`, through the adapter's reader |
 
-**The command is the host's own run of one prompt.** The adapter builds it with the role's model and effort from [`role_models`](#each-role-runs-on-its-own-model), and the start line as the prompt's first line. A role on the session's own model names neither.
+**The planner's command is `tmb role start <role> <start line>`**, with `--review standard` or `--review deep` for the reviewer. It is whole as the brief gives it: the review is the one picked at planning, or the one `feature_brief` was asked for in its `review` field. tmb reads the host from `role_hosts` and the folder from the record when it runs, and refuses, before any host starts, work that takes no start now: a task that is not in progress, a branch with no review worktree, a role that `role_hosts` leaves out. For a role the project created, what the agent is to do may follow the start line, on lines of its own.
+
+**What tmb runs is the host's own run of one prompt, with its machine-readable output on.** The adapter builds it with the role's model and effort from [`role_models`](#each-role-runs-on-its-own-model), and the start line as the prompt's first line. A role on the session's own model names neither.
 
 | Host | Command |
 |---|---|
-| Claude Code | `claude -p <start line> --agent <role> --model <model> --effort <effort> --permission-mode acceptEdits --allowedTools Bash mcp__tmb` |
-| Codex, worker | `codex exec -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c 'sandbox_workspace_write.writable_roots=[<git folders>]' <start line>` |
-| Codex, reviewer | `codex exec -m <model> -c model_reasoning_effort=<effort> -s read-only <start line>` |
-| Antigravity | `agy --agent <role> --model <model> --effort <effort> --print <start line>` |
+| Claude Code | `claude -p <start line> --agent <role> --model <model> --effort <effort> --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools Bash mcp__tmb` |
+| Codex, worker | `codex exec --json -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c 'sandbox_workspace_write.writable_roots=[<git folders>, <the user's own>]' <start line>` |
+| Codex, reviewer | `codex exec --json -m <model> -c model_reasoning_effort=<effort> -s read-only <start line>` |
+| Antigravity | `agy --agent <role> --model <model> --effort <effort> --output-format stream-json --print <start line>` |
 
-- **Every command ends with `< /dev/null`.** `codex exec` reads a piped stdin to its end before it starts, and the planner's shell may never end it. The brief's `command` carries it for every host; `argv` cannot.
-- **A Codex worker's command names the git folders its commits write.** They are the git dir of the folder it runs in, which for a linked worktree is `worktrees/<name>` under the common dir, and the common dir's `objects`, `refs` and `logs`, all as git gives them. Codex 0.179.0 keeps the git dir of the folder it runs in read-only unless that exact folder is a writable root, so the `worktrees` folder in the user's config is not enough. The list on the command replaces the user's own `writable_roots` for that run. A reviewer writes nothing, so its command names none.
-- **Codex runs tmb's hooks only once the user has allowed them in Codex**, as `tmb init` [tells them](#what-a-host-needs-before-its-first-session). Without that no hook claims the task, and nothing is recorded.
+- **tmb ends the host's stdin.** `codex exec` reads a piped stdin to its end before it starts, and the planner's shell may never end it.
+- **A host that cannot start is one error** that names the host and the reason, with exit code 1. A signal that stops the command stops the host too, and what it had reported is still stored.
+- **A Codex worker's command names the git folders its commits write.** They are the git dir of the folder it runs in, which for a linked worktree is `worktrees/<name>` under the common dir, and the common dir's `objects`, `refs` and `logs`, all as git gives them. Codex 0.179.0 keeps the git dir of the folder it runs in read-only unless that exact folder is a writable root, so the `worktrees` folder in the user's config is not enough. The list on the command takes the place of the one in the user's `config.toml`, so tmb adds the folders that one lists after its own. A reviewer writes nothing, so its command names none.
+- **Codex runs tmb's hooks only once the user has allowed them in Codex**, as `tmb init` [tells them](#what-a-host-needs-before-its-first-session). Without that no hook claims the task, nothing is recorded, and the command says so on stderr.
 
-**The claim.** tmb makes a main session a worker only when all of these hold; otherwise the session stays what its host's role says:
+**The claim.** `tmb role start` sets `TMB_START_LINE` to the start line and `TMB_START_ID` to an id of that one start, which the host's hooks inherit. The session start hook claims with them, so the session is never the planner's, in the main folder either. One session may claim a start: a host started inside that session inherits the variables too, and they mean nothing to it, as they do in a project whose record does not hold the work. The first line of the first prompt is the claim for a start line that a person pastes, and for a host whose hooks do not inherit the environment.
 
-- The prompt is the session's first, and its first line is the start line.
+tmb makes a main session a worker only when all of these hold:
+
+- The start line is in its environment, or is the first line of the session's first prompt.
 - For a worker: the task is in progress, and the session's folder is that task's worktree.
 - For a reviewer: the branch is waiting for a review.
+
+Otherwise a session with a pasted line stays what its host's role says. One that tmb started is told that its start failed, and why, and is not the planner's either.
 
 **What a claimed session is.**
 
 - It gets its role's prompt with the claim, and its tool calls default to that role, not to the host's.
-- A session that starts inside a task's worktree gets no planner prompt and none of the planner's session-start effects, such as taking the outside changes meant for the planner.
+- A session that tmb started, or that starts inside a task's worktree, gets no planner prompt and none of the planner's session-start effects, such as taking the outside changes meant for the planner. The start of one tmb started also waits for no poll of the remote, refreshes no host file and starts no listener or price copy.
 - The rule on [a worker in its folder](ENGINE.md#gates-not-a-guard-on-every-write) holds for it as for a subagent.
 
 **What the record holds.**
@@ -226,7 +235,25 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 - The run names the host and the session that did the work, so a task planned on Claude Code and written on Codex says so ([TRAJECTORY.md](TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)).
 - A second claim on the same task ends the first run as stopped, as a second subagent start does.
 - The run ends at each stop of the session's turn, or at the session's end, and reopens at its next prompt or tool call. Its tokens, tool calls, model and effort go on the run and not on the session's row, so nothing is counted twice.
+- **What the host reports of the run is kept whole in the run's `host_report`** ([TRAJECTORY.md](TRAJECTORY.md#runs)): the table below. It also fills each of the run's own columns that the host's hooks and transcript left empty, and nothing they filled.
 - **A host that exits closes nothing and passes nothing.** A task is done only by `task_close` with its checks passing, and a branch passes only by `feature_review`. A worker that exits without closing leaves its task in progress, for the planner to recover.
+
+**What each host's output says of a run**, read from one real run each on 2026-12-23:
+
+| | Claude Code 2.1.353 | Codex 0.179.0 | Antigravity, agy 1.6.2 |
+|---|---|---|---|
+| Session | `session_id` | `thread_id` | `conversation_id` |
+| Models that answered | Each message's `model`, and the keys of `modelUsage` | Not named | `init.model` |
+| Tokens | Per model, `modelUsage`: input, output, thinking, cache read, cache write by lifetime | One total: input, cached, cache write, output, reasoning | One total: input, output, thinking, cache read |
+| Cost | `total_cost_usd`, and `costUSD` per model | Not named | Not named |
+| Tool calls | `tool_use` blocks | `exec`, and each call its script made | Steps of type `tool` |
+| Turns, duration, time to first token | All three | Turns | Turns and duration |
+| End | `stop_reason`, `subtype`, `is_error`, service tier | `turn.completed` or `turn.failed` | `status` |
+
+- **The reader is tolerant.** An event or a field it does not know is kept in `host_report` and is never an error. A line that is no event goes to stderr. Output that ends early still ends the run, with the exit code.
+- **The cost a host reports is not tmb's amount.** It is stored as `vendorReportedCost` in `host_report`; the run's `amount` stays tmb's own estimate at list prices.
+- **Codex's output names no model**, so its tokens go to the model its rollout names. With no rollout read, they stay in `host_report` alone.
+- **Codex's nested calls are added to the run's count.** The rollout counts a script as one call of `exec`; the output also names the commands and tools the script called.
 
 What real runs showed (codex-cli 0.179.0 and Claude Code 2.1.353, 2026-12-23, in a linked worktree under `.tmb/worktrees`):
 
@@ -236,9 +263,9 @@ What real runs showed (codex-cli 0.179.0 and Claude Code 2.1.353, 2026-12-23, in
 | Does the prompt hook carry the prompt in plain text, the session and the folder? | Yes | Yes |
 | Are tmb's hooks read in the worktree? | Yes, from the main checkout's private settings | Yes, from the user's Codex folder |
 
-A whole task was run once, from a Claude Code planner to a Codex worker, before its command named the git folders: the claim and the run's usage were recorded, and the commit failed. With those folders on the command, `git add` in the worktree works. Not run yet: a task from claim to close on another host.
+A whole task was run once, from a Claude Code planner to a Codex worker, before its command named the git folders: the claim and the run's usage were recorded, and the commit failed. With those folders on the command, `git add` in the worktree works. The variables were seen to reach Claude Code's session start hook, and agy's session start and stop hooks. Not run yet: whether they reach Codex's hooks, where the prompt's first line claims all the same, and a task from claim to close on another host.
 
-- **Example.** `role_hosts` has `worker = "codex"` and the planner is on Claude Code. `task_start` answers with a `codex exec` command; the planner runs it in the task's worktree; Codex's main agent claims the task, writes it and closes it; the run names Codex.
+- **Example.** `role_hosts` has `worker = "codex"` and the planner is on Claude Code. `task_start` answers with `tmb role start worker task_id=<id>`; the planner runs it in the task's worktree; tmb starts `codex exec`, whose main agent claims the task, writes it and closes it; the run names Codex and holds what Codex reported.
 - **Edge case 1.** The Human pastes the start line as the first prompt of a session they opened by hand in the task's worktree. The claim is the same, so that session is the worker.
 - **Edge case 2.** The prompt names a task, but the session is in the main folder. No run opens, and the session stays the planner.
 - **Edge case 3.** `role_hosts` names the planner's own host. The role is a subagent, as when it is unset.
@@ -346,7 +373,7 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 | Codex | A `response_item` line of type `function_call` or `custom_tool_call`, once by its `call_id`. The name is its `namespace`, if any, then its `name`, as Codex's hooks name it | The `function_call_output` or `custom_tool_call_output` line with the `call_id` |
 | Antigravity | An entry of a response's `tool_calls`; a `call_mcp_tool` is named by its `ServerName` and `ToolName` | The `GENERIC` steps after the response, which answer its calls in order |
 
-- **Edge case 1.** A Codex model runs a script with its `exec` tool, and the script runs commands and calls tmb's tools. That is one call of `exec`: the script's own calls are not counted.
+- **Edge case 1.** A Codex model runs a script with its `exec` tool, and the script runs commands and calls tmb's tools. That is one call of `exec` in the rollout: the script's own calls are counted only on a run [tmb started](#a-worker-or-reviewer-on-another-host), from Codex's output.
 - **Edge case 2.** A forked Codex subagent's rollout opens with a copy of its parent's history. Its calls count from the first line that names its own thread.
 - **Edge case 3.** A transcript holds no call. The run has 0 calls. With no line tmb can read, the count stays empty.
 
