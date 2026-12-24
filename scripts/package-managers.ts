@@ -10,6 +10,7 @@
 // TMB_RELEASES_URL and TMB_RELEASES_API point at another release repo; TMB_PACKAGING_REMOTE
 // replaces https://github.com as the base of the repo publish pushes to.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -79,6 +80,11 @@ function template(name: string): string {
 /** Every manifest for one release, by its path under the output folder. */
 export function renderManifests(version: string, sums: Map<string, string>, releasesUrl?: string): Record<string, string> {
   if (!VERSION_SHAPE.test(version)) throw new Error(`not a tmb release version: ${JSON.stringify(version)}`);
+  // The dev release is rolling, so it can move between the reads of its version and its checksums.
+  const versionSum = sums.get("VERSION");
+  if (versionSum !== undefined && versionSum !== createHash("sha256").update(`${version}\n`).digest("hex")) {
+    throw new Error(`SHA256SUMS does not belong to version ${version}: fetch VERSION and SHA256SUMS again, both from the same release`);
+  }
   const channel = channelOf(version);
   const names = namesOf(channel);
   const values: Record<string, string> = {

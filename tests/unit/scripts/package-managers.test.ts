@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,10 +19,12 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A release's SHA256SUMS as the release workflows write it, with a distinct checksum per file. */
-function sampleSums(): string {
-  const files = [...Object.keys(ASSETS), "install.sh", "install.ps1", "VERSION"];
-  return files.map((file, i) => `${String(i + 1).repeat(64).slice(0, 63)}${"abcdef0123456789"[i]}  ${file}`).join("\n") + "\n";
+/** A release's SHA256SUMS as the release workflows write it, with a distinct checksum per file; without a version, it has no VERSION line. */
+function sampleSums(version?: string): string {
+  const files = [...Object.keys(ASSETS), "install.sh", "install.ps1"];
+  const lines = files.map((file, i) => `${String(i + 1).repeat(64).slice(0, 63)}${"abcdef0123456789"[i]}  ${file}`);
+  if (version !== undefined) lines.push(`${createHash("sha256").update(`${version}\n`).digest("hex")}  VERSION`);
+  return lines.join("\n") + "\n";
 }
 const SUMS = parseSums(sampleSums());
 
@@ -47,7 +50,7 @@ describe("parseSums", () => {
 describe("renderManifests", () => {
   for (const c of CASES) {
     describe(`${c.channel} (${c.version})`, () => {
-      const manifests = renderManifests(c.version, SUMS);
+      const manifests = renderManifests(c.version, parseSums(sampleSums(c.version)));
       const wingetDir = `winget/manifests/t/${c.winget.split(".").join("/")}/${c.version}`;
 
       test("installs under the channel's own program name, so the channels sit side by side", () => {
@@ -121,6 +124,10 @@ describe("renderManifests", () => {
     for (const version of ["v1.0.0", "1.0", "1.0.0-beta.1", "dev", ""]) expect(() => renderManifests(version, SUMS)).toThrow("not a tmb release version");
   });
 
+  test("a SHA256SUMS without a VERSION line renders the same manifests as the matching one", () => {
+    for (const c of CASES) expect(renderManifests(c.version, SUMS)).toEqual(renderManifests(c.version, parseSums(sampleSums(c.version))));
+  });
+
   test("points at another release repo when told to", () => {
     expect(downloadBase("1.0.0", "http://127.0.0.1:9/r/")).toBe("http://127.0.0.1:9/r/releases/download/v1.0.0");
     expect(renderManifests("1.0.0", SUMS, "http://127.0.0.1:9/r")["scoop/bucket/tmb.json"]).toContain("http://127.0.0.1:9/r/releases/download/v1.0.0/tmb-windows-x64.exe");
@@ -128,10 +135,20 @@ describe("renderManifests", () => {
 
   test("the CLI writes every manifest from a SHA256SUMS file", () => {
     const dir = temp();
-    writeFileSync(path.join(dir, "SHA256SUMS"), sampleSums());
+    writeFileSync(path.join(dir, "SHA256SUMS"), sampleSums("2.0.0-rc.1"));
     const result = spawnSync("bun", [path.join(REPO_ROOT, "scripts", "package-managers.ts"), "render", "2.0.0-rc.1", path.join(dir, "SHA256SUMS"), path.join(dir, "out")], { encoding: "utf8" });
     expect(result.status).toBe(0);
     for (const file of Object.keys(renderManifests("2.0.0-rc.1", SUMS))) expect(existsSync(path.join(dir, "out", file))).toBe(true);
+  });
+
+  test("the CLI refuses another release's SHA256SUMS and writes nothing", () => {
+    const dir = temp();
+    writeFileSync(path.join(dir, "SHA256SUMS"), sampleSums("1.1.0-dev.7.gh20"));
+    const result = spawnSync("bun", [path.join(REPO_ROOT, "scripts", "package-managers.ts"), "render", "1.1.0-dev.6.gh19", path.join(dir, "SHA256SUMS"), path.join(dir, "out")], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("1.1.0-dev.6.gh19");
+    expect(result.stderr).toContain("from the same release");
+    expect(existsSync(path.join(dir, "out"))).toBe(false);
   });
 });
 
