@@ -60,6 +60,28 @@ export class EventLog {
   }
 
   /**
+   * Names the remote account that made each of these events of one record, by the event's id. The events were
+   * written by tmb's syncer with none, and are append-only, so one `accounts_named` event holds the names and
+   * every read of the events gives them back as the actor's own. It changes no row.
+   */
+  nameAccounts(actor: Actor, recordKind: RecordKind, recordId: string, accounts: Readonly<Record<string, string>>): void {
+    this.write(() => {
+      const unnamed = new Set(this.history(recordId).flatMap(({ id, actor: by }) => (by.kind === "tmb" && by.source === "syncer" && by.remote == null ? [id] : [])));
+      for (const [id, account] of Object.entries(accounts)) {
+        if (!unnamed.has(id)) throw new Error(`${id} is no event of ${recordKind} ${recordId} that tmb's syncer wrote with no account`);
+        assertWriter({ kind: "tmb", source: "syncer", remote: account });
+      }
+      this.append(actor, recordKind, recordId, "accounts_named", { accounts });
+    });
+  }
+
+  /** The events of these rows, each with the account a later `accounts_named` event gave it; those events themselves are left out, as they are no change. */
+  private toNamedEvents(rows: readonly EventRow[]): StoredEvent[] {
+    const accounts: Record<string, string> = Object.assign({}, ...rows.filter((row) => row.type === "accounts_named").map((row) => (JSON.parse(row.data) as { accounts: Record<string, string> }).accounts));
+    return rows.filter((row) => row.type !== "accounts_named").map((row) => toEvent(row.id in accounts ? { ...row, actor_remote: accounts[row.id] } : row));
+  }
+
+  /**
    * Appends one event and applies it, in one transaction. The event id is made after the
    * newest stored one, so id order is the order events were applied in, which is the
    * order a rebuild replays them in.
@@ -126,10 +148,10 @@ export class EventLog {
     return this.write(work);
   }
 
-  /** Every event of one record, oldest first. */
+  /** Every event of one record, oldest first, with the accounts named since. */
   history(recordId: string): StoredEvent[] {
     const rows = this.db.query("SELECT * FROM events WHERE record_id = ? ORDER BY id").all(recordId) as EventRow[];
-    return rows.map(toEvent);
+    return this.toNamedEvents(rows);
   }
 
   /** The kinds of the newest `limit` events, oldest first, as `task updated`; never their content. */
@@ -151,7 +173,8 @@ export class EventLog {
          AND (actor_kind = 'human' OR (actor_kind = 'tmb' AND actor_source = 'syncer')) ORDER BY id`,
       )
       .all(afterId, ...stored) as EventRow[];
-    return rows.map(toEvent);
+    // A name comes after the event it is for, so it is among these rows too.
+    return this.toNamedEvents(rows);
   }
 
   /** The newest event's id; null for an empty record. */

@@ -3,7 +3,7 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
@@ -27,11 +27,13 @@ import {
   USER_SETTINGS,
 } from "./host.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
-import { AntigravityRoleFiles } from "./role-files.ts";
+import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
+import { AntigravityRunReader } from "./run-stream.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
 registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, takesNoEffort: true });
+registerCommandPair(HOST_ID, commandPair);
 
 /** tmb's mark on agy's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -88,6 +90,9 @@ export class AntigravityAdapter implements HostAdapter {
     this.projectSkills = { skillFile: (projectDir, name) => parts.skillFiles.filePath(projectDir, name), isTmbSkill: (file) => parts.skillFiles.isTmbFile(file) };
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
+
+  readonly roleCommand = roleCommand;
+  readonly runReader = () => new AntigravityRunReader();
 
   /** Runs `agy --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

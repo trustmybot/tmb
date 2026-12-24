@@ -167,6 +167,7 @@ for (const harness of HARNESSES) {
         "after-agent-stop": { type: "after-agent-stop", role: "reviewer" },
         "agent-tool-call": { type: "agent-tool-call", role: "reviewer", agentId: "agent-1" },
         "worker-in-folder": { type: "worker-in-folder", task: "01ARZ3NDEKTSV4RRFFQ69G5FAV", folder: project },
+        "main-agent-prompt": { type: "main-agent-prompt", prompt: "go on", folder: project },
       };
       for (const type of TMB_EVENT_TYPES) {
         const raised = harness.hookCall(project, samples[type]!) !== null;
@@ -271,6 +272,33 @@ for (const harness of HARNESSES) {
       const decisions = withStore(project, (store) => store.listGateDecisions());
       expect(decisions.map((row) => row.decision)).toEqual(["allow", "allow"]);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
+    });
+
+    test("a main session started in a task's worktree with the task's start line is that task's worker until it stops", () => {
+      const project = newProject();
+      setUp(project);
+      const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
+      const worktree = mkdtempSync(path.join(project, "wt-"));
+      const task = withStore(project, (store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "t" }), title: "t", spec: "{}", state: "in_progress", worktree }));
+      const prompt = `task_id=${task}\nRead your brief.`;
+
+      if (harness.hookCall(project, { type: "main-agent-prompt", prompt, folder: worktree })!.command !== harness.hookCall(project, { type: "session-start" })!.command) {
+        const started = raise(project, { type: "session-start", folder: worktree }).context!;
+        expect(started).toContain(task);
+        expect(started).not.toContain(OPEN_WORK_HEADING);
+      }
+      // A host may raise one hook twice.
+      expect(raise(project, { type: "main-agent-prompt", prompt, folder: worktree }).context).toStartWith(`task_id=${task}\n`);
+      raise(project, { type: "main-agent-prompt", prompt, folder: worktree });
+      const runs = () => withStore(project, (store) => store.listTaskRuns(task));
+      expect(runs()).toHaveLength(1);
+      expect(runs()[0]).toMatchObject({ role: "worker", host: adapter.id, sessionId: expect.any(String), endedAt: null });
+
+      raise(project, { type: "main-agent-stop", folder: worktree });
+      raise(project, { type: "main-agent-stop", folder: worktree });
+      expect(runs()).toHaveLength(1);
+      expect(runs()[0]).toMatchObject({ outcome: "stopped", endedAt: expect.any(String) });
+      expect(withStore(project, (store) => store.getTask(task)!.state)).toBe("in_progress");
     });
 
     test("a reviewer started and stopped through the host is recorded as one run of this host", () => {

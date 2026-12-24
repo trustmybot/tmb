@@ -48,6 +48,10 @@ A vocabulary is owned in one of three places:
 | `extension` | `extensions` |
 | `failed_check` | `failed_checks` |
 | `pull_request_review` | `pull_request_reviews` |
+| `label` | `labels` |
+| `release` | `releases` |
+| `passed_check` | `passed_checks` |
+| `account` | `accounts` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -56,7 +60,8 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `accounts_named` | The remote accounts that made earlier events of the record, by event id, learned later by a backfill. It changes no row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#events)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -236,6 +241,20 @@ GitHub's words in lowercase, as the syncer's last ask read them (`src/syncer/git
 
 GitHub's words in lowercase (`src/syncer/github.ts`), and not `reviews.verdict`, which is tmb's own reviewer's. A word off this list is kept as it comes. No `CHECK`.
 
+### `accounts.role` — an account's role in a repo
+
+| Value | Source | Meaning |
+|---|---|---|
+| `OWNER` | GitHub | Owns the repo |
+| `MEMBER` | GitHub | A member of the organization that owns it |
+| `COLLABORATOR` | GitHub | Invited to work on it |
+| `CONTRIBUTOR` | GitHub | Has had a commit merged into it |
+| `FIRST_TIME_CONTRIBUTOR` | GitHub | Has had no commit merged into it before |
+| `FIRST_TIMER` | GitHub | Has had no commit merged on GitHub before |
+| `NONE` | GitHub | Has no tie to the repo |
+
+GitHub's words for an item's `author_association`, in its own capitals. Owned by the code (`src/engine/record/values.ts`). A word the remote gives off this list, such as `MANNEQUIN`, is kept as it wrote it. NULL while no read gave one. No `CHECK`.
+
 ### `failed_checks.conclusion` — how a failed check ended
 
 | Value | Source | Meaning |
@@ -246,7 +265,17 @@ GitHub's words in lowercase (`src/syncer/github.ts`), and not `reviews.verdict`,
 | `action_required` | GitHub | The check run ended asking for someone to act |
 | `error` | GitHub | The commit status is an error |
 
-These are GitHub's words in lowercase. The syncer records an attempt that ended with one of them (`src/syncer/github.ts`); a canceled, skipped or neutral run is no failure. No `CHECK`.
+These are GitHub's words in lowercase. The syncer records an attempt that ended with one of them (`src/syncer/github.ts`); a skipped or neutral run is a [passed check](#passed_checksconclusion--how-a-passed-check-ended), and a canceled one is not kept. No `CHECK`.
+
+### `passed_checks.conclusion` — how a passed check ended
+
+| Value | Source | Meaning |
+|---|---|---|
+| `success` | GitHub | The check run or the commit status passed |
+| `neutral` | GitHub | The check run ended with no verdict, and blocks nothing |
+| `skipped` | GitHub | The check run was skipped, and blocks nothing |
+
+These are GitHub's words in lowercase. The syncer records a run that ended with one of them (`src/syncer/github.ts`). No `CHECK`.
 
 ### A failed check's ending
 
@@ -322,7 +351,7 @@ The planner's pick at `task_start`, inside the task's stored spec. In order of s
 | `standard` | The diff and its direct callers; a task that names no review counts as this |
 | `deep` | The whole branch, callers at any depth, with a system review |
 
-Owned by the code (`REVIEW_STRATEGIES` in `src/engine/tools/handlers/task-inputs.ts`). Absent on a task that names none.
+Owned by the code (`REVIEW_STRATEGIES` in `src/engine/tools/handlers/common.ts`). Absent on a task that names none.
 
 ### `tasks.review_mode` — the mode a task follows
 
@@ -382,7 +411,7 @@ Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
 | `max_turns` | The agent hit its turn limit (the Agent SDK's word) |
 | `canceled` | It was stopped from outside: its task was abandoned; `stop_detail` holds the reason |
 | `escalated` | The agent handed the work up |
-| `stuck` | The agent made no progress |
+| `stuck` | The agent made no progress: it ended with its work still open and handed nothing up; `stop_detail` holds its last words |
 | `not_started` | The host failed to make the agent after the gate allowed its start; `stop_detail` holds the host's words |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it, and refuses one on any run that did not end `stopped`. NULL when tmb does not know the cause (trustmybot/tmb#256). Before schema version 34 `max_turns` was stored `out_of_turns` and `canceled` was `killed`; the upgrade rewrites the rows, and an older event's old value reads as the new one.
@@ -441,6 +470,7 @@ The engine checks it.
 | `after-agent-stop` | A subagent stopped |
 | `worker-in-folder` | A worker names its task from the folder it works in |
 | `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is not recorded |
+| `main-agent-prompt` | A main session's first prompt, which makes the session a task's worker, a feature branch's reviewer or a created role's agent when it opens with a start line (trustmybot/tmb#802); only that line, and a created role's `task_id=` line, are recorded |
 
 The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting. `hostAgentId` is the host's own id for the subagent, when the host gives one.
 

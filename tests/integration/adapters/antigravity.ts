@@ -90,7 +90,12 @@ export const antigravityHarness: HostHarness = {
   hookCall(project, event: ContractEvent) {
     switch (event.type) {
       case "session-start":
-        return { command: wiredCommand(project, "SessionStart"), input: input(project, "SessionStart", ROOT_CONVERSATION, {}) };
+        return { command: wiredCommand(project, "SessionStart"), input: input(project, "SessionStart", ROOT_CONVERSATION, {}, event.folder), ...(event.folder === undefined ? {} : { env: { TMB_TEST: "" } }) };
+      case "main-agent-prompt":
+        // agy has no prompt hook; its session start carries the first prompt.
+        return { command: wiredCommand(project, "SessionStart"), input: input(project, "SessionStart", ROOT_CONVERSATION, { lastUserInput: event.prompt, workspacePaths: [event.folder] }, event.folder), env: { TMB_TEST: "" } };
+      case "main-agent-stop":
+        return { command: wiredCommand(project, "Stop"), input: input(project, "Stop", ROOT_CONVERSATION, { continuationActive: false, error: "", executionNum: 0, fullyIdle: true, terminationReason: "NO_TOOL_CALL", workspacePaths: [event.folder] }, event.folder), env: { TMB_TEST: "" } };
       case "before-agent-start":
         return { command: wiredCommand(project, "PreToolUse"), input: input(project, "PreToolUse", ROOT_CONVERSATION, { stepIdx: 2, toolCall: spawnCall(event.role, event.prompt) }) };
       case "after-agent-stop": {

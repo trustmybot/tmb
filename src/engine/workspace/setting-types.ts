@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
+export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -29,41 +29,48 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
 };
 
 /** The kinds the `sync` setting has a table for, in the file's order. */
-export const SYNC_KINDS = ["issues", "pull_requests", "labels", "milestones"] as const;
+export const SYNC_KINDS = ["issues", "pull_requests", "labels", "milestones", "releases"] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, with the values each takes; a filter is a list of them. */
 export const SYNC_VALUES = {
-  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored"] },
-  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "review-requested"] },
+  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned"] },
+  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned", "review-requested"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
+  releases: { direction: ["pull"] },
 } as const satisfies Record<SyncKind, Readonly<Record<string, readonly string[]>>>;
 
 export type SyncState = (typeof SYNC_STATES)[number];
 export type SyncFilter = (typeof SYNC_VALUES)["pull_requests"]["filter"][number];
-/** One kind's table with every key filled in; labels and milestones have no state or filter. */
+/** One kind's table with every key filled in; labels, milestones and releases have no state or filter. */
 export type SyncKindInForce = { enabled: boolean; direction: "pull" };
 export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: SyncFilter[] };
-export type SyncInForce = { issues: SyncItemsInForce; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce };
+export type SyncInForce = { issues: SyncItemsInForce; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce; releases: SyncKindInForce };
 /** What a key left out reads as. */
 export const SYNC_DEFAULTS: SyncInForce = {
   issues: { enabled: true, direction: "pull", state: "open", filter: [] },
   pull_requests: { enabled: true, direction: "pull", state: "all", filter: [] },
   labels: { enabled: true, direction: "pull" },
   milestones: { enabled: true, direction: "pull" },
+  releases: { enabled: false, direction: "pull" },
 };
 /** The `sync` setting as set: any kind and any key may be left out. */
 export type SyncSettings = { [K in SyncKind]?: Partial<SyncInForce[K]> };
 
 /**
  * `current` with the card's answer applied: off disables every kind, and open and all enable them
- * and set which issues come in. Every other key is kept.
+ * and set which issues come in. Every other key is kept. A kind off by default, as releases are, is
+ * no part of the question: open and all leave it as it is, and off disables one switched on.
  */
 export function withIssueSync(current: SyncSettings | null, mode: IssueSync): SyncSettings {
   const next: Record<string, Record<string, unknown>> = {};
   for (const kind of SYNC_KINDS) {
-    const { enabled: _, ...rest }: Record<string, unknown> = current?.[kind] ?? {};
+    const { enabled, ...rest }: Record<string, unknown> = current?.[kind] ?? {};
+    if (!SYNC_DEFAULTS[kind].enabled) {
+      if (current?.[kind] !== undefined) next[kind] = enabled === true && mode === "off" ? { ...rest, enabled: false } : { ...current[kind] };
+      continue;
+    }
     const table = mode === "off" ? { enabled: false, ...rest } : kind === "issues" ? { ...rest, state: mode } : rest;
     if (Object.keys(table).length > 0) next[kind] = table;
   }
@@ -165,6 +172,12 @@ export type HostRoleModels = Record<string, RoleModels>;
  */
 export const SESSION_MODEL = "session";
 
+/**
+ * The id of the host that runs each role, by the role's name: the worker, the reviewer or a role the
+ * project created. A role left out runs as the planner's own subagent (ADAPTERS.md, "A worker or reviewer on another host").
+ */
+export type RoleHosts = Record<string, string>;
+
 /** What `labels`, `types` and `fields` say in place of a list: the one last read from the repo's issue remote (lists-in-force.ts). */
 export const FROM_REMOTE = "remote";
 export type FromRemote = typeof FROM_REMOTE;
@@ -202,6 +215,8 @@ export type DashboardSettings = Partial<ThemeValues>;
 
 export type SettingValues = {
   host_roles: HostRoles;
+  /** The host that runs each role; a role left out is the planner's own subagent. */
+  role_hosts: RoleHosts;
   base_branch: string;
   checks: string[];
   shared_folders: string[];

@@ -225,6 +225,8 @@ describe("a subagent's start", () => {
     const FULL = [
       JSON.stringify({ type: "turn_context", payload: { model: "gpt-5-codex", effort: "high" } }),
       JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 90 } } } }),
+      JSON.stringify({ type: "response_item", payload: { type: "custom_tool_call", call_id: "c1", name: "exec", input: "ls" } }),
+      JSON.stringify({ type: "response_item", payload: { type: "custom_tool_call_output", call_id: "c1", output: "a.txt" } }),
     ];
     const stopWith = (transcript: string | null) => {
       const task = openTask();
@@ -259,8 +261,9 @@ describe("a subagent's start", () => {
       expect(withStore((store) => store.getRun(runs[1]!.id))).toMatchObject({ outcome: "finished", cost: null });
     });
 
-    test("a stop ends the run with the resolved model, effort and usage from the transcript", () => {
+    test("a stop ends the run with the resolved model, effort, usage and tool calls from the transcript", () => {
       const run = stopWith(rolloutFile(...FULL));
+      expect(run).toMatchObject({ toolCalls: 1, tools: { exec: { calls: 1, resultChars: 5 } } });
       expect(run).toMatchObject({ model: "gpt-5-codex", effort: "high", effortSource: "transcript", usageSource: "transcript", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
     });
 

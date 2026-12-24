@@ -7,7 +7,9 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type SeenAccount, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountOfChange } from "./change-accounts.ts";
+import { isMention } from "./mentions.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
@@ -18,6 +20,9 @@ import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, Re
  * batched ask answered already, so only the comments are owed.
  */
 export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean; comments?: number; details?: false };
+
+/** An issue or pull request the record does not hold that a comment mentions the project's account on, by its number on its remote. */
+export type MentionedOn = { kind: "issue" | "pull_request"; number: number };
 
 /** An issue or pull request one fold made a row for. */
 export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: number; createdAt: string };
@@ -126,6 +131,20 @@ function detailColumns(details: RemoteDetails): Record<string, unknown> {
   return columns;
 }
 
+/**
+ * An issue's `fields`: the issue fields the list gave, `listed`, and the batched ask's Projects under `projects`, each
+ * as the held row has it when its read gave none. An issue field of that very name keeps its place. Nothing when
+ * neither read says anything new.
+ */
+function fieldsColumn(held: MirroredRow | null, listed: RemoteIssue["fields"], projects: RemoteDetails["projects"]): { fields?: Record<string, unknown> } {
+  const before = typeof held?.fields === "string" ? (JSON.parse(held.fields) as Record<string, unknown>) : null;
+  const inProjects = projects ?? (typeof before?.projects === "object" ? before.projects : null) ?? {};
+  const none = Object.keys(inProjects).length === 0;
+  if (listed === null && (projects === undefined || (before === null && none))) return {};
+  const own = listed ?? Object.fromEntries(Object.entries(before ?? {}).filter(([, value]) => typeof value === "string"));
+  return { fields: { ...(none ? {} : { projects: inProjects }), ...own } };
+}
+
 /** A link the syncer wrote, which the remote may take back; one written by anyone else stays. */
 const bySyncer = (actor: Actor): boolean => actor.kind === "tmb" && actor.source === "syncer";
 
@@ -227,12 +246,15 @@ export class Folder {
   private judged: string[] = [];
   /** The remote ids of the pull requests to link to their tasks, once their commits are written. */
   private readonly toLink = new Set<string>();
+  /** The logins the items folded so far name, not written yet. */
+  private readonly seen: SeenAccount[] = [];
   /** The issues and pull requests this folder made rows for. */
   readonly taken: Taken[] = [];
 
   /**
    * `repoPath` is the repo's path in the project, `.` for the project folder itself. `settings` say
-   * which items not held yet come in; without them, `openOnly` skips a closed issue.
+   * which items not held yet come in; without them, `openOnly` skips a closed issue. The accounts held take the settings'
+   * logins as the project's own first, so for as long as the folder is used their rows say what the setting does.
    */
   constructor(
     private readonly store: Store,
@@ -242,6 +264,7 @@ export class Folder {
   ) {
     this.sync = settings === null ? null : syncOf(settings);
     this.logins = loginsOf(settings?.account ?? null);
+    if (settings !== null) store.accounts.applyOwn(syncerActor(null), this.logins);
   }
 
   /** What the batched ask found, by remote id; empty until `fold` is given it. */
@@ -253,6 +276,21 @@ export class Folder {
   /** The items taken whatever the state and filter: a held item back under a new id, and an issue asked for by name. */
   private readonly heldAnyway = new Set<string>();
 
+  /** The items the record does not hold that a comment this folder read mentions the account on, each once, while their kind's filter takes `mentioned`. */
+  readonly mentionedOn: MentionedOn[] = [];
+  /** The items a comment mentions the account on, by remote id: the `mentioned` filter takes them as it takes one whose own text does. */
+  private readonly mentionedInComment = new Set<string>();
+
+  /** Notes that a comment mentions the account on this item, so the `mentioned` filter takes it; its state still decides. */
+  takeAsMentioned(remoteId: string): void {
+    this.mentionedInComment.add(remoteId);
+  }
+
+  /** The `mentioned` column of a post whose text mentions the account now; nothing otherwise, so a mark once set stays when an edit removes the mention. */
+  private mentionColumn(post: { body: string; author: string | null }): { mentioned?: true } {
+    return isMention(post, this.logins) ? { mentioned: true } : {};
+  }
+
   /** Takes this item whatever the state and filter. */
   takeAnyway(remoteId: string): void {
     this.heldAnyway.add(remoteId);
@@ -260,7 +298,8 @@ export class Folder {
 
   /**
    * Whether the record takes an item it does not hold yet: by `sync`'s state and filter, which a
-   * pull request of tmb's own work, or one an older tmb made a row for, is outside of.
+   * pull request of tmb's own work, or one an older tmb made a row for, is outside of. The filter's
+   * `mentioned` takes an item whose text mentions the account, or that a comment read mentions it on.
    */
   takes(kind: "issue" | "pull_request", item: RemoteIssue | RemotePullRequest): boolean {
     if (this.heldAnyway.has(item.remoteId)) return true;
@@ -272,8 +311,9 @@ export class Folder {
     const state = chosen?.state ?? (kind === "issue" && this.openOnly ? "open" : "all");
     if (state !== "all" && (item.state === "open") !== (state === "open")) return false;
     const filter = chosen?.filter ?? [];
-    const names = (logins: readonly (string | null)[] | null | undefined): boolean => logins?.some((login) => login !== null && this.logins?.has(login.toLowerCase())) === true;
-    return filter.length === 0 || filter.some((value) => names(value === "assigned" ? item.assignees : value === "authored" ? [item.author] : (item as RemotePullRequest).requestedReviewers));
+    const names = (logins: readonly (string | null)[] | null | undefined): boolean => logins?.some((login) => login !== null && this.store.accounts.isOwn(this.store.findRepo(this.repoPath), login, this.logins)) === true;
+    const mentioned = (): boolean => this.mentionedInComment.has(item.remoteId) || isMention(item, this.logins);
+    return filter.length === 0 || filter.some((value) => (value === "mentioned" ? mentioned() : names(value === "assigned" ? item.assignees : value === "authored" ? [item.author] : (item as RemotePullRequest).requestedReviewers)));
   }
 
   /**
@@ -315,7 +355,7 @@ export class Folder {
 
   /**
    * Folds one answer in the order the rows refer to each other: milestones, issues, pull requests,
-   * comments. `details` is what the batched ask found: the account a close or a merge names, an
+   * comments; and the releases and tags, which refer to none. `details` is what the batched ask found: the account a close or a merge names, an
    * issue's links, pin and branches, and what only it says of a pull request, its reviews and their threads.
    * An item it does not hold keeps those as they are.
    */
@@ -332,7 +372,10 @@ export class Folder {
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
       for (const comment of changes.comments) this.comment(comment);
       for (const pullRequest of changes.pullRequests) this.reviewsAndThreads(pullRequest.remoteId, details.get(pullRequest.remoteId));
+      this.labels([...changes.issues, ...changes.pullRequests]);
+      if (changes.releases !== undefined) this.releases(changes.releases);
       this.linkToTasks();
+      this.keepSeen();
       for (const remote of new Set(changes.pullRequests.map((pullRequest) => pullRequest.remote))) keepJudged(this.store, remote, this.judged);
     });
     this.sendMarks(changes.pullRequests);
@@ -344,9 +387,9 @@ export class Folder {
    * an earlier ask missed, and the new pull requests asked for after this fold. A pull request gets
    * its changed columns, its reviews and its comments' thread marks, and an issue its columns and links. A close or a merge written with no account gets
    * one event naming it, which changes no state: events are never rewritten. Nothing is written for
-   * a value already held.
+   * a value already held. `past` says a backfill asked, so the reviews it brings are marked as no news.
    */
-  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>): void {
+  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>, past = false): void {
     this.evidence = null;
     this.store.transaction(() => {
       for (const entry of missed) {
@@ -354,15 +397,19 @@ export class Folder {
         const held = found === undefined ? null : this.store.mirror.findMirrored(entry.kind, entry.remoteId);
         if (found === undefined || held === null) continue;
         if (entry.kind === "issue") this.links(entry.remoteId, found);
-        else this.reviewsAndThreads(entry.remoteId, found);
-        const changed = differences(held, detailColumns(found));
-        const account = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
+        else this.reviewsAndThreads(entry.remoteId, found, past);
+        const changed = differences(held, { ...detailColumns(found), ...(entry.kind === "issue" ? fieldsColumn(held, null, found.projects) : {}) });
+        const closer = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
+        // A pin never read before is this item's first read of it.
+        const account = closer ?? accountOfChange(changed, found.timeline, held.pinned === null ? null : held.remote_updated_at, held.remote_updated_at);
         if (Object.keys(changed).length === 0 && account === null) continue;
         const data = Object.keys(changed).length > 0 ? changed : { remote_updated_at: held.remote_updated_at };
         this.store.mirror.updateMirrored(syncerActor(account), entry.kind, held.id, data);
+        if (account !== null) this.see(account, closer === null ? held.remote_updated_at : (held.remote_closed_at ?? held.remote_updated_at));
         this.count.updated += 1;
       }
       this.linkToTasks();
+      this.keepSeen();
     });
   }
 
@@ -371,13 +418,17 @@ export class Folder {
    * comments the record holds. A list the answer left out changes nothing, and one it cut changes only
    * what was read: a held review past the cut stays, never marked gone.
    */
-  private reviewsAndThreads(remoteId: string, found: RemoteDetails | undefined): void {
+  private reviewsAndThreads(remoteId: string, found: RemoteDetails | undefined, past = false): void {
     const held = found === undefined ? null : this.store.mirror.findMirrored("pull_request", remoteId);
     if (found === undefined || held === null) return;
     if (found.reviews !== undefined) {
-      const { created, updated } = this.store.pullRequestReviews.recordReviews(syncerActor(null), held.id, found.reviews.items, !found.reviews.cut, syncerActor);
+      const { created, updated, news } = this.store.pullRequestReviews.recordReviews(syncerActor(null), held.id, found.reviews.items, !found.reviews.cut, syncerActor, past);
       this.count.created += created;
       this.count.updated += updated;
+      for (const review of found.reviews.items) {
+        const at = String(review.submittedAt ?? held.remote_created_at ?? held.remote_updated_at ?? held.created_at);
+        this.see(review.author, at, { role: review.authorAssociation, readAt: at, news: news.has(review.remoteId) });
+      }
     }
     if (found.commits !== undefined) this.toLink.add(remoteId);
     if (found.commits !== undefined && this.store.pullRequestCommits.recordCommits(syncerActor(null), held.id, found.commits.items, found.commits.cut)) this.count.updated += 1;
@@ -457,13 +508,13 @@ export class Folder {
   replaced(kind: "issue" | "pull_request", id: string, item: RemoteItem, at: string): void {
     this.store.transaction(() => {
       this.markGone(kind, id, at);
-      // The old row was held, so its new one is too, whatever the state and filter.
+      // The old row was held, so its new one is too, whatever the state and filter. Its labels' details are the other repository's, so they are left out.
       this.takeAnyway(item.remoteId);
       if (kind === "pull_request") {
-        this.fold({ issues: [], comments: [], pullRequests: [item as RemotePullRequest], milestones: [] });
+        this.fold({ issues: [], comments: [], pullRequests: [{ ...(item as RemotePullRequest), labelDetails: [] }], milestones: [] });
         return;
       }
-      this.fold({ issues: [item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
+      this.fold({ issues: [{ ...(item as RemoteIssue), labelDetails: [] }], comments: [], pullRequests: [], milestones: [] });
       const next = this.store.mirror.findMirrored("issue", item.remoteId);
       if (next === null) return;
       const linked = (this.store.getIssue(next.id)?.links ?? []).some((link) => link.issueId === next.id && link.kind === "duplicate_of" && link.targetId === id);
@@ -495,7 +546,7 @@ export class Folder {
 
   /**
    * Creates the row, or writes only the columns the remote changed; one event either way, or none, and returns whether it did either.
-   * `closedBy` is the account an update that closes or merges the item names; `held` is the row
+   * `details` say which account an update names; `held` is the row
    * already found, when the caller looked it up some other way than by remote id.
    */
   private put(
@@ -503,7 +554,7 @@ export class Folder {
     item: RemoteItem,
     next: Record<string, unknown>,
     firstOnly: Record<string, unknown> = {},
-    closedBy: string | null = null,
+    details: RemoteDetails | undefined = undefined,
     held: MirroredRow | null = this.store.mirror.findMirrored(kind, item.remoteId),
   ): boolean {
     if (held === null) {
@@ -520,13 +571,14 @@ export class Folder {
       if (held.remote_updated_at !== item.remoteUpdatedAt) this.store.mirror.keepRemoteTime(syncerActor(null), kind, held.id, item.remoteUpdatedAt);
       return false;
     }
-    // A list does not say who changed an item, only who wrote it, so an update names no account,
-    // unless it closes or merges the item and the batched ask said who did. A comment has no updated_at of its own, so a comment's edit carries the remote's time.
+    // A list does not say who changed an item, only who wrote it, so an update names the account of the newest
+    // matching change on the item's timeline since it was last held, else the one the batched ask says closed or merged it, else none. A comment has no updated_at of its own, so a comment's edit carries the remote's time.
     const edited = kind === "comment" && "body" in changed ? { updated_at: item.remoteUpdatedAt } : {};
     const closing = "state" in changed && changed.state !== "open";
-    const account = closing ? closedBy : null;
+    const account = accountOfChange(changed, details?.timeline, held.remote_updated_at, item.remoteUpdatedAt) ?? (closing ? (details?.closedBy ?? null) : null);
     this.store.mirror.updateMirrored(syncerActor(account), kind, held.id, { ...changed, ...edited, remote_updated_at: item.remoteUpdatedAt });
-    if (account !== null) this.named.add(item.remoteId);
+    if (closing && account !== null) this.named.add(item.remoteId);
+    if (account !== null) this.see(account, closing ? (next.remote_closed_at ?? item.remoteUpdatedAt) : item.remoteUpdatedAt);
     this.count.updated += 1;
     return true;
   }
@@ -554,6 +606,25 @@ export class Folder {
     return { body: read?.text ?? item.body, ...attributionColumns(read) };
   }
 
+  /** Notes a login an item names, for `keepSeen` to write. `at` is when the item was written, or ended by it; `said` is what the item says of its role. */
+  private see(login: string | null, at: unknown, said: Pick<SeenAccount, "role" | "readAt" | "news"> = { role: null, readAt: "", news: false }): void {
+    if (login === null || login === "") return;
+    this.seen.push({ login, at: typeof at === "string" && at !== "" ? at : new Date().toISOString(), ...said });
+  }
+
+  /** Notes who wrote an item, with their role there, and the others it names; `news` when the item is new or changed. */
+  private seeItem(item: RemoteItem, news: boolean, others: readonly string[] = []): void {
+    const at = item.createdAt === "" ? item.remoteUpdatedAt : item.createdAt;
+    this.see(item.author, at, { role: item.authorAssociation ?? null, readAt: item.remoteUpdatedAt, news });
+    for (const login of others) this.see(login, at);
+  }
+
+  /** Writes the accounts noted since the last time. */
+  private keepSeen(): void {
+    const seen = this.seen.splice(0);
+    if (seen.length > 0) this.store.accounts.recordSeen(syncerActor(null), this.repo(), seen, this.logins);
+  }
+
   private milestone(milestone: RemoteMilestone): void {
     const title = milestone.title.trim() === "" ? UNTITLED : milestone.title;
     // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
@@ -567,7 +638,8 @@ export class Folder {
       closed_issues: milestone.closedIssues ?? null,
       remote_closed_at: milestone.closedAt ?? null,
     };
-    this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...numbers, ...openedOnRemote(milestone), ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
+    this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...numbers, ...openedOnRemote(milestone), ...remoteColumns(milestone) }, { repo_id: this.repo() }, undefined, held);
+    this.see(milestone.author, milestone.createdAt === "" ? milestone.remoteUpdatedAt : milestone.createdAt);
   }
 
   /**
@@ -614,6 +686,25 @@ export class Folder {
     return this.store.mirror.milestoneOfRepoTitled(this.repo(), title) === null ? title : this.titleAside(title, "gone", id);
   }
 
+  /** Keeps what these items say of their repo's labels, whether or not the record takes the item. With `sync`'s labels off too: that leaves out the read of the repo's own list alone. */
+  private labels(items: readonly (RemoteIssue | RemotePullRequest)[]): void {
+    for (const remote of new Set(items.map((item) => item.remote))) {
+      const seen = new Map(items.filter((item) => item.remote === remote).flatMap((item) => item.labelDetails ?? []).map((label) => [label.name, label]));
+      if (seen.size === 0) continue;
+      const { created, updated } = this.store.labels.recordLabels(syncerActor(null), this.repo(), this.store.mirror.remoteOf(syncerActor(null), remote), [...seen.values()]);
+      this.count.created += created;
+      this.count.updated += updated;
+    }
+  }
+
+  private releases({ remote, ...lists }: NonNullable<Changes["releases"]>): void {
+    const place = { repoId: this.repo(), remoteId: this.store.mirror.remoteOf(syncerActor(null), remote, this.repoPath) };
+    const { created, updated } = this.store.releases.recordLists(syncerActor(null), place, lists, syncerActor);
+    this.count.created += created;
+    this.count.updated += updated;
+    for (const release of lists.releases?.items ?? []) this.see(release.author, release.publishedAt ?? release.createdAt);
+  }
+
   private issue(issue: RemoteIssue): void {
     const before = this.store.mirror.findMirrored("issue", issue.remoteId);
     const fresh = before === null;
@@ -625,9 +716,10 @@ export class Folder {
     const details = this.details.get(issue.remoteId);
     // With milestones off, one the record does not know says nothing, so the held one stays.
     const unknown = this.sync?.milestones.enabled === false && issue.milestoneRemoteId !== null && milestoneId === null;
-    this.put("issue", issue, {
+    const written = this.put("issue", issue, {
       title: issue.title.trim() === "" ? UNTITLED : issue.title,
       ...this.attributed(issue),
+      ...this.mentionColumn(issue),
       state: issue.state,
       state_reason: issue.stateReason,
       status: issue.status,
@@ -635,7 +727,7 @@ export class Folder {
       type: issue.type,
       labels: issue.labels,
       assignees: issue.assignees,
-      ...(issue.fields === null ? {} : { fields: issue.fields }),
+      ...fieldsColumn(before, issue.fields, details?.projects),
       ...(unknown ? {} : { milestone_id: milestoneId }),
       remote_url: issue.url,
       remote_author: issue.author,
@@ -648,7 +740,8 @@ export class Folder {
       ...(details === undefined ? {} : detailColumns(details)),
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
-    }, { repo_id: this.repo() }, details?.closedBy ?? null);
+    }, { repo_id: this.repo() }, details);
+    this.seeItem(issue, written, issue.assignees);
     if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
@@ -676,6 +769,7 @@ export class Folder {
     // A comment sits under its issue or its pull request, never both. One whose parent the record
     // does not hold yet is skipped, and the poll keeps its place in the comment lists, so it comes again.
     const parent = held !== null ? heldParent(held) : this.parentOf(comment);
+    if (parent === null) this.noteMentionedOn(comment);
     if (this.neverTaken(comment, parent !== null)) return;
     // A note or a decision an older tmb published is held by the comment's id, but the record's text
     // stands: an edit on the remote is not folded in (trustmybot/tmb#409).
@@ -690,7 +784,20 @@ export class Folder {
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    this.put("comment", comment, { ...post, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, null, held);
+    const written = this.put("comment", comment, { ...post, ...this.mentionColumn(comment), ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
+    this.seeItem(comment, written);
+  }
+
+  /**
+   * Notes the item a comment mentions the account on, when the record holds no such item and its
+   * kind's filter takes `mentioned`: the poll then asks the remote for that one item. With any other
+   * filter, or none, nothing is noted.
+   */
+  private noteMentionedOn(comment: RemoteComment): void {
+    const chosen = this.sync?.[comment.on.kind === "issue" ? "issues" : "pull_requests"];
+    if (chosen?.enabled !== true || !chosen.filter.includes("mentioned") || !isMention(comment, this.logins)) return;
+    const { kind, number } = comment.on;
+    if (!this.mentionedOn.some((each) => each.kind === kind && each.number === number)) this.mentionedOn.push({ kind, number });
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
@@ -744,6 +851,7 @@ export class Folder {
         remote_merged_at: pullRequest.mergedAt ?? null,
         merge_commit: pullRequest.mergeCommit ?? null,
         auto_merge: pullRequest.autoMerge ?? null,
+        ...this.mentionColumn(pullRequest),
         ...lockColumns(pullRequest),
         ...(stale ? { closes_read: false } : {}),
         ...(details === undefined ? {} : detailColumns(details)),
@@ -757,9 +865,10 @@ export class Folder {
         // Kept in the event only: its address holds it too.
         number: pullRequest.number,
       },
-      details?.closedBy ?? null,
+      details,
       held,
     );
+    this.seeItem(pullRequest, written, [...pullRequest.assignees, ...(pullRequest.requestedReviewers ?? [])]);
     if (held === null) this.taken.push({ kind: "pull_request", remoteId: pullRequest.remoteId, number: pullRequest.number, createdAt: pullRequest.createdAt });
     if (written) {
       this.linkIfUnlinked(pullRequest);
@@ -787,6 +896,7 @@ export class Folder {
     if (task !== null && pullRequest.state === "merged" && matchesDelivery(this.store, task, task.branch, pullRequest)) {
       if (settleTaskByPullRequest(this.store, syncerActor(details?.closedBy ?? null), task.id, pullRequest.url, pullRequest.state)) {
         this.issuesToClose.add(task.issueId);
+        this.see(details?.closedBy ?? null, pullRequest.closedAt ?? pullRequest.remoteUpdatedAt);
       }
     }
   }

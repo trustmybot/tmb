@@ -9,7 +9,7 @@ import { graphFault, type Repo, resolveRepo, repoOfRow, workingRepos } from "../
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, type ReviewPick, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, type ReviewPick, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST, type ReviewStrategy } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
@@ -24,10 +24,11 @@ import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
-import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, worktreeReady } from "./task-brief.ts";
+import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, withWorkerStart, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
+import { type HostStart, hostStartOf } from "./start-on.ts";
 import { reworkMove } from "./rework-cause.ts";
-import { type AreaWarning, type TaskDropResult, type TaskFailResult, type ReviewStrategy, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
@@ -138,7 +139,9 @@ export class TaskService {
     // Before the reopen branch, so a reopen is refused while frozen too (trustmybot/tmb#64).
     requireNotFrozen(store, "task_start");
     const review = reviewPickOf(request);
-    if (request.reopen !== undefined) return this.reopen(request, request.reopen);
+    // Read before anything is written, so a worker's host that cannot be started refuses the start.
+    const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand);
+    if (request.reopen !== undefined) return this.reopen(request, request.reopen, hostStart);
     if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
     if (!isNewTaskRequest(request)) {
       const missing = NEW_TASK_FIELDS.filter((field) => request[field] === undefined);
@@ -214,7 +217,7 @@ export class TaskService {
     }
     moveIssues(store, lifecycleActor(actor), [request.issue_id], "in_progress", this.context?.remoteIssues);
     const warnings = this.areaWarnings(spec.files, repo.name, feature.id);
-    return { id, branch, worktree, brief: withSpawnNames(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
+    return { id, branch, worktree, brief: withWorkerStart(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName, hostStart), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
 
   /**
@@ -222,7 +225,7 @@ export class TaskService {
    * open with the cause given, or reopened with none, and the note, or stays open with the reopen still recorded. Spec fields given
    * replace the old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
    */
-  private reopen(request: TaskStartRequest, id: string): TaskStartResult {
+  private reopen(request: TaskStartRequest, id: string, hostStart: HostStart | null): TaskStartResult {
     const { store, actor } = this;
     const projectDir = this.projectDir();
     const notTaken = NOT_ON_REOPEN.filter((field) => request[field] !== undefined);
@@ -284,12 +287,12 @@ export class TaskService {
     }
     moveIssues(store, lifecycleActor(actor), [task.issueId], "in_progress", this.context?.remoteIssues);
     const warnings = this.areaWarnings(spec.files, task.repo, task.featureId);
-    return { id, branch, worktree, brief: withSpawnNames(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
+    return { id, branch, worktree, brief: withWorkerStart(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName, hostStart), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
 
   brief(input: unknown): TaskBrief {
     const { id } = validateInput<{ id: string }>("task_brief", taskBriefSchema, input);
-    return withSpawnNames(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName);
+    return withWorkerStart(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand));
   }
 
   list(input: unknown): TaskSummary[] {

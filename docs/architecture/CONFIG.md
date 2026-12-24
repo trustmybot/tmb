@@ -80,6 +80,7 @@ tmb_files = "private"
 # each host: planner | reviewer
 host_roles.claude-code = "planner"
 host_roles.codex = "planner"
+role_hosts.worker = "codex"
 [role_models.claude-code]
 worker = { model = "claude-sonnet-5-5", effort = "medium" }
 
@@ -90,7 +91,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 [sync.issues]
 # open | closed | all
 state = "all"
-# a list of assigned | authored
+# a list of assigned | authored | mentioned
 filter = ["assigned"]
 
 [sync.labels]
@@ -187,12 +188,19 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Set by:** `tmb init`, which keeps a host's stored role unless `--role` names another
 - **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The retired `host` key still loads and is removed by `tmb doctor --fix` ([Retired keys](#retired-keys)); a write tmb makes for another reason also drops it, once the host is in `host_roles`.
 
+### `role_hosts`
+
+- **Type:** object: `{"<role>": "<host id>"}`, the role `worker`, `reviewer` or one the project created
+- **Default:** unset: each role is the planner's own subagent, as is a role left out, so the planner starts only its own host's agents
+- **Set by:** the planner via `settings_set` only when the Human asks for a role on another host, or the Human by hand in `config.toml`. The map given replaces the old one; `{}` names no host
+- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host, the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn`, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand.
+
 ### `role_models`
 
 - **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string}}}`, in the file one `[role_models.<host>]` table per host
 - **Default:** unset: each role runs on its header's default pair, or on the host's counterpart when the host does not know the header's model: `gpt-6.2-sol` in Codex and `pro` in Antigravity for `opus` ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). Onboarding offers the pairs the host's adapter recommends
 - **Set by:** the Human, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the Human's word, which replaces the maps of the hosts it names and leaves the others
-- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex does, refuses a pair naming another, at its line; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on the default above, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
+- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on the default above, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
 
 ```toml
 [role_models.claude-code]
@@ -207,7 +215,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 ### `sync`
 
-- **Type:** object: one table per kind, `issues`, `pull_requests`, `labels` and `milestones`, in the file `[sync.<kind>]`
+- **Type:** object: one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`, in the file `[sync.<kind>]`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
 - **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the tables of the kinds it gives and keeps the others
 - **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue is written to the remote first whatever these say.
@@ -217,22 +225,27 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.issues.enabled` | `true`, `false` | `true` |
 | `sync.issues.direction` | `pull` | `pull` |
 | `sync.issues.state` | `open`, `closed`, `all` | `open` |
-| `sync.issues.filter` | a list of `assigned`, `authored` | `[]` |
+| `sync.issues.filter` | a list of `assigned`, `authored`, `mentioned` | `[]` |
 | `sync.pull_requests.enabled` | `true`, `false` | `true` |
 | `sync.pull_requests.direction` | `pull` | `pull` |
 | `sync.pull_requests.state` | `open`, `closed`, `all` | `all` |
-| `sync.pull_requests.filter` | a list of `assigned`, `authored`, `review-requested` | `[]` |
+| `sync.pull_requests.filter` | a list of `assigned`, `authored`, `mentioned`, `review-requested` | `[]` |
 | `sync.labels.enabled` | `true`, `false` | `true` |
 | `sync.labels.direction` | `pull` | `pull` |
 | `sync.milestones.enabled` | `true`, `false` | `true` |
 | `sync.milestones.direction` | `pull` | `pull` |
+| `sync.releases.enabled` | `true`, `false` | `false` |
+| `sync.releases.direction` | `pull` | `pull` |
 
-- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948), nor is the filter `mentioned` (trustmybot/tmb#952). A filter that is not empty says whose items come in, so it needs `account`.
+- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948). A filter that is not empty says whose items come in, so it needs `account`.
+- **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: its answers open and all leave them as they are, and off turns them off too.
 - **`authored`** matches an item one of the logins in `account` opened.
 - **`review-requested`** matches a review asked of the account itself, not of a team it is in.
+- **`mentioned`** matches an item whose text, or a comment on it, mentions a login in `account`, not a team it is in ([TRAJECTORY.md](TRAJECTORY.md#a-mention-of-the-projects-account)).
+- **GitHub Projects need a scope.** While `gh`'s sign-in lacks `read:project`, the sync leaves the issues' Projects out, and `tmb doctor` warns and names the command that grants it ([GITHUB_FIELDS.md](GITHUB_FIELDS.md#github-projects)). A session start does not count that warning.
 - **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
 - **Older builds:** a tmb from before `[sync]` refuses a config file that has it, so update every tmb on the project before setting it.
-- **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on all four kinds. The next write of the file stores `[sync]` and drops `issue_sync`.
+- **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on the four kinds that are on by default. The next write of the file stores `[sync]` and drops `issue_sync`.
 
 ## Dashboard
 
@@ -410,6 +423,7 @@ An old `branching_strategy` line is ignored; a write keeps a string value. <!-- 
 
 | Variable | Effect |
 |---|---|
+| `TMB_START_LINE`, `TMB_START_ID` | Set by `tmb role start` on the host it starts, never by hand: the start line of the role the session is for, and an id of that one start ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
 | `TMB_NO_UPDATE=1` | Turns self-update and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |

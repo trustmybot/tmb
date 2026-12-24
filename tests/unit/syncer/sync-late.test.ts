@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { COMMENT_ASKS_MAX, LINKED_TAKES_MAX } from "../../../src/syncer/late.ts";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { dir, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { syncRowOf } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -42,15 +42,7 @@ const issue = (number: number, extra: Extra = {}) => ({
   assignees: (extra.assignees ?? []).map((login) => ({ login })),
   milestone: extra.milestone === undefined ? null : { node_id: extra.milestone },
 });
-const pull = (number: number, extra: Extra = {}) => ({
-  ...issue(number, extra),
-  node_id: `P_${number}`,
-  html_url: `${URL_BASE}/pull/${number}`,
-  merged_at: null,
-  requested_reviewers: [],
-  head: { sha: "abc", ref: `branch-${number}`, repo: { full_name: "trustmybot/tmb" } },
-  base: { ref: "main", repo: { full_name: "trustmybot/tmb" } },
-});
+const pull = (number: number, extra: Extra = {}) => ({ ...issue(number, extra), ...rawPullFields(number) });
 const comment = (id: number, on: string, day: number) => ({
   node_id: `C_${id}`,
   body: `comment ${id}`,

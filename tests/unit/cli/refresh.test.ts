@@ -12,6 +12,7 @@ import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { openRecord, refreshesOf } from "../../lib/record.ts";
+import { hookWithGateFirst, pushGateOffLine, wireProject } from "../../lib/wired-project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -154,6 +155,78 @@ describe("refreshing a project's host files after an update", () => {
     next.lines = ["old.md differs from what tmb wrote, so it was kept as yours; this version no longer has that role, so delete the file once you no longer want it."];
     expect(refresh(dir)).not.toContain("Not updated");
     expect(refreshes(dir)[0]!.changed).toEqual([]);
+  });
+
+  const hookOf = (dir: string) => path.join(dir, ".git", "hooks", "pre-push");
+
+  test("another tool's pre-push hook, left alone, is no change, and the session start says once that the push gate is off (trustmybot/tmb#945)", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    const foreign = "#!/bin/sh\nexec lefthook run pre-push\n";
+    writeFileSync(hookOf(dir), foreign);
+    next.lines = [];
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`to ${B}: nothing in them needed to change.`);
+    expect(refreshes(dir)[0]!.changed).toEqual([]);
+    expect(readFileSync(hookOf(dir), "utf8")).toBe(foreign);
+    // The session start joins the refresh with the line that says the gate is off at every start (src/cli/commands/hook.ts).
+    const said = [line, pushGateOffLine(dir)].join("\n");
+    expect(said.split("The push gate is off in ")).toHaveLength(2);
+    expect(line).not.toContain("push gate");
+  });
+
+  test("outside a git work tree no hook was written, which is no change, and the refresh says that the push gate is off (trustmybot/tmb#945)", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    rmSync(path.join(dir, ".git"), { recursive: true });
+    next.lines = [];
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`to ${B}: nothing in them needed to change.`);
+    expect(line).toContain("Not a git work tree, so git's pre-push hook was not written; the push gate is off here.");
+    expect(refreshes(dir)[0]!.changed).toEqual([]);
+    expect(pushGateOffLine(dir)).toBeNull();
+  });
+
+  test("the push gate of another tmb project in the repo, left alone, is no change and is said", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    const other = path.join(dir, "other");
+    mkdirSync(other);
+    rmSync(hookOf(dir));
+    const record = openRecord({}, other);
+    wireProject(record, { program: "tmb", version: A, command: commandOf("tmb") });
+    record.close();
+    next.lines = [];
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`to ${B}: nothing in them needed to change.`);
+    expect(line).toContain("the push gate is off for this project.");
+    expect(refreshes(dir)[0]!.changed).toEqual([]);
+  });
+
+  test("another tool's hook that runs the push gate first is no change, and nothing says the gate is off", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    writeFileSync(hookOf(dir), hookWithGateFirst(dir));
+    next.lines = [];
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`to ${B}: nothing in them needed to change.`);
+    expect(line).not.toContain("push gate");
+    expect(refreshes(dir)[0]!.changed).toEqual([]);
+  });
+
+  test("a push gate the refresh wrote is a change", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    rmSync(hookOf(dir));
+    next.lines = [];
+
+    expect(refresh(dir)).toContain(`to ${B}: 1 change, kept in the record.`);
+    expect(refreshes(dir)[0]!.changed).toEqual([expect.stringContaining("Wrote git's pre-push hook ")]);
+    expect(existsSync(hookOf(dir))).toBe(true);
   });
 
   test("a second session start with B changes nothing and records nothing", async () => {

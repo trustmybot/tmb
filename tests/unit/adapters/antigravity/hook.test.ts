@@ -30,6 +30,7 @@ const TRANSCRIPT_USAGE = [
   { model: "gemini-4-neon-medium", inputTokens: 1500, outputTokens: 70, cacheReadTokens: 1000, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:05.000Z" },
   { model: "gemini-helium-low", inputTokens: 30, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:07.000Z", lastUsedAt: "2026-12-01T00:00:07.000Z" },
 ];
+const TRANSCRIPT_TOOLS = { toolCalls: 2, tools: { run_command: { calls: 1, resultChars: 2 }, mcp__tmb__task_brief: { calls: 1, resultChars: 5 } } };
 const RUN = { unattended: false };
 
 let project: string;
@@ -141,10 +142,10 @@ describe("a subagent's start", () => {
     expect(withStore((store) => store.agentStoppedRun("worker", "antigravity", SUBAGENT))).toMatchObject({ taskId: task.id, cost: null });
   });
 
-  test("a subagent's final Stop ends its run with its transcript's tokens per model, its model and the usage source transcript", () => {
+  test("a subagent's final Stop ends its run with its transcript's tokens per model, its model, its tool calls and the usage source transcript", () => {
     const task = boundWorker();
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript" });
+    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript", ...TRANSCRIPT_TOOLS });
   });
 
   test("a Stop after the run ended with its task writes the tokens and model onto that ended run", () => {
@@ -171,7 +172,7 @@ describe("a subagent's start", () => {
     for (const transcriptPath of [path.join(import.meta.dir, "absent.jsonl"), undefined]) {
       boundWorker();
       expect(adapter.answerHook("stop", subagentStop({ transcriptPath }), RUN)).toBe("{}");
-      expect(boundRun()).toMatchObject({ endedAt: expect.any(String), cost: null, model: null, usageSource: "not_measured" });
+      expect(boundRun()).toMatchObject({ endedAt: expect.any(String), cost: null, model: null, usageSource: "not_measured", toolCalls: null, tools: null });
     }
   });
 

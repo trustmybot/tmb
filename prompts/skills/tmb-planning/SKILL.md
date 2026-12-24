@@ -7,7 +7,7 @@ metadata:
 
 # Planning a task, from request to pull request
 
-The worker and the reviewer judge the work from the spec alone, not from this conversation, so a spec built on a guess sends them after the wrong thing. The phases run in order; each one ends where the next begins.
+The worker and the reviewer judge the work from the spec alone, not from this conversation, so a spec built on a guess sends them after the wrong thing. The phases run in order.
 
 ## Instructions
 
@@ -59,7 +59,7 @@ Decide whether something maintained already does the work.
 | The project already has code that does most of it | Build on it: name that code in the intent, from `code_graph_find` or `code_graph_symbol` |
 | Nothing fits | Build it from scratch |
 
-Look with `code_graph_find` for the project's own code and with the project's dependency file for packages; stop at the first row that fits, or after one search each finds nothing.
+Look with `code_graph_find` for the project's own code and in its dependency file for packages; stop at the first row that fits, or after one search each finds nothing.
 Call MCP tool: `issue_note`
 Parameters: issue_id (from Step 1), kind `decision`, body (the call and one line of why)
 Wait for: the decision on the issue
@@ -106,7 +106,7 @@ When the task adds a module, a file or a folder, say in the intent which existin
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
 | `criteria` | 2 to 5 testable statements. Each ends with its source in brackets: an outcome or decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the Human. |
 | `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it, and you judge design fit against it. |
-| `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, the tests Step 4's draft and `code_graph_symbol` name as covering each symbol or file it changes, wherever they live, and the type check or lint where the project has one. Prefer the project's own scripts. Example: a change to the settings parser runs the settings tests and the integration test that lists every setting, not only the parser's folder. |
+| `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, the tests Step 4's draft and `code_graph_symbol` name as covering each symbol or file it changes, wherever they live, and the type check or lint where the project has one. Prefer the project's own scripts. Example: a change to the settings parser also runs the integration test that lists every setting. |
 | `review`, `review_reason` | The review you picked, `standard` or `deep`, and why in one line (`references/review-strategy.md`). |
 
 Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal.
@@ -122,7 +122,7 @@ Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
 Leave `repo` out: the task works in its feature branch's repo; always name that branch in `feature`, since one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
-A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill.
+A code task: its worktree links the main folder's dependency folders, so keep those installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. A docs task: write it yourself with the tmb-docs skill.
 
 ### Phase 2: While the task runs
 
@@ -133,16 +133,16 @@ Wait for: the task's state and its commit, if any.
 Call MCP tool: `run_list`
 Parameters: task_id (from Step 7)
 Wait for: the task's runs and whether each is still running
-A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
+A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill, unless you hold it as a test task. Never read the worker's files by hand.
 
 ### Phase 3: After the task
 
 #### Step 9: Verify the close
-The worker closes its own task; you close docs tasks. `task_close` passes only when every check passes on the commit.
-Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it; never put a file back yourself, since the change may be the Human's own.
+The worker closes its own task; you close docs tasks and a held test task. `task_close` passes only when every check passes on the commit.
+Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. Never put a file back yourself: the change may be the Human's own.
 
 #### Step 10: Record what the code graph should learn
-When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
+When the task taught you a flow or a rule across files, or added a folder in no area: the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
 When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it; once a pass or a waiver covered a commit of it (since it was made or reopened), push only once one covers the new tip. A conflict: the tmb-recovery skill.
@@ -150,12 +150,12 @@ The review takes only a tip that a task's close or a merge of the base made: any
 
 #### Step 12: Review the branch
 Call MCP tool: `feature_brief`
-Parameters: feature
+Parameters: feature, and review for a changed pick
 Wait for: the `feature=<name>` line and `review`, the strictest review picked for its tasks
-Start the reviewer with that line at the head of its prompt; name the review there too when you changed the pick, with the reason. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
+Start the reviewer with that line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. Name a changed pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
-In a deep review, run the system review now, with the tmb-system-review skill.
-Then run the product check in `references/acceptance.md`, check the pick once more, and give the Human the delivery report with the pull request.
+In a deep review, run the system review now (tmb-system-review).
+Then run the product check (`references/acceptance.md`), check the pick again, and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
 One pull request per feature branch. Unless the Human or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once a pass or the Human's waiver holds the pushed tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. Give the Human its link.

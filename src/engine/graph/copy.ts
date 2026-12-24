@@ -37,6 +37,8 @@ export type CodeGraphInUse = {
   files: Readonly<Record<string, number>>;
   /** Only when `version` was chosen by name: the newest version the program takes that was released then. No look brings one that is not newer than it. */
   newestWhenChosen?: string;
+  /** Only when `version` took the place of a newer one, whatever the reason: the newest one replaced so. It stays until that one or a newer one is in use. */
+  replacedNewer?: string;
 };
 
 const inUseFile = (stateDir: string): string => path.join(codeGraphDir(stateDir), "in-use.json");
@@ -47,7 +49,8 @@ export function codeGraphInUse(stateDir: string = programStateDir(runningName())
     const kept = JSON.parse(readFileSync(inUseFile(stateDir), "utf8")) as Omit<CodeGraphInUse, "dir">;
     if (typeof kept.version !== "string" || typeof kept.files !== "object" || kept.files === null) return null;
     const newestWhenChosen = typeof kept.newestWhenChosen === "string" ? kept.newestWhenChosen : undefined;
-    return { ...kept, newestWhenChosen, left: kept.left ?? {}, dir: path.join(codeGraphDir(stateDir), kept.version) };
+    const replacedNewer = typeof kept.replacedNewer === "string" ? kept.replacedNewer : undefined;
+    return { ...kept, newestWhenChosen, replacedNewer, left: kept.left ?? {}, dir: path.join(codeGraphDir(stateDir), kept.version) };
   } catch {
     // Not there, or not readable: as none, so a download replaces it.
     return null;
@@ -78,8 +81,8 @@ export function putCodeGraphInUse(stateDir: string, copy: Omit<CodeGraphInUse, "
   const file = inUseFile(stateDir);
   mkdirSync(path.dirname(file), { recursive: true });
   const partial = `${file}.${process.pid}.tmp`;
-  const { version, newestWhenChosen, left, checkedBy, files } = copy;
-  writeFileSync(partial, `${JSON.stringify({ version, newestWhenChosen, left, checkedBy, files }, null, 2)}\n`);
+  const { version, newestWhenChosen, replacedNewer, left, checkedBy, files } = copy;
+  writeFileSync(partial, `${JSON.stringify({ version, newestWhenChosen, replacedNewer, left, checkedBy, files }, null, 2)}\n`);
   renameSync(partial, file);
   forgetLoadFailure();
 }

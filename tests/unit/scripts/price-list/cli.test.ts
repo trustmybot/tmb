@@ -356,7 +356,7 @@ describe("--check", () => {
     const text = readFileSync(t.file, "utf8");
     for (const [bad, expected] of [
       [text.replace('"kind":"input"', '"kind":"inputs"'), /kind is "inputs"/],
-      [text.replace(/\n    \{"vendor"/, '\n    {"vendor"').replace('"valid_from":"2026-12-21T17:17:00.000Z"', '"valid_from":"yesterday"'), /valid_from/],
+      [text.replace('"valid_from":"2026-12-21T17:17:00.000Z"', '"valid_from":"yesterday"'), /valid_from/],
       [text.replace('"schema_version": 1', '"schema_version": 2'), /schema_version/],
       [text.replace("\n    {\"vendor\"", "  {\"vendor\""), /not in the form/],
       ["not json", /not JSON/],

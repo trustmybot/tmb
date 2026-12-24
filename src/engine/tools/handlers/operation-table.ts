@@ -108,12 +108,12 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
   issue_get: {
-    title: "Read an issue",
+    title: "Read an issue or a pull request",
     permission: "record.read",
     description:
-      "Read an issue with its notes and decisions, its pull requests with their reviews and comments, newest first, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it.",
+      "Read an issue with its notes and decisions, its pull requests with their reviews and comments, newest first, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it. An id or reference that names no issue but a pull request the record holds returns that pull request with its commits, reviews and comments.",
     inputSchema: op.issueGetSchema,
-    run: op.issueGet,
+    run: op.issueRead,
     annotations: { readOnlyHint: true, openWorldHint: true },
     alwaysLoad: true,
   },
@@ -140,7 +140,7 @@ const DEFINITIONS = {
     title: "Search issues",
     permission: "record.read",
     description:
-      "Search issues, notes, decisions, tasks and design docs by words, for ranked snippets: an entry matches any word, and more words, rarer words and title matches rank higher. One hit per issue; `more` counts its other matches. Use it to find earlier work or decisions before asking the Human; pass several phrasings in queries when your first words may not be the ones the earlier work used.",
+      "Search issues, notes, decisions, tasks, design docs and pull request reviews by words, for ranked snippets: an entry matches any word, and more words, rarer words and title matches rank higher. One hit per issue; `more` counts its other matches. Use it to find earlier work or decisions before asking the Human; pass several phrasings in queries when your first words may not be the ones the earlier work used.",
     inputSchema: op.searchSchema,
     run: op.search,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -379,7 +379,7 @@ const DEFINITIONS = {
     title: "List the team's roles",
     permission: "record.read",
     description:
-      "List each role's permissions, tmb's defaults with the project's changes, and project-created roles. Use it when the Human asks who may do what, and before changing a role.",
+      "List each role's permissions, tmb's defaults with the project's changes, and project-created roles. Use it when the Human asks who may do what, before changing a role, and before starting a created one: with startOn, run its command in its folder instead of a subagent.",
     inputSchema: roles.roleListSchema,
     run: roles.roleList,
     annotations: { readOnlyHint: true, openWorldHint: false },

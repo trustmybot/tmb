@@ -7,6 +7,7 @@ import { type AttributionRow, authorField } from "./issues.ts";
 import { flagOf, type Given, given, jsonOf } from "./remote-fields.ts";
 import { PROJECT_FOLDER_PATH } from "./repos.ts";
 import { type LinkedTask, PullRequestTaskRepository } from "./pull-request-tasks.ts";
+import { type FirstRelease, ReleaseRepository } from "./releases.ts";
 import type { PullRequestLinkSource, PullRequestState } from "./values.ts";
 
 /** Who opened the pull request: one feature branch or one task, and the repo it was cut in. */
@@ -86,6 +87,8 @@ export type PullRequest = {
   linkSource?: PullRequestLinkSource;
   /** Each task it is linked to and how: `tmb` on one it delivers, `commit` on one whose commit it holds; left out with none. */
   linkedTasks?: LinkedTask[];
+  /** The first release or tag that holds its merge commit; left out when it is not merged or the record cannot tell. */
+  firstRelease?: FirstRelease;
 } & Given<{
   title: string | null;
   body: string | null;
@@ -149,11 +152,32 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
       ORDER BY coalesce(p.remote_created_at, p.created_at) DESC, p.id DESC`,
     )
     .all(issueId) as PullRequestRow[];
-  const links = new PullRequestTaskRepository(log);
-  return rows.map((row) => {
-    const linkedTasks = links.list(row.id);
-    return { ...toPullRequest(row), ...(linkedTasks.length === 0 ? {} : { linkedTasks }) };
-  });
+  return rows.map((row) => readPullRequest(log, row));
+}
+
+/** One pull request by its id, tied to an issue or not, as `pullRequestsOfIssue` reads each; null when the record holds none. */
+export function pullRequestById(log: EventLog, id: string): PullRequest | null {
+  const row = log.db
+    .query(
+      `SELECT p.*,
+        CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id AND n.link_source = 'tmb') THEN 'merged' ELSE p.state END AS state
+      FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id WHERE p.id = ?`,
+    )
+    .get(id) as PullRequestRow | null;
+  return row === null ? null : readPullRequest(log, row);
+}
+
+/** The reference a person reads for a pull request at this address, owner/repo#N; null for an address of another shape. */
+export function pullRequestRefOf(url: string): string | null {
+  const found = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/(\d+)$/.exec(url.trim());
+  return found ? `${found[1]}/${found[2]}#${found[3]}` : null;
+}
+
+/** The row as a read gives it, with the tasks it is linked to and the first release that holds its merge. */
+function readPullRequest(log: EventLog, row: PullRequestRow): PullRequest {
+  const linkedTasks = new PullRequestTaskRepository(log).list(row.id);
+  const firstRelease = new ReleaseRepository(log).firstOf(row.id);
+  return { ...toPullRequest(row), ...(linkedTasks.length === 0 ? {} : { linkedTasks }), ...(firstRelease === null ? {} : { firstRelease }) };
 }
 
 function toPullRequest(row: PullRequestRow): PullRequest {

@@ -1,6 +1,6 @@
 // The task operations' input schemas and the results they return: task_start, task_brief,
 // task_list, task_close and task_abandon.
-import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROVED } from "./common.ts";
+import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROVED, REVIEW_STRATEGIES } from "./common.ts";
 import { REWORK_CAUSES } from "../../record/index.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
@@ -8,10 +8,6 @@ import type { SharedFile, TaskBrief } from "./task-brief.ts";
 /** Who writes a task: a worker writes code, the planner writes docs. The planner names it at start. */
 export const TASK_KINDS = ["code", "docs"] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
-
-/** How a change is reviewed, as the planner picks it, in order of strictness: a later one wins over an earlier. */
-export const REVIEW_STRATEGIES = ["standard", "deep"] as const;
-export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
 
 export type TaskSummary = {
   id: string;

@@ -1,7 +1,8 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
-import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type RemoteReview } from "../engine/index.ts";
-import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread } from "./types.ts";
+import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type RemoteRelease, type RemoteReview, type RemoteTag } from "../engine/index.ts";
+import { RELEASE_LISTS } from "./types.ts";
+import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread, TimelineItem } from "./types.ts";
 
 type Json = Record<string, any>;
 
@@ -37,6 +38,9 @@ export function firstPage(repo: Repo, list: ListName, openOnly = false): string 
       return `${root}/pulls?state=all&sort=updated&direction=desc&per_page=${PAGE}`;
     case "milestones":
       return `${root}/milestones?state=all&per_page=${PAGE}`;
+    case "releases":
+    case "tags":
+      return `${root}/${list}?per_page=${PAGE}`;
   }
 }
 
@@ -51,7 +55,7 @@ export function sincePage(repo: Repo, list: ListName, since: string | null, open
 }
 
 /** Whether the list comes newest change first, so a read can stop at the kept time. */
-export const newestFirst = (list: ListName): boolean => list !== "milestones";
+export const newestFirst = (list: ListName): boolean => list !== "milestones" && !RELEASE_LISTS.includes(list);
 
 export type ItemKind = "issue" | "pull_request" | "milestone" | "comment" | "review_comment";
 
@@ -161,6 +165,14 @@ function fieldValues(values: unknown): Record<string, string> | null {
   return Object.fromEntries(read.filter(([name, value]) => name !== "" && value.trim() !== "").sort(([a], [b]) => a.localeCompare(b)));
 }
 
+/** What an item's answer says of its labels; GitHub gives an empty description for none. */
+const labelsOf = (raw: unknown): RemoteLabel[] =>
+  (Array.isArray(raw) ? (raw as (Json | string | null)[]) : []).flatMap((label) =>
+    label === null || typeof label !== "object" || text(label.name) === "" || text(label.color) === ""
+      ? []
+      : [{ remoteId: textOrNull(label.node_id), name: text(label.name), color: text(label.color), description: textOrNull(label.description) }],
+  );
+
 export function toIssue(raw: Json, remote: string): RemoteIssue {
   return {
     ...base(raw, remote, raw.user),
@@ -172,6 +184,7 @@ export function toIssue(raw: Json, remote: string): RemoteIssue {
     ...statusOf(raw.status),
     type: textOrNull(raw.type?.name),
     labels: Array.isArray(raw.labels) ? raw.labels.map((label: unknown) => (typeof label === "string" ? label : text((label as Json)?.name))).filter((name: string) => name !== "") : [],
+    labelDetails: labelsOf(raw.labels),
     assignees: names(raw.assignees, "login"),
     fields: fieldValues(raw.issue_field_values),
     milestoneRemoteId: textOrNull(raw.milestone?.node_id),
@@ -200,6 +213,7 @@ export function toPullRequest(raw: Json, remote: string): RemotePullRequest {
     baseBranch: textOrNull(raw.base?.ref),
     headBranch: textOrNull(raw.head?.ref),
     labels: names(raw.labels, "name"),
+    labelDetails: labelsOf(raw.labels),
     assignees: names(raw.assignees, "login"),
     requestedReviewers: namesOrNull(raw.requested_reviewers, "login"),
     requestedTeams: namesOrNull(raw.requested_teams, "slug"),
@@ -212,6 +226,26 @@ export function toPullRequest(raw: Json, remote: string): RemotePullRequest {
     ...lockOf(raw),
   };
 }
+
+/** A release. Its assets and notes are left out: nothing in the record reads them. */
+export function toRelease(raw: Json): RemoteRelease {
+  return {
+    remoteId: text(raw.node_id),
+    tagName: text(raw.tag_name),
+    name: textOrNull(raw.name),
+    targetBranch: textOrNull(raw.target_commitish),
+    draft: raw.draft === true,
+    prerelease: raw.prerelease === true,
+    createdAt: textOrNull(raw.created_at),
+    publishedAt: textOrNull(raw.published_at),
+    url: textOrNull(raw.html_url),
+    author: login(raw.author),
+    remoteUpdatedAt: textOrNull(raw.updated_at),
+  };
+}
+
+/** A tag with the commit it is on, an annotated one's included. */
+export const toTag = (raw: Json): RemoteTag => ({ name: text(raw.name), commit: text(raw.commit?.sha) });
 
 export function toMilestone(raw: Json, remote: string): RemoteMilestone {
   return {
@@ -273,19 +307,50 @@ export const THREADS_PAGE = 30;
 export const THREAD_COMMENTS_PAGE = 20;
 /** How many of a pull request's commits one batched ask reads the ids of, from its first: a full page. Past them its list is marked cut. */
 export const COMMIT_IDS_PAGE = 100;
+/**
+ * How many of an issue's Projects one batched ask reads, and how many field values of each; the rest is left out.
+ * By GitHub's rules DETAILS_BATCH issues add at most 21,000 nodes and 11 points.
+ */
+export const PROJECTS_PAGE = 10;
+export const PROJECT_VALUES_PAGE = 20;
+/** The token scope GitHub asks for to read a Project. The scope `project`, which also writes, includes it. */
+export const PROJECT_SCOPE = "read:project";
+
+/** The kinds of a Project field that hold one value, each with the field that is its value. */
+const PROJECT_VALUES = { SingleSelect: "name", Text: "text", Number: "number", Date: "date", Iteration: "title" };
+const projectValue = ([kind, value]: [string, string]): string => `... on ProjectV2ItemField${kind}Value { ${value} field { ... on ProjectV2FieldCommon { name } } }`;
+
+/** How many of an item's newest timeline items one batched ask reads: who made each of its last changes. */
+export const TIMELINE_PAGE = 30;
+/** The timeline events that change a field the fold keeps, by their GraphQL type; a pull request has some of its own, and its pin is not kept. */
+const SHARED_EVENTS = ["ClosedEvent", "ReopenedEvent", "LabeledEvent", "UnlabeledEvent", "AssignedEvent", "UnassignedEvent", "MilestonedEvent", "DemilestonedEvent", "RenamedTitleEvent", "LockedEvent", "UnlockedEvent"];
+const ISSUE_EVENTS = [...SHARED_EVENTS, "PinnedEvent", "UnpinnedEvent"];
+const PULL_REQUEST_EVENTS = [...SHARED_EVENTS, "MergedEvent", "ConvertToDraftEvent", "ReadyForReviewEvent", "ReviewRequestedEvent", "ReviewRequestRemovedEvent"];
+/** An event type as `itemTypes` names it: `RenamedTitleEvent` is RENAMED_TITLE_EVENT. */
+const itemType = (type: string): string => type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toUpperCase();
+const askTimeline = (types: readonly string[]): string =>
+  `timeline: timelineItems(itemTypes: [${types.map(itemType).join(", ")}], last: ${TIMELINE_PAGE}) { nodes { __typename ${types.map((type) => `... on ${type} { createdAt actor { login } }`).join(" ")} } }`;
 
 /**
  * The fields a GitHub Enterprise Server may not have, in groups: a group is asked for or left out whole. A server
  * that lacks one field rejects the whole query, so its group is left out and the others are still read. `fields`
- * are the group's own on `on`, and `types` the types only it reads.
+ * are the group's own on `on`, `types` the types only it reads, and `argument` the one a server refuses when it lacks a value the group gives it.
  */
-type FieldGroup = { on: "Issue" | "PullRequest"; fields: readonly string[]; types?: readonly string[]; ask: (linked: string) => string };
+type FieldGroup = { on: "Issue" | "PullRequest"; fields: readonly string[]; types?: readonly string[]; argument?: string; ask: (linked: string) => string };
 const FIELD_GROUPS = {
   // An issue's parent and its first 50 blocked-by issues, with whether the list goes on past them.
   links: { on: "Issue", fields: ["parent", "blockedBy"], ask: (linked) => `parent ${linked}\n      blockedBy(first: 50) { nodes ${linked} pageInfo { hasNextPage } }` },
   duplicate: { on: "Issue", fields: ["duplicateOf"], ask: (linked) => `duplicateOf ${linked}` },
   pinned: { on: "Issue", fields: ["isPinned"], ask: () => "isPinned" },
   branches: { on: "Issue", fields: ["linkedBranches"], types: ["LinkedBranch"], ask: () => "linkedBranches(first: 100) { nodes { ref { name } } }" },
+  projects: {
+    on: "Issue",
+    fields: ["projectItems"],
+    types: ["ProjectV2", "ProjectV2Item", "ProjectV2FieldCommon"],
+    ask: () => `projectItems(first: ${PROJECTS_PAGE}) { nodes { project { title number } fieldValues(first: ${PROJECT_VALUES_PAGE}) { nodes { __typename ${Object.entries(PROJECT_VALUES).map(projectValue).join(" ")} } } } }`,
+  },
+  issueTimeline: { on: "Issue", fields: [], types: ISSUE_EVENTS, argument: "itemTypes", ask: () => askTimeline(ISSUE_EVENTS) },
+  pullRequestTimeline: { on: "PullRequest", fields: [], types: PULL_REQUEST_EVENTS, argument: "itemTypes", ask: () => askTimeline(PULL_REQUEST_EVENTS) },
   size: { on: "PullRequest", fields: ["additions", "deletions", "changedFiles"], ask: () => "additions deletions changedFiles" },
   merge: { on: "PullRequest", fields: ["mergeable", "mergeStateStatus"], ask: () => "mergeable mergeStateStatus" },
   queue: { on: "PullRequest", fields: ["isInMergeQueue", "mergeQueueEntry"], types: ["MergeQueueEntry"], ask: () => "isInMergeQueue mergeQueueEntry { position }" },
@@ -305,6 +370,8 @@ const FIELD_GROUPS = {
 } satisfies Record<string, FieldGroup>;
 export type FieldGroupName = keyof typeof FIELD_GROUPS;
 const GROUPS = Object.entries(FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
+/** Every group but the timelines, for an ask that wants only who made each change. */
+export const ALL_BUT_TIMELINE: ReadonlySet<FieldGroupName> = new Set(GROUPS.map(([name]) => name).filter((name) => name !== "issueTimeline" && name !== "pullRequestTimeline"));
 
 /**
  * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an issue or merged
@@ -338,19 +405,33 @@ export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupN
 }`;
 }
 
+/** Whether a GraphQL answer's errors say the sign-in lacks the scope a Project needs; one such error comes for each refused field. */
+export const refusesProjectScope = (errors: readonly unknown[]): boolean =>
+  errors.some((error) => (error as Json | null)?.type === "INSUFFICIENT_SCOPES" && text((error as Json).message).includes(PROJECT_SCOPE));
+
+/** Whether an answer's headers say the token may read a Project. */
+export const grantsProjectScope = (headers: Readonly<Record<string, string>>): boolean =>
+  (headers["x-oauth-scopes"] ?? "").split(",").some((scope) => [PROJECT_SCOPE, "project"].includes(scope.trim()));
+
 /**
  * The field groups a GraphQL answer's errors say the remote lacks a field of, as a GitHub Enterprise Server
- * without it answers: by each error's `extensions`, or by its message.
+ * without it answers: by each error's `extensions`, or by its message. The Projects too, when the sign-in lacks their scope.
  */
 export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
-  const lacked = errors.flatMap((error): { type: string; field: string }[] => {
+  const lacked = errors.flatMap((error): { type?: string; field?: string; argument?: string }[] => {
     if (error === null || typeof error !== "object") return [];
     const { extensions, message } = error as Json;
+    // A type or a value of an enum it does not know, as an older server lacks a newer timeline event.
+    const unknownType = extensions?.code === "undefinedType" ? text(extensions.typeName) : /^No such type (\w+)/.exec(text(message))?.[1];
+    if (unknownType !== undefined) return [{ type: unknownType }];
+    const argument = extensions?.code === "argumentLiteralsIncompatible" ? text(extensions.argumentName) : /^Argument '(\w+)' on Field '\w+' has an invalid value/.exec(text(message))?.[1];
+    if (argument !== undefined) return [{ argument }];
     if (extensions?.code === "undefinedField") return [{ type: text(extensions.typeName), field: text(extensions.fieldName) }];
     const said = /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(text(message));
     return said === null ? [] : [{ type: said[2]!, field: said[1]! }];
   });
-  return GROUPS.filter(([, group]) => lacked.some(({ type, field }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true)).map(([name]) => name);
+  const outOfScope = refusesProjectScope(errors);
+  return GROUPS.filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type = "", field = "", argument }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument))).map(([name]) => name);
 }
 
 /** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
@@ -386,6 +467,44 @@ const given = <Key extends string, Value>(key: Key, value: Value | null): Partia
 function issueMarks(raw: Json): Pick<RemoteDetails, "pinned" | "linkedBranches"> {
   const branches = raw.linkedBranches?.nodes;
   return { ...given("pinned", flagOrNull(raw.isPinned)), ...given("linkedBranches", Array.isArray(branches) ? names(branches.map((one) => one?.ref), "name") : null) };
+}
+
+const byName = ([a]: [string, unknown], [b]: [string, unknown]): number => a.localeCompare(b);
+
+/** A Project item's single values by field name, as text. A blank one is left out, and so is the item's title, which is the issue's own. */
+function projectValues(item: Json): Record<string, string> {
+  const nodes: (Json | null)[] = Array.isArray(item.fieldValues?.nodes) ? item.fieldValues.nodes : [];
+  const read = nodes.map((node): [string, string] => {
+    const kind = /^ProjectV2ItemField(\w+)Value$/.exec(text(node?.__typename))?.[1] ?? "";
+    const value = Object.hasOwn(PROJECT_VALUES, kind) ? node![PROJECT_VALUES[kind as keyof typeof PROJECT_VALUES]] : null;
+    return [text(node?.field?.name), value === null || value === undefined ? "" : String(value)];
+  });
+  return Object.fromEntries(read.filter(([name, value]) => name !== "" && name !== "Title" && value.trim() !== "").sort(byName));
+}
+
+/**
+ * An issue node's Projects by title, each with its field values; those that share a title are told apart by number.
+ * Null when the answer has no such list, or one with no item it let us read: not read, not none.
+ */
+function projectsOf(raw: Json): Record<string, Record<string, string>> | null {
+  const nodes = raw.projectItems?.nodes;
+  if (!Array.isArray(nodes)) return null;
+  const items = (nodes as (Json | null)[]).filter((item): item is Json => text(item?.project?.title) !== "");
+  if (items.length === 0 && nodes.length > 0) return null;
+  const titles = items.map((item) => text(item.project.title));
+  const named = items.map((item, index): [string, Record<string, string>] => {
+    const title = titles[index]!;
+    return [titles.filter((each) => each === title).length > 1 ? `${title} #${item.project.number}` : title, projectValues(item)];
+  });
+  return Object.fromEntries(named.sort(byName));
+}
+
+/** An item's timeline, each event's type as the record words GitHub's: `RenamedTitleEvent` is renamed_title. */
+function timelineOf(raw: Json): Pick<RemoteDetails, "timeline"> {
+  const nodes = raw.timeline?.nodes;
+  if (!Array.isArray(nodes)) return {};
+  const items = (nodes as (Json | null)[]).map((one): TimelineItem => ({ kind: itemType(text(one?.__typename)).toLowerCase().replace(/_event$/, ""), account: login(one?.actor), at: text(one?.createdAt) }));
+  return { timeline: items.filter(({ kind, at }) => kind !== "" && at !== "") };
 }
 
 /** GraphQL's name for a reaction as the REST lists give it, which the record keeps: `+1` for THUMBS_UP, `heart` for HEART. */
@@ -446,7 +565,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
   const remoteId = text(raw.id);
   if (remoteId === "") return null;
   if (raw.reviewDecision === undefined && raw.closingIssuesReferences === undefined) {
-    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...issueLinks(raw), ...issueMarks(raw) };
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...timelineOf(raw), ...issueLinks(raw), ...issueMarks(raw), ...given("projects", projectsOf(raw)) };
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;
@@ -458,6 +577,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
   return {
     remoteId,
     closedBy,
+    ...timelineOf(raw),
     ...(unread ? {} : { closes: numbers }),
     reviewDecision: word(raw.reviewDecision),
     checks: word(head?.commit?.statusCheckRollup?.state),
@@ -473,11 +593,15 @@ export function toDetails(node: unknown): RemoteDetails | null {
  */
 export const FAILED_CONCLUSIONS = ["failure", "timed_out", "startup_failure", "action_required", "error"] as const;
 const STATUS_ONLY = "error";
+/** How a check that passed ended, in the same words. A commit status has only `success`. */
+export const PASSED_CONCLUSIONS = ["success", "neutral", "skipped"] as const;
 
-/** Every failed attempt of a suite's check runs, not only each check's latest. */
-const FAILED_RUNS = `filterBy: {checkType: ALL, conclusions: [${FAILED_CONCLUSIONS.filter((one) => one !== STATUS_ONLY).join(", ").toUpperCase()}]}`;
+/** Every failed and passed attempt of a suite's check runs, not only each check's latest; a canceled one is not asked for. */
+const FINISHED_RUNS = `filterBy: {checkType: ALL, conclusions: [${[...FAILED_CONCLUSIONS.filter((one) => one !== STATUS_ONLY), ...PASSED_CONCLUSIONS].join(", ").toUpperCase()}]}`;
 const PASSED_RUNS = (name: string): string => `filterBy: {checkName: ${name}, checkType: ALL, conclusions: [SUCCESS]}`;
-const RUN_FIELDS = "pageInfo { hasNextPage endCursor } nodes { id name conclusion completedAt detailsUrl }";
+const runFields = (names: readonly string[] | null): string => `pageInfo { hasNextPage endCursor } nodes { id name conclusion ${names === null ? "startedAt " : ""}completedAt detailsUrl }`;
+/** Which workflow, or else which app, a suite's runs belong to. */
+const SUITE_SOURCE = "app { name } workflowRun { runAttempt workflow { name } }";
 /** The most commits one page of a pull request's checks holds. */
 export const COMMITS_PAGE = 100;
 /** The most check names one query asks the passes of: each is a list of its own in every suite, and is counted as one. */
@@ -487,38 +611,38 @@ export const PASS_NAMES_MAX = 5;
 export type ChecksQuery = { query: string; variables: Record<string, string> };
 
 /**
- * The check runs a read asks each suite for: the failed ones of every name when `names` is null, under
+ * The check runs a read asks each suite for: the failed and the passed ones of every name when `names` is null, under
  * `checkRuns`; else the passed ones of each name, under `passed0`, `passed1` and on. The suites are not
  * filtered by name: GitHub's own filter for that leaves out the suites of GitHub Actions.
  */
 function runLists(names: readonly string[] | null): { declared: string; lists: { alias: string; filter: string }[]; variables: Record<string, string> } {
-  if (names === null) return { declared: "", lists: [{ alias: "checkRuns", filter: FAILED_RUNS }], variables: {} };
+  if (names === null) return { declared: "", lists: [{ alias: "checkRuns", filter: FINISHED_RUNS }], variables: {} };
   return {
     declared: names.map((_, index) => `, $name${index}: String!`).join(""),
     lists: names.map((_, index) => ({ alias: `passed${index}`, filter: PASSED_RUNS(`$name${index}`) })),
     variables: Object.fromEntries(names.map((name, index) => [`name${index}`, name])),
   };
 }
-const suiteFields = (lists: { alias: string; filter: string }[]): string =>
-  `pageInfo { hasNextPage endCursor } nodes { id ${lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 20, ${filter}) { ${RUN_FIELDS} }`).join(" ")} }`;
+const suiteFields = (names: readonly string[] | null): string =>
+  `pageInfo { hasNextPage endCursor } nodes { id ${names === null ? `${SUITE_SOURCE} ` : ""}${runLists(names).lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 20, ${filter}) { ${runFields(names)} }`).join(" ")} }`;
 
 /** The names under which a suite's answer holds its check runs, each with the names to ask that list's next page for. */
 export const runAliases = (names: readonly string[] | null): { alias: string; names: readonly string[] | null }[] =>
   names === null ? [{ alias: "checkRuns", names }] : names.map((name, index) => ({ alias: `passed${index}`, names: [name] }));
 
 /**
- * One pull request's failed or passed checks on each of its commits, the newest `last` commits first, then the
+ * One pull request's finished checks, or the passed ones of some names, on each of its commits, the newest `last` commits first, then the
  * older ones by `before`. One pull request a query: GitHub counts about 21 rate-limit points for each 100
  * commits asked for, and 20 more for each further name, so `last` is no more than the pull request holds.
  */
 export function checksQuery(names: readonly string[] | null): ChecksQuery {
-  const { declared, lists, variables } = runLists(names);
+  const { declared, variables } = runLists(names);
   const query = `query($id: ID!, $last: Int!, $before: String${declared}) {
   node(id: $id) {
     ... on PullRequest {
       commits(last: $last, before: $before) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { commit { id oid status { contexts { id context state createdAt targetUrl } } checkSuites(first: 20) { ${suiteFields(lists)} } } }
+        nodes { commit { id oid status { contexts { id context state createdAt targetUrl } } checkSuites(first: 20) { ${suiteFields(names)} } } }
       }
     }
   }
@@ -527,13 +651,13 @@ export function checksQuery(names: readonly string[] | null): ChecksQuery {
 }
 /** The check suites of one commit past the first page. */
 export function moreSuitesQuery(names: readonly string[] | null): ChecksQuery {
-  const { declared, lists, variables } = runLists(names);
-  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on Commit { checkSuites(first: 100, after: $after) { ${suiteFields(lists)} } } } }`, variables };
+  const { declared, variables } = runLists(names);
+  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on Commit { checkSuites(first: 100, after: $after) { ${suiteFields(names)} } } } }`, variables };
 }
-/** The check runs of one check suite past the first page, for the failed ones or for one name's passed ones. */
+/** The check runs of one check suite past the first page, for the finished ones or for one name's passed ones. */
 export function moreRunsQuery(names: readonly string[] | null): ChecksQuery {
   const { declared, lists, variables } = runLists(names);
-  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on CheckSuite { ${lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 100, after: $after, ${filter}) { ${RUN_FIELDS} }`).join(" ")} } } }`, variables };
+  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on CheckSuite { ${lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 100, after: $after, ${filter}) { ${runFields(names)} }`).join(" ")} } } }`, variables };
 }
 
 const webLink = (value: unknown): string | null => (typeof value === "string" && /^https?:\/\//i.test(value) ? value : null);
@@ -545,8 +669,29 @@ function failedCheck(id: unknown, name: unknown, headCommit: string, ended: unkn
   return { remoteId: text(id), name: text(name), headCommit, conclusion, endedAt: textOrNull(endedAt), url: webLink(url) };
 }
 
+/** What a check suite says of its runs: its workflow, or its app when it has none, and that workflow run's newest attempt. */
+export type SuiteSource = { workflow: string | null; attempt: number | null };
+export function suiteSource(suite: Json | null | undefined): SuiteSource {
+  const attempt = suite?.workflowRun?.runAttempt;
+  return { workflow: textOrNull(suite?.workflowRun?.workflow?.name) ?? textOrNull(suite?.app?.name), attempt: typeof attempt === "number" ? attempt : null };
+}
+
 /** A check run on `headCommit` as a failed check, or null when it did not fail. */
-export const runAsFailedCheck = (run: Json | null, headCommit: string): NewFailedCheck | null => failedCheck(run?.id, run?.name, headCommit, run?.conclusion, run?.completedAt, run?.detailsUrl);
+export function runAsFailedCheck(run: Json | null, headCommit: string, { workflow }: SuiteSource): NewFailedCheck | null {
+  const check = failedCheck(run?.id, run?.name, headCommit, run?.conclusion, run?.completedAt, run?.detailsUrl);
+  return check === null ? null : { ...check, workflow };
+}
+
+/** A check run on `headCommit` as a passed check, or null when it did not pass, or names no id or no end. */
+export function runAsPassedCheck(run: Json | null, headCommit: string, { workflow, attempt }: SuiteSource): NewPassedCheck | null {
+  const [conclusion, endedAt] = [word(run?.conclusion), textOrNull(run?.completedAt)];
+  if (conclusion === null || !(PASSED_CONCLUSIONS as readonly string[]).includes(conclusion) || endedAt === null || text(run?.id) === "") return null;
+  return { remoteId: text(run?.id), name: text(run?.name), workflow, headCommit, conclusion, suiteAttempt: attempt, startedAt: textOrNull(run?.startedAt), endedAt, url: webLink(run?.detailsUrl) };
+}
+
+/** A commit status on `headCommit` as a passed check, or null when it is no success or is tmb's own mark of the local review. */
+export const statusAsPassedCheck = (status: Json | null, headCommit: string): NewPassedCheck | null =>
+  status?.context === MARK_CONTEXT ? null : runAsPassedCheck({ id: status?.id, name: status?.context, conclusion: status?.state, completedAt: status?.createdAt, detailsUrl: status?.targetUrl }, headCommit, { workflow: null, attempt: null });
 
 /**
  * A commit status on `headCommit` as a failed check, or null when it did not fail or is tmb's own mark of the local

@@ -31,10 +31,13 @@ function wiredCommand(project: string, hookEvent: string): string {
   return `input=$(cat); ${commands.map((command) => `printf '%s' "$input" | ${command}`).join("; ")}`;
 }
 
-/** Claude Code names the agent type inside a subagent and nothing in the main agent's session. */
-function agentType(role: string): Record<string, string> {
-  return role === "planner" ? {} : { agent_type: role };
+/** Claude Code names the agent type and id inside a subagent and neither in the main agent's session. */
+function agentFields(role: string, agentId = "agent-1"): Record<string, string> {
+  return role === "planner" ? {} : { agent_type: role, agent_id: agentId };
 }
+
+/** The variables of a session started in `folder`, which Claude Code names as its project; a test run climbs from there to the record only with TMB_TEST cleared (tests/lib/test-flag.ts). */
+const inFolder = (folder: string) => ({ CLAUDE_PROJECT_DIR: folder, TMB_TEST: "" });
 
 function input(project: string, hookEvent: string, fields: Record<string, unknown>): string {
   return JSON.stringify({ session_id: "contract", hook_event_name: hookEvent, cwd: project, ...fields });
@@ -59,7 +62,11 @@ export const claudeCodeHarness: HostHarness = {
     const env = { CLAUDE_PROJECT_DIR: project };
     switch (event.type) {
       case "session-start":
-        return { command: wiredCommand(project, "SessionStart"), input: input(project, "SessionStart", { source: "startup" }), env };
+        return { command: wiredCommand(project, "SessionStart"), input: input(event.folder ?? project, "SessionStart", { source: "startup" }), env: event.folder === undefined ? env : inFolder(event.folder) };
+      case "main-agent-prompt":
+        return { command: wiredCommand(project, "UserPromptSubmit"), input: input(event.folder, "UserPromptSubmit", { prompt_id: "prompt-1", permission_mode: "default", prompt: event.prompt }), env: inFolder(event.folder) };
+      case "main-agent-stop":
+        return { command: wiredCommand(project, "Stop"), input: input(event.folder, "Stop", { stop_hook_active: false, last_assistant_message: "Done." }), env: inFolder(event.folder) };
       case "session-end":
         return { command: wiredCommand(project, "SessionEnd"), input: input(project, "SessionEnd", { reason: "exit" }), env };
       case "before-agent-start":
@@ -84,14 +91,14 @@ export const claudeCodeHarness: HostHarness = {
       case "agent-tool-call":
         return {
           command: wiredCommand(project, "PreToolUse"),
-          input: input(project, "PreToolUse", { ...agentType(event.role), agent_id: event.agentId, tool_name: "mcp__tmb__feature_brief", tool_input: { name: "contract" } }),
+          input: input(project, "PreToolUse", { ...agentFields(event.role, event.agentId), tool_name: "mcp__tmb__feature_brief", tool_input: { name: "contract" } }),
           env,
         };
       case "worker-in-folder":
         // Inside a worker, Claude Code gives the worker's own folder as cwd and keeps CLAUDE_PROJECT_DIR at the main folder.
         return {
           command: wiredCommand(project, "PreToolUse"),
-          input: input(project, "PreToolUse", { ...agentType("worker"), cwd: event.folder, tool_name: event.closing === true ? "mcp__tmb__task_close" : "mcp__tmb__task_brief", tool_input: { id: event.task, role: "worker" } }),
+          input: input(project, "PreToolUse", { ...agentFields("worker"), cwd: event.folder, tool_name: event.closing === true ? "mcp__tmb__task_close" : "mcp__tmb__task_brief", tool_input: { id: event.task, role: "worker" } }),
           env,
         };
     }

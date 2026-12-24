@@ -225,6 +225,23 @@ describe("settings_set: per-repo pr_tests", () => {
   });
 });
 
+describe("settings_set role_hosts", () => {
+  test("sets the map whole, and settings_get lists it", () => {
+    writeSetting(store, PLANNER, "host_roles", { "host-a": "planner", "host-b": "planner" });
+    settingsSet(store, PLANNER, { role_hosts: { worker: "host-b", reviewer: "host-b" } }, context());
+    const result = settingsSet(store, PLANNER, { role_hosts: { reviewer: "host-b" } }, context());
+    expect(result.changed).toEqual(["role_hosts"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.role_hosts).toEqual({ reviewer: "host-b" });
+  });
+
+  test("refuses a role and a host it does not know", () => {
+    writeSetting(store, PLANNER, "host_roles", { "host-a": "planner" });
+    expect(refusal(() => settingsSet(store, PLANNER, { role_hosts: { planner: "host-a" } }, context())).message).toContain("a role the project created, not planner");
+    expect(refusal(() => settingsSet(store, PLANNER, { role_hosts: { worker: "host-x" } }, context())).message).toContain('must be a host set up in the project, host-a, got "host-x"');
+    expect(readSettings(store).role_hosts).toBeNull();
+  });
+});
+
 describe("settings_set role_models", () => {
   test("replaces the maps of the hosts it names and leaves the others' models", () => {
     settingsSet(store, PLANNER, { role_models: { "host-a": { worker: { model: "m1", effort: "low" } }, "host-b": { worker: { model: "m2" } } } }, context());
@@ -285,7 +302,7 @@ describe("settings_set sync", () => {
   test("refuses an unknown value or kind, naming what it takes, and writes nothing", () => {
     for (const [sync, message] of [
       [{ issues: { state: "some" } }, "open, closed or all"],
-      [{ comments: {} }, "issues, pull_requests, labels and milestones"],
+      [{ comments: {} }, "issues, pull_requests, labels, milestones and releases"],
       [{ issues: { direction: "bidirectional" } }, "trustmybot/tmb#948"],
       [{ issues: { filter: ["assigned"] } }, "needs the account setting"],
     ] as const) {

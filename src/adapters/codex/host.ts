@@ -144,6 +144,14 @@ export const START_SUBAGENT_NOTE =
 export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;
 
 /**
+ * `codex exec`, one prompt run to its end (`codex exec --help`, 0.179.0), with the sandbox each role runs
+ * its commands in: the reviewer reads, and any other role writes in its folder and in the git folders a commit there writes.
+ * `never` asks for no approval: no one can answer one in this run, and the sandbox still bounds it. `-` takes the
+ * prompt from stdin, as beside a prompt on the command line Codex waits for more of it there and says so.
+ */
+export const ROLE_RUN = { subcommand: "exec", output: "--json", model: "-m", config: "-c", approval: 'approval_policy="never"', prompt: "-", sandbox: "-s", writes: "workspace-write", reads: "read-only", reader: "reviewer" } as const;
+
+/**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and
  * `developer_instructions` are required; `model` and `model_reasoning_effort` are optional. An agent file
  * cannot set the sandbox, the approval policy or the tool servers: those come from the parent session.

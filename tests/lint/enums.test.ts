@@ -17,6 +17,7 @@ import { ACTOR_KINDS, ROLES } from "../../src/engine/record/actor.ts";
 import { DECIDED_BY } from "../../src/engine/record/attribution.ts";
 import { RECORD_KINDS } from "../../src/engine/record/projections.ts";
 import {
+  ACCOUNT_ROLES,
   COMMENT_KINDS,
   DOC_STATES,
   EXTENSION_KINDS,
@@ -43,12 +44,13 @@ import {
   USAGE_SOURCES,
   EFFORT_SOURCES,
 } from "../../src/engine/record/values.ts";
-import { FAILED_CONCLUSIONS } from "../../src/syncer/github.ts";
+import { FAILED_CONCLUSIONS, PASSED_CONCLUSIONS } from "../../src/syncer/github.ts";
 import { STALL_JUDGMENTS } from "../../src/engine/session/index.ts";
 import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
 import { GRAPH_LOOKUPS } from "../../src/engine/tools/handlers/graph.ts";
 import { VERDICTS } from "../../src/engine/tools/handlers/review-inputs.ts";
-import { REVIEW_STRATEGIES, TASK_KINDS, TASK_LIST_STATES } from "../../src/engine/tools/handlers/task-inputs.ts";
+import { REVIEW_STRATEGIES } from "../../src/engine/tools/handlers/common.ts";
+import { TASK_KINDS, TASK_LIST_STATES } from "../../src/engine/tools/handlers/task-inputs.ts";
 import { REVIEW_MODES } from "../../src/engine/record/tasks.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -95,7 +97,9 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`pull_requests.mergeable` — whether a pull request can merge", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
   { section: "`pull_requests.merge_state` — how a pull request stands for its merge", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
   { section: "`pull_request_reviews.state` — a review's verdict on the remote", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
+  { section: "`accounts.role` — an account's role in a repo", source: ACCOUNT_ROLES },
   { section: "`failed_checks.conclusion` — how a failed check ended", source: FAILED_CONCLUSIONS },
+  { section: "`passed_checks.conclusion` — how a passed check ended", source: PASSED_CONCLUSIONS },
   { section: "A failed check's ending", source: FAILED_CHECK_ENDINGS },
   // task_list's filter is the states and `all`, which the section says is not a state.
   { section: "`tasks.state` — task lifecycle", source: TASK_LIST_STATES.filter((state) => state !== "all") },

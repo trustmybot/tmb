@@ -3,7 +3,7 @@
 // process itself.
 import { spawnSync } from "node:child_process";
 import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
-import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, type Program, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
+import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, type Program, roleStartOf, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
 import type { CodeGraphPorts } from "../code-graph-command/index.ts";
 import type { Output } from "./command.ts";
 import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions, type WiredProgram, wiredProgramAt } from "../updates/index.ts";
@@ -102,8 +102,9 @@ export class Runtime {
 
   /** Only `1` turns unattended mode on; unset or any other value leaves the run attended. */
   hookRun(): HookRun {
-    // Only this entry point reads the variable; the adapter and the engine get a plain flag.
-    return { unattended: this.ports.env[UNATTENDED_VARIABLE] === "1" };
+    // Only this entry point reads the environment; the adapter and the engine get plain values.
+    const start = roleStartOf(this.ports.env);
+    return { unattended: this.ports.env[UNATTENDED_VARIABLE] === "1", ...(start === undefined ? {} : { start }) };
   }
 
   updaterOptions(): UpdaterOptions {

@@ -1,18 +1,19 @@
 // What changed in the record outside the planner's chat since the planner was last told: the
 // Human's issue changes on the dashboard, and the syncer's, comments it mirrors onto pull requests
-// included, what someone did to a pull request there, such as a retitle, and the finished checks and new failed checks the
+// included, what someone did to a pull request there, such as a retitle, a post that mentions the project's
+// account, and the finished checks, new failed checks and submitted reviews the
 // syncer reads on the pull requests of tmb's own work, as the record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each change once: the record keeps the newest event it was told of.
 import { ABANDONED, type Actor, type FailedCheck, type RecordKind, type StoredEvent, type Store, CHECKS_PASSED } from "../record/index.ts";
 import { loginsOf, readSettings } from "../workspace/index.ts";
-import { type Writer, writerOf } from "./post-author.ts";
+import { type Writer, postRow, writerOf } from "./post-author.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
 export const OUTSIDE_CHANGES_MAX = 20;
-/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request, and each new failed check. A review on the remote, `pull_request_review`, is not told yet. */
-const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request", "failed_check"];
+/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request, each new failed check, and a review submitted on a pull request tmb linked to its work, `pull_request_review`. A label of a repo, `label`, is quiet: its color and description say nothing of the work. A release or a tag, `release`, is quiet too, and so are a check that passed, `passed_check`, and an account, `account`: who a login is comes with the items that name it. */
+const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request", "failed_check", "pull_request_review"];
 /** The fields that are no news, by record kind. An updated event that changes only these tells the planner nothing, and a line never names them; a field not listed is told. */
 const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
   issue: [
@@ -30,6 +31,8 @@ const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
   comment: [
     "remote_updated_at",
     "reactions",
+    // Its writer's role, which changes on all that account's comments at once; the line still gives the role held now.
+    "author_association",
     // Where a review comment stands: set once when it is written, or moved by each push past it.
     "url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "thread_outdated",
     // Says more of a minimize or a resolve, which is told already.
@@ -64,7 +67,9 @@ const NONE_WHEN_NULL: Partial<Record<RecordKind, readonly string[]>> = {
 const COMMENT_MARKS: readonly string[] = ["pinned", "minimized", "thread_resolved"];
 /** The remote's words for checks still running or not yet started; any other value is a finished run. */
 const UNFINISHED_CHECKS: readonly unknown[] = [null, undefined, "", "pending", "expected"];
-/** The remote's word for checks that all passed. */
+/** The verdicts of a submitted review, by the remote's word, as a line says them. A review begun and not submitted has none. */
+const REVIEW_STATES: ReadonlyMap<unknown, string> = new Map([["approved", "approved"], ["changes_requested", "changes requested"], ["commented", "commented"], ["dismissed", "dismissed"]]);
+/** The most characters of a quoted text. */
 const TEXT_MAX = 80;
 /** A link is quoted whole up to this length: cut short, it opens nothing. */
 const LINK_MAX = 300;
@@ -72,6 +77,10 @@ const LINK_MAX = 300;
 const FAILED_CHECKS_MAX = 10;
 /** The most names of what failed inside a check a line gives, the first; the rest are counted. */
 const FAILURES_MAX = 3;
+/** What a line says of a post whose text mentions the project's account; the mark is set once, so it is told once. */
+const MENTIONS = "mentions the project's account";
+/** The mention phrase as the end of what a new post's line tells; nothing when the post mentions no one of the project's. */
+const mentioning = (data: Record<string, unknown>): string => (data.mentioned === true ? `, ${MENTIONS}` : "");
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
 const BEFORE_ANY_EVENT = "0";
 
@@ -82,8 +91,11 @@ function quoted(text: unknown, max: number = TEXT_MAX): string {
   return JSON.stringify(chars.length <= max ? flat : `${chars.slice(0, max - 1).join("")}…`);
 }
 
+/** Who made a change: for one the syncer read, the remote account its event names, when it names one. */
 function who(actor: Actor): string {
-  return actor.kind === "human" ? "the Human" : "the remote, through tmb's syncer";
+  if (actor.kind === "human") return "the Human";
+  const account = actor.kind === "tmb" ? (actor.remote ?? null) : null;
+  return account === null ? "the remote, through tmb's syncer" : `${quoted(account)} on the remote, through tmb's syncer`;
 }
 
 /**
@@ -112,7 +124,7 @@ const linkTo = (url: unknown): string => (typeof url === "string" && url !== "" 
 
 /** The writer of the post a mirrored event is about; the Human's own events have none. */
 function eventWriter(store: Store, event: StoredEvent, logins: ReadonlySet<string> | null): Writer | null {
-  if (event.actor.kind === "human" || event.recordKind === "failed_check") return null;
+  if (event.actor.kind === "human" || event.recordKind === "failed_check" || event.recordKind === "pull_request_review") return null;
   return writerOf(store, event.recordKind === "issue" || event.recordKind === "comment" ? event.recordKind : "pull_request", event.recordId, logins);
 }
 
@@ -133,6 +145,8 @@ function columnsBefore(store: Store, event: StoredEvent): Record<string, unknown
 function isFill(event: StoredEvent, column: string, before: Record<string, unknown>): boolean {
   if (event.actor.kind === "human") return false;
   const lacks = (each: string): boolean => (before[each] ?? null) === null;
+  // A mention is news with the text that makes it. Marked on a post whose text the event leaves as it was, it is old text read again: after the upgrade, or under a new `account`.
+  if (column === "mentioned") return !("body" in event.data);
   // Before version 52 no fold kept a pull request's new title or base, so its first fold since, the one that reads `locked`, may catch up with an old change.
   if (event.recordKind === "pull_request" && (column === "title" || column === "base_branch") && lacks("locked")) return true;
   if (!lacks(column) || NONE_WHEN_NULL[event.recordKind]?.includes(column)) return false;
@@ -141,8 +155,10 @@ function isFill(event: StoredEvent, column: string, before: Record<string, unkno
 }
 
 /** What an event tells. `threads` holds whether each review thread was last told resolved in this telling, since every comment of a thread has its mark. */
-function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean>): Change {
-  if (event.type !== "updated") return { event, data: event.data, words: [] };
+function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean>, logins: ReadonlySet<string> | null): Change {
+  if (event.recordKind === "pull_request_review") return reviewChange(store, event, logins);
+  // A pull request new to the record has no words of its own but for a mention of the account.
+  if (event.type !== "updated") return { event, data: event.data, words: event.recordKind === "pull_request" && event.data.mentioned === true ? [MENTIONS] : [] };
   const loud = Object.entries(event.data).filter(([column]) => !QUIET_FIELDS[event.recordKind]?.includes(column));
   if (loud.length === 0) return { event, data: {}, words: [] };
   const before = columnsBefore(store, event);
@@ -154,6 +170,41 @@ function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean
     : event.recordKind === "pull_request" ? pullRequestChange(event, data, before)
     : [];
   return { event, data, words };
+}
+
+/** Who wrote a review, from its columns: a review has no row of the mirror, so its row is worked out here by the same rule. */
+function reviewWriter(columns: Record<string, unknown>, logins: ReadonlySet<string> | null): Writer {
+  const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+  const [login, role] = [text(columns.remote_author), text(columns.author_association)];
+  return { row: postRow(login, role, logins, null), login, role };
+}
+
+/**
+ * What a review's event tells, with all the review's columns as `data`: its verdict when it is first stored
+ * submitted, and its new verdict when that changes later, as on a dismissal or once a begun one is submitted.
+ * Nothing for one a backfill read, one by the project's account, or one on a pull request tmb did not link
+ * to a feature branch or a task: one linked by evidence may be anyone's.
+ */
+function reviewChange(store: Store, event: StoredEvent, logins: ReadonlySet<string> | null): Change {
+  const quiet: Change = { event, data: {}, words: [] };
+  const state = REVIEW_STATES.get(event.data.state);
+  if (event.data.past === true || state === undefined) return quiet;
+  const before = event.type === "created" ? {} : columnsBefore(store, event);
+  if (before.state === event.data.state) return quiet;
+  const data = { ...before, ...event.data };
+  if (store.mirror.rowOf("pull_request", String(data.pull_request_id))?.link_source !== "tmb") return quiet;
+  if (reviewWriter(data, logins).row <= 2) return quiet;
+  // A verdict that takes the place of an earlier one is told as the new one.
+  const replaces = REVIEW_STATES.has(before.state);
+  return { event, data, words: [`review ${replaces ? "now " : ""}${state}`] };
+}
+
+/** A review as a line: the pull request, its feature branch, the verdict, the text unless its writer's is withheld, who wrote it, their role, the address, when, and the ids. */
+function reviewLine(store: Store, { event, data, words }: Change, logins: ReadonlySet<string> | null): string {
+  const writer = reviewWriter(data, logins);
+  const pullRequestId = String(data.pull_request_id);
+  const text = writer.row === 4 || typeof data.body !== "string" || data.body.trim() === "" ? "" : `: ${quoted(data.body)}`;
+  return `- ${pullRequestNamed(store, pullRequestId)}: ${words.join(", ")}${text}, written by ${person(writer)} on the remote, through tmb's syncer${linkTo(data.url)} at ${event.at} (review ${event.recordId}; pull request ${pullRequestId})`;
 }
 
 /** A lock or an unlock, with the remote's reason; nothing when the event changed neither. */
@@ -170,6 +221,7 @@ function pullRequestChange(event: StoredEvent, data: Record<string, unknown>, be
   const parts: string[] = [];
   if ("title" in data) parts.push(`retitled ${quoted(data.title)}`);
   if ("base_branch" in data) parts.push(`retargeted to ${quoted(data.base_branch)}`);
+  if (data.mentioned === true) parts.push(MENTIONS);
   parts.push(...lockChange(event, data));
   const names = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
   // One who reviewed leaves the list, which is no news.
@@ -189,6 +241,7 @@ function commentChange(store: Store, event: StoredEvent, data: Record<string, un
   if (store.mirror.rowOf("comment", event.recordId)?.kind !== "comment") return ["a note or decision changed"];
   const parts: string[] = [];
   if ("body" in data) parts.push(`comment edited: ${quoted(data.body)}`);
+  if (data.mentioned === true) parts.push(MENTIONS);
   if ("pinned" in data) parts.push(data.pinned ? "comment pinned" : "comment unpinned");
   if ("minimized" in data) parts.push(data.minimized ? `comment minimized${because(event.data.minimized_reason)}` : "comment no longer minimized");
   if ("thread_resolved" in data) {
@@ -210,6 +263,7 @@ function issueChange(store: Store, event: StoredEvent, data: Record<string, unkn
   if (data.state === "open") parts.push("reopened");
   if ("title" in data) parts.push(`retitled ${quoted(data.title)}`);
   if ("body" in data) parts.push("body changed");
+  if (data.mentioned === true) parts.push(MENTIONS);
   if ("milestone" in data) parts.push(data.milestone === null ? "milestone removed" : `milestone set to ${quoted(data.milestone)}`);
   if ("milestone_id" in data) {
     const milestone = data.milestone_id === null ? null : store.mirror.rowOf("milestone", String(data.milestone_id));
@@ -258,11 +312,11 @@ function commentBy(store: Store, { event, data }: Change, writer: Writer | null)
   return `${by}${linkTo(store.mirror.rowOf("comment", event.recordId)?.url)}`;
 }
 
-/** A comment on a pull request as a line: the pull request, its feature branch, what changed, who, when, and the ids task_start takes as cause_ref. A row 4 writer's text is left out. */
+/** A comment on a pull request as a line: the pull request, its feature branch, what changed, who, when, and the ids task_start takes as cause_ref. The text of a writer outside the project (`PostRow` 4) is left out. */
 function pullRequestCommentLine(store: Store, change: Change, pullRequestId: string, writer: Writer | null): string {
   const { event, data, words } = change;
   const withheld = writer?.row === 4;
-  const what = event.type === "created" ? `comment added${withheld ? "" : `: ${quoted(data.body)}`}` : (withheld ? words.map(withoutText) : words).join(", ");
+  const what = event.type === "created" ? `comment added${withheld ? "" : `: ${quoted(data.body)}`}${mentioning(data)}` : (withheld ? words.map(withoutText) : words).join(", ");
   return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, ${commentBy(store, change, writer)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`;
 }
 
@@ -337,11 +391,15 @@ function pullRequestLine(store: Store, { event, words }: Change, logins: Readonl
   return `- ${pullRequestNamed(store, event.recordId)}: ${[...told, result, ...opened].join(", ")}, read by tmb's syncer at ${event.at}${howToList}`;
 }
 
-/** One change as a line: the issue, or the pull request a comment is on, what changed, who and when. A row 4 post is told without its text. */
+/**
+ * One change as a line: the issue, or the pull request a comment or a review is on, what changed, who and when.
+ * A post by a writer outside the project (`PostRow` 4 in post-author.ts) is told without its text.
+ */
 function changeLine(store: Store, change: Change, logins: ReadonlySet<string> | null): string {
   const { event, data, words } = change;
   if (event.recordKind === "pull_request") return pullRequestLine(store, change, logins);
   if (event.recordKind === "failed_check") return failedCheckLine(store, event);
+  if (event.recordKind === "pull_request_review") return reviewLine(store, change, logins);
   // An edit of a mirrored comment carries only what changed, so its issue is read from its row.
   const comment = event.recordKind === "comment" && event.type !== "created" ? store.mirror.rowOf("comment", event.recordId) : null;
   const pullRequestId = event.recordKind === "comment" ? (data.pull_request_id ?? comment?.pull_request_id ?? null) : null;
@@ -352,13 +410,19 @@ function changeLine(store: Store, change: Change, logins: ReadonlySet<string> | 
   const hidden = writerOf(store, "issue", issueId, logins)?.row === 4;
   const withheld = writer?.row === 4;
   const body = withheld ? "" : `: ${quoted(data.body)}`;
-  const what = event.type !== "created" ? (withheld ? words.map(withoutText) : words).join(", ") : event.recordKind === "issue" ? "recorded" : `${String(data.kind ?? "note")} added${body}`;
+  const what = event.type !== "created" ? (withheld ? words.map(withoutText) : words).join(", ") : event.recordKind === "issue" ? `recorded${mentioning(data)}` : `${String(data.kind ?? "note")} added${body}${mentioning(data)}`;
   const title = hidden ? undefined : store.getIssue(issueId)?.title;
   let by: string;
   if (event.recordKind === "comment") by = commentBy(store, change, writer);
-  // On the planner's own issue the record does not hold who closed or changed it, so no one is named.
+  // The planner's own issue, and a local one, name whoever the event names.
   else if (writer === null || writer.row === 1) by = `by ${who(event.actor)}`;
-  else by = `opened by ${person(writer)} on the remote, through tmb's syncer${writer.row >= 3 ? linkTo(store.mirror.rowOf("issue", issueId)?.remote_url) : ""}`;
+  else {
+    const opened = `opened by ${person(writer)}`;
+    const link = writer.row >= 3 ? linkTo(store.mirror.rowOf("issue", issueId)?.remote_url) : "";
+    // Whoever changed an issue need not be its opener: the change is theirs when the event names them, and the opener still says whose issue it is.
+    const changedBy = event.type !== "created" && event.actor.kind === "tmb" && (event.actor.remote ?? null) !== null;
+    by = changedBy ? `by ${who(event.actor)}, on an issue ${opened}${link}` : `${opened} on the remote, through tmb's syncer${link}`;
+  }
   return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, ${by} at ${event.at}`;
 }
 
@@ -392,10 +456,10 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
     const checked = (event: StoredEvent): boolean => event.recordKind === "pull_request" && finishedChecks(store, event);
     const changed = store
       .outsideEvents(told, TOLD_KINDS)
-      .map((event) => changeOf(store, event, threads))
+      .map((event) => changeOf(store, event, threads, logins))
       .filter((change) => !isOwnPost(store, change, logins))
-      // A pull request new to the record is told only for its finished checks.
-      .filter(({ event, words }) => words.length > 0 || checked(event) || (event.recordKind !== "pull_request" && event.type === "created"));
+      // A pull request new to the record is told only for its finished checks, or for a mention of the account, and a review only for its verdict.
+      .filter(({ event, words }) => words.length > 0 || checked(event) || (event.recordKind !== "pull_request" && event.recordKind !== "pull_request_review" && event.type === "created"));
     const named = new Set(changed.filter(({ event }) => checked(event) && event.data.checks !== CHECKS_PASSED).flatMap(({ event }) => failedOnHead(store, event).map((check) => check.id)));
     const events = changed.filter(({ event }) => event.recordKind !== "failed_check" || newFailedCheck(store, event, named));
     store.setPlannerToldThrough(newest);

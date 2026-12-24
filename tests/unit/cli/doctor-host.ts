@@ -30,6 +30,8 @@ export function testHost(id = "claude-code", name = "Claude Code", sharedEntry?:
     limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
     active,
     roleFile,
+    roleCommand: (role, startLine) => ({ argv: [id, role.name, startLine] }),
+    runReader: () => { throw new Error("this host runs no role in this test"); },
     detect: () => ({ installed: true }),
     setup(projectDir, command) {
       mkdirSync(path.dirname(roleFile(projectDir)), { recursive: true });

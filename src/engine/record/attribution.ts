@@ -21,7 +21,8 @@ const HOST_LINES: readonly RegExp[] = [
   /^_?(?:🤖 )?Generated (?:with|by) \[[^\]]{1,80}\]\([^)\s]{1,200}\)_?$/u,
   /^Co-Authored-By: [^<>]{1,80}<[^<>\s]{1,200}>$/i,
 ];
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/** A line that opens or closes a fenced code block: up to three spaces, then three or more backticks or tildes, then the rest of the line. */
+export const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const QUOTE = /^ {0,3}>/;
 
 function lineOf(line: string): Attribution | null {
@@ -34,7 +35,7 @@ function lineOf(line: string): Attribution | null {
 function isQuoted(lines: readonly string[], index: number): boolean {
   let open: string | null = null;
   for (let at = 0; at < index; at += 1) {
-    const [, marks, rest = ""] = FENCE.exec(lines[at]!) ?? [];
+    const [, marks, rest = ""] = CODE_FENCE.exec(lines[at]!) ?? [];
     if (marks === undefined) continue;
     if (open === null) {
       if (marks[0] === "~" || !rest.includes("`")) open = marks;

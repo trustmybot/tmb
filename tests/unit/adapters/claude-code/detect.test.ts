@@ -8,7 +8,7 @@ import { adapterById, DEFAULT_HOST_ID, HOST_ADAPTERS } from "../../../../src/ada
 import type { TmbEventType } from "../../../../src/engine/index.ts";
 
 /** Every event tmb has a rule for. */
-const EVENTS: TmbEventType[] = ["session-start", "before-agent-start", "agent-start-failed", "after-agent-stop", "worker-in-folder", "agent-tool-call"];
+const EVENTS: TmbEventType[] = ["session-start", "before-agent-start", "agent-start-failed", "after-agent-stop", "worker-in-folder", "agent-tool-call", "main-agent-prompt"];
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

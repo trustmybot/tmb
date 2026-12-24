@@ -20,6 +20,8 @@ flowchart LR
 | Worker | A subagent the host starts | Functionality | Codes. A contradiction it meets between the spec, a doc or a decision and the code goes in one short note in its report; it does no wider search. |
 | Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. Its verdict, or a Human waiver, is the only thing the gates accept. It reuses the evidence in its brief and probes what that leaves open; a contradiction it meets is a note, not a finding. |
 
+A worker, a reviewer or an agent the project created may instead be another host's main agent, started by the planner ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
+
 ## Why three roles
 
 **Two things decide the split: what a role can be trusted to do without approving its own work, and which role keeps working when something unexpected happens.**
@@ -37,7 +39,7 @@ Each layer owns one level of quality, and no layer repeats another's check. [3_T
 **Every tmb project has the worker and the reviewer, and the host starts them.**
 
 - **Example 1.** Init writes the worker and the reviewer into the project in the host's own format.
-- **Example 2.** The planner starts a worker. tmb starts no agent, runs no model and never reads a login ([ADAPTERS.md](ADAPTERS.md)).
+- **Example 2.** The planner starts a worker. tmb starts no agent on its own, runs no model and never reads a login ([ADAPTERS.md](ADAPTERS.md)).
 - **Example 3.** A role's file is its identity. The start prompt is the task context. A skill adds a procedure the role loads when needed ([4_EXTENDING.md](../flows/4_EXTENDING.md#tmbs-own-skills)).
 - **Edge case.** A role file tmb did not write sits in the project. Init replaces and removes only role files it wrote ([ENGINE.md](ENGINE.md#what-tmb-writes-and-where)).
 
@@ -187,6 +189,7 @@ Two sessions may both be planners.
 - **Example 1.** The planner creates `designer` to draw a screen. Init and every later setup keep its file, and the planner starts it like a worker.
 - **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the permissions the designer holds, and its work passes the same gates.
 - **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
+- **On another host.** When `role_hosts` names another host for it, `team_role_list` gives the planner the command that starts it there, and its run is recorded the same way ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
 - **Runs.** A created agent's start is not gated; its runs are recorded like a worker's, each naming its role and the agent extension that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
 
 A consultant is one kind of created agent, created with `team_role_create`'s `consultant` flag. It keeps three rules:

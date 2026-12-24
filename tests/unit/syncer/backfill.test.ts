@@ -90,6 +90,8 @@ describe("a run", () => {
       reviews: [{ state: "commented" }],
       commits: SAVED.pull_request.commitIds.nodes.map(({ commit }: Raw, index: number) => ({ position: index + 1, commit_sha: commit.oid })),
     });
+    // A review from before the record kept them is no news: its event says so, and the planner is not told of it.
+    expect(queryRecord("SELECT data FROM events WHERE record_kind = 'pull_request_review'").map(({ data }) => JSON.parse(data).past)).toEqual([true]);
     const events = eventCount();
     expect(await run(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
     expect(asks.asked).toHaveLength(1);
@@ -262,7 +264,7 @@ describe("a run", () => {
     const asks = remote([], []);
     expect(await run(asks, {}, join(dir, "api"))).toMatchObject({ remote: REMOTE, read: 1, left: 0, owed: 0 });
     expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([[ISSUE.node_id]]);
-    expect(await listBackfills(dir, join(dir, "web"))).toMatchObject([{ kind: KIND, owed: 1, requests: 1 }, { kind: "pull-request-links", owed: 0 }]);
+    expect(await listBackfills(dir, join(dir, "web"))).toMatchObject([{ kind: KIND, owed: 1, requests: 1 }, { kind: "pull-request-links", owed: 0 }, { kind: "change-accounts", owed: 0 }]);
     expect(await runBackfill(dir, dir, KIND, { askFor: () => asks.ask })).toEqual({ refused: expect.stringContaining("in no repo tmb works in") });
   });
 });

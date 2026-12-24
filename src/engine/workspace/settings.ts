@@ -7,8 +7,8 @@ import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, type SyncInForce } from "./setting-types.ts";
-import { roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, type SyncInForce } from "./setting-types.ts";
+import { roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
@@ -68,6 +68,10 @@ export function writeSetting<N extends SettingName>(store: Store, actor: Actor, 
     if (name === "role_models") {
       valid = withoutStalePairs(store, settings.role_models, valid as HostRoleModels) as SettingValues[N];
       const refusal = roleModelsRefusal(store, valid as HostRoleModels);
+      if (refusal !== null) throw new SettingError(refusal);
+    }
+    if (name === "role_hosts") {
+      const refusal = roleHostsRefusal(store, valid as RoleHosts, hostsSetUp(settings));
       if (refusal !== null) throw new SettingError(refusal);
     }
     if (name === "sync") validateSyncAccount(valid as SettingValues["sync"], settings.account);
@@ -162,6 +166,7 @@ export function syncOf(settings: Settings): SyncInForce {
     pull_requests: { ...SYNC_DEFAULTS.pull_requests, ...sync?.pull_requests },
     labels: { ...SYNC_DEFAULTS.labels, ...sync?.labels },
     milestones: { ...SYNC_DEFAULTS.milestones, ...sync?.milestones },
+    releases: { ...SYNC_DEFAULTS.releases, ...sync?.releases },
   };
 }
 

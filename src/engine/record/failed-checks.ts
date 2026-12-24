@@ -1,5 +1,6 @@
 // The failed checks of pull requests (trustmybot/tmb#864): one row per failed attempt, written by the
 // syncer and never removed, so a failure stays in the record when the pull request later passes.
+import type { Database } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import type { FailedCheckEnding } from "./values.ts";
@@ -9,6 +10,8 @@ export type NewFailedCheck = {
   /** The remote's own id for the attempt: each attempt has its own. */
   remoteId: string;
   name: string;
+  /** The workflow it belongs to, or the app that made it when it has none; null for a commit status, and on a row older than schema version 57. */
+  workflow?: string | null;
   /** The commit it ran on. */
   headCommit: string;
   /** The remote's word for how it ended, in lowercase, such as `failure` or `timed_out`. */
@@ -29,9 +32,10 @@ export type CheckPass = { commit: string; at: string };
 /** The passes of the same check on the same pull request around a failure. `noPass`: the pull request had ended when they were read, and none came after the failure. */
 export type PassesAround = { nextPass: CheckPass | null; lastPass: CheckPass | null; noPass: boolean };
 
-export type FailedCheck = Omit<NewFailedCheck, "past" | "failures"> &
+export type FailedCheck = Omit<NewFailedCheck, "past" | "failures" | "workflow"> &
   PassesAround & {
     id: string;
+    workflow: string | null;
     pullRequestId: string;
     /** What failed inside it: the names of its failed tests, or a code scan's alert titles. Null when not read yet; empty when it names none, or can no longer be read. */
     failures: string[] | null;
@@ -71,6 +75,7 @@ type FailedCheckRow = {
   last_pass_at: string | null;
   no_pass: number;
   failures: string | null;
+  workflow: string | null;
   created_by: string;
   created_at: string;
 };
@@ -82,6 +87,7 @@ const toFailedCheck = (row: FailedCheckRow): FailedCheck => ({
   pullRequestId: row.pull_request_id,
   remoteId: row.remote_id,
   name: row.name,
+  workflow: row.workflow,
   headCommit: row.head_commit,
   conclusion: row.conclusion,
   endedAt: row.ended_at,
@@ -100,6 +106,20 @@ const actionsRunOf = (url: string | null): string | null =>
 
 type HeldCheck = Pick<FailedCheckRow, "id" | "pull_request_id">;
 
+/**
+ * The held check of `table` that a check is a copy of, under another remote id on any pull request, or null: when one job of an
+ * Actions run is run again, GitHub copies the run's other finished jobs into the new attempt. A copy keeps its
+ * run, name, commit and end; a job that ran again has a later end.
+ */
+export function copiedFrom(db: Database, table: "failed_checks" | "passed_checks", check: Pick<NewFailedCheck, "name" | "headCommit" | "endedAt" | "url">): HeldCheck | null {
+  const run = actionsRunOf(check.url);
+  if (run === null || check.endedAt === null) return null;
+  const alike = db
+    .query(`SELECT id, pull_request_id, url FROM ${table} WHERE name = ? AND head_commit = ? AND ended_at = ? ORDER BY id`)
+    .all(check.name, check.headCommit, check.endedAt) as (HeldCheck & Pick<FailedCheckRow, "url">)[];
+  return alike.find((held) => actionsRunOf(held.url) === run) ?? null;
+}
+
 export class FailedCheckRepository {
   constructor(private readonly log: EventLog) {}
 
@@ -113,7 +133,7 @@ export class FailedCheckRepository {
     return this.log.transaction(() => {
       let added = 0;
       for (const check of checks) {
-        const held = (this.log.db.query("SELECT id, pull_request_id FROM failed_checks WHERE remote_id = ?").get(check.remoteId) as HeldCheck | null) ?? this.copiedFrom(check);
+        const held = (this.log.db.query("SELECT id, pull_request_id FROM failed_checks WHERE remote_id = ?").get(check.remoteId) as HeldCheck | null) ?? copiedFrom(this.log.db, "failed_checks", check);
         if (held !== null) {
           if (held.pull_request_id !== pullRequestId && this.tieOf(pullRequestId, check.headCommit) > this.tieOf(held.pull_request_id, check.headCommit)) {
             this.log.update(actor, "failed_check", held.id, { pull_request_id: pullRequestId });
@@ -128,6 +148,7 @@ export class FailedCheckRepository {
           conclusion: check.conclusion,
           ended_at: check.endedAt,
           url: check.url,
+          ...((check.workflow ?? null) === null ? {} : { workflow: check.workflow }),
           ...(check.past === true ? { past: true } : {}),
         });
         if (check.failures !== undefined) this.recordFailures(actor, id, check.failures);
@@ -135,20 +156,6 @@ export class FailedCheckRepository {
       }
       return added;
     });
-  }
-
-  /**
-   * The failure a check is a copy of, held under another remote id on any pull request, or null: when one job of an
-   * Actions run is run again, GitHub copies the run's other finished jobs into the new attempt. A copy keeps its
-   * run, name, commit and end; a job that ran again has a later end.
-   */
-  private copiedFrom(check: NewFailedCheck): HeldCheck | null {
-    const run = actionsRunOf(check.url);
-    if (run === null || check.endedAt === null) return null;
-    const alike = this.log.db
-      .query("SELECT id, pull_request_id, url FROM failed_checks WHERE name = ? AND head_commit = ? AND ended_at = ? ORDER BY id")
-      .all(check.name, check.headCommit, check.endedAt) as (HeldCheck & Pick<FailedCheckRow, "url">)[];
-    return alike.find((held) => actionsRunOf(held.url) === run) ?? null;
   }
 
   /** The failed checks of a pull request whose passes are still to be read: no later pass is known, and it is open or was not read since it ended. */

@@ -37,9 +37,21 @@ export function runsAddedLineFirst(text: string): boolean {
   return false;
 }
 
+/** What a line says of a hook tmb left alone, writing nothing. A line on a hook tmb changed never holds it. */
+export const LEFT_ALONE = ", so it was left alone";
+/** What a line says of a hook that is another tool's and does not run the push gate. */
+export const NOT_TMBS = ` is not tmb's${LEFT_ALONE}`;
+/** Ends the line on another tool's hook that has the gate on already. */
+export const RUNS_GATE_FIRST = " is another tool's and runs the push gate first.";
+
+/** What init and refresh say about another tool's hook that runs tmb's added line first: the gate is on there. */
+export function gateFirstLine(file: string): string {
+  return `git's pre-push hook ${file}${RUNS_GATE_FIRST}`;
+}
+
 /** What init and refresh say about a hook that is not tmb's: the gate is off there, and how to turn it on. */
 export function foreignHookLine(dir: string, file: string): string {
-  return `The push gate is off in ${dir}: git's pre-push hook ${file} is not tmb's, so it was left alone. \`${runningName()} init --add-push-gate\` or \`${runningName()} doctor --fix\` adds tmb's one line to it, with your yes.`;
+  return `The push gate is off in ${dir}: git's pre-push hook ${file}${NOT_TMBS}. \`${runningName()} init --add-push-gate\` or \`${runningName()} doctor --fix\` adds tmb's one line to it, with your yes.`;
 }
 
 /**

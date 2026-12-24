@@ -111,6 +111,8 @@ export type ExtensionKind = (typeof EXTENSION_KINDS)[number];
 /** An extension is installed, broken when its wiring failed, or removed and kept, since its runs still name it (trustmybot/tmb#468). */
 export const EXTENSION_STATES = ["installed", "broken", "removed"] as const;
 export type ExtensionState = (typeof EXTENSION_STATES)[number];
+/** An account's role in a repo on the remote, in GitHub's words. One off the list is kept as the remote gives it. */
+export const ACCOUNT_ROLES = ["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"] as const;
 /** A note and a decision are local; a comment is mirrored from the remote. */
 export const COMMENT_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */

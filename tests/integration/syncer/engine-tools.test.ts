@@ -110,6 +110,14 @@ describe("the engine's tools with the syncer", () => {
       runStepTo(db, 52);
       runStepTo(db, 53);
       runStepTo(db, 54);
+      runStepTo(db, 55);
+      runStepTo(db, 56);
+      runStepTo(db, 57);
+      runStepTo(db, 58);
+      runStepTo(db, 59);
+      runStepTo(db, 60);
+      runStepTo(db, 61);
+      runStepTo(db, 62);
     } finally {
       db.close();
     }
@@ -118,6 +126,32 @@ describe("the engine's tools with the syncer", () => {
     expect(takeOutsideChanges(store)).toBe("");
     fold({ title: "Another title", updated_at: "2026-12-24T00:00:00Z" });
     expect(takeOutsideChanges(store)).toContain('retitled "Another title", opened by "Zax-TMB" (MEMBER) on the remote');
+  });
+
+  test("a mention of the project's account that a fold reads is told to the planner once, by its writer's row, and not at a later fold", () => {
+    const { store } = record;
+    record.set("account", "zax");
+    const comment = (id: number, body: string, role: string) => toComment({ node_id: `C${id}`, body, html_url: `${URL}/issues/1#issuecomment-${id}`, user: { login: "ann" }, author_association: role, created_at: "2026-11-27T00:00:00Z", updated_at: "2026-11-27T00:00:00Z" }, REMOTE, false);
+    const fold = (body: string, updated: string, comments: ReturnType<typeof comment>[]) => new Folder(store, ".", false, record.settings()).fold({ issues: [toIssue(rawIssue({ body, updated_at: updated, author_association: "MEMBER" }), REMOTE)], comments, pullRequests: [], milestones: [] });
+    fold("", "2026-11-26T00:00:00Z", []);
+    takeOutsideChanges(store);
+
+    const comments = [comment(1, "@zax, a member asks", "MEMBER"), comment(2, "@zax, a stranger asks", "NONE"), comment(3, "no one is called", "MEMBER")];
+    fold("now cc @zax", "2026-11-28T00:00:00Z", comments);
+    const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toContain(`: body changed, mentions the project's account, opened by "octocat" (MEMBER)`);
+    expect(lines[1]).toContain(`: comment added: "@zax, a member asks", mentions the project's account, by "ann" (MEMBER) on the remote, through tmb's syncer, "${URL}/issues/1#issuecomment-1" at`);
+    expect(lines[2]).toContain(`: comment added, mentions the project's account, by "ann" (NONE) on the remote, through tmb's syncer, "${URL}/issues/1#issuecomment-2" at`);
+    expect(lines[3]).toContain(`: comment added: "no one is called", by "ann" (MEMBER)`);
+
+    // The same text read again, and an edit that drops the mention, tell no mention.
+    fold("now cc @zax", "2026-11-28T00:00:00Z", comments);
+    expect(takeOutsideChanges(store)).toBe("");
+    fold("no mention left", "2026-11-29T00:00:00Z", comments);
+    const later = takeOutsideChanges(store);
+    expect(later).toContain(": body changed, opened by");
+    expect(later).not.toContain("mentions the project's account");
   });
 
   test("what a backfill fills tells the planner nothing: size, reviews, thread marks, a pin, and checks that finished since", async () => {

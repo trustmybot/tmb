@@ -132,8 +132,8 @@ describe("hook user-prompt-submit", () => {
 
   test("tells no subagent, and leaves the change for the planner", () => {
     const id = closeAsHuman("Fix the login typo");
-    expect(prompt({ agent_type: "worker" })).toBe("");
-    expect(prompt({ agent_type: "reviewer" })).toBe("");
+    expect(prompt({ agent_type: "worker", agent_id: "agent-1" })).toBe("");
+    expect(prompt({ agent_type: "reviewer", agent_id: "agent-2" })).toBe("");
     expect(prompt()).toContain(id);
   });
 
@@ -150,7 +150,7 @@ test("a main prompt records transcript usage before end", () => {
   adapter.answerHook("session-start", JSON.stringify(input), ATTENDED);
   const transcript_path = path.join(project, "usage.jsonl");
   writeFileSync(transcript_path, JSON.stringify({ type: "assistant", message: { id: "msg", model: "m", usage: { input_tokens: 100, output_tokens: 5, cache_read_input_tokens: 8, cache_creation_input_tokens: 2 } } }));
-  adapter.answerHook("user-prompt-submit", JSON.stringify({ ...input, transcript_path, agent_type: "worker" }), ATTENDED);
+  adapter.answerHook("user-prompt-submit", JSON.stringify({ ...input, transcript_path, agent_type: "worker", agent_id: "agent-1" }), ATTENDED);
   const opened = openRecord({}, project);
   try {
     expect(opened.store.sessionOf("claude-code", session_id)!.cost).toBeNull();

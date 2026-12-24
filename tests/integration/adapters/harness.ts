@@ -8,8 +8,13 @@ import type { HostAdapter } from "../../../src/adapters/index.ts";
  * event comes from: "planner" is the host's main agent, any other role a subagent of that role.
  */
 export type ContractEvent =
-  | { type: "session-start" }
+  /** The main session starts, or ends, in `folder`, the project when it names none. */
+  | { type: "session-start"; folder?: string }
   | { type: "session-end" }
+  /** The first prompt of a main session working in `folder`, by the hook that carries it to tmb. */
+  | { type: "main-agent-prompt"; prompt: string; folder: string }
+  /** The end of the main agent's turn in `folder`. */
+  | { type: "main-agent-stop"; folder: string }
   | { type: "before-agent-start"; role: string; prompt: string }
   /** An agent start that failed after tmb allowed it, so no agent runs (trustmybot/tmb#285). */
   | { type: "agent-start-failed"; role: string; prompt: string }
