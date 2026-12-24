@@ -26,7 +26,9 @@ export type FieldSchema =
   /** A map the operation checks itself; here only its shape, an object, is checked. */
   | { type: "object"; description: string; additionalProperties: Record<string, unknown> }
   /** Such a map, or a word the operation checks. */
-  | { type: readonly ["object", "string"]; description: string; additionalProperties: Record<string, unknown> };
+  | { type: readonly ["object", "string"]; description: string; additionalProperties: Record<string, unknown> }
+  /** One text, or a list of them. */
+  | { type: readonly ["string", "array"]; description: string; pattern: string; items: Omit<TextSchema, "description">; minItems: number };
 
 export type InputSchema = {
   type: "object";
@@ -50,7 +52,11 @@ function describeItem(item: Omit<TextSchema, "description"> | ItemObjectSchema):
   return `an object with ${fields.join(" and ")}`;
 }
 
+type TextOrListSchema = Extract<FieldSchema, { type: readonly ["string", "array"] }>;
+const isTextOrList = (field: FieldSchema): field is TextOrListSchema => Array.isArray(field.type) && field.type.includes("array");
+
 function describeField(name: string, field: FieldSchema): string {
+  if (isTextOrList(field)) return `${name} must be ${describeText({ type: "string", pattern: field.pattern })}, or a list of at least ${field.minItems}, each item ${describeText(field.items)}`;
   if (field.type === "object") return `${name} must be an object`;
   if (Array.isArray(field.type)) return `${name} must be an object or a word`;
   if (field.type === "boolean") return `${name} must be true or false`;
@@ -75,6 +81,11 @@ function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
   }
   if (field.type === "object") {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw refuse();
+    return value;
+  }
+  if (isTextOrList(field)) {
+    const texts = Array.isArray(value) ? value : [value];
+    if (texts.length < field.minItems || !texts.every((text) => textMatches(field.items, text))) throw refuse();
     return value;
   }
   if (Array.isArray(field.type)) {

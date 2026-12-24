@@ -65,6 +65,12 @@ describe("issues assigned to someone else at session start (trustmybot/tmb#411)"
     expect(issueLine(nobody)).toBe(`- ${nobody} Nobody's`);
   });
 
+  test("an issue assigned to any login of the account is not marked", () => {
+    writeSetting(store, HUMAN, "account", ["dave", "carol"]);
+    const mine = store.createIssue(PLANNER, { title: "Mine", assignees: ["alice", "Carol"] });
+    expect(issueLine(mine)).toBe(`- ${mine} Mine`);
+  });
+
   test("with the account unset, an assigned issue's line is unchanged", () => {
     const issue = store.createIssue(PLANNER, { title: "Theirs", assignees: ["alice"] });
     expect(issueLine(issue)).toBe(`- ${issue} Theirs`);

@@ -110,6 +110,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | `statusCheckRollup.state` | Result of the checks on its head | `pull_requests.checks` |
 | Failed check runs and commit statuses | Each failed attempt of a check | A row each, tied by `failed_checks.pull_request_id` |
 | `commits` (count) | How many commits | `pull_requests.commit_count` |
+| `commits` (ids) | The id of each commit, oldest first | `pull_request_commits.commit_sha`, at its place in `pull_request_commits.position`: the first 100. `pull_requests.commits_cut` says there are more, which are never read. It costs no extra request, and about 1 rate-limit point for each 100 pull requests |
 | `additions`, `deletions`, `changed_files` | Size of the change | `pull_requests.additions`, `pull_requests.deletions`, `pull_requests.changed_files` |
 | `mergeable`, `mergeable_state`, `mergeStateStatus` | Whether it can merge, and how it stands: clean, behind, blocked | `pull_requests.mergeable`, `pull_requests.merge_state`, as last read |
 | `rebaseable` | Whether it can be rebased | Not kept: `mergeable` says whether it merges without a conflict |

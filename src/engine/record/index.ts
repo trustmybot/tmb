@@ -32,7 +32,7 @@ export {
   type MilestoneState,
   type MirrorKind,
   type MirroredRow,
-  type UnlinkedPullRequest,
+  type HeldPullRequest,
   type SyncRow,
   type CostAmounts,
   type CostGap,
@@ -125,6 +125,8 @@ export { type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcome
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
 export type { PullRequest, UngatedPullRequest } from "./pull-requests.ts";
 export type { EvidenceMatch, LinkEvidence } from "./pull-request-links.ts";
+export type { LinkedTask } from "./pull-request-tasks.ts";
+export type { PullRequestLinkSource } from "./values.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
 export { HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";

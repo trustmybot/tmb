@@ -2,7 +2,7 @@
 // planner's lines on it at a session start. No backfill starts on its own: the Human is asked first
 // (docs/architecture/TRAJECTORY.md, "A backfill runs only on the Human's yes").
 import { emptySyncRow, type Store } from "../record/index.ts";
-import { listRepos, listsSource, readSettings, syncerRuns } from "../workspace/index.ts";
+import { listRepos, listsSource, readSettings, type Settings, syncerRuns } from "../workspace/index.ts";
 import { oneLineText } from "./project-map.ts";
 
 /** The sync_state row of a remote's backfills: not a list, but what each kind owes, in `resume`. */
@@ -17,7 +17,7 @@ export const BACKFILLS_HEADING = "## Data the record lacks";
 export type BackfillOwed = { owed: number; requests: number; what: string; everyAuthor: boolean };
 /** `declined` is how much the kind owed when the Human said no, or the least it owed since; null when they did not. */
 export type KeptBackfill = BackfillOwed & { declined: number | null };
-/** `account` is the login the remote gave for the sign-in, kept once asked for in a project whose `account` is not set. */
+/** `account` is the login the remote gave for the sign-in: a poll's batched ask reads it, as does a backfill in a project whose `account` is not set. */
 export type KeptBackfills = { account: string | null; kinds: Record<string, KeptBackfill> };
 
 const rowOf = (store: Store, remote: string) => store.mirror.syncRows(remote).find((row) => row.list === BACKFILLS_ROW) ?? emptySyncRow(remote, BACKFILLS_ROW);
@@ -57,6 +57,15 @@ export function declineBackfill(store: Store, remote: string, kind: string): voi
 }
 
 export const keepBackfillAccount = (store: Store, remote: string, account: string): void => change(store, remote, (kept) => ({ ...kept, account }));
+
+/** The login the sync signs in as on each remote of the repos tmb works in, for those a poll or a backfill learnt it on. Sends nothing. */
+export function signedInLogins(store: Store, projectDir: string, settings: Settings): { remote: string; login: string }[] {
+  const remotes = new Set(listRepos(settings).flatMap((repo) => listsSource(projectDir, settings, repo).remote ?? []));
+  return [...remotes].flatMap((remote) => {
+    const login = keptBackfills(store, remote).account;
+    return login === null ? [] : [{ remote, login }];
+  });
+}
 
 export const counted = (count: number, one: string): string => `${count} ${one}${count === 1 ? "" : "s"}`;
 

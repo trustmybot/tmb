@@ -148,6 +148,57 @@ describe("the reviews of a pull request", () => {
   });
 });
 
+describe("the commits of a pull request", () => {
+  const oids = (count: number, prefix = "c"): string[] => Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+  const listed = (all: string[], totalCount?: number) => nodes({ pull_request: { commitIds: listOf(all.map((oid) => ({ commit: { oid } })), totalCount) } });
+  const commits = () => queryRecord("SELECT * FROM pull_request_commits ORDER BY pull_request_id, position");
+  const kept = () => commits().map((row) => row.commit_sha);
+  const cut = () => rows().pull_request.commits_cut;
+
+  test("are kept in the remote's order, a rebuild gives the same rows, and the same list again writes nothing", () => {
+    fold();
+    const held = commits();
+    const pull_request_id = rows().pull_request.id;
+    expect(held).toEqual(["a".repeat(40), "b".repeat(40), "7d93e1b3a38db6c5848cabae2c8e78e34b68f0b4"].map((commit_sha, index) => ({ pull_request_id, position: index + 1, commit_sha })));
+    expect(cut()).toBe(0);
+    withStore((store) => store.rebuildProjections());
+    expect(commits()).toEqual(held);
+    const events = eventCount();
+    fold();
+    expect(eventCount()).toBe(events);
+  });
+
+  test("a force-push replaces the list by one event, and a rebuild gives the new one", () => {
+    fold(listed(oids(3)));
+    const events = eventCount();
+    fold(listed(["c0", "z1"]));
+    expect(eventCount()).toBe(events + 1);
+    expect(kept()).toEqual(["c0", "z1"]);
+    fold(listed(["z1", "c0"]));
+    expect(kept()).toEqual(["z1", "c0"]);
+    withStore((store) => store.rebuildProjections());
+    expect(kept()).toEqual(["z1", "c0"]);
+  });
+
+  test("100 are the whole list, one more marks it cut, and an empty list is read", () => {
+    fold(listed(oids(100)));
+    expect([kept().length, cut()]).toEqual([100, 0]);
+    fold(listed(oids(100), 101));
+    expect([kept().length, cut()]).toEqual([100, 1]);
+    fold(listed([]));
+    expect([kept().length, cut()]).toEqual([0, 0]);
+  });
+
+  test("an answer with no list leaves what is held, or leaves it unread", () => {
+    const without = nodes({ pull_request: { commitIds: undefined } });
+    fold(without);
+    expect([kept(), cut()]).toEqual([[], null]);
+    fold(listed(["c0"]));
+    fold(without);
+    expect([kept(), cut()]).toEqual([["c0"], 0]);
+  });
+});
+
 describe("the threads of a pull request's review comments", () => {
   const [first, second] = THREAD_COMMENTS as [string, string];
   const threads = (all: Raw[], totalCount?: number) => nodes({ pull_request: { reviewThreads: listOf(all, totalCount) } });
@@ -206,7 +257,7 @@ describe("the requests", () => {
 
   test("a pull request with more reviews and threads than a page is asked for once, in one batched ask with the issue", async () => {
     set("sync", { issues: { state: "all" } });
-    const answer = nodes({ pull_request: { state: "OPEN", reviews: listOf([review("R1")], 80), reviewThreads: listOf([thread("C1")], 90) } });
+    const answer = nodes({ pull_request: { state: "OPEN", reviews: listOf([review("R1")], 80), reviewThreads: listOf([thread("C1")], 90), commitIds: listOf([{ commit: { oid: "c1" } }], 250) } });
     const { ask, asked } = recordedAsk([
       ["graphql", graphqlStandIn({ [ISSUE]: answer.issue, [PULL]: answer.pull_request })],
       ["comments", list([])],
@@ -217,7 +268,9 @@ describe("the requests", () => {
     const [outcome] = await syncProject(dir, { askFor: () => ask, force: true });
     expect(outcome).toMatchObject({ ok: true });
     expect(batchedAsks(asked)).toHaveLength(1);
-    expect(rows()).toMatchObject({ issue: { pinned: 1 }, pull_request: { reviews_cut: 1, review_threads_cut: 1 }, reviews: [{ remote_id: "R1" }] });
+    expect(batchedAsks(asked)[0]!.graphql!.query).toContain("commitIds: commits(first: 100)");
+    expect(queryRecord("SELECT commit_sha FROM pull_request_commits")).toEqual([{ commit_sha: "c1" }]);
+    expect(rows()).toMatchObject({ issue: { pinned: 1 }, pull_request: { reviews_cut: 1, review_threads_cut: 1, commits_cut: 1 }, reviews: [{ remote_id: "R1" }] });
   });
 
   /** A server whose schema lacks `lacking`, as `Type.field`: it rejects a query that asks one, naming each. */

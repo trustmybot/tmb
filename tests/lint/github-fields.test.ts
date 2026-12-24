@@ -13,9 +13,9 @@ import { backticked, tablesIn } from "./schema-doc.ts";
 setDefaultTimeout(30_000);
 
 const DOC = "docs/architecture/GITHUB_FIELDS.md";
-const MIRRORED_TABLES = ["issues", "pull_requests", "pull_request_reviews", "comments", "milestones"];
+const MIRRORED_TABLES = ["issues", "pull_requests", "pull_request_reviews", "pull_request_commits", "comments", "milestones"];
 /** The columns of a mirrored table that hold no field of GitHub's: the record's own keys, links, marks and times. */
-const OWN_COLUMNS = ["id", "repo_id", "feature_id", "task_id", "link_source", "kind", "priority", "remote", "remote_gone_at", "decided_by", "agent_family", "created_by", "created_at", "updated_at"];
+const OWN_COLUMNS = ["id", "pull_request_id", "repo_id", "feature_id", "task_id", "link_source", "kind", "priority", "remote", "remote_gone_at", "decided_by", "agent_family", "created_by", "created_at", "updated_at"];
 
 let dir: string;
 let columns: Set<string>;

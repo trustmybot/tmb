@@ -1,6 +1,7 @@
-// Links a held pull request with no link to its work by the record's evidence, as tmb's syncer: at the fold that
-// brings it in or changes it, and in the `pull-request-links` backfill for those held from before. Sends nothing.
-import type { Actor, EvidenceMatch, LinkEvidence, Store, UnlinkedPullRequest } from "../engine/index.ts";
+// Links a held pull request to its work by the record's evidence, as tmb's syncer: one with no link to the one work it
+// belongs to, and each to its tasks. At the fold that brings it in or changes it, and in the `pull-request-links`
+// backfill for those held from before. Sends nothing.
+import type { Actor, EvidenceMatch, HeldPullRequest, LinkedTask, LinkEvidence, Store } from "../engine/index.ts";
 
 /**
  * The sync_state row of `pull-request-links`: `fullPassAt` is when the pull requests held with no link were
@@ -27,8 +28,16 @@ export function keepJudged(store: Store, remote: string, judged: readonly string
 }
 
 /** Applies the rule to one pull request with no link: links it when one work is named, and returns what the evidence named. */
-export function linkByEvidence(store: Store, actor: Actor, evidence: LinkEvidence, pullRequest: UnlinkedPullRequest): EvidenceMatch | null {
+export function linkByEvidence(store: Store, actor: Actor, evidence: LinkEvidence, pullRequest: HeldPullRequest): EvidenceMatch | null {
   const match = evidence.matchOf(pullRequest);
   if (match !== null && "link" in match) store.mirror.updateMirrored(actor, "pull_request", pullRequest.id, { ...match.link, link_source: match.by });
   return match;
 }
+
+/** The tasks a pull request is linked to once the rule is applied to the commits the record holds of it; writes nothing. */
+export const tasksByEvidence = (store: Store, evidence: LinkEvidence, pullRequest: HeldPullRequest): LinkedTask[] =>
+  store.pullRequestTasks.after(pullRequest.id, evidence.tasksOf(pullRequest, store.pullRequestCommits.list(pullRequest.id)));
+
+/** Links a pull request to its tasks, in the place of the links that no longer hold, and returns them. */
+export const linkTasks = (store: Store, actor: Actor, evidence: LinkEvidence, pullRequest: HeldPullRequest): LinkedTask[] =>
+  store.pullRequestTasks.recordTasks(actor, pullRequest.id, evidence.tasksOf(pullRequest, store.pullRequestCommits.list(pullRequest.id)));

@@ -190,6 +190,15 @@ The engine checks it.
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL exactly when the pull request has no link ([the rule](../architecture/TRAJECTORY.md#a-pull-request-is-linked-to-its-work-by-evidence)).
 
+### `pull_request_tasks.link_source` — how a pull request was linked to a task
+
+| Value | Meaning |
+|---|---|
+| `tmb` | The pull request delivers the task: tmb linked it to the task, or to the feature branch the task was folded into |
+| `commit` | The record's evidence: the pull request holds a commit of the task |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it ([the rule](../architecture/TRAJECTORY.md#a-pull-request-is-linked-to-its-work-by-evidence)).
+
 ### `pull_requests.mergeable` — whether a pull request can merge
 
 | Value | Source | Meaning |

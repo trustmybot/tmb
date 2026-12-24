@@ -251,9 +251,9 @@ export class FailedCheckRepository {
     return rows.map(({ id, own }) => ({ id, own: own === 1 }));
   }
 
-  /** The ids of the pull requests linked to a task or to its feature branch, by evidence too, oldest first. */
+  /** The ids of the pull requests linked to a task or to its feature branch, by evidence too, or that hold a commit of the task, oldest first. */
   pullRequestsOfTask(taskId: string, featureId: string | null): string[] {
-    return (this.log.db.query("SELECT id FROM pull_requests WHERE task_id = ? OR feature_id = ? ORDER BY id").all(taskId, featureId) as { id: string }[]).map((row) => row.id);
+    return (this.log.db.query("SELECT id FROM pull_requests WHERE task_id = ? OR feature_id = ? OR id IN (SELECT pull_request_id FROM pull_request_tasks WHERE task_id = ?) ORDER BY id").all(taskId, featureId, taskId) as { id: string }[]).map((row) => row.id);
   }
 
   /** One page of the failed checks the filter matches, the newest failure first, and how many it matches in all. */

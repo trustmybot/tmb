@@ -53,6 +53,26 @@
         }
       ]
     },
+    "commitIds": {
+      "totalCount": 3,
+      "nodes": [
+        {
+          "commit": {
+            "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        {
+          "commit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "commit": {
+            "oid": "7d93e1b3a38db6c5848cabae2c8e78e34b68f0b4"
+          }
+        }
+      ]
+    },
     "additions": 182,
     "deletions": 24,
     "changedFiles": 6,

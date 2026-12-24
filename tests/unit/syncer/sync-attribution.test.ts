@@ -32,6 +32,12 @@ type Read = { issue: { body: string; author?: string }; comments: { body: string
 const get = async (store: Store) => (await runTool("issue_get", store, { kind: "human" }, { id: held(store).issue.id }, { projectDir: dir })) as Read;
 
 describe("a post by the project's account", () => {
+  test("is read as its own for each login of the account", () => {
+    set("account", ["someone-else", "OctoCat"]);
+    fold(posted(`Goal\n\n${HUMAN}`, `Note\n\n${PLANNER}`, `Change\n\n${PLANNER}`));
+    expect(withStore((store) => held(store).issue)).toMatchObject({ body: "Goal", decided_by: "human" });
+  });
+
   test("is stored without either line, with whose decision it is and the family, and a second poll writes no event", async () => {
     set("account", "OctoCat");
     const answer = posted(`Goal\n\n${HUMAN}`, `Note\n\n${PLANNER}`, `Change\n\n${PLANNER}`);

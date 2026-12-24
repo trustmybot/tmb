@@ -38,10 +38,12 @@ const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
     "reactions",
     // Its size and how it stands for its merge: each push, and each merge into its base, moves them.
     "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "auto_merge",
-    // Whether one ask read all its reviews and threads.
-    "reviews_cut", "review_threads_cut",
+    // The ids of its commits, which each push changes.
+    "commits",
+    // Whether one ask read all its reviews, threads and commits.
+    "reviews_cut", "review_threads_cut", "commits_cut",
     // Its delivery and its sidebar: the record's own tools show them, and its end moves the feature branch or task it belongs to.
-    "url", "remote", "remote_id", "remote_created_at", "remote_gone_at", "feature_id", "task_id", "link_source", "state", "draft", "head_commit", "head_branch", "head_remote", "closes", "closes_read", "review_decision", "labels", "assignees", "milestone_id", "merge_commit", "remote_closed_at", "remote_merged_at",
+    "url", "remote", "remote_id", "remote_created_at", "remote_gone_at", "feature_id", "task_id", "link_source", "linked_tasks", "state", "draft", "head_commit", "head_branch", "head_remote", "closes", "closes_read", "review_decision", "labels", "assignees", "milestone_id", "merge_commit", "remote_closed_at", "remote_merged_at",
     // Its text and its author, which whoever reviews it reads.
     "body", "author", "author_association", "decided_by", "agent_family",
     // Says more of a lock, which is told already.

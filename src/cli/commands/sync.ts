@@ -105,6 +105,8 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     if ("refused" in outcome) return refused(outcome.refused);
     say(`${kind} (${outcome.remote}): ${outcome.links !== undefined ? linksLine(outcome, outcome.links, dryRun) : dryRun ? dryRunLine(outcome) : ranLine(outcome)}`);
     for (const { url, by, ambiguous } of outcome.links?.ambiguous ?? []) say(`  ambiguous: ${url}: its ${by === "commit" ? "head commit" : "head branch"} names ${namedWork(ambiguous)}`);
+    if ((outcome.links?.unreadLists ?? 0) > 0) say(`  not read: the commit list of ${counted(outcome.links!.unreadLists, "pull request")}, matched by head commit and branch name only; tmb sync backfill github-fields reads it`);
+    if (outcome.skipped !== undefined) say(`  ${outcome.skipped}`);
     return outcome.stopped === null ? 0 : 1;
   }
 
@@ -142,9 +144,9 @@ function dryRunLine(outcome: BackfillOutcome): string {
   return `would read ${counted(outcome.owed, "item")} in ${counted(outcome.requests, "request")}; ${whoseLine(outcome)}`;
 }
 
-/** What a run of the backfill that links did, or its dry run would do, to the pull requests with no link. */
-function linksLine(outcome: BackfillOutcome, { commit, branchName, ambiguous, unlinked }: LinkCount, dryRun: boolean): string {
-  return `${dryRun ? "would link" : "linked"} ${commit} by commit and ${branchName} by branch name in ${counted(outcome.requests, "request")}; ${ambiguous.length} ambiguous and ${unlinked} with no evidence, left unlinked; ${whoseLine(outcome)}`;
+/** How a run of the backfill that links leaves the pull requests it covers, or its dry run would. */
+function linksLine(outcome: BackfillOutcome, { tmb, commit, branchName, ambiguous, unlinked }: LinkCount, dryRun: boolean): string {
+  return `${dryRun ? "would leave linked" : "linked"}: ${tmb} by tmb, ${commit} by commit and ${branchName} by branch name in ${counted(outcome.requests, "request")}; ${ambiguous.length} ambiguous and ${unlinked} with no evidence, left unlinked; ${whoseLine(outcome)}`;
 }
 
 const namedWork = ({ tasks, features }: { tasks: string[]; features: string[] }): string => [...tasks.map((id) => `task ${id}`), ...features.map((name) => `feature branch ${name}`)].join(", ");
