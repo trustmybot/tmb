@@ -760,27 +760,32 @@ export class IssueRepository {
     if (match === null) return [];
     // One hit per issue: its best-ranked entry. An entry with no issue is a group of its own. The limit
     // applies after the grouping, so it is filled whenever enough issues match. `matched` is materialized
-    // because FTS5's bm25 and snippet cannot be called from a query with window functions.
+    // because FTS5's bm25 cannot be called from a query with window functions. snippet() is costly, so it
+    // runs only for the picked hits, which go back to `search` under the same MATCH; CROSS JOIN keeps
+    // `picked` the outer loop.
     const rows = this.log.db
       .query(
         `WITH matched AS MATERIALIZED (
            SELECT rowid AS entry, record_kind, record_id, issue_id, coalesce(issue_id, record_id) AS grouping,
-                  bm25(search, 0.0, 0.0, 0.0, ${TITLE_WEIGHT}, 1.0) AS score, snippet(search, -1, '', '', '…', 32) AS snippet
-             FROM search WHERE search MATCH ?
+                  bm25(search, 0.0, 0.0, 0.0, ${TITLE_WEIGHT}, 1.0) AS score
+             FROM search WHERE search MATCH ?1
          ), grouped AS (
            SELECT *, row_number() OVER (PARTITION BY grouping ORDER BY score, entry) AS position,
                   count(*) OVER (PARTITION BY grouping) - 1 AS more
              FROM matched
+         ), picked AS MATERIALIZED (
+           SELECT * FROM grouped WHERE position = 1 ORDER BY score, entry LIMIT ?2
          )
-         SELECT grouped.record_kind AS kind, grouped.record_id AS id, grouped.issue_id AS issueId,
+         SELECT picked.record_kind AS kind, picked.record_id AS id, picked.issue_id AS issueId,
                 comments.pull_request_id AS pullRequestId, issues.remote_url AS remoteUrl,
                 coalesce(issues.title, docs.title, pull_requests.url) AS title, coalesce(issues.state, docs.state, pull_requests.state) AS state,
-                grouped.snippet, grouped.more
-           FROM grouped LEFT JOIN issues ON issues.id = grouped.issue_id
-                LEFT JOIN docs ON grouped.record_kind = 'doc' AND docs.id = grouped.record_id
-                LEFT JOIN comments ON grouped.record_kind = 'comment' AND comments.id = grouped.record_id
+                snippet(search, -1, '', '', '…', 32) AS snippet, picked.more
+           FROM picked CROSS JOIN search ON search.rowid = picked.entry
+                LEFT JOIN issues ON issues.id = picked.issue_id
+                LEFT JOIN docs ON picked.record_kind = 'doc' AND docs.id = picked.record_id
+                LEFT JOIN comments ON picked.record_kind = 'comment' AND comments.id = picked.record_id
                 LEFT JOIN pull_requests ON pull_requests.id = comments.pull_request_id
-          WHERE grouped.position = 1 ORDER BY grouped.score, grouped.entry LIMIT ?`,
+          WHERE search MATCH ?1 ORDER BY picked.score, picked.entry`,
       )
       .all(match, limit) as (Omit<SearchHit, "pullRequestId"> & { pullRequestId: string | null; remoteUrl: string | null })[];
     // Only a pull request's comment names its pull request, and only a hit on an issue carries the issue's reference.
