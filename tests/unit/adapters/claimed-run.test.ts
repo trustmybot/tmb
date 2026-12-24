@@ -8,7 +8,6 @@ import { adapter as antigravity } from "../../../src/adapters/antigravity/index.
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
-import { projectDbPath } from "../../../src/engine/index.ts";
 import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
@@ -123,7 +122,7 @@ const raise = (host: Host, hooks: readonly Hook[]) => hooks.map(([name, input]) 
 
 /** The only run of the task, as its row holds it. */
 function rowOf(task: string): Record<string, unknown> {
-  const db = new Database(projectDbPath(project), { readonly: true });
+  const db = new Database(path.join(project, ".tmb", "trajectory.db"), { readonly: true });
   try {
     const rows = db.query("SELECT * FROM runs WHERE task_id = ?").all(task) as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
