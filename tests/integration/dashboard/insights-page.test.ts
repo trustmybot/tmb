@@ -14,7 +14,6 @@ import { REPO_ROOT } from "../../lib/paths.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };

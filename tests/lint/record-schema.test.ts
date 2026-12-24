@@ -12,7 +12,6 @@ import { openStore } from "../../src/engine/record/index.ts";
 import { SCHEMA_VERSION } from "../../src/engine/record/schema.ts";
 import { backticked, cells, readSchema, section, tablesIn } from "./schema-doc.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ROOT = path.resolve(import.meta.dir, "../..");

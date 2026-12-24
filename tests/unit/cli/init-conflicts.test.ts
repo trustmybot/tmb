@@ -10,7 +10,6 @@ import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts"
 import type { FeedbackEnv } from "../../../src/engine/index.ts";
 import { fakeHost, init, output, project, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

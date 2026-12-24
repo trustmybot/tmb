@@ -6,7 +6,6 @@ import path from "node:path";
 import { handleEvent, HOST_FILES_HEADING, plannerRole } from "../../../../src/engine/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 test("the section holds the line alone, attended or not; the planner's role says what to do with it", () => {

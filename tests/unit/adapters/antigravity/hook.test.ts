@@ -18,7 +18,6 @@ const OPEN_WORK_HEADING = "## Open work in the record";
 const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 const FINISHED = "finished";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const FIXTURES = JSON.parse(readFileSync(path.join(import.meta.dir, "fixtures", "agy-1.6.1-hooks.json"), "utf8")) as Record<string, Record<string, unknown>>;

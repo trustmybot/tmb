@@ -10,7 +10,6 @@ import { openRecord } from "../../lib/record.ts";
 import { wireProject } from "../../lib/wired-project.ts";
 import { testHost, type TestHost } from "./doctor-host.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const COMMAND = [path.join(tmpdir(), "tmb bin", "tmb")];

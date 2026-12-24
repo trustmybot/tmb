@@ -7,7 +7,6 @@ import path from "node:path";
 import { runGit, SYSTEM_GIT } from "../../../../src/engine/platform/git.ts";
 import { git } from "../../../lib/git.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const MB = 1024 * 1024;

@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // Only the Human waives a review, from the command line after a typed yes: no agent role holds
 // feature.waive, a project grants it to none, and an agent's call is refused with

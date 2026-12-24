@@ -8,7 +8,6 @@ import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/revi
 import { git } from "../../../../lib/git.ts";
 import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject, featureBriefNow as featureBrief } from "./tasks-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTaskProject();

@@ -5,7 +5,6 @@ import { TOOL_GROUP_KEY, TOOL_GROUPS } from "@trustmybot/code-graph/mcp";
 import { isOperationName, OPERATIONS } from "../../../../src/engine/tools/handlers/index.ts";
 import { ALWAYS_LOAD_KEY, listTools } from "../../../../src/engine/tools/server.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNING = [

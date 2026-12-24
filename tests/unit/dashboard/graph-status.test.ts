@@ -9,7 +9,6 @@ import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { graphDashboard, heldRunner } from "./graph-dashboard.ts";
 import { insertLayer } from "./graph-rows.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 describe("the graph's status", () => {

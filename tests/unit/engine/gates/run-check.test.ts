@@ -7,7 +7,6 @@ import path from "node:path";
 import { runCheck, runChecks } from "../../../../src/engine/gates/index.ts";
 import { checkEnvironment } from "../../../../src/engine/gates/checks.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const TMB_OWN = ["TMB_HANDED_OVER", "TMB_INSTALLED_FILE"] as const;

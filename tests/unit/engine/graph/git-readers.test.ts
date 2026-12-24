@@ -8,7 +8,6 @@ import path from "node:path";
 import * as codeGraph from "@trustmybot/code-graph";
 import { baseCommit, hasNoCommit, resolveCommit } from "../../../../src/engine/platform/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-git-readers-")));

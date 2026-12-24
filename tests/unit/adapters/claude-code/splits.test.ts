@@ -9,7 +9,6 @@ import type { HostAdapter } from "../../../../src/adapters/index.ts";
 import type { EndedUsage, ModelUsage } from "../../../../src/engine/index.ts";
 import { type Message, totals, writeTranscript } from "../../../lib/older-usage.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let config: string;

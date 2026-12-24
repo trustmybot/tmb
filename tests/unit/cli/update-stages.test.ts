@@ -17,7 +17,6 @@ import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
 import { partFiles } from "./update-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** The version this build is, as the commands under test name it. */

@@ -6,7 +6,6 @@ import { HandlerError as ToolsHandlerError } from "../../../../src/engine/tools/
 import { CLOSED, MERGED, OPEN } from "../../../../src/engine/record/index.ts";
 import { CLOSED_UNMERGED, FEATURE_OPEN, MERGED as HANDLER_MERGED } from "../../../../src/engine/tools/handlers/common.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 describe("HandlerError", () => {

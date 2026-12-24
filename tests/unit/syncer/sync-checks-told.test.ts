@@ -6,7 +6,6 @@ import type { Actor } from "../../../src/engine/index.ts";
 import { type Answer, foldPullRequest } from "../../../src/syncer/index.ts";
 import { graphqlStandIn, openedStore, pullRequestNode, recordedAsk, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

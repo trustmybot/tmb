@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, recordProgramMove, tiedProgram, tieProgram } from "../../../../src/engine/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 test("a move to another build keeps the tie in force, so the session start after it still rewires the hosts", () => {

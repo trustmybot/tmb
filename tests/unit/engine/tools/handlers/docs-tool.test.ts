@@ -7,7 +7,6 @@ import { defaultPermissions } from "../../../../../src/engine/gates/index.ts";
 import type { Doc } from "../../../../../src/engine/record/index.ts";
 import { HUMAN, PLANNER, REVIEWER, WORKER, context, expectNothingWritten, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTaskProject();

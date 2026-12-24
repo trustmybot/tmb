@@ -6,7 +6,6 @@ import { type Answer, type Changes, Folder, readDetails, type RemoteDetails, syn
 import { detailsQuery, toDetails } from "../../../src/syncer/github.ts";
 import { changes, dir, graphqlStandIn, issueNode, item, recordedAsk, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

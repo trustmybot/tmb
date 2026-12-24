@@ -5,7 +5,6 @@ import { spawnSync } from "node:child_process";
 import { FETCH_ROW, type FetchGit, syncProject } from "../../../src/syncer/index.ts";
 import { dir, everyList, listRows, onePage, recorded, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

@@ -16,7 +16,6 @@ import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { humanTmb } from "../../lib/tmb-command.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ROOT = REPO_ROOT;

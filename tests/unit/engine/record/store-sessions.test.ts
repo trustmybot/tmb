@@ -16,7 +16,6 @@ import { git } from "../../../lib/git.ts";
 import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** The host the events come from: made up, as the engine knows none. */

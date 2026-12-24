@@ -8,7 +8,6 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { tiedProgram } from "../../../../src/engine/record/program-tie.ts";
 import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

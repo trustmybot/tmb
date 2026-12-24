@@ -5,7 +5,6 @@ import path from "node:path";
 import { parseSkillFolder, SKILLS, SUBAGENT_ROLES } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SKILLS_DIR = path.join(REPO_ROOT, "prompts", "skills");

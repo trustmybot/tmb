@@ -21,7 +21,6 @@ import {
 import { byId, HUMAN, project, questions, setUpEachTest, shown, store } from "./onboard-fixtures.ts";
 import { SYNC_OFF } from "../../../lib/values.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

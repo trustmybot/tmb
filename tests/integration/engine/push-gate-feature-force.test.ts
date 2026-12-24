@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // Integration: the push gate refuses a push that rewrites a feature branch tmb records, a force-push
 // or a delete of an open one typed by hand, while a fast-forward goes freely. The one push that may

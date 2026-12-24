@@ -4,7 +4,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { QueryClient } from "@tanstack/react-query";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null; due: boolean };

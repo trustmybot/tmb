@@ -9,7 +9,6 @@ import { privateTmbEntry, userConfigFile } from "../../../lib/fake-host.ts";
 import { excludeLines, git, statusLines } from "../../../lib/git.ts";
 import { BINARY, EXE, gitInit, project, readJson, SOURCE, useTempProject } from "./adapter-fixture.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

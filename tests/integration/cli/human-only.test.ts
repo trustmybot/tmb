@@ -10,7 +10,6 @@ import { openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { BASE_BRANCH, CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { scratch, env, git, run, tmb, human, setUpProject, cleanup, tool } = tmbProcesses("tmb-human-only-");

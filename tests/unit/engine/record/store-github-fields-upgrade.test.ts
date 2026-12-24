@@ -6,7 +6,6 @@ import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/re
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
 import { dbPath, downgradeGithubFieldsToV51, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

@@ -10,7 +10,6 @@ import type { Actor, RemoteReview, Store } from "../../../../../src/engine/recor
 import { mirrorReview, mirrorRow } from "../../../../lib/mirrored-rows.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };

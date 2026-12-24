@@ -7,7 +7,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { tmbProcesses } from "../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { human, call, tool, setUpProject, sessionStart, startSubagent, stopSubagent, cleanup } = tmbProcesses("tmb-workflow-freeze-");

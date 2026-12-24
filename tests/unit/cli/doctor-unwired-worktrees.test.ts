@@ -7,7 +7,6 @@ import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/in
 import { git } from "../../lib/git.ts";
 import { answering, env, io, of, project, root, setUpEachTest } from "./doctor-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

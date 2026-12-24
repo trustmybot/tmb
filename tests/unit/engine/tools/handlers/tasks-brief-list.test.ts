@@ -16,7 +16,6 @@ import {
   commitWork,
 } from "./tasks-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTaskProject();

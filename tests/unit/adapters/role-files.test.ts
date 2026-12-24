@@ -8,7 +8,6 @@ import { HOST_ADAPTERS, type HostAdapter, roleFilesFailures, writeRoleFiles } fr
 import type { SubagentRole } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER = { kind: "agent", role: "planner", host: "codex" } as const;

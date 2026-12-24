@@ -8,7 +8,6 @@ import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { wireRoleHook } from "../../lib/wired-project.ts";
 import { noPoll } from "./session-sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;

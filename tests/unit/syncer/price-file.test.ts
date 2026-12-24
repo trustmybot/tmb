@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { PRICE_FILE_URL, readPriceFile } from "../../../src/syncer/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const TIME = "2026-12-22T07:24:49.049Z";

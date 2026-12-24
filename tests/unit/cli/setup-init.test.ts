@@ -12,7 +12,6 @@ import { git } from "../../lib/git.ts";
 import { TEST_AUTHOR } from "../../lib/values.ts";
 import { A, auditCount, B, fakeHost, init, MISSING, output, project, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

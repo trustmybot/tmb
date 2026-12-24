@@ -99,11 +99,6 @@ export function keptBuilds(stateDir: string, isRunning: (pid: number) => boolean
     });
 }
 
-/** The kept builds no running session uses: what `tmb doctor --fix` offers to delete. */
-export function removableBuilds(stateDir: string, isRunning: (pid: number) => boolean): KeptBuild[] {
-  return keptBuilds(stateDir, isRunning).filter((build) => build.usedBy.length === 0);
-}
-
 /** A size as a person reads it: 512 B, 3.4 KB, 120 MB. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

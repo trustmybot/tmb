@@ -10,7 +10,6 @@ import { REVIEWER_FILE, WORKER_FILE } from "../../src/engine/team/prompt-files.t
 import type { SkillCases } from "../prompts/cases.ts";
 import { filesUnder } from "./files-under.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ROOT = path.resolve(import.meta.dir, "../..");

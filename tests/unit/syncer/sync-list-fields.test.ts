@@ -10,7 +10,6 @@ import { runStepTo } from "../../lib/older-record.ts";
 import { downgradeGithubFieldsToV51 } from "../engine/record/store-fixtures.ts";
 import { dir, eventCount, everyList, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

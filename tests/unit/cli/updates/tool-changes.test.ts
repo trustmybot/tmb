@@ -2,7 +2,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { describeToolChanges, MAX_TOOL_CHANGES_LENGTH } from "../../../../src/cli/updates/tool-changes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const RELOAD = "`/reload`, or a subagent started now,";

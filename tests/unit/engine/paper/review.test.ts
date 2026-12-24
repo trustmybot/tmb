@@ -4,7 +4,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Finding, reviewStructure, serializeArgumentGraph } from "../../../../src/engine/paper/index.ts";
 import { claim, reviewed } from "./paper-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PAPER = [

@@ -9,7 +9,6 @@ import { type Answer, type BackfillOptions, type BackfillOutcome, Folder, GITHUB
 import { syncRowOf } from "../../lib/record.ts";
 import { batchedAsks, changes, dir, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

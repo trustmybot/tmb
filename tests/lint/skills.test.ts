@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkSkill, loadTools, skillFolders } from "../../scripts/check_skill.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SKILLS = path.resolve(import.meta.dir, "../../prompts/skills");

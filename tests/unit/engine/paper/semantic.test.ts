@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { type ClaimEvaluation, evaluateClaims } from "../../../../src/engine/paper/index.ts";
 import { reviewed as built } from "./paper-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const RATES = ["model,effort,rate", "opus,low,0.7034", "opus,high,0.7134", "haiku,high,0.74", "sonnet,high,0.80", "gpt,high,0.715", "drop,high,-0.715"].join("\n");

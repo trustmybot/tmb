@@ -8,7 +8,6 @@ import { writeSettings } from "../../lib/config.ts";
 import { githubStandIn } from "../../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { scratch, env, git, human, tmbJson, setUpProject, commitFile, startSubagent, stopSubagent, connect, cleanup, tool } = tmbProcesses("tmb-review-mark-");

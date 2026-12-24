@@ -8,7 +8,6 @@ import { openProjectStore } from "../../../src/engine/index.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { callAnswer, connect, env, newGitProject, openScratch, removeScratch, run, scratch, tmb } from "./entry-points-harness.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const MINUTE = 60_000;

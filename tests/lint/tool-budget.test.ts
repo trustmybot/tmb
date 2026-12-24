@@ -10,7 +10,6 @@ import { defaultPermissions, type RoleName, toolsOutOfReach } from "../../src/en
 import { isOperationName } from "../../src/engine/tools/handlers/index.ts";
 import { ALWAYS_LOAD_KEY, listTools, SERVER_INSTRUCTIONS } from "../../src/engine/tools/server.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 // The description cap is the decision recorded on trustmybot/tmb#420 on 2026-12-01; the

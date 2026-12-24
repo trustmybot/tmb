@@ -6,7 +6,6 @@ import path from "node:path";
 import { exitCode, formatFindings, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
 import { answering, binDir, env, io, notOk, of, project, record, root, setUpEachTest, stateDir, VERSION } from "./doctor-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

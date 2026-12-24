@@ -8,7 +8,6 @@ import { childOf, CodeGraphView } from "../../../src/dashboard/graph/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { type HandGraph, insertGraph, LAYER } from "./graph-rows.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ts = (symbols: { name: string; kind?: string; parent?: string }[]) => ({ lang: "typescript", language: "TypeScript", symbols });

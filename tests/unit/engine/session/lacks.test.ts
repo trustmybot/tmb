@@ -3,7 +3,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { lacking, type RequiredFacts } from "../../../../src/engine/session/index.ts";
 import { REQUIRED_KEYS, type RequiredInForce } from "../../../../src/engine/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const required = (set: Partial<RequiredInForce> = {}): RequiredInForce => ({ ...(Object.fromEntries(REQUIRED_KEYS.map((key) => [key, false])) as RequiredInForce), ...set });

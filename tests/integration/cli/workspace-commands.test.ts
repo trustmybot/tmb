@@ -12,7 +12,6 @@ import { withParentClimb } from "../../lib/test-flag.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import { stdoutOf } from "../../lib/tmb-command.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const CLI = path.join(REPO_ROOT, "src", "cli", "index.ts");

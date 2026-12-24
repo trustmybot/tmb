@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { feedbackDraft, feedbackSend, OPERATIONS } from "../../../../src/engine/tools/handlers/index.ts";
 import { DRAFT_INPUT, fakeEnv, fakeGithub, opened, PLANNER, project, refusal, setUpEachTest, withStore, WORKER } from "./feedback-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

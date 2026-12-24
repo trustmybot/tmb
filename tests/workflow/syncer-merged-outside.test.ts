@@ -8,7 +8,6 @@ import { openProjectStore } from "../../src/engine/index.ts";
 import { githubStandIn, REMOTE } from "../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { scratch, env, git, human, tmbJson, setUpProject, commitFile, sessionStart, connect, cleanup } = tmbProcesses("tmb-workflow-merged-outside-");

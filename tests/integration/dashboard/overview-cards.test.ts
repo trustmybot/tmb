@@ -10,7 +10,6 @@ import { LIVE_ACTIVITY_ROWS } from "../../../src/dashboard/record/index.ts";
 import type { ActivityRun, AttentionEntry } from "../../../src/dashboard/web/api/index.ts";
 import { renderSteps } from "./api-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 beforeAll(startServer, 60_000);

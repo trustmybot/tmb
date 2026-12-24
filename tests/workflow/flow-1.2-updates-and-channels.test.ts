@@ -25,7 +25,6 @@ import { buildTmb, cleanup, installedVersion, movesOnceCodeGraphIsThere, openTas
 import { projectDbPath } from "../../src/engine/workspace/project.ts";
 import { SCHEMA_VERSION } from "../../src/engine/record/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const CHANNELS = {

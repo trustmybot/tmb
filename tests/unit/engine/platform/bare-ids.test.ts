@@ -3,7 +3,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { bareIdRefusal, findBareIds } from "../../../../src/engine/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ID = "01M9XVA5B5T2183QBHN0BNTTPJ";

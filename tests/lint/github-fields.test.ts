@@ -9,7 +9,6 @@ import path from "node:path";
 import { openStore } from "../../src/engine/record/index.ts";
 import { backticked, tablesIn } from "./schema-doc.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const DOC = "docs/architecture/GITHUB_FIELDS.md";

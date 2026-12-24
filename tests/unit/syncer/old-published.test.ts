@@ -6,7 +6,6 @@ import { writeOldPublishedRecord } from "../../lib/old-publish.ts";
 import { openRecord } from "../../lib/record.ts";
 import { changes } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 test("the syncer follows the published issue and leaves a published note's text as the record holds it", () => {

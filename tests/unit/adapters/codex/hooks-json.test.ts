@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { CodexHooksFile, hookCommand, HooksJson, isTmbHookCommand } from "../../../../src/adapters/codex/hooks-json.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const COMMAND = ["/opt/tmb/bin/tmb"];

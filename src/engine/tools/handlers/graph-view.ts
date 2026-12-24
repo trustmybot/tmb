@@ -1,10 +1,9 @@
-// The view every graph tool reads through: the answer type, the input fields the tools share,
-// and the area filter. withView brings the graph forward first and answers in one transaction.
-import { type Actor as GraphActor, areaFilter, type AreaFilters, recordMiss, symbolAreaFilter, TESTS_AREA, UnknownAreaError, UNTRUSTED_NOTE } from "../../graph/index.ts";
+// The view every graph tool reads through: the answer type and the input fields the tools share.
+// withView brings the graph forward first and answers in one transaction.
+import { type Actor as GraphActor, recordMiss, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Freshness, type GraphView, openView, readFault, type ViewTarget } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
-import { HandlerError } from "../errors.ts";
 import { type FieldSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
 
 /**
@@ -41,28 +40,6 @@ export const AREA: FieldSchema = {
   description: "Only this area and those nested in it.",
   pattern: NOT_BLANK,
 };
-
-export const SKIP_AREAS: FieldSchema = {
-  type: "array",
-  description: `Leave out these areas, such as ["${TESTS_AREA}"].`,
-  items: { type: "string", pattern: NOT_BLANK },
-};
-
-/**
- * The filters the area fields ask for, or null: a file by its file's areas, a function or a class
- * by its own. An area the graph does not have is refused with the names it has.
- */
-export function filterFor(view: GraphView, area: string | undefined, skip: string[] | undefined): AreaFilters | null {
-  try {
-    const path = areaFilter(view.db, view.layer, { area, skip });
-    const symbol = symbolAreaFilter(view.db, view.layer, { area, skip });
-    return path === null || symbol === null ? null : { path, symbol };
-  } catch (error) {
-    if (error instanceof UnknownAreaError) throw new HandlerError("not_found", error.message);
-    throw error;
-  }
-}
-
 
 export type Miss = (lookup: string, query: string, detail?: string) => void;
 

@@ -4,7 +4,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import { FEATURE, HUMAN, issueId, project, store, useTaskProject, featureBriefNow as featureBrief } from "./tasks-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTaskProject();

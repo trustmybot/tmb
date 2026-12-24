@@ -6,7 +6,6 @@ import { ClaudeCodeAdapter } from "../../../../src/adapters/claude-code/index.ts
 import type { Question, Questionnaire, QuestionOption } from "../../../../src/engine/index.ts";
 import { claudeCodeModels } from "../../../../src/adapters/claude-code/models.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const option = (value: string, more: Partial<QuestionOption> = {}): QuestionOption => ({ value, label: `Label ${value}`, detail: `What ${value} gives and costs.`, ...more });

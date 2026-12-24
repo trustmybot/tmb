@@ -8,7 +8,6 @@ import { CHECKSUM_LINE_PREFIX } from "../../../src/adapters/claude-code/host.ts"
 import { withTmbChecksum } from "../../../src/adapters/claude-code/role-files.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 beforeAll(openScratch);

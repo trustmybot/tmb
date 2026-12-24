@@ -58,9 +58,6 @@ export const exactAmountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) =>
 /** How a chart writes values in one currency, to the cent: "USD 4.85". */
 export const moneyFormat = (currency: string) => (value: number) => moneyText({ currency, low: value, high: value }, shortFigure);
 
-/** That amount with every digit the record holds, and what it leaves out. */
-export const taskAmountTitle = (amount: TaskAmountTotal) => amountTitle(amount.totals, gapNotes(amount));
-
 /** The amount of several runs together, with how many of them are priced and how many are left out when not all are. */
 export function TaskAmount({ amount, stacked = false }: { amount: TaskAmountTotal; stacked?: boolean }) {
   const { totals, partial, runs, priced } = amount;

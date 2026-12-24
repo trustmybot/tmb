@@ -5,7 +5,6 @@ import { skippedGates } from "../../../../src/engine/session/skipped-gates.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { openRecord, type TestRecord, mirrorPull } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };

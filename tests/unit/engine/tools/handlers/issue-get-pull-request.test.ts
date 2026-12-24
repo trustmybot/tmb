@@ -9,7 +9,6 @@ import { openRecord, type TestRecord } from "../../../../lib/record.ts";
 import { mirrorReview, mirrorRow } from "../../../../lib/mirrored-rows.ts";
 import { refusal } from "../../../../lib/refusal.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };

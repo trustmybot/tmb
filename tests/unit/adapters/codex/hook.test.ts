@@ -20,7 +20,6 @@ function finishRuns(store: Store, task: string): void {
   for (const run of store.listTaskRuns(task).filter((each) => each.endedAt === null)) store.endRun(PLANNER, run.id, { outcome: "finished" });
 }
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SESSION = "01a2902c-829e-7a10-b197-8ff1ca60190c";

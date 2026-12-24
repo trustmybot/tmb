@@ -13,7 +13,6 @@ import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { pointGithubOrigin } from "../lib/github-stand-in.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { scratch, env, git, tmb, human, tmbJson, setUpProject, commitFile, connect, cleanup, tool } = tmbProcesses("tmb-workflow-after-pr-");

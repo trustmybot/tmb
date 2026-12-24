@@ -5,7 +5,6 @@ import { CLI_ENTRY } from "../../lib/paths.ts";
 import { openRecord } from "../../lib/record.ts";
 import { project, useTempProject } from "../../unit/adapters/claude-code/adapter-fixture.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

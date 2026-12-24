@@ -10,7 +10,6 @@ import type { Run, Store } from "../../../src/engine/record/index.ts";
 import { callJson, type ToolResult, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { usingStore } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const WORK_FILE = "src/a/work.ts";

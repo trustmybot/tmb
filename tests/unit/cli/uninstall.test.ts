@@ -12,7 +12,6 @@ import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { setUpRealHost } from "../../lib/real-host.ts";
 import { writeEngineState } from "../../lib/state-writers.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 isolateCodexHome();
 

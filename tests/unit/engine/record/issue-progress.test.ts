@@ -8,7 +8,6 @@ import path from "node:path";
 import { type Actor, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type Store, type TaskMoveCause } from "../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };

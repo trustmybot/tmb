@@ -8,7 +8,6 @@ import { ADDED_MARK, addedLine, pushGateOffLine } from "../../../../src/engine/g
 import { HOOK_MARK, hookPath } from "../../../../src/engine/gates/pre-push-hook.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const FOREIGN = '#!/bin/sh\nnpx lint-staged\n';

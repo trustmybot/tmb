@@ -19,7 +19,6 @@ import type { DatabaseOverview } from "../../../src/engine/index.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { renderSteps } from "./api-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const CLI = path.join(REPO_ROOT, "src", "cli", "index.ts");

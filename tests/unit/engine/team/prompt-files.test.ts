@@ -6,7 +6,6 @@ import path from "node:path";
 import { parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, plannerRole, reviewerRole, type RoleHeader, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, skillOf, withRules } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SKILL = "---\nname: tmb-fixture\ndescription: For a test: when a test runs, with a colon\n---\n\n# Fixture\n\nRead [the table](table.md).\n";

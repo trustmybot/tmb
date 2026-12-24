@@ -9,7 +9,6 @@ import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };

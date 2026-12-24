@@ -4,7 +4,6 @@ import path from "node:path";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.

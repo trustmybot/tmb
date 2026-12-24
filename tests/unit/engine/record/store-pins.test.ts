@@ -3,7 +3,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { PINS_PER_LIST, pinKey, pinRow, pinsByRepo, pinsIn, type PinTarget, type Store, unpinRow, ValueError } from "../../../../src/engine/record/index.ts";
 import { HUMAN, PLANNER, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

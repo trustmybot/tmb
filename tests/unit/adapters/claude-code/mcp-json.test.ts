@@ -6,7 +6,6 @@ import { toolServer } from "../../../../src/adapters/claude-code/index.ts";
 import { serverEntry } from "../../../../src/adapters/claude-code/mcp-json.ts";
 import { BINARY, BUN, EXE, project, readJson, SOURCE, useTempProject } from "./adapter-fixture.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

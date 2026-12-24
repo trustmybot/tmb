@@ -8,7 +8,6 @@ import { CONFIG_FILE_HEADER, configFilePath } from "../../../src/engine/workspac
 import { readConfigFile } from "../../../src/engine/workspace/config-file.ts";
 import { writeSettings } from "../../lib/config.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let projectDir: string;
