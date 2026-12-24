@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { decide, handleEvent, MAIN_AGENT, OPEN_WORK_HEADING, writeSetting } from "../../../../src/engine/index.ts";
+import { decide, decideClaimed, handleEvent, MAIN_AGENT, OPEN_WORK_HEADING, writeSetting } from "../../../../src/engine/index.ts";
 import { OUTSIDE_CHANGES_HEADING } from "../../../../src/engine/session/index.ts";
 import type { Actor, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
 import { featureStart, issueCreate, OPERATIONS, roleCreate, roleDelete, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
@@ -364,5 +364,131 @@ describe("a session started in a review worktree", () => {
     expect(store.openRuns("reviewer")).toHaveLength(1);
     end(usage(20));
     expect(store.openRuns("reviewer")).toEqual([]);
+  });
+});
+
+describe("the role a session started as a role writes in", () => {
+  const started = (line: string, folder: string, hostSessionId: string) => {
+    const session = { projectDir: project, host: HOST, hostSessionId, folder, start: { line, id: `start-${hostSessionId}` } };
+    handleEvent({ type: "session-start", unattended: true, ...session });
+    handleEvent({ type: "planner-turn", prompt: "Go.", ...session });
+    return store.sessionOf(HOST, hostSessionId)!;
+  };
+  const writers = (row: { id: string; role: string; createdBy: Actor }, run: { createdBy: Actor; role: string; sessionId: string | null }) => ({
+    session: { role: row.role, createdBy: row.createdBy.kind === "agent" ? row.createdBy.role : null },
+    run: { role: run.role, createdBy: run.createdBy.kind === "agent" ? run.createdBy.role : null, ownSession: run.sessionId === row.id },
+  });
+  const written = (role: string) => ({ session: { role, createdBy: role }, run: { role, createdBy: role, ownSession: true } });
+
+  test("is the worker's on its session row and its run, in a task's worktree", () => {
+    const task = startTask();
+    const row = started(`task_id=${task.id}`, task.worktree, "as-worker");
+    expect(writers(row, runsOf(task.id)[0]!)).toEqual(written("worker"));
+  });
+
+  test("is the reviewer's on its session row and its run", async () => {
+    await branchToReview();
+    const row = started(`feature=${FEATURE}`, project, "as-reviewer");
+    const [run] = store.pageRuns({ role: "reviewer", limit: 10, offset: 0 }).runs;
+    expect(writers(row, run!)).toEqual(written("reviewer"));
+  });
+
+  test("is a created role's on its session row and its run, and on the decision that opened it", () => {
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+    const row = started("agent=designer", project, "as-designer");
+    const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
+    expect(writers(row, run!)).toEqual(written("designer"));
+    expect(store.listGateDecisions().map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "designer", host: HOST, session: row.id }]);
+  });
+
+  test("is a created role's on the run a typed start line opens, in a session whose row its host's role opened", () => {
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+    start(project);
+    prompt("agent=designer", project);
+    const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
+    expect(run!.createdBy).toMatchObject({ role: "designer" });
+    expect(session()).toMatchObject({ role: "designer", createdBy: { role: "planner" } });
+  });
+
+  test("stays the planner's for a subagent that is not a tmb role", () => {
+    decide({ type: "before-agent-start", projectDir: project, host: HOST, hostSessionId: SESSION, role: "Explore", action: "Look around." });
+    expect(store.listGateDecisions().map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "planner", host: HOST, session: session().id }]);
+  });
+});
+
+describe("a main session its host says was started as a role, which claimed no run", () => {
+  const close = (task: string, folder: string, fields: { runner?: string; role?: string; hostAgentId?: string } = {}) =>
+    decideClaimed({ type: "worker-in-folder", projectDir: project, host: HOST, hostSessionId: SESSION, role: MAIN_AGENT, action: folder, task, closing: true, ...fields });
+
+  test("is judged as the worker, and recorded as it", () => {
+    const [task, other] = [startTask(), startTask()];
+    expect(close(other.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "deny", worktreeOwner: task.id });
+    expect(close(task.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "allow" });
+    const decisions = store.listGateDecisions();
+    expect(decisions).toHaveLength(2);
+    for (const decision of decisions) {
+      expect(JSON.parse(decision.event)).toMatchObject({ type: "worker-in-folder", role: "worker" });
+      expect(decision.createdBy).toMatchObject({ role: "worker", host: HOST });
+    }
+  });
+
+  test("is not judged when started as no agent, or as one that is no role of the project", () => {
+    const [task, other] = [startTask(), startTask()];
+    expect(close(other.id, task.worktree)).toEqual({ decision: "allow" });
+    expect(close(other.id, task.worktree, { runner: "Explore" })).toEqual({ decision: "allow" });
+    expect(store.listGateDecisions()).toEqual([]);
+  });
+
+  test("leaves a subagent's event judged in the role its host names", () => {
+    const [task, other] = [startTask(), startTask()];
+    expect(decide({ type: "worker-in-folder", projectDir: project, host: HOST, hostSessionId: SESSION, role: "worker", hostAgentId: "agent-1", action: task.worktree, task: other.id, closing: true })).toMatchObject({ decision: "deny", worktreeOwner: task.id });
+    expect(JSON.parse(store.listGateDecisions()[0]!.event)).toMatchObject({ role: "worker", hostAgentId: "agent-1" });
+  });
+
+  test("keeps the role of the run it claimed over the agent its host names", () => {
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+    const [task, other] = [startTask(), startTask()];
+    prompt("agent=designer", project);
+    expect(close(other.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "allow" });
+    expect(JSON.parse(store.listGateDecisions().at(-1)!.event)).toMatchObject({ role: "designer" });
+  });
+});
+
+describe("the end of a turn on a host with no session end event", () => {
+  const turnEnd = (cost: ModelUsage[] | null, idle: boolean) => handleEvent({ type: "session-usage", projectDir: project, host: HOST, hostSessionId: SESSION, cost, idle });
+  const inUse = () => handleEvent({ type: "session-in-use", projectDir: project, host: HOST, hostSessionId: SESSION });
+
+  test("ends the session's row with its usage when nothing is left running, and not while something is", () => {
+    start(project);
+    turnEnd(usage(10), false);
+    expect(session()).toMatchObject({ endedAt: null, cost: usage(10) });
+    turnEnd(usage(20), true);
+    expect(session()).toMatchObject({ endedAt: expect.any(String), cost: usage(20) });
+    expect(store.unendedSessions()).toEqual([]);
+  });
+
+  test("of a later turn moves the end and keeps the later usage, and a sign of use makes the row active again", () => {
+    start(project);
+    turnEnd(usage(10), true);
+    const first = session().endedAt!;
+    inUse();
+    expect(session()).toMatchObject({ endedAt: null, cost: usage(10), role: "planner" });
+    const events = store.history(session().id).length;
+    inUse();
+    expect(store.history(session().id)).toHaveLength(events);
+    turnEnd(usage(30), true);
+    turnEnd(usage(40), true);
+    expect(session().cost).toEqual(usage(40));
+    expect(Date.parse(session().endedAt!)).toBeGreaterThanOrEqual(Date.parse(first));
+  });
+
+  test("opens no row for a session tmb never saw, and puts none of a claimed run's usage on the session", () => {
+    turnEnd(usage(10), true);
+    inUse();
+    expect(store.sessionOf(HOST, SESSION)).toBeNull();
+    const task = startTask();
+    prompt(`task_id=${task.id}`, task.worktree);
+    turnEnd(usage(10), true);
+    expect(session()).toMatchObject({ endedAt: expect.any(String), cost: null });
   });
 });

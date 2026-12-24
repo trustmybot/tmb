@@ -173,8 +173,11 @@ export class SessionRepository {
     });
   }
 
-  /** Record a cumulative reading with its amount, and optionally end the session under the same write lock. */
-  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end = false): boolean {
+  /**
+   * Record a cumulative reading with its amount, and optionally end the session under the same write lock;
+   * with "again", an ended session's end moves to now.
+   */
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" = false): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held === null || (!end && held.endedAt !== null)) return false;
@@ -184,7 +187,7 @@ export class SessionRepository {
       const merged = legacyCandidate && baseline === null
         ? { cost: held.cost!, delta: [] }
         : reconcileUsage(baseline ?? held.cost, cost);
-      const ending = end && held.endedAt === null;
+      const ending = end === "again" || (end && held.endedAt === null);
       if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
         ...(ending ? { ended_at: nowIso() } : {}),
@@ -198,6 +201,14 @@ export class SessionRepository {
   /** End a known session, preserving the last measured cost if no reading is available. */
   endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
     return this.recordUsage(host, hostSessionId, cost, true);
+  }
+
+  /**
+   * Ends a known session at the end of a turn, for a host that has no session end event: one a turn's end
+   * had ended ends again now, so its end is its last turn's.
+   */
+  endTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
+    return this.recordUsage(host, hostSessionId, cost, "again");
   }
 
   /** Gives the session the role of the run its main agent claimed; writes nothing when it has it. */

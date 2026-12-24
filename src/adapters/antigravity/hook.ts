@@ -180,6 +180,8 @@ export class AntigravityHookTranslator {
    * read, as the gates fail closed.
    */
   private preToolUse(input: JsonObject): string {
+    // A session its last idle Stop ended is in use again.
+    handleEvent({ type: "session-in-use", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) });
     const call = isObject(input.toolCall) ? input.toolCall : {};
     const tool = stringField(call, "name");
     const args = isObject(call.args) ? call.args : {};
@@ -262,8 +264,10 @@ export class AntigravityHookTranslator {
   /**
    * An agent's turn ended, with its tokens, effort and tool calls read from the transcript the input names. A subagent's ends its
    * run, except when `fullyIdle` is false: it waits for a background command or another agent, and agy
-   * raises Stop again. The main agent's ends no session, and agy has no session end event, so each one saves
-   * the session's tokens so far, or ends the run its session claimed, which its next tmb call reopens. A subagent tmb saw no start of raises nothing.
+   * raises Stop again. agy has no session end event, so each Stop of the main agent saves the session's
+   * tokens so far, or ends the run its session claimed, which its next tmb call reopens. One that is not
+   * `fullyIdle` false is the last agy raises of an `agy --print` run, which no hook input tells from a turn of
+   * a session that goes on: it ends the session's row, and a later call or Stop of the session moves that end. A subagent tmb saw no start of raises nothing.
    */
   private stop(input: JsonObject): string {
     if (subagentIdOf(input) === undefined) return this.mainAgentStop(input);
@@ -284,7 +288,7 @@ export class AntigravityHookTranslator {
     const { usage: cost, effort, tools } = readTranscript(stringField(input, "transcriptPath"));
     const session = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) };
     handleEvent({ type: "main-agent-stop", ...session, read: () => ({ cost, effort, ...(tools ?? {}) }) });
-    handleEvent({ type: "session-usage", ...session, cost });
+    handleEvent({ type: "session-usage", ...session, cost, idle: input.fullyIdle !== false });
     return NOTHING;
   }
 

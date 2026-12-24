@@ -1299,10 +1299,10 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `id` | TEXT | PK | A ULID, stable across a compaction and a resume |
 | `host` | TEXT | NOT NULL | The host's id |
 | `host_session_id` | TEXT | NOT NULL | The host's own id for the session, an opaque text. UNIQUE with `host` |
-| `role` | TEXT | NOT NULL | The role the host's main agent took: the host's role in the settings when the row was made. A session that [claims a worker's or reviewer's run](ADAPTERS.md#a-worker-or-reviewer-on-another-host) takes that run's role, once |
+| `role` | TEXT | NOT NULL | The role the host's main agent took: the one `tmb role start` started the host for, else the host's role in the settings when the row was made. A session that [claims a worker's or reviewer's run](ADAPTERS.md#a-worker-or-reviewer-on-another-host) takes that run's role, once |
 | `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
 | `started_at` | TEXT | NOT NULL |  |
-| `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
+| `ended_at` | TEXT | nullable | NULL while active. A resume clears it. On a host with no session end event it is the end of the session's last turn ([ADAPTERS.md](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)) |
 | `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
 | `amount` | TEXT | nullable | As [`runs.amount`](#runs), for the session's own `cost`. CHECK `amount IS NULL OR json_valid(amount)` |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
@@ -1331,7 +1331,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `effort` | TEXT | nullable | The effort it ran at. Set when the run opens to the one its start asked for: the start call's own, such as the Agent call's `effort`, else the one its role runs at on that host, the project's `role_models` pair over the role's header. The stop's transcript replaces it when it names one ([how each host's is read](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)). NULL when nothing says: a role on the session's model, a pair with no effort, or a host whose agent files take none, when its transcript names none either |  |
 | `effort_source` | TEXT | nullable | Where `effort` came from: `asked`, `transcript` or `backfilled`, checked by the engine. NULL exactly when `effort` is. The upgrade to version 46 marked each effort already there `transcript`, and gave each ended run with none its host and role's effort in the newest `role_models` change made at or before its start, else `medium`, as `backfilled`. A run then open kept NULL |  |
 | `started_at` | TEXT | NOT NULL |  |  |
-| `ended_at` | TEXT | nullable |  |  |
+| `ended_at` | TEXT | nullable | Never before the latest `lastUsedAt` of its `cost`: usage a host stamps after the time the end was read at moves the end to it |  |
 | `outcome` | TEXT | nullable | `finished` or `stopped` |  |
 | `stop_cause` | TEXT | nullable | Set only on a stopped run, when tmb knows it: `failed`, `max_turns`, `canceled`, `escalated`, `stuck` or `not_started`, checked by the engine. The engine refuses one on a finished run. `out_of_turns` and `killed` before version 34, and an older event's `out_of_turns` reads as `max_turns` and its `killed` as `canceled` |  |
 | `stop_detail` | TEXT | nullable | The cause in words |  |

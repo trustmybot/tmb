@@ -11,7 +11,7 @@ export { type PostRow, postRow } from "./post-author.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, STALL_JUDGMENTS, STALLED_RUNS_MAX, type StalledRun, stalledAmong, stalledRunLine, stalledRuns, stalledRunsPart, type StallJudgment } from "./stalled-runs.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
-export { plannerTurnContext, reviewsHere } from "./turn-context.ts";
+export { plannerTurnContext, plannerTurnOn, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";
 export { askedReads, type ListsGiven, listsGiven, type ListsRead, listsReads, remoteListsOf } from "./onboard-lists.ts";

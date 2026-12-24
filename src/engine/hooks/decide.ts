@@ -10,7 +10,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
-import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
@@ -52,7 +52,10 @@ export type TmbEvent = {
   effort?: string;
   /** For an agent starting, or a prompt of the main agent: the model its host was asked to run it on, when the event names one (trustmybot/tmb#834). */
   requestedModel?: string;
-  /** For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411). */
+  /**
+   * For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411).
+   * For any event of the main agent: the configured agent its host says the session was started as.
+   */
   runner?: string;
   /** For an agent stopping: the prompt it started with, when its host gives it; the stop is matched to its run by what it names. */
   prompt?: string;
@@ -108,25 +111,27 @@ function unreadableRecord(error: StoreOpenError): Decision {
 }
 
 /**
- * The actor a decision is recorded under. A subagent that is not a tmb role works inside
- * the planner's session, so its decisions are the planner's; the recorded event keeps the
- * role the host named. It names the session the event came from, when the host gave one.
+ * The actor a decision is recorded under. A session's main agent (`main`) writes in the role its session
+ * has, a created one too. A subagent that is not a tmb role works inside the planner's session, so its
+ * decisions are the planner's; the recorded event keeps the role the host named. It names the session
+ * the event came from, when the host gave one.
  */
-function actorOf(event: TmbEvent, session: string | null): Actor {
-  const role: Role = (ROLES as readonly string[]).includes(event.role) ? (event.role as Role) : "planner";
+function actorOf(event: TmbEvent, session: string | null, main: boolean): Actor {
+  const role: RoleName = main || (ROLES as readonly string[]).includes(event.role) ? event.role : PLANNER_ROLE;
   return session === null ? { kind: "agent", role, host: event.host } : { kind: "agent", role, host: event.host, session };
 }
 
 /**
  * The `sessions` row of the session the event came from: the row the host's session start opened,
- * or one opened now with the host's role when no start was seen. Null when the host gave no id, or
+ * or one opened now when no start was seen, with the role `startedAs` when tmb started the session's host
+ * for one, else the host's. Null when the host gave no id, or
  * when finding or opening the row fails: the gate's answer must not hang on the sessions write, so
  * the event is then decided and recorded as one with no session.
  */
-export function eventSession(store: Store, host: string, hostSessionId: string | undefined): string | null {
+export function eventSession(store: Store, host: string, hostSessionId: string | undefined, startedAs?: RoleName): string | null {
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: hostRole(store, host) });
+    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: startedAs ?? hostRole(store, host) });
   } catch {
     return null;
   }
@@ -257,6 +262,11 @@ function startLineOf(store: Store, prompt: string): { role: RoleName; line: stri
   return feature === null ? null : { role: REVIEWER, line: reviewLine(feature) };
 }
 
+/** The role a start line starts; null for a text that opens with none. */
+export function startLineRole(store: Store, line: string): RoleName | null {
+  return startLineOf(store, line)?.role ?? null;
+}
+
 /** Whether a start line names work this record holds: a task, a feature branch, or a role the project created. */
 export function startLineInRecord(store: Store, line: string): boolean {
   const start = startLineOf(store, line);
@@ -284,6 +294,19 @@ function asClaimedRun(store: Store, event: TmbEvent): TmbEvent {
   return { ...event, role: run.role, hostAgentId: event.hostSessionId, ...(event.type === "main-agent-prompt" ? { type: "agent-tool-call", action: "prompt" } : {}) };
 }
 
+/**
+ * The role a main agent's event is judged in when its session claimed no run: the role the host says the
+ * session was started as, when that is a worker's, a reviewer's or a created role's, else the host's own.
+ */
+function mainAgentRole(store: Store, event: TmbEvent): RoleName {
+  return startedAsRole(store, event) ? event.runner! : hostRole(store, event.host);
+}
+
+/** Whether the host says a main agent's session was started as a role that keeps runs. */
+function startedAsRole(store: Store, event: TmbEvent): boolean {
+  return event.role === MAIN_AGENT && event.runner !== undefined && keepsRuns(store, event.runner);
+}
+
 function howToStart(): string {
   return `Start the task first with the task_start tool, then start the worker with the ${taskStartLine("<id>")} line from its brief in the start prompt.`;
 }
@@ -298,8 +321,9 @@ class EventRules {
     private readonly store: Store,
     private readonly event: TmbEvent,
     private readonly session: string | null,
+    main: boolean,
   ) {
-    this.actor = actorOf(event, session);
+    this.actor = actorOf(event, session, main);
   }
 
   /** The decision for the event; with a run to start or end, that run's start or end is recorded too. */
@@ -754,51 +778,61 @@ class EventRules {
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
   const opened = openRecord(event.projectDir, { create: false });
   if (!opened.ok) return opened.error.failure === "missing" ? { decision: "allow" } : unreadableRecord(opened.error);
-  const store = opened.store;
   try {
-    event = asClaimedRun(store, event);
-    if (event.type === "main-agent-prompt") {
-      if (!isFirstPrompt(store, event)) return { decision: "allow" };
-      const start = startLineOf(store, event.action);
-      event = { ...event, action: start?.line ?? "", ...(start === null ? {} : { role: start.role }) };
-    }
-    // A subagent's tool call is recorded only when it reopens or binds a run: every other such call is no decision.
-    if (event.type === "agent-tool-call" && reopenableRun(store, event) === null && bindableRun(store, event, existingSession(store, event)) === null) return { decision: "allow" };
-    let asked: string;
-    let session: string | null = null;
-    try {
-      asked = store.transaction(() => {
-        if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
-        session = eventSession(store, event.host, event.parentHostSessionId ?? event.hostSessionId);
-        return store.askGateDecision(actorOf(event, session), recordedEvent(event));
-      });
-    } catch (error) {
-      return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
-    }
-    const actor = actorOf(event, session);
-    try {
-      return store.transaction(() => {
-        const rules = new EventRules(store, event, session);
-        const decision = rules.decide();
-        store.answerGateDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
-        return decision;
-      });
-    } catch (error) {
-      const reason = `tmb could not decide or record its decision in the project's record, so it allows nothing: ${message(error)}.`;
-      try {
-        store.answerGateDecision(actor, asked, "deny", reason);
-      } catch {
-        // The decision stays `pending`; tmb doctor names it once its hook is long over.
-      }
-      return { decision: "deny", reason };
-    }
+    return decideOn(opened.store, event);
   } finally {
     opened.store.close();
   }
 }
 
+/** decide's answer on a record that is open already, and stays open. */
+export function decideOn(store: Store, event: TmbEvent): Decision {
+  // A main agent's event is recorded in the role its session has, whatever that role is.
+  const main = event.role === MAIN_AGENT;
+  let startedAs: RoleName | undefined;
+  event = asClaimedRun(store, event);
+  if (event.type === "main-agent-prompt") {
+    if (!isFirstPrompt(store, event)) return { decision: "allow" };
+    const start = startLineOf(store, event.action);
+    event = { ...event, action: start?.line ?? "", ...(start === null ? {} : { role: start.role }) };
+    // Only tmb's own start says what the session is before its claim is judged; a pasted line's session stays its host's until it claims.
+    if (event.startId !== undefined) startedAs = start?.role;
+  }
+  // A subagent's tool call is recorded only when it reopens or binds a run: every other such call is no decision.
+  if (event.type === "agent-tool-call" && reopenableRun(store, event) === null && bindableRun(store, event, existingSession(store, event)) === null) return { decision: "allow" };
+  let asked: string;
+  let session: string | null = null;
+  try {
+    asked = store.transaction(() => {
+      if (event.role === MAIN_AGENT) event = { ...event, role: mainAgentRole(store, event) };
+      session = eventSession(store, event.host, event.parentHostSessionId ?? event.hostSessionId, startedAs);
+      return store.askGateDecision(actorOf(event, session, main), recordedEvent(event));
+    });
+  } catch (error) {
+    return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
+  }
+  const actor = actorOf(event, session, main);
+  try {
+    return store.transaction(() => {
+      const rules = new EventRules(store, event, session, main);
+      const decision = rules.decide();
+      store.answerGateDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
+      return decision;
+    });
+  } catch (error) {
+    const reason = `tmb could not decide or record its decision in the project's record, so it allows nothing: ${message(error)}.`;
+    try {
+      store.answerGateDecision(actor, asked, "deny", reason);
+    } catch {
+      // The decision stays `pending`; tmb doctor names it once its hook is long over.
+    }
+    return { decision: "deny", reason };
+  }
+}
+
 /**
- * Judges an event of a host's main agent only when its session claimed a run (trustmybot/tmb#802); any other
+ * Judges an event of a host's main agent only when its session claimed a run (trustmybot/tmb#802), or its host
+ * says the session was started as a worker, a reviewer or a created role; any other
  * main agent's is allowed and not recorded, and so is one whose record tmb cannot read, as whose session it is cannot be told.
  */
 export function decideClaimed(event: TmbEvent): Decision {
@@ -806,7 +840,7 @@ export function decideClaimed(event: TmbEvent): Decision {
   const opened = openProjectStore(event.projectDir, { create: false });
   if (!opened.ok) return { decision: "allow" };
   try {
-    if (claimedRunOf(opened.store, event.host, event.hostSessionId) === null) return { decision: "allow" };
+    if (claimedRunOf(opened.store, event.host, event.hostSessionId) === null && !startedAsRole(opened.store, event)) return { decision: "allow" };
   } catch {
     return { decision: "allow" };
   } finally {

@@ -32,12 +32,18 @@ function projectDirOf(input: JsonObject): string {
 }
 
 /**
- * Inside a subagent Claude Code names its agent type; the main agent takes the host's role in the record. A
- * session started with `--agent` names that agent's type on its main agent's hooks too, so only an
- * `agent_id`, which those never carry, tells a subagent.
+ * Inside a subagent Claude Code names its agent type. A session started with `--agent` names that agent's
+ * type on its main agent's hooks too, so only an `agent_id`, which those never carry, tells a subagent: the
+ * main agent's events say they are its own, and startedAs names the agent, in whose role the engine judges them.
  */
 function roleOf(input: JsonObject): string {
   return hostAgentIdOf(input) === undefined ? MAIN_AGENT : (stringField(input, "agent_type") ?? MAIN_AGENT);
+}
+
+/** The configured agent a main session was started as with `--agent`, as `tmb role start` starts a role; none inside a subagent, or for a session started as no agent. */
+function startedAs(input: JsonObject): { runner?: string } {
+  const agent = hostAgentIdOf(input) === undefined ? stringField(input, "agent_type") : undefined;
+  return agent === undefined ? {} : { runner: agent };
 }
 
 /** Claude Code's own id for the session a hook came from; a subagent's hooks carry its main session's. */
@@ -131,7 +137,7 @@ export class HookTranslator {
    * another open task's worktree reaches Claude Code. Any other call goes on, whatever else the engine
    * answers: a record it cannot read or a decision it cannot record must not stop a worker's brief,
    * and task_close's own handler reports a record problem itself. A main session that claimed a
-   * worker's run names its task as a worker does; any other main agent's call raises nothing.
+   * worker's run, or was started as the worker with `--agent`, names its task as a worker does; any other main agent's call raises nothing.
    */
   private workerInFolder(input: JsonObject, toolName: string, toolInput: JsonObject): string {
     const folder = stringField(input, "cwd");
@@ -139,7 +145,7 @@ export class HookTranslator {
     const role = roleOf(input);
     if ((role !== "worker" && role !== MAIN_AGENT) || folder === undefined || task === undefined) return this.runToolCall(input, toolName);
     const closing = toolName === TASK_CLOSE_TOOL;
-    const answer = (role === MAIN_AGENT ? decideClaimed : decide)({ ...subagentEventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
+    const answer = (role === MAIN_AGENT ? decideClaimed : decide)({ ...subagentEventOf(input, "worker-in-folder", folder), ...startedAs(input), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
     return closing && answer.decision === "deny" && answer.worktreeOwner !== undefined ? denyOutput(answer) : "";
   }
 
@@ -150,7 +156,7 @@ export class HookTranslator {
    * the same way; any other main agent's calls raise nothing.
    */
   private runToolCall(input: JsonObject, toolName: string): string {
-    (roleOf(input) === MAIN_AGENT ? decideClaimed : decide)(subagentEventOf(input, "agent-tool-call", toolName));
+    (roleOf(input) === MAIN_AGENT ? decideClaimed : decide)({ ...subagentEventOf(input, "agent-tool-call", toolName), ...startedAs(input) });
     return "";
   }
 

@@ -197,6 +197,20 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       expect(withStore((store) => store.sessionOf(host.adapter.id, claimed))).toMatchObject({ id: row.session_id, role: "worker", cost: null });
     });
 
+    test("of a session tmb started as the worker names the worker as who made the run and the session's row, and both end, the run no earlier than its last usage", () => {
+      const file = transcript();
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      const run = started(`task_id=${task}`);
+      raise(host, host.claim("Go.", file), run);
+      raise(host, host.stop(file), run);
+      const row = rowOf(task);
+      const session = withStore((store) => store.sessionOf(host.adapter.id, SESSION))!;
+      expect(JSON.parse(String(row.created_by))).toMatchObject({ kind: "agent", role: "worker", host: host.adapter.id, session: session.id });
+      expect(session).toMatchObject({ role: "worker", createdBy: { kind: "agent", role: "worker", host: host.adapter.id }, endedAt: expect.any(String) });
+      const used = (JSON.parse(String(row.cost)) as { lastUsedAt?: string }[]).map((usage) => Date.parse(usage.lastUsedAt ?? AT));
+      expect(Date.parse(String(row.ended_at))).toBeGreaterThanOrEqual(Math.max(...used));
+    });
+
     test("takes the model, the effort and the agent from tmb's own command when the host's hook names none", () => {
       const task = withStore((store) => appendOpenTask(store, project, PLANNER));
       raise(host, unnamed(host.claim(`task_id=${task}`, transcript())));

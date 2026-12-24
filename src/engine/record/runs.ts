@@ -253,6 +253,12 @@ function modelData(model: string | null | undefined): { model?: string } {
   return model === undefined || model === null ? {} : { model };
 }
 
+/** The latest time `cost` says a model was used, as the record writes a time; null when it names none. */
+function lastUsedAt(cost: readonly ModelUsage[] | null | undefined): string | null {
+  const times = (cost ?? []).map((usage) => (usage.lastUsedAt === undefined ? Number.NaN : Date.parse(usage.lastUsedAt))).filter((time) => !Number.isNaN(time));
+  return times.length === 0 ? null : new Date(Math.max(...times)).toISOString();
+}
+
 /** The event data that sets a run's effort and where it came from, always the two together: none when no effort is given, so the run keeps what it had. */
 function effortData(effort: string | null | undefined, source: EffortSource): { effort?: string; effort_source?: EffortSource } {
   return effort === undefined || effort === null ? {} : { effort, effort_source: source };
@@ -368,8 +374,11 @@ export class RunRepository {
     if (end.stopCause !== undefined && outcome !== STOPPED_OUTCOME) {
       throw new ValueError(`a run's stop cause goes only with the ${STOPPED_OUTCOME} outcome; run ${id} ends ${outcome === null ? "with no outcome" : outcome}, so it takes no stop cause ${JSON.stringify(end.stopCause)}`);
     }
+    // A host's usage can be stamped after the time its stop is read at; a run never ends before the last usage it holds.
+    const endedAt = end.endedAt ?? nowIso();
+    const usedAt = lastUsedAt(end.cost);
     this.log.transaction(() => this.log.update(actor, "run", id, {
-      ended_at: end.endedAt ?? nowIso(),
+      ended_at: usedAt !== null && Date.parse(usedAt) > Date.parse(endedAt) ? usedAt : endedAt,
       outcome,
       ...(end.cost === undefined || end.cost === null ? {} : this.costData(end.cost)),
       ...(end.stopCause === undefined ? {} : { stop_cause: end.stopCause }),
@@ -508,6 +517,7 @@ export class RunRepository {
         ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
         ...(run.outcome === STOPPED_OUTCOME && run.stopCause === null ? stop : {}),
       });
+      this.endAfterUsage(actor, id, cost);
     });
   }
 
@@ -602,7 +612,24 @@ export class RunRepository {
    */
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void {
     assertName("model", model);
-    this.log.transaction(() => this.log.update(actor, "run", id, { ...this.costData(cost), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) }));
+    this.log.transaction(() => {
+      this.log.update(actor, "run", id, { ...this.costData(cost), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
+      this.endAfterUsage(actor, id, cost);
+    });
+  }
+
+  /**
+   * Moves an ended run's end to the latest time `cost` was used, when that is after it: a host's report is
+   * read after the end is stamped, and a run never ends before the last usage it holds. The move is an
+   * event of its own that names the subagent whose stop ended the run, when one did, so agentStoppedRun
+   * answers as it did before the move.
+   */
+  private endAfterUsage(actor: Actor, id: string, cost: readonly ModelUsage[] | null): void {
+    const usedAt = lastUsedAt(cost);
+    const endedAt = this.getRun(id)?.endedAt ?? null;
+    if (usedAt === null || endedAt === null || Date.parse(usedAt) <= Date.parse(endedAt)) return;
+    const endedBy = this.log.history(id).findLast((event) => "ended_at" in event.data && event.data.ended_at !== null)?.data[HOST_AGENT_ID];
+    this.log.update(actor, "run", id, { ended_at: usedAt, ...(endedBy === undefined ? {} : { [HOST_AGENT_ID]: endedBy }) });
   }
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */
