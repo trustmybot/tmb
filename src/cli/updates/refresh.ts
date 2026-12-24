@@ -7,9 +7,10 @@
 // a run, leaves a project whose wiring calls another program to the Human's `tmb init`, and never fails the
 // session: it says what failed and names `tmb init`. A file of tmb's the Human edited, or one
 // without tmb's mark where tmb's goes, is kept as it is, never counted as a change, and named with how to
-// take tmb's; an edited one is in the conflict log too, as init does (trustmybot/tmb#461).
+// take tmb's; an edited one is in the conflict log too, as init does (trustmybot/tmb#461). A pre-push hook
+// left alone is no change either, and is said while the push gate is off there (trustmybot/tmb#945).
 import { type HostAdapter, keptFile, writeConflictLog } from "../../adapters/index.ts";
-import { hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
+import { hookLeftAlone, hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
 import { wiredProgram } from "./wired-program.ts";
 
@@ -99,12 +100,14 @@ export function refreshProject(options: RefreshOptions): string | null {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new Error(opened.error.message);
     let changed: string[];
+    let gateOff: string[];
     try {
       const gates = installPushGates(projectDir, readSettings(opened.store).repos, tmbCommand);
       // A hook not written leaves the version untied, so the next session start tries again (trustmybot/tmb#710).
       const notWritten = gates.filter((line) => PUSH_GATE_NOT_WRITTEN.parse(line) !== null);
       if (notWritten.length > 0) return `tmb could not finish refreshing this project's host files ${span}: ${notWritten.join(" ")} Run \`${program.name} init\` to wire it again.`;
-      changed = [...wired.flatMap(({ lines }) => lines), ...gates].filter((line) => !UNCHANGED.test(line) && keptFile(line) === null);
+      gateOff = gates.filter((line) => hookLeftAlone(line)?.gateOn === false);
+      changed = [...wired.flatMap(({ lines }) => lines), ...gates.filter((line) => hookLeftAlone(line) === null)].filter((line) => !UNCHANGED.test(line) && keptFile(line) === null);
       // The refresh ties the project to the version it wired, and the row keeps what it changed (trustmybot/tmb#408).
       tieProgram(
         opened.store,
@@ -118,7 +121,7 @@ export function refreshProject(options: RefreshOptions): string | null {
     const kept = keptText(program.name, wired);
     const what = changed.length === 0 ? `nothing ${kept === "" ? "" : "else "}in them needed to change` : `${changed.length} change${changed.length === 1 ? "" : "s"}, kept in the record`;
     const hosts = plan.hosts.length === 0 ? "The host reads" : `${listed(plan.hosts.map((adapter) => adapter.name))} ${plan.hosts.length === 1 ? "reads" : "read"}`;
-    return `tmb refreshed this project's host files ${span}: ${what}. ${hosts} them when a session starts, so the refresh takes effect from the next session.${kept}`;
+    return `tmb refreshed this project's host files ${span}: ${what}. ${hosts} them when a session starts, so the refresh takes effect from the next session.${kept}${gateOff.map((line) => ` ${line}`).join("")}`;
   } catch (error) {
     return `tmb could not refresh this project's host files ${span}: ${oneLine(error)}. Run \`${program.name} init\` to wire it again.`;
   }

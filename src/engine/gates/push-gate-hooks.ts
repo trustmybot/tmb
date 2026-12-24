@@ -1,7 +1,7 @@
 // Installing, removing and checking tmb's pre-push hook: in the project, or in each workspace repo.
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, hasAddedLine, runsAddedLineFirst } from "./foreign-hooks.ts";
+import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, gateFirstLine, hasAddedLine, LEFT_ALONE, runsAddedLineFirst } from "./foreign-hooks.ts";
 import { gateCommand, gatedDirs, hookPath, HOOK_MARK, hookProject, isOurs, real } from "./pre-push-hook.ts";
 import { holdsProjectFiles, linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, readSettings, type RepoPolicies } from "../workspace/index.ts";
 
@@ -57,10 +57,10 @@ export function installPushGate(dir: string, tmbCommand: readonly string[], proj
   if (file === null) return ["Not a git work tree, so git's pre-push hook was not written; the push gate is off here."];
   const command = gateCommand(tmbCommand, dir, projectDir);
   const other = otherProjectInRepo(dir, projectDir);
-  if (other !== null) return [`git's pre-push hook ${file} is the push gate of the tmb project in ${other}, and one repo holds one tmb project for now, so it was left alone; the push gate is off for this project.`];
+  if (other !== null) return [`git's pre-push hook ${file} is the push gate of the tmb project in ${other}, and one repo holds one tmb project for now${LEFT_ALONE}; the push gate is off for this project.`];
   if (existsSync(file) && !isOurs(file)) {
     // Another tool's hook that runs tmb's added line first has the gate on: init --add-push-gate or doctor --fix put it there.
-    if (runsAddedLineFirst(readFileSync(file, "utf8"))) return [`git's pre-push hook ${file} is another tool's and runs the push gate first.`];
+    if (runsAddedLineFirst(readFileSync(file, "utf8"))) return [gateFirstLine(file)];
     return [foreignHookLine(dir, file)];
   }
   const script = `#!/bin/sh\n${HOOK_MARK} tmb init wrote this file and tmb remove deletes it.\nexec ${command} "$@"\n`;
@@ -78,12 +78,12 @@ export function removePushGate(dir: string, projectDir: string = dir): string[] 
   if (file === null || !(statSync(file, { throwIfNoEntry: false })?.isFile() ?? false)) return [];
   if (!isOurs(file)) {
     const text = readFileSync(file, "utf8");
-    if (!hasAddedLine(text)) return [`git's pre-push hook ${file} is not tmb's, so it was left alone.`];
+    if (!hasAddedLine(text)) return [`git's pre-push hook ${file} is not tmb's${LEFT_ALONE}.`];
     writeFileSync(file, text.split("\n").filter((line) => !line.includes(ADDED_MARK)).join("\n"));
     return [`Took tmb's line out of git's pre-push hook ${file}; the rest of it was left alone.`];
   }
   const owner = hookProject(readFileSync(file, "utf8"), dir);
-  if (owner !== null && real(owner) !== real(projectDir)) return [`git's pre-push hook ${file} is the push gate of the tmb project in ${owner}, so it was left alone.`];
+  if (owner !== null && real(owner) !== real(projectDir)) return [`git's pre-push hook ${file} is the push gate of the tmb project in ${owner}${LEFT_ALONE}.`];
   rmSync(file);
   return [`Removed git's pre-push hook ${file}.`];
 }

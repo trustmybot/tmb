@@ -10,6 +10,8 @@ import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
+import { addedLine } from "../../../src/engine/gates/foreign-hooks.ts";
+import { installPushGate } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { openRecord, refreshesOf } from "../../lib/record.ts";
 
@@ -154,6 +156,62 @@ describe("refreshing a project's host files after an update", () => {
     next.lines = ["old.md differs from what tmb wrote, so it was kept as yours; this version no longer has that role, so delete the file once you no longer want it."];
     expect(refresh(dir)).not.toContain("Not updated");
     expect(refreshes(dir)[0]!.changed).toEqual([]);
+  });
+
+  const hookOf = (dir: string) => path.join(dir, ".git", "hooks", "pre-push");
+
+  test("another tool's pre-push hook, left alone, is no change, and the line still says that the push gate is off (trustmybot/tmb#945)", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    const foreign = "#!/bin/sh\nexec lefthook run pre-push\n";
+    writeFileSync(hookOf(dir), foreign);
+    next.lines = [];
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`to ${B}: nothing in them needed to change.`);
+    expect(line).toContain("The push gate is off in ");
+    expect(line).toContain("is not tmb's, so it was left alone.");
+    expect(refreshes(dir)[0]!.changed).toEqual([]);
+    expect(readFileSync(hookOf(dir), "utf8")).toBe(foreign);
+  });
+
+  test("the push gate of another tmb project in the repo, left alone, is no change and is said", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    const other = path.join(dir, "other");
+    mkdirSync(other);
+    openRecord({}, other).store.close();
+    rmSync(hookOf(dir));
+    installPushGate(dir, commandOf("tmb"), other);
+    next.lines = [];
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`to ${B}: nothing in them needed to change.`);
+    expect(line).toContain("the push gate is off for this project.");
+    expect(refreshes(dir)[0]!.changed).toEqual([]);
+  });
+
+  test("another tool's hook that runs the push gate first is no change, and nothing says the gate is off", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    writeFileSync(hookOf(dir), `#!/bin/sh\n${addedLine("tmb", dir, dir)}\nexec lefthook run pre-push\n`);
+    next.lines = [];
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`to ${B}: nothing in them needed to change.`);
+    expect(line).not.toContain("push gate");
+    expect(refreshes(dir)[0]!.changed).toEqual([]);
+  });
+
+  test("a push gate the refresh wrote is a change", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    rmSync(hookOf(dir));
+    next.lines = [];
+
+    expect(refresh(dir)).toContain(`to ${B}: 1 change, kept in the record.`);
+    expect(refreshes(dir)[0]!.changed).toEqual([expect.stringContaining("Wrote git's pre-push hook ")]);
+    expect(existsSync(hookOf(dir))).toBe(true);
   });
 
   test("a second session start with B changes nothing and records nothing", async () => {
