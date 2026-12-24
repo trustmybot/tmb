@@ -566,11 +566,11 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   const askFor = async (ids: readonly string[]): Promise<DetailsAnswer> => {
     const answer = await askDetails(ids);
     const details = answer.found.get(issue.remoteId);
-    if (details !== undefined) linked = [...(details.blockedBy ?? []), ...(typeof details.parent === "string" ? [details.parent] : [])];
+    if (details !== undefined) linked = [...(details.blockedBy ?? []), ...[details.parent, details.duplicateOf].filter((one) => typeof one === "string")];
     return answer;
   };
   await askAfterFold(store, remote, folder, { beforeFold: [], afterFold: [entry] }, notAsked([], null), [], detailsRow, askFor, clock);
-  // A parent or blocker the record lacks may come with the next poll, which then asks once more and links it.
+  // A parent, a blocker or a duplicated issue the record lacks may come with the next poll, which then asks once more and links it.
   if (linked.some((remoteId) => store.mirror.findMirrored("issue", remoteId) === null)) {
     const row = store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW) ?? emptySyncRow(remote, DETAILS_ROW);
     store.mirror.putSyncRow({ ...row, resume: JSON.stringify(mergeWanted([...missedOf(row), entry])) });

@@ -2,13 +2,19 @@
 // a mirrored issue through the syncer's writer, a tool brings in an issue through its reader, and a
 // fold's finished checks reach the planner. Made-up answers: no network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { type Actor, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type Actor, projectDbPath, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { type Ask, Folder, foldPullRequest, remoteIssueReader, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
+import { runStepTo } from "../../lib/older-record.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
+import { downgradeGithubFieldsToV51 } from "../../unit/engine/record/store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -83,5 +89,32 @@ describe("the engine's tools with the syncer", () => {
     await foldPullRequest(store, ".", REPO, ask, 2, { now: () => new Date("2026-11-30T00:00:00Z") });
     expect(takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "))).toEqual([expect.stringContaining(`- pull request #2 ${URL}/pull/2 (feature branch feat/ci): checks passed`)]);
     expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("the poll that fills the new columns after the upgrade to version 52 tells the planner nothing, and a change after it is told", () => {
+    const { store, dir } = record;
+    const saved = JSON.parse(readFileSync(join(import.meta.dir, "../../unit/syncer/fixtures/list-fields.json"), "utf8"));
+    saved.comment.html_url = `${URL}/issues/947#issuecomment-8013492724`;
+    saved.review_comment.html_url = `${URL}/pull/982#discussion_r5039176164`;
+    const fold = (pullRequest: Record<string, unknown> = {}) =>
+      new Folder(store, ".").fold({
+        issues: [toIssue(saved.issue, REMOTE)],
+        pullRequests: [toPullRequest({ ...saved.pull_request, ...pullRequest }, REMOTE)],
+        comments: [toComment(saved.comment, REMOTE, false), toComment(saved.review_comment, REMOTE, true)],
+        milestones: [toMilestone(saved.milestone, REMOTE)],
+      });
+    fold();
+    const db = new Database(projectDbPath(dir));
+    try {
+      downgradeGithubFieldsToV51(db);
+      runStepTo(db, 52);
+    } finally {
+      db.close();
+    }
+    takeOutsideChanges(store);
+    expect(fold().updated).toBe(5);
+    expect(takeOutsideChanges(store)).toBe("");
+    fold({ title: "Another title", updated_at: "2026-12-24T00:00:00Z" });
+    expect(takeOutsideChanges(store)).toContain('retitled "Another title", by the remote');
   });
 });

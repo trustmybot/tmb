@@ -29,6 +29,7 @@ import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
 import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./failed-checks.ts";
+import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
   type Comment,
@@ -47,7 +48,7 @@ import {
 import { MilestoneRepository } from "./milestones.ts";
 import { MirrorRepository } from "./mirror.ts";
 import { type ExchangeDay, PriceRepository } from "./prices.ts";
-import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
+import { type PullRequest, pullRequestsOfIssue, type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
 import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
@@ -66,6 +67,7 @@ export * from "./cost-amounts.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
 export * from "./failed-checks.ts";
+export * from "./pull-request-reviews.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
 export * from "./milestones.ts";
@@ -105,6 +107,8 @@ export class Store {
   readonly mirror: MirrorRepository;
   /** The failed checks of pull requests (trustmybot/tmb#864): the syncer adds them. */
   readonly failedChecks: FailedCheckRepository;
+  /** The reviews of pull requests on the remote; tmb's own reviewer's are elsewhere. */
+  readonly pullRequestReviews: PullRequestReviewRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
@@ -130,6 +134,7 @@ export class Store {
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
     this.failedChecks = new FailedCheckRepository(this.log);
+    this.pullRequestReviews = new PullRequestReviewRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
@@ -245,6 +250,8 @@ export class Store {
   appendComment(actor: Actor, comment: NewComment): string { return this.issues.appendComment(actor, comment); }
   listComments(issueId: string): Comment[] { return this.issues.listComments(issueId); }
   listPullRequestComments(pullRequestId: string): Comment[] { return this.issues.listPullRequestComments(pullRequestId); }
+  /** The issue's pull requests, the newest first. */
+  pullRequestsOf(issueId: string): PullRequest[] { return pullRequestsOfIssue(this.log, issueId); }
   newestDecision(issueId: string): Comment | null { return this.issues.newestDecision(issueId); }
   search(query: string | readonly string[], limit?: number): SearchHit[] { return this.issues.search(query, limit); }
 

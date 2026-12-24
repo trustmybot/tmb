@@ -1,7 +1,7 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { DETAILS_BATCH, DETAILS_QUERY, DETAILS_QUERY_WITH_LINK_STATE, DETAILS_QUERY_WITHOUT_LINKS, firstPage, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lacksIssueLinkFields, laterPage, newestFirst, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest } from "./github.ts";
+import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
@@ -339,9 +339,10 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
  * a split that ends with ids neither answered nor rejected, as when the halves answer, ends the
  * asking as a failure. Any other failure, or a wait the remote asks for, ends the
  * asking too: what came before it is kept, and every id not answered nor rejected is handed back
- * as missed. A remote that rejects the query because Issue has no parent or blocked-by field, as a
- * GitHub Enterprise Server without them does, is asked the batch again once without those two
- * fields, and so is every later batch of this call; its issues' links are then left out. Never throws.
+ * as missed. A gateway timeout, a 502 or a 504, is GitHub's answer to a query that took too long, so
+ * it is split the same way. A remote that rejects the query because it lacks a field of one of the
+ * field groups, as an older GitHub Enterprise Server does, is asked the batch again without the groups
+ * its errors name, and so is every later batch of this call; what those hold is then left out. Never throws.
  */
 export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean }): Promise<DetailsAnswer> {
   const { repo, ask } = options;
@@ -351,17 +352,19 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
   const answered = new Set<string>();
   const rejected: { id: string; why: string }[] = [];
   let requests = 0;
-  let query = options.linkState === true ? DETAILS_QUERY_WITH_LINK_STATE : DETAILS_QUERY;
+  const without = new Set<FieldGroupName>();
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {
     try {
-      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query, variables: { ids: batch } } });
+      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: detailsQuery(options.linkState, without), variables: { ids: batch } } });
       requests += 1;
       const refusal = refusalOf(answer, repo, now);
-      if (refusal !== null) return { refusal, whole: false, namesNode: false };
+      if (refusal !== null) return { refusal, whole: answer.sent && (answer.status === 502 || answer.status === 504), namesNode: false };
       const read = graphqlNodes(answer as Extract<Answer, { sent: true }>, now);
-      if ("lacksLinkFields" in read && read.lacksLinkFields && query !== DETAILS_QUERY_WITHOUT_LINKS) {
-        query = DETAILS_QUERY_WITHOUT_LINKS;
+      // Each time leaves out one group more at least, so this ends.
+      const lacked = "lacked" in read ? read.lacked.filter((group) => !without.has(group)) : [];
+      if (lacked.length > 0) {
+        for (const group of lacked) without.add(group);
         return await askOnce(batch);
       }
       if ("nodes" in read) {
@@ -443,18 +446,18 @@ export function graphqlBody(answer: Extract<Answer, { sent: true }>, now: Date):
  * The nodes of a GraphQL answer. GraphQL answers 200 even for an error: a rate limit is a wait,
  * an id the remote no longer has is a null node beside a NOT_FOUND error, and an answer with no
  * nodes at all is a failure; `whole` says the remote rejected the query whole, which an answer
- * that is not JSON is not. `lacksLinkFields` says the errors name an issue link field the remote does
- * not have. `namesNode` says the errors name a node asked for: a NOT_FOUND or FORBIDDEN type, or a
+ * that is not JSON is not. `lacked` holds the field groups the errors say the remote lacks a field
+ * of. `namesNode` says the errors name a node asked for: a NOT_FOUND or FORBIDDEN type, or a
  * path into `nodes`; a timeout or a query too large names none.
  */
-function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacksLinkFields: boolean } {
+function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacked: FieldGroupName[] } {
   const { body, errors, said, limited } = graphqlBody(answer, now);
-  if (limited !== null) return { refusal: limited, whole: false, namesNode: false, lacksLinkFields: false };
+  if (limited !== null) return { refusal: limited, whole: false, namesNode: false, lacked: [] };
   const nodes = body?.data?.nodes;
   if (!Array.isArray(nodes)) {
     const whole = body !== null && typeof body === "object" && !Array.isArray(body);
     const namesNode = errors.some((error) => error?.type === "NOT_FOUND" || error?.type === "FORBIDDEN" || (Array.isArray(error?.path) && error.path[0] === "nodes"));
-    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacksLinkFields: lacksIssueLinkFields(errors) };
+    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacked: lackedGroups(errors) };
   }
   return { nodes };
 }

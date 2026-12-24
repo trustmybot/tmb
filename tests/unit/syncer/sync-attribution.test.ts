@@ -40,7 +40,7 @@ describe("a post by the project's account", () => {
       const rows = held(store);
       expect(rows.issue).toMatchObject({ body: "Goal", decided_by: "human", agent_family: null });
       expect(rows.comment).toMatchObject({ body: "Note", decided_by: "planner", agent_family: "Claude" });
-      expect(rows.pullRequest).toMatchObject({ decided_by: "planner", agent_family: "Claude" });
+      expect(rows.pullRequest).toMatchObject({ body: "Change", decided_by: "planner", agent_family: "Claude" });
       const read = await get(store);
       expect(read.issue).toMatchObject({ body: "Goal", author: "human" });
       expect(read.comments[0]).toMatchObject({ body: "Note", author: "planner (Claude)" });
