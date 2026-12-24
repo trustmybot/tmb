@@ -1,4 +1,4 @@
-// The Issues page's Manage button: one control with a word beside its icons, and a menu that links
+// The Issues page's Manage button: a gear alone, named Manage by its label and tooltip, and a menu that links
 // Milestones, Labels and Types, each a word beside an icon.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -31,15 +31,28 @@ describe("the Manage button", () => {
     expect(readFileSync(COMPONENT, "utf8").match(/'Manage'/g)).toHaveLength(1);
   });
 
-  test("shows a leading icon, the word and a down chevron, and opens a menu", () => {
+  test("shows a gear alone, with no word and no chevron, is named Manage by its label and tooltip, and opens a menu", () => {
     const [, attrs, inner] = /<button\b([^>]*)>([\s\S]*?)<\/button>/.exec(markup())!;
-    expect(words(inner!)).toBe(MANAGE_LABEL);
-    expect(icons(inner!)).toEqual([true, true]);
-    expect(inner).toMatch(/octicon-gear[\s\S]*Manage[\s\S]*octicon-chevron-down/);
+    expect(words(inner!)).toBe("");
+    expect(icons(inner!)).toEqual([true]);
+    expect(inner).toContain("octicon-gear");
+    expect(inner).not.toContain("octicon-chevron-down");
+    expect(attrs).toContain(`aria-label="${MANAGE_LABEL}"`);
+    expect(attrs).toContain(`title="${MANAGE_LABEL}"`);
     expect(attrs).toContain('aria-haspopup="menu"');
     expect(attrs).toContain('aria-expanded="false"');
     expect(attrs).toContain('data-tour="manage-issues"');
-    expect(attrs).not.toContain("aria-label");
+  });
+
+  test("is as wide as it is tall, like the header's icon-only buttons", () => {
+    const classes = /<button\b[^>]*\bclass="([^"]*)"/.exec(markup())![1]!.split(/\s+/);
+    expect(classes).toContain("size-(--tmb-ctl-h)");
+  });
+
+  test("comes after the New issue button in the Issues page's actions", () => {
+    const view = readFileSync(path.join(WEB, "views", "issues", "IssuesView.tsx"), "utf8");
+    expect(view).toMatch(/New issue\s*<\/Button>\s*<ManageMenu \/>/);
+    expect(view.match(/<ManageMenu \/>/g)).toHaveLength(1);
   });
 
   test("is a control without the glass fill", () => {

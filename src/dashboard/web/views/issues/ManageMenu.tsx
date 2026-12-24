@@ -1,8 +1,8 @@
-// The Issues page's Manage button: a menu of links to the pages that belong to issues only, each an
+// The Issues page's Manage button, a gear alone named by its label and tooltip: a menu of links to the pages that belong to issues only, each an
 // icon beside its page name, an anchor so the browser can open it in a new tab.
-import { ChevronDownIcon, GearIcon, type Icon, ListUnorderedIcon, MilestoneIcon, TagIcon } from '@primer/octicons-react';
+import { GearIcon, type Icon, ListUnorderedIcon, MilestoneIcon, TagIcon } from '@primer/octicons-react';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
-import { type HelpKey, PAGE_NAME, pageHref } from '../../shared/index.ts';
+import { type HelpKey, ICON_BUTTON, PAGE_NAME, pageHref } from '../../shared/index.ts';
 import { MENU_ITEM } from '../../ui/index.ts';
 
 export const MANAGE_LABEL = 'Manage';
@@ -13,9 +13,6 @@ export const MANAGED_PAGES: readonly { page: HelpKey; icon: Icon }[] = [
   { page: 'labels', icon: TagIcon },
   { page: 'types', icon: ListUnorderedIcon },
 ];
-
-const TRIGGER =
-  'tmb-control flex h-(--tmb-ctl-h) cursor-pointer items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) hover:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
 
 export function ManageMenu() {
   const [open, setOpen] = useState(false);
@@ -55,10 +52,8 @@ export function ManageMenu() {
   };
   return (
     <div ref={root} className="relative shrink-0">
-      <button ref={trigger} type="button" data-tour="manage-issues" className={TRIGGER} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} onKeyDown={onTriggerKey}>
-        <GearIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
-        {MANAGE_LABEL}
-        <ChevronDownIcon size={12} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+      <button ref={trigger} type="button" data-tour="manage-issues" className={ICON_BUTTON} aria-label={MANAGE_LABEL} title={MANAGE_LABEL} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} onKeyDown={onTriggerKey}>
+        <GearIcon size={16} aria-hidden="true" />
       </button>
       <div
         id={id}
@@ -66,7 +61,7 @@ export function ManageMenu() {
         aria-label={MANAGE_LABEL}
         hidden={!open}
         onKeyDown={onMenuKey}
-        className="absolute top-full right-0 z-50 mt-1.5 min-w-full rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)"
+        className="absolute top-full right-0 z-50 mt-1.5 w-max min-w-full rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)"
       >
         {MANAGED_PAGES.map(({ page, icon: PageIcon }) => (
           <a key={page} role="menuitem" tabIndex={-1} href={pageHref(page)} className={`${MENU_ITEM} no-underline`} onClick={() => setOpen(false)}>

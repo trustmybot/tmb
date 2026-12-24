@@ -18,10 +18,10 @@ export function IssuesView() {
   if (creating) return filter.ready ? <NewIssue onCancel={() => goQuery({ [NEW_PARAM]: null })} /> : null;
   const actions = (
     <div className="flex items-center gap-2">
-      <ManageMenu />
       <Button leadingVisual={PlusIcon} className="min-h-(--tmb-ctl-h)" onClick={() => goQuery({ [NEW_PARAM]: '1' })}>
         New issue
       </Button>
+      <ManageMenu />
     </div>
   );
   return <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <IssueList rows={rows} pins={pins} action={actions} account={identity.data?.account} />}</Loading>;

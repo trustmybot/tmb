@@ -208,18 +208,22 @@ describe("the pages", () => {
     expect(rest.at(-1)!.found[opening("#/runs")]).toEqual(["Trajectory"]);
   });
 
-  test("the Issues list has a Manage button beside New issue whose menu links Milestones, Labels and Types, none of them in the filter bar, and an issue's own page has no such dock", async () => {
+  test("the Issues list has an icon-only Manage button directly after New issue whose menu links Milestones, Labels and Types, none of them in the filter bar, and an issue's own page has no such dock", async () => {
     const managed = 'main a[href="#/milestones"], main a[href="#/labels"], main a[href="#/types"]';
     const inMenu = `main [role="menu"][aria-label="${MANAGE}"] a[role="menuitem"]`;
     const closed = `main [role="menu"][aria-label="${MANAGE}"][hidden]`;
     const inFilterBar = '[data-filter-menu] a, [role="search"] a';
     const button = `main button[data-tour="manage-issues"][aria-haspopup="menu"]`;
+    const named = `${button}[aria-label="${MANAGE}"][title="${MANAGE}"]`;
+    const lastAfterOneButton = `main button:first-child + div:last-child > button[data-tour="manage-issues"]`;
     const [list, opened, issue] = await render([
-      { hash: "#/issues", texts: ["New issue", "In no milestone"], selectors: [managed, inMenu, inFilterBar, button, `${button}[aria-expanded="false"]`, closed] },
+      { hash: "#/issues", texts: ["New issue", "In no milestone"], selectors: [managed, inMenu, inFilterBar, button, named, lastAfterOneButton, `${button}[aria-expanded="false"]`, closed] },
       { hash: "#/issues", texts: ["New issue", "In no milestone"], press: [button], selectors: [`${button}[aria-expanded="true"]`, closed, inMenu] },
       { hash: "#/issues/missing", texts: ["no such record"], selectors: [DOCK, button] },
     ]);
-    expect(list!.found[button]).toEqual([MANAGE]);
+    expect(list!.found[button]).toEqual([""]);
+    expect(list!.found[named]).toHaveLength(1);
+    expect(list!.found[lastAfterOneButton]).toHaveLength(1);
     expect(list!.found[`${button}[aria-expanded="false"]`]).toHaveLength(1);
     expect(list!.found[closed]).toHaveLength(1);
     expect(list!.found[managed]).toEqual(["Milestones", "Labels", "Types"]);

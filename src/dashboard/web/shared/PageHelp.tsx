@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { isOnPage, ProductTour, type TourStep, useThemeMenuOpen } from '../ui/index.ts';
 import { type HelpStep, stepParts } from './help-copy.ts';
 
-const TRIGGER =
+/** An icon-only control, as wide as it is tall. */
+export const ICON_BUTTON =
   'tmb-control flex size-(--tmb-ctl-h) cursor-pointer items-center justify-center text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:bg-(--tmb-surface-hover) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 /** Said at the button itself when the page shows none of its tour's controls, as while it loads. */
@@ -33,7 +34,7 @@ export function PageHelp({ steps }: { steps: readonly HelpStep[] }) {
   };
   return (
     <div className="tmb-page-help flex" inert={themeMenuOpen}>
-      <button ref={trigger} type="button" data-tour="tour-button" className={TRIGGER} aria-label="Start the tour of this page" aria-haspopup="dialog" aria-expanded={tour !== null} onClick={start}>
+      <button ref={trigger} type="button" data-tour="tour-button" className={ICON_BUTTON} aria-label="Start the tour of this page" aria-haspopup="dialog" aria-expanded={tour !== null} onClick={start}>
         <QuestionIcon size={16} aria-hidden="true" />
       </button>
       {tour !== null && <ProductTour steps={tour} onClose={() => setTour(null)} />}
