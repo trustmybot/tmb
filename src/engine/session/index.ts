@@ -18,5 +18,6 @@ export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswe
 export { askedReads, type ListsGiven, listsGiven, type ListsRead, listsReads, remoteListsOf } from "./onboard-lists.ts";
 export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, backfillsSection, counted, declineBackfill, keepBackfill, keepBackfillAccount, keptBackfills, signedInLogins } from "./backfills.ts";
 export { newRemoteNames } from "./new-remote-names.ts";
+export { unreadTeamsFound, unreadTeamsNote } from "./unread-teams.ts";
 export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./onboard-questions.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates, skippedGatesEnded, type SkippedGateWindow } from "./skipped-gates.ts";

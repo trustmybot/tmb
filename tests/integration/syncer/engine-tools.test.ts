@@ -6,10 +6,10 @@ import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Actor, projectDbPath, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { type Actor, keepTeams, projectDbPath, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { type Ask, Folder, foldPullRequest, remoteIssueReader, runBackfill, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { type Ask, Folder, foldPullRequest, remoteIssueReader, runBackfill, type Send, syncProject, writeIssue } from "../../../src/syncer/index.ts";
 import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
 import { runStepTo } from "../../lib/older-record.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -154,6 +154,66 @@ describe("the engine's tools with the syncer", () => {
     expect(later).not.toContain("mentions the project's account");
   });
 
+  test("the first read of the account's teams tells the planner nothing of what was held; the next mention of one, and a review asked of one, are told once with its name", async () => {
+    const { store, dir } = record;
+    record.set("account", "zax");
+    record.set("sync", { preset: "participating" });
+    const CORE = "@trustmybot/core";
+    const comment = (id: number, body: string, day = 27) => ({ node_id: `C${id}`, html_url: `${URL}/issues/1#issuecomment-${id}`, body, user: { login: "ann" }, author_association: "MEMBER", created_at: "2026-11-27T00:00:00Z", updated_at: `2026-11-${day}T00:00:00Z` });
+    const pull = (number: number, over: Record<string, unknown> = {}) => ({ ...rawIssue({ node_id: `P${number}`, number, html_url: `${URL}/pull/${number}`, assignees: [{ login: "zax" }], body: `cc ${CORE}` }), merged_at: null, requested_teams: [{ slug: "core" }], requested_reviewers: [], head: { sha: "abc1234", ref: `feat/${number}` }, base: { sha: "def5678", ref: "dev" }, ...over });
+    let comments = [comment(1, `old words, ${CORE}`), comment(2, "words")];
+    let pulls = [pull(2)];
+    const ask: Ask = async ({ path, graphql }) =>
+      graphql?.query.includes("teams(") === true ? json({ data: { organization: { login0: { nodes: [{ slug: "core" }] } } } })
+      : graphql !== undefined ? json({ data: { nodes: ((graphql.variables.ids ?? []) as string[]).map((id) => ({ id, state: "OPEN", timelineItems: { nodes: [] } })) } })
+      : /\/issues\/comments/.test(path) ? json(comments)
+      : path.includes("/issues?") ? json([rawIssue({ assignees: [{ login: "zax" }] })])
+      : path.includes("/pulls?") ? json(pulls)
+      : json([]);
+    const poll = async () => expect(await syncProject(dir, { askFor: () => ask, force: true })).toMatchObject([{ ok: true }]);
+    const news = () => takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    const teams = (kind: "comment" | "pull_request", id: string) => store.mirror.findMirrored(kind, id)!.mentioned_teams;
+    // Read by a tmb that knew no team yet: held, with no team marked.
+    await poll();
+    news();
+    expect([teams("pull_request", "P2"), teams("comment", "C1")]).toEqual([null, null]);
+    await poll();
+    expect([teams("pull_request", "P2"), teams("comment", "C1")]).toEqual(['["core"]', '["core"]']);
+    expect(news()).toEqual([]);
+
+    comments = [comments[0]!, comment(2, `now ${CORE}`, 28)];
+    pulls = [pull(2), pull(3, { body: "", updated_at: "2026-11-28T00:00:00Z" })];
+    await poll();
+    expect(news()).toEqual([
+      expect.stringContaining(`- pull request #3 ${URL}/pull/3 (no feature branch is open for it): review requested from the account's team "core", opened by "octocat" (role unknown) on the remote, through tmb's syncer at`),
+      expect.stringContaining(`: comment edited: "now ${CORE}", mentions the account's team "core", by "ann" (MEMBER) on the remote, through tmb's syncer, "${URL}/issues/1#issuecomment-2" at`),
+    ]);
+    await poll();
+    expect(news()).toEqual([]);
+  });
+
+  test("a later reply on an issue that came in by the account's own comment is told to the planner", async () => {
+    const { store, dir } = record;
+    record.set("account", "carol");
+    record.set("sync", { issues: { filter: ["commented"] }, pull_requests: { enabled: false } });
+    const comment = (id: number, login: string, body: string, day: number) => ({ node_id: `C${id}`, html_url: `${URL}/issues/1#issuecomment-${id}`, body, user: { login }, author_association: "MEMBER", created_at: `2026-11-${day}T00:00:00Z`, updated_at: `2026-11-${day}T00:00:00Z` });
+    const comments = [comment(1, "carol", "I can take this", 27)];
+    const ask: Ask = async ({ path }) =>
+      path === "graphql" ? json({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] } }] } })
+      : path.includes("/comments") ? json(comments)
+      : path.includes("/issues?") ? json([rawIssue()])
+      : path.endsWith("/issues/1") ? json(rawIssue())
+      : json([]);
+    expect(await syncProject(dir, { askFor: () => ask, force: true })).toMatchObject([{ ok: true }]);
+    expect(store.listIssues()).toHaveLength(1);
+    takeOutsideChanges(store);
+
+    comments.push(comment(2, "octocat", "yes, please do", 28));
+    expect(await syncProject(dir, { askFor: () => ask, force: true })).toMatchObject([{ ok: true }]);
+    expect(takeOutsideChanges(store)).toContain('comment added: "yes, please do", by "octocat" (MEMBER)');
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("what a backfill fills tells the planner nothing: size, reviews, thread marks, a pin, and checks that finished since", async () => {
     const { store, dir } = record;
     record.set("sync", { issues: { state: "all" } });
@@ -173,10 +233,11 @@ describe("the engine's tools with the syncer", () => {
     expect(takeOutsideChanges(store)).toBe("");
   });
 
-  test("what the list-fields backfill fills tells the planner nothing, also a description that mentions the project's account", async () => {
+  test("what the list-fields backfill fills tells the planner nothing, also a description that mentions the project's account and its team", async () => {
     const { store, dir } = record;
-    record.set("sync", { issues: { state: "all" } });
     record.set("account", "octocat");
+    record.set("sync", { issues: { state: "all" }, pull_requests: { filter: ["authored", "team-mentioned"] } });
+    keepTeams(store, REMOTE, new Map([["octocat", ["core"]]]), new Date());
     // Held as a record from before version 52 holds them once upgraded: the pull request with when it was opened, and the title and
     // branches the version 52 step copied from its events, and neither with a lock or the other columns a list fills since.
     const syncer: Actor = { kind: "tmb", source: "syncer", remote: "ann" };
@@ -186,10 +247,10 @@ describe("the engine's tools with the syncer", () => {
     takeOutsideChanges(store);
     const listed = { author: { login: "ann" }, authorAssociation: "MEMBER", createdAt: "2026-11-26T00:00:00Z", closedAt: "2026-11-27T00:00:00Z", locked: true, activeLockReason: "RESOLVED" };
     const issue = { id: "I1", state: "CLOSED", ...listed, reactionGroups: [{ content: "HEART", reactors: { totalCount: 1 } }], subIssuesSummary: { total: 2, completed: 2 } };
-    const pull = { id: "P2", state: "MERGED", ...listed, title: "Mirror", body: "cc @octocat", mergedAt: "2026-11-27T00:00:00Z", mergeCommit: { oid: "fedcba9" }, baseRefName: "dev", headRefName: "feat/ci", autoMergeRequest: { mergeMethod: "SQUASH" }, reviewRequests: { totalCount: 1, nodes: [{ requestedReviewer: { __typename: "User", login: "bob" } }] } };
+    const pull = { id: "P2", state: "MERGED", ...listed, title: "Mirror", body: "cc @octocat and @trustmybot/core", mergedAt: "2026-11-27T00:00:00Z", mergeCommit: { oid: "fedcba9" }, baseRefName: "dev", headRefName: "feat/ci", autoMergeRequest: { mergeMethod: "SQUASH" }, reviewRequests: { totalCount: 1, nodes: [{ requestedReviewer: { __typename: "User", login: "bob" } }] } };
     const outcome = await runBackfill(dir, dir, "list-fields", { authors: ["ann"], askFor: () => async () => json({ data: { nodes: [pull, issue] } }) });
     expect(outcome).toMatchObject({ read: 2, left: 0, owed: 0 });
-    expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ title: "Mirror the lists", body: "cc @octocat", mentioned: 1, head_branch: "feat/ci", locked: 1, requested_reviewers: '["bob"]' });
+    expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ title: "Mirror the lists", body: "cc @octocat and @trustmybot/core", mentioned: 1, mentioned_teams: '["core"]', head_branch: "feat/ci", locked: 1, requested_reviewers: '["bob"]' });
     expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ remote_author: "ann", author_association: "MEMBER", locked: 1 });
     expect(takeOutsideChanges(store)).toBe("");
   });

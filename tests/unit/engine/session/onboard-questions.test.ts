@@ -172,6 +172,7 @@ describe("the issue sync question", () => {
 
   test("says of ignore what it brings in, not that it brings in nothing", () => {
     expect(card("issue_sync").options.find((option) => option.value === "ignore")!.detail).toBe("Your pull requests, and the issues tmb works on");
+    expect(card("issue_sync").options.find((option) => option.value === "participating")!.detail).toBe("What you opened, joined, or were asked or named in");
   });
 
   test("says of all activity whether closed issues come in, by the state in force", () => {

@@ -104,7 +104,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 
 ## Package managers
 
-**Planned (trustmybot/tmb#91): package managers are added beside the installer scripts, and tmb keeps its own updater on every route.** The manifests and the publishing step are built; the tap, the bucket and the winget package do not exist yet, so the installer script is the only supported route.
+**Planned (trustmybot/tmb#91): package managers are added beside the installer scripts, and tmb keeps its own updater on every route.** The manifests and the publishing step are built; the [Homebrew tap](https://github.com/trustmybot/homebrew-tmb) exists but is not supported yet, because macOS blocks an unsigned download by Homebrew. The Scoop bucket, the token and the winget package do not exist yet, so the installer script is the only supported route.
 
 | Where | Route | Channels |
 |---|---|---|
@@ -116,7 +116,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 - **Example 2.** A manifest is a template in the source repo. A release fills in its version and checksums, then pushes the cask to the tap and the Scoop manifest to the bucket. The winget manifests are kept with the workflow run, for a submission.
 - **Example 3.** Homebrew gets a cask, not a formula. A formula would not avoid the macOS quarantine, and Homebrew allows no formula name such as `tmb@dev`.
 - **Edge case.** A release that is not the newest on its channel leaves the tap and the bucket alone.
-- **Planned (trustmybot/tmb#91).** The Human creates the tap, the bucket and their token, and submits to winget. While any of them is missing, the publishing step skips and the release still succeeds.
+- **Planned (trustmybot/tmb#91).** The Human creates the bucket and the token for the tap and the bucket, and submits to winget. While the token or a repo is missing, the publishing step skips and the release still succeeds.
 
 ## What init writes
 
