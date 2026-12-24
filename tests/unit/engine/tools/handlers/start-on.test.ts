@@ -114,7 +114,7 @@ describe("a created role on another host", () => {
 
   test("team_role_list answers with its command and the main folder, for that role alone", () => {
     roleHosts({ designer: OTHER, worker: OTHER });
-    expect(designer().startOn).toEqual({ host: OTHER, argv: ["run it", "designer", "m3", "low", "agent=designer"], command: "'run it' designer m3 low agent=designer", folder: project });
+    expect(designer().startOn).toEqual({ host: OTHER, argv: ["run it", "designer", "m3", "low", project, "agent=designer"], command: `'run it' designer m3 low ${project} agent=designer < /dev/null`, folder: project });
     expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
   });
 
