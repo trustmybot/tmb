@@ -189,6 +189,7 @@ Two sessions may both be planners.
 - **Example 1.** The planner creates `designer` to draw a screen. Init and every later setup keep its file, and the planner starts it like a worker.
 - **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the permissions the designer holds, and its work passes the same gates.
 - **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
+- **On another host.** When `role_hosts` names another host for it, `team_role_list` gives the planner the command that starts it there, and its run is recorded the same way ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
 - **Runs.** A created agent's start is not gated; its runs are recorded like a worker's, each naming its role and the agent extension that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
 
 A consultant is one kind of created agent, created with `team_role_create`'s `consultant` flag. It keeps three rules:

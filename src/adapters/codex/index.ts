@@ -3,7 +3,7 @@
 // Codex folder, once for all projects, and writes tmb's subagent roles to the project's .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ActivityTarget, type ProjectSkillHost, projectSubagentRoles, registerHostModels, releaseFromGit, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ActivityTarget, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, releaseFromGit, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, MachineWiring, SessionListenerHooks } from "../host-adapter.ts";
 import { lastActivityOf } from "./activity.ts";
@@ -13,12 +13,13 @@ import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RESTART_HOST, spawnNameOf } from "./host.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { CodexRoleFiles, roleCommand } from "./role-files.ts";
+import { CodexRoleFiles, commandPair, roleCommand } from "./role-files.ts";
 import { sandboxChange } from "./sandbox.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 
 // A role's model on this host is one Codex knows: a pair naming another is refused where it is read or written.
 registerHostModels(HOST_ID, { knownModels: CODEX_MODELS });
+registerCommandPair(HOST_ID, commandPair);
 
 /** tmb's mark on Codex's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });

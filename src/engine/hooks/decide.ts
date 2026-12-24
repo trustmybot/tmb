@@ -5,11 +5,11 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree, featureNameInPrompt, reviewLine, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, reviewLine, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
-import { claimedRunOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun } from "../team/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
 import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
@@ -85,7 +85,7 @@ export type TmbEvent = {
 /**
  * A deny always says why; an allow may. A worker's close denied from inside another open task's
  * worktree names that task as `worktreeOwner`, so a host tells the ownership deny from any other.
- * `claimed` is true when the prompt judged made its session a worker's or a reviewer's.
+ * `claimed` is true when the prompt judged made its session a worker's, a reviewer's or a created role's.
  */
 export type Decision = { decision: "allow"; reason?: string; claimed?: true } | { decision: "deny"; reason: string; worktreeOwner?: string };
 
@@ -164,13 +164,30 @@ function askedEffort(store: Store, event: TmbEvent): string | undefined {
   }
 }
 
-/** What the start of an agent says of the run it opens. */
+/**
+ * What tmb's own command for a claimed run's role asks for on its host: that role's agent, on the model and
+ * effort the command names. A settings file tmb cannot read gives the agent alone, as it must not stop the claim.
+ */
+function askedByCommand(store: Store, event: TmbEvent): RunStart {
+  try {
+    const role = subagentRolesOf(store, event.host).find(({ name }) => name === event.role);
+    const { model, effort } = role === undefined ? {} : commandPairOf(event.host, role);
+    return { runner: event.role, ...(model === undefined ? {} : { requestedModel: model }), ...(effort === undefined ? {} : { effort }) };
+  } catch {
+    return { runner: event.role };
+  }
+}
+
+/** What the start of an agent says of the run it opens; for a main session's claim, what its host does not say comes from tmb's own command. */
 function runStart(store: Store, event: TmbEvent): RunStart {
-  const effort = askedEffort(store, event);
+  const command: RunStart = event.type === "main-agent-prompt" ? askedByCommand(store, event) : {};
+  const effort = event.effort ?? command.effort ?? askedEffort(store, event);
+  const requestedModel = event.requestedModel ?? command.requestedModel;
+  const runner = event.runner ?? command.runner;
   return {
     ...(effort === undefined ? {} : { effort }),
-    ...(event.requestedModel === undefined ? {} : { requestedModel: event.requestedModel }),
-    ...(event.runner === undefined ? {} : { runner: event.runner }),
+    ...(requestedModel === undefined ? {} : { requestedModel }),
+    ...(runner === undefined ? {} : { runner }),
   };
 }
 
@@ -186,7 +203,12 @@ const REVIEWABLE_TASK_STATES: readonly string[] = [IN_PROGRESS, "in_review"];
  * feature branch open.
  */
 function keepsRuns(store: Store, role: string): boolean {
-  return role === WORKER || role === REVIEWER || (!(ROLES as readonly string[]).includes(role) && store.listRoles().some((created) => created.name === role));
+  return role === WORKER || role === REVIEWER || isCreatedRole(store, role);
+}
+
+/** True for a role the project created and has not deleted (trustmybot/tmb#437); a shipped role is never one. */
+function isCreatedRole(store: Store, role: string): boolean {
+  return !(ROLES as readonly string[]).includes(role) && store.listRoles().some((created) => created.name === role);
 }
 
 function reopenableRun(store: Store, event: TmbEvent): Run | null {
@@ -216,11 +238,19 @@ function bindableRun(store: Store, event: TmbEvent, session: string | null): Run
   return store.unboundOpenRun(event.role, event.host, session);
 }
 
-/** The start line a main agent's prompt opens with, and the role it starts; null when its first line is none. */
-function startLineOf(prompt: string): { role: Role; line: string } | null {
+/**
+ * The start line a main agent's prompt opens with, and the role it starts; null when its first line is none.
+ * A created role's carries the prompt's task_id= line too, which its run may name.
+ */
+function startLineOf(store: Store, prompt: string): { role: RoleName; line: string } | null {
   const first = prompt.trimStart().split(/\r?\n/u, 1)[0]!;
   const taskId = first.startsWith(taskStartLine("")) ? taskIdInPrompt(first) : null;
   if (taskId !== null) return { role: WORKER, line: taskStartLine(taskId) };
+  const agent = agentNameInPrompt(first);
+  if (agent !== null) {
+    const named = taskIdInPrompt(prompt);
+    return isCreatedRole(store, agent) ? { role: agent, line: `${agentStartLine(agent)}${named === null ? "" : `\n${taskStartLine(named)}`}` } : null;
+  }
   const feature = first.startsWith(reviewLine("")) ? featureNameInPrompt(first) : null;
   return feature === null ? null : { role: REVIEWER, line: reviewLine(feature) };
 }
@@ -279,7 +309,7 @@ class EventRules {
       const answer = this.workerInFolder();
       return reopened === null ? answer : { ...answer, reason: `${reopened.reason}; ${answer.reason ?? NO_RULE_DENIES}` };
     }
-    if (this.isCreatedRole(event.role)) {
+    if (isCreatedRole(this.store, event.role)) {
       if (event.type === "before-agent-start") return this.createdStart(event.role);
       if (event.type === "after-agent-stop") return this.runStop(event.role);
       if (event.type === "agent-start-failed") return this.startFailed(event.role);
@@ -306,12 +336,6 @@ class EventRules {
     this.store.bindRunAgent(this.actor, run.id, this.event.hostAgentId!);
     this.run = run.id;
     return { decision: "allow", reason: `${run.role} run ${run.id} bound to the subagent ${this.event.hostAgentId} that started for it` };
-  }
-
-  /** True for a role the project created and has not deleted (trustmybot/tmb#437); a shipped role is never one. */
-  private isCreatedRole(role: string): boolean {
-    if ((ROLES as readonly string[]).includes(role)) return false;
-    return this.store.listRoles().some((created) => created.name === role);
   }
 
   /**
@@ -362,8 +386,9 @@ class EventRules {
   /**
    * The first prompt of a main session (trustmybot/tmb#802). One that opens with a start line makes the
    * session that task's worker, when the session works in the task's worktree, or that feature branch's
-   * reviewer, when the branch waits for a review, by the rules a subagent of that role starts by. The run is
-   * bound to the session itself, whose stop then ends it. Any other session stays its host's role: never a deny.
+   * reviewer, when the branch waits for a review, or a created role's agent, in any folder, each by the rules a
+   * subagent of that role starts by. The run is bound to the session itself, whose stop then ends it. Any other
+   * session stays its host's role: never a deny.
    */
   private claim(): Decision {
     const { store, event, session } = this;
@@ -371,13 +396,25 @@ class EventRules {
     if (event.action === "") return none("the session's first prompt opens with no start line");
     // A host may raise one prompt twice at once.
     if (session === null || store.claimedRun(session) !== null) return none(session === null ? "tmb has no row for the session" : "the session claimed one already");
-    const refused = event.role === WORKER ? this.outsideItsWorktree() : this.waitsForNoReview();
+    const refused = event.role === WORKER ? this.outsideItsWorktree() : event.role === REVIEWER ? this.waitsForNoReview() : null;
     if (refused !== null) return none(refused);
-    const started = event.role === WORKER ? this.workerStart() : (this.hostRunForReview(session) ?? this.reviewerStart());
+    const started = this.claimedStart(session);
     if (started.decision === "deny" || this.run === null) return none(started.reason ?? NO_RULE_DENIES);
     store.bindRunAgent(this.actor, this.run, event.hostSessionId!);
     store.setSessionRole(this.actor, session, event.role);
     return { ...started, reason: `${started.reason}, claimed by the session's first prompt`, claimed: true };
+  }
+
+  /** The start of the role the session claims, by that role's own rules. */
+  private claimedStart(session: string): Decision {
+    const { role } = this.event;
+    if (role === WORKER) return this.workerStart();
+    if (role === REVIEWER) return this.hostRunForReview(session) ?? this.reviewerStart();
+    const started = this.createdStart(role);
+    const idle = started.decision === "allow" ? this.store.unboundOpenRun(REVIEWER, this.event.host, session) : null;
+    // A host set up as the reviewer opened a reviewer's run at the session's start, which nothing would end now.
+    if (idle !== null) this.store.endRun(this.actor, idle.id, { outcome: STOPPED, cost: null, stopCause: "not_started", stopDetail: `its session became the ${role}` });
+    return started;
   }
 
   /**
@@ -392,7 +429,7 @@ class EventRules {
     const frozen = this.frozen("a reviewer's start");
     if (frozen !== null) return frozen;
     for (const earlier of openRunsOf(store, event.host)) if (earlier.featureId === featureId) store.endRun(this.actor, earlier.id, { outcome: STOPPED, cost: null });
-    store.setRunFeature(this.actor, open.id, featureId);
+    store.setRunFeature(this.actor, open.id, featureId, runStart(store, event));
     this.run = open.id;
     return { decision: "allow", reason: `reviewer run ${open.id} is on feature branch ${featureId}` };
   }
@@ -712,7 +749,7 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
     event = asClaimedRun(store, event);
     if (event.type === "main-agent-prompt") {
       if (!isFirstPrompt(store, event)) return { decision: "allow" };
-      const start = startLineOf(event.action);
+      const start = startLineOf(store, event.action);
       event = { ...event, action: start?.line ?? "", ...(start === null ? {} : { role: start.role }) };
     }
     // A subagent's tool call is recorded only when it reopens or binds a run: every other such call is no decision.

@@ -53,7 +53,7 @@ import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRoot
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import type { UsualDuration } from "./run-durations.ts";
-import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import type { ModelUsage } from "./usage.ts";
@@ -295,6 +295,7 @@ export class Store {
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
   setSessionRole(actor: Actor, id: string, role: string): void { this.sessions.setRole(actor, id, role); }
   sessionStartedInTask(id: string): string | null { return this.sessions.startedInTask(id); }
+  sessionStartedInReview(id: string): string | null { return this.sessions.startedInReview(id); }
   sessionsEndedWithoutCost(since: string): { recent: number; older: number } { return this.sessions.endedWithoutCost(since); }
   sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
 
@@ -316,7 +317,7 @@ export class Store {
 
   appendRun(actor: Actor, run: NewRun): string { return this.runs.appendRun(actor, run); }
   endRun(actor: Actor, id: string, end: RunEnd = {}): void { this.runs.endRun(actor, id, end); }
-  setRunFeature(actor: Actor, id: string, featureId: string): void { this.runs.setRunFeature(actor, id, featureId); }
+  setRunFeature(actor: Actor, id: string, featureId: string, asked?: RunAsked): void { this.runs.setRunFeature(actor, id, featureId, asked); }
   getRun(id: string): Run | null { return this.runs.getRun(id); }
   agentStoppedRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.agentStoppedRun(role, host, hostAgentId); }
   agentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.agentRun(role, host, hostAgentId); }

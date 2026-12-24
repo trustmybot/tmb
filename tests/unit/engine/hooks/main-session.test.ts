@@ -7,7 +7,7 @@ import path from "node:path";
 import { decide, handleEvent, MAIN_AGENT, OPEN_WORK_HEADING, writeSetting } from "../../../../src/engine/index.ts";
 import { OUTSIDE_CHANGES_HEADING } from "../../../../src/engine/session/index.ts";
 import type { Actor, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
-import { featureStart, issueCreate, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, issueCreate, OPERATIONS, roleCreate, roleDelete, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
@@ -180,9 +180,79 @@ describe("a main session's claim of a review", () => {
     start(project);
     const [opened] = store.openRuns("reviewer");
     prompt(`feature=${FEATURE}`, project);
+    expect(store.getRun(opened!.id)!.runner).toBe("reviewer");
     expect(store.openRuns("reviewer").map((run) => [run.id, run.featureId])).toEqual([[opened!.id, store.findFeature(FEATURE)!.id]]);
     end(usage(10));
     expect(store.getRun(opened!.id)).toMatchObject({ outcome: "stopped", cost: usage(10) });
+  });
+});
+
+describe("a main session's claim of a created role", () => {
+  const LINE = "agent=designer";
+  const create = () => roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+  const runs = () => store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
+
+  test("opens a run of that role in the main folder, answers with its prompt, and ends it finished with the session's usage", async () => {
+    create();
+    start(project);
+    const told = prompt(`${LINE}\nDraw the login.`, project);
+    expect(told).toStartWith(`${LINE}\n`);
+    expect(told).toContain("You draw screens.");
+    expect(session().role).toBe("designer");
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ host: HOST, sessionId: session().id, runner: "designer", extensionId: store.findExtension("agent", "designer", null)!.id, taskId: null, endedAt: null });
+    expect(await call("team_role_create", { name: "x", purpose: "x", prompt: "x", permissions: [] })).toMatchObject({ isError: true, text: expect.stringContaining("designer") });
+    stop(usage(10));
+    end(usage(30));
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ outcome: "finished", cost: usage(30), effort: "high", usageSource: "transcript" });
+    expect(session()).toMatchObject({ cost: null, endedAt: expect.any(String) });
+  });
+
+  test("names the open task of its task_id= line, and none for a task that is not open", () => {
+    create();
+    const task = startTask();
+    prompt(`${LINE}\nDraw it.\ntask_id=${task.id}`, project);
+    expect(runs()[0]).toMatchObject({ taskId: task.id });
+    store.updateTask(PLANNER, task.id, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "x" } });
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: "session-2", folder: project, prompt: `${LINE}\ntask_id=${task.id}` });
+    expect(runs().map((run) => run.taskId).sort()).toEqual([null, task.id].sort());
+  });
+
+  test("takes none of the planner's effects at a later start or prompt", () => {
+    create();
+    const issue = store.createIssue(PLANNER, { title: "Planned" });
+    start(project, "planner-session");
+    start(project);
+    prompt(LINE, project);
+    store.updateIssue(HUMAN, issue, { state: "closed" });
+    expect(start(project)).toContain("You draw screens.");
+    expect(prompt("Go on.", project)).toBe("");
+    expect(store.previousSession("planner", null)!.hostSessionId).toBe("planner-session");
+    expect(start(project, "next-planner")).toContain(OUTSIDE_CHANGES_HEADING);
+  });
+
+  test("opens no run for a role never created, one deleted, or a shipped one, nor while the project is frozen", () => {
+    create();
+    const asked = (hostSessionId: string, line: string) => handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId, folder: project, prompt: line });
+    for (const name of ["ghost", "worker", "designer_2"]) asked(`s-${name}`, `agent=${name}`);
+    const freeze = store.recordFreeze(HUMAN, { reason: "audit" });
+    asked("s-frozen", LINE);
+    store.liftFreeze(HUMAN, freeze, new Date().toISOString());
+    roleDelete(store, PLANNER, { name: "designer" });
+    asked("s-deleted", LINE);
+    expect(store.unendedRuns()).toEqual([]);
+    expect(store.sessionOf(HOST, "s-frozen")!.role).toBe("planner");
+  });
+
+  test("on a host set up as the reviewer leaves no reviewer's run open", () => {
+    create();
+    writeSetting(store, HUMAN, "host_roles", { [HOST]: "reviewer" });
+    start(project);
+    expect(store.openRuns("reviewer")).toHaveLength(1);
+    prompt(LINE, project);
+    expect(store.openRuns("reviewer")).toEqual([]);
+    expect(runs()).toHaveLength(1);
   });
 });
 
@@ -245,5 +315,54 @@ describe("a session started in a task's worktree", () => {
     start(task.worktree);
     prompt(`task_id=${task.id}`, task.worktree);
     expect(start(task.worktree)).toContain("# You are a worker");
+  });
+});
+
+describe("a session started in a review worktree", () => {
+  const reviewFolder = async () => ((await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as { worktree: string }).worktree;
+
+  test("is told only how to start as the reviewer, leaves the planner's effects alone, and may claim the review", async () => {
+    await branchToReview();
+    const issue = store.createIssue(PLANNER, { title: "Planned" });
+    start(project, "planner-session");
+    store.updateIssue(HUMAN, issue, { state: "closed" });
+    const folder = await reviewFolder();
+
+    const told = start(path.join(folder, "src"));
+    expect(told).toContain(`feature=${FEATURE}`);
+    expect(told).not.toContain(OPEN_WORK_HEADING);
+    expect(told).not.toContain("You are bro");
+    expect(handleEvent({ type: "session-role", projectDir: project, host: HOST, hostSessionId: SESSION, folder }).context).toBe("");
+    expect(store.previousSession("planner", null)!.hostSessionId).toBe("planner-session");
+    expect(prompt(`feature=${FEATURE}`, folder)).toContain("# You are the reviewer");
+    expect(store.openRuns("reviewer")).toHaveLength(1);
+
+    expect(start(project, "next-planner")).toContain(OUTSIDE_CHANGES_HEADING);
+  });
+
+  test("is the planner's again once the feature branch takes no review", async () => {
+    await branchToReview();
+    const folder = await reviewFolder();
+    store.updateFeature(PLANNER, store.findFeature(FEATURE)!.id, { state: "closed" });
+    expect(start(folder)).toContain("You are bro");
+  });
+
+  test("on a host set up as the reviewer ends only the run its own feature_brief opened", async () => {
+    await branchToReview();
+    writeSetting(store, HUMAN, "host_roles", { [HOST]: "reviewer" });
+    start(project, "other-reviewer");
+    const [other] = store.openRuns("reviewer");
+    start(await reviewFolder());
+    end(usage(10));
+    expect(store.getRun(other!.id)!.endedAt).toBeNull();
+    store.endRun(PLANNER, other!.id, { outcome: "stopped" });
+
+    start(project, "third");
+    store.endRun(PLANNER, store.openRuns("reviewer")[0]!.id, { outcome: "stopped" });
+    start(await reviewFolder());
+    await call("feature_brief", { feature: FEATURE });
+    expect(store.openRuns("reviewer")).toHaveLength(1);
+    end(usage(20));
+    expect(store.openRuns("reviewer")).toEqual([]);
   });
 });

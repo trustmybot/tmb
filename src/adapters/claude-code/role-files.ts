@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, defaultPermissions, type HostAgentFile, inGitWorkTree, type RoleRun, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, inGitWorkTree, type RoleRun, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { ToolServer } from "./tool-server.ts";
@@ -118,17 +118,23 @@ export function roleFileText(role: SubagentRole, options: RoleFileOptions = { ho
   return withTmbChecksum(lines.join("\n"));
 }
 
+/** The model and effort the role's command names; the session's pair, neither. */
+export function commandPair(role: RoleRun): CommandPair {
+  if (role.model === SESSION_MODEL) return {};
+  return { ...(role.model ? { model: role.model } : {}), ...(role.effort ? { effort: role.effort } : {}) };
+}
+
 /** The argv of `claude -p` as the role, on its model and effort; the session's pair names neither, so Claude Code picks its own. */
 export function roleCommand(role: RoleRun, startLine: string): string[] {
-  const onSession = role.model === SESSION_MODEL;
+  const { model, effort } = commandPair(role);
   return [
     HOST_COMMAND,
     ROLE_RUN.print,
     startLine,
     ROLE_RUN.agent,
     role.name,
-    ...(role.model && !onSession ? [ROLE_RUN.model, role.model] : []),
-    ...(role.effort && !onSession ? [ROLE_RUN.effort, role.effort] : []),
+    ...(model === undefined ? [] : [ROLE_RUN.model, model]),
+    ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
     ...ROLE_RUN.permissions,
   ];
 }

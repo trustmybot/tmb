@@ -3,10 +3,11 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath } from "../../../../../src/engine/workspace/index.ts";
-import { OPERATIONS, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { OPERATIONS, roleCreate, roleList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { readFileSync, writeFileSync } from "node:fs";
-import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, refusal, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, project, refusal, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -100,5 +101,30 @@ describe("the reviewer on another host", () => {
     expect(before.spawnName).toBeDefined();
     roleHosts({ reviewer: "host-a", worker: OTHER });
     expect(await featureBrief()).toEqual(before);
+  });
+});
+
+describe("a created role on another host", () => {
+  const designer = (actor: Actor = PLANNER) => roleList(store, actor, {}, hostContext()).find(({ role }) => role === "designer")!;
+
+  beforeEach(() => {
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+    writeSetting(store, HUMAN, "role_models", { [OTHER]: { designer: { model: "m3", effort: "low" } } });
+  });
+
+  test("team_role_list answers with its command and the main folder, for that role alone", () => {
+    roleHosts({ designer: OTHER, worker: OTHER });
+    expect(designer().startOn).toEqual({ host: OTHER, argv: ["run it", "designer", "m3", "low", "agent=designer"], command: "'run it' designer m3 low agent=designer", folder: project });
+    expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
+  });
+
+  test("unset, naming the caller's host, or asked by the Human leaves the answer as it was", () => {
+    const before = roleList(store, PLANNER, {}, hostContext());
+    expect(before.some((view) => "startOn" in view)).toBe(false);
+    roleHosts({ designer: "host-a" });
+    expect(roleList(store, PLANNER, {}, hostContext())).toEqual(before);
+    roleHosts({ designer: OTHER });
+    expect("startOn" in designer(HUMAN)).toBe(false);
+    expect("startOn" in designer({ kind: "agent", role: "designer", host: OTHER })).toBe(false);
   });
 });

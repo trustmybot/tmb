@@ -5,7 +5,7 @@
 // those come from the parent session, so the role's capabilities are not written.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import type { HostAgentFile, RoleRun, SubagentRole } from "../../engine/index.ts";
+import type { CommandPair, HostAgentFile, RoleRun, SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { tomlString } from "./config-toml.ts";
 import { commitRootsOverride } from "./sandbox.ts";
@@ -48,13 +48,19 @@ export function agentFileText(role: SubagentRole, codexModels: readonly string[]
   return AGENT_FILE_MARK.withChecksum(lines.join("\n"));
 }
 
+/** The model and effort the role's command names; with no model Codex knows, neither. */
+export function commandPair(role: RoleRun): CommandPair {
+  const model = agentModel(role);
+  const effort = role.effort?.trim();
+  return model === undefined ? {} : { model, ...(effort ? { effort } : {}) };
+}
+
 /**
  * The argv of `codex exec` as the role in `folder`, on the model and effort its agent file names; with no
  * model Codex knows, on the user's own. A role that writes may also commit there.
  */
 export function roleCommand(role: RoleRun, startLine: string, folder: string): string[] {
-  const model = agentModel(role);
-  const effort = model === undefined ? undefined : role.effort?.trim();
+  const { model, effort } = commandPair(role);
   const reads = role.name === ROLE_RUN.reader;
   const roots = reads ? null : commitRootsOverride(folder);
   return [

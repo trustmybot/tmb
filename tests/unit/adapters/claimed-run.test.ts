@@ -8,7 +8,9 @@ import { adapter as antigravity } from "../../../src/adapters/antigravity/index.
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
+import { writeSetting } from "../../../src/engine/index.ts";
 import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
+import { roleCreate } from "../../../src/engine/tools/handlers/index.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
@@ -21,6 +23,7 @@ useTempProject();
 useParentClimb();
 
 const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
+const HUMAN = { kind: "human" } as const;
 const SESSION = "07f3ccfe-cc3b-4716-9723-a1f35232b80e";
 const SUBAGENT = "03a43331-c922-4d29-a1fb-68fbcec0c83b";
 const AT = "2026-12-21T10:00:00.000Z";
@@ -35,8 +38,12 @@ type Host = {
   claim(prompt: string, file: string): Hook[];
   /** The main agent's end of a turn, and the session's end where the host has one. */
   stop(file: string): Hook[];
-  /** The columns a subagent's run has and a claimed run cannot: the host's main-agent hooks do not carry them. */
-  notGiven: string[];
+  /** The model a claimed worker's run was asked for: the one the host's hook names, else the one tmb's command names. */
+  asked: string;
+  /** The model tmb's command names for the worker, whose header says `opus`. */
+  commanded: string;
+  /** A model the host knows, for a role's pair. */
+  pair: string;
 };
 
 const worktree = () => path.join(project, ".tmb", "worktrees", "a");
@@ -63,7 +70,9 @@ const CLAUDE_CODE: Host = {
     ["stop", main("Stop", file, { effort: { level: "high" }, agent_type: "worker", last_assistant_message: "Done." })],
     ["session-end", main("SessionEnd", file, { reason: "other", agent_type: "worker" })],
   ],
-  notGiven: ["requested_model"],
+  asked: "opus",
+  commanded: "opus",
+  pair: "claude-sonnet-5-5",
 };
 
 const CODEX: Host = {
@@ -87,7 +96,9 @@ const CODEX: Host = {
     ["stop", main("Stop", file, { turn_id: "t-1", model: "gpt-6-luna", last_assistant_message: "Done." })],
     ["session-end", main("SessionEnd", file, { reason: "other" })],
   ],
-  notGiven: ["runner"],
+  asked: "gpt-6-luna",
+  commanded: "gpt-6.2-sol",
+  pair: "gpt-6-luna",
 };
 
 const agy = (hookEventName: string, conversationId: string, fields: Record<string, unknown>) => ({ conversationId, rootConversationId: SESSION, hookEventName, modelName: "gemini-helium-low", ...fields });
@@ -109,7 +120,9 @@ const ANTIGRAVITY: Host = {
   },
   claim: (prompt) => [["session-start", agy("SessionStart", SESSION, { cwd: worktree(), workspacePaths: [worktree()], lastUserInput: prompt })]],
   stop: (file) => [["stop", agy("Stop", SESSION, { cwd: worktree(), workspacePaths: [worktree()], fullyIdle: true, transcriptPath: file })]],
-  notGiven: ["runner", "requested_model"],
+  asked: "gemini-helium-low",
+  commanded: "pro",
+  pair: "flash",
 };
 
 const withStore = <T>(use: (store: Store) => T): T => withRecordAt(project, use);
@@ -137,6 +150,9 @@ function rowOf(task: string): Record<string, unknown> {
   }
 }
 
+/** The hooks as a host raises them that names neither a model nor an agent in them. */
+const unnamed = (hooks: readonly Hook[]) => hooks.map(([name, { model: _model, modelName: _modelName, agent_type: _agent, ...input }]): Hook => [name, input]);
+
 const filled = (row: Record<string, unknown>) => Object.keys(row).filter((column) => row[column] !== null).sort();
 
 for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
@@ -147,7 +163,7 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       return file;
     }
 
-    test("sets every column a subagent's run sets but those its hooks do not carry, once, with none of its usage on the session", () => {
+    test("sets every column a subagent's run sets, once, with none of its usage on the session", () => {
       const file = transcript();
       const [task, other] = withStore((store) => [appendOpenTask(store, project, PLANNER), appendOpenTask(store, project, PLANNER)]);
       // One folder per task: the subagent's task leaves the shared one to the claimed task.
@@ -158,15 +174,39 @@ for (const host of [CLAUDE_CODE, CODEX, ANTIGRAVITY]) {
       const asClaimed = (hooks: Hook[]) => JSON.parse(JSON.stringify(hooks).replaceAll(SESSION, claimed)) as Hook[];
       const told = raise(host, asClaimed(host.claim(`task_id=${task}\nRead your brief.`, file))).at(-1);
       expect(String(told)).toContain("You are a worker");
-      expect(rowOf(task!)).toMatchObject({ role: "worker", host: host.adapter.id, ended_at: null });
+      expect(rowOf(task!)).toMatchObject({ role: "worker", host: host.adapter.id, ended_at: null, runner: "worker", requested_model: host.asked, effort: "medium", effort_source: "asked" });
       for (const hooks of [host.stop(file), host.stop(file)]) raise(host, asClaimed(hooks));
 
       withStore((store) => addPrices(store, host.model));
       const [row, subagentRow] = [rowOf(task!), rowOf(other!)];
-      expect(filled(subagentRow).filter((column) => row[column] === null)).toEqual(host.notGiven.filter((column) => subagentRow[column] !== null));
+      expect(filled(subagentRow).filter((column) => row[column] === null)).toEqual([]);
       for (const column of ["session_id", "host", "role", "task_id", "model", "effort", "cost", "amount", "usage_source", "tool_calls", "tools", "started_at", "ended_at", "outcome"]) expect({ column, set: row[column] !== null }).toEqual({ column, set: true });
-      expect(row).toMatchObject({ model: host.model, usage_source: "transcript", outcome: "stopped", cost: subagentRow.cost, tools: subagentRow.tools, tool_calls: subagentRow.tool_calls });
+      expect(row).toMatchObject({ runner: subagentRow.runner, extension_id: subagentRow.extension_id, requested_model: host.asked, model: host.model, usage_source: "transcript", outcome: "stopped", cost: subagentRow.cost, tools: subagentRow.tools, tool_calls: subagentRow.tool_calls });
       expect(withStore((store) => store.sessionOf(host.adapter.id, claimed))).toMatchObject({ id: row.session_id, role: "worker", cost: null });
+    });
+
+    test("takes the model, the effort and the agent from tmb's own command when the host's hook names none", () => {
+      const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+      raise(host, unnamed(host.claim(`task_id=${task}`, transcript())));
+      expect(rowOf(task)).toMatchObject({ requested_model: host.commanded, effort: "medium", effort_source: "asked", runner: "worker" });
+    });
+
+    test("of a role the project created leaves none of the model asked for, effort, runner and extension null, from the main folder", () => {
+      const file = transcript();
+      const { task, extensionId } = withStore((store) => {
+        roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+        writeSetting(store, HUMAN, "role_models", { [host.adapter.id]: { designer: { model: host.pair, effort: "low" } } });
+        return { task: appendOpenTask(store, project, PLANNER), extensionId: store.findExtension("agent", "designer", null)!.id };
+      });
+      const inProject = (hooks: Hook[]) => JSON.parse(JSON.stringify(hooks).replaceAll(worktree(), project).replaceAll('"agent_type":"worker"', '"agent_type":"designer"')) as Hook[];
+      const claim = unnamed(inProject(host.claim(`agent=designer\ntask_id=${task}\nDraw it.`, file)));
+      const told = String(raise(host, claim).at(-1));
+      expect(told).toContain("You draw screens.");
+      expect(told).not.toContain("You are bro");
+      const asked = { role: "designer", host: host.adapter.id, runner: "designer", extension_id: extensionId, requested_model: host.pair };
+      expect(rowOf(task)).toMatchObject({ ...asked, effort: "low", effort_source: "asked", ended_at: null });
+      raise(host, inProject(host.stop(file)));
+      expect(rowOf(task)).toMatchObject({ ...asked, model: host.model, effort: expect.any(String), effort_source: "transcript", usage_source: "transcript", ended_at: expect.any(String) });
     });
 
     test("takes its usage from a stop raised after its close removed the worktree the session works in", () => {

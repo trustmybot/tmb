@@ -388,7 +388,7 @@ const DEFINITIONS = {
     title: "List the team's roles",
     permission: "record.read",
     description:
-      "List each role's permissions, tmb's defaults with the project's changes, and project-created roles. Use it when the Human asks who may do what, and before changing a role.",
+      "List each role's permissions, tmb's defaults with the project's changes, and project-created roles. Use it when the Human asks who may do what, before changing a role, and before starting a created one: with startOn, run its command in its folder instead of a subagent.",
     inputSchema: roles.roleListSchema,
     run: roles.roleList,
     annotations: { readOnlyHint: true, openWorldHint: false },

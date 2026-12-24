@@ -1,7 +1,8 @@
-// The task a folder belongs to, by the worktrees of the tasks in progress.
+// The task or the feature branch a folder belongs to, by the worktrees of the tasks in progress and of the reviews.
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { IN_PROGRESS, type Store } from "../record/index.ts";
+import { type Feature, IN_PROGRESS, type Store } from "../record/index.ts";
+import { reviewWorktreePath, takesReview } from "../tools/handlers/index.ts";
 
 /** `dir` with its symlinks resolved where it exists, so /tmp and /private/tmp compare equal; else only made absolute. */
 function resolvedPath(dir: string): string {
@@ -10,6 +11,17 @@ function resolvedPath(dir: string): string {
   } catch {
     return path.resolve(dir);
   }
+}
+
+/** Whether the resolved folder `here` is the resolved `worktree` or inside it. */
+function holds(worktree: string, here: string): boolean {
+  return here === worktree || here.startsWith(worktree.endsWith(path.sep) ? worktree : worktree + path.sep);
+}
+
+/** The feature branch that still takes a review whose review worktree holds `folder`, compared as openTaskHolding does. */
+export function reviewHolding(store: Store, projectDir: string, folder: string): Feature | undefined {
+  const here = resolvedPath(folder);
+  return store.listFeatures().find((feature) => takesReview(feature) && holds(resolvedPath(reviewWorktreePath(projectDir, feature)), here));
 }
 
 /**
@@ -22,8 +34,7 @@ export function openTaskHolding(store: Store, folder: string): { id: string; wor
   for (const open of store.listTasks(IN_PROGRESS)) {
     if (open.worktree === null) continue;
     const worktree = resolvedPath(open.worktree);
-    const holds = here === worktree || here.startsWith(worktree.endsWith(path.sep) ? worktree : worktree + path.sep);
-    if (holds && (holder === undefined || worktree.length > holder.resolved.length)) holder = { id: open.id, worktree: open.worktree, resolved: worktree };
+    if (holds(worktree, here) && (holder === undefined || worktree.length > holder.resolved.length)) holder = { id: open.id, worktree: open.worktree, resolved: worktree };
   }
   return holder === undefined ? undefined : { id: holder.id, worktree: holder.worktree };
 }

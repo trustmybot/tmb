@@ -225,6 +225,9 @@ function usageData(usage: RunUsage): Record<string, unknown> {
   };
 }
 
+/** What a run's start asked for: its effort, its model and the configured agent that runs it. */
+export type RunAsked = Pick<NewRun, "effort" | "requestedModel" | "runner">;
+
 /** Refuses a run's model, requested model or runner that is given and not a non-blank text (trustmybot/tmb#411). */
 function assertName(what: "model" | "requested model" | "runner", value: unknown): void {
   if (value === undefined || value === null) return;
@@ -456,9 +459,16 @@ export class RunRepository {
 
 
 
-  /** Links a branch review's run to the feature branch it reviewed. */
-  setRunFeature(actor: Actor, id: string, featureId: string): void {
-    this.log.update(actor, "run", id, { feature_id: featureId });
+  /** Links a branch review's run to the feature branch it reviewed, with what its start asked for when only the link's writer knows it. */
+  setRunFeature(actor: Actor, id: string, featureId: string, asked: RunAsked = {}): void {
+    assertName("requested model", asked.requestedModel);
+    assertName("runner", asked.runner);
+    this.log.update(actor, "run", id, {
+      feature_id: featureId,
+      ...effortData(asked.effort, "asked"),
+      ...(asked.requestedModel == null ? {} : { requested_model: asked.requestedModel }),
+      ...(asked.runner == null ? {} : { runner: asked.runner }),
+    });
   }
 
   getRun(id: string): Run | null {

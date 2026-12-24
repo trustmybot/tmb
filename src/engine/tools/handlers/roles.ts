@@ -7,10 +7,14 @@ import { type Actor, isConsultant, MAIN_AGENT, type ProjectRole, type RoleChange
 import { detachRoleFromProjectSkills } from "../../team/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
+import { agentStartLine, hostStartOf, type StartOn } from "./start-on.ts";
 import { type InputSchema, validateInput } from "../input.ts";
 
-/** One role's permissions: what it holds now, which of them differ from tmb's defaults, and what a created role is for. */
-export type RoleView = { role: string; purpose: string | null; permissions: Permission[]; granted: Permission[]; revoked: Permission[] };
+/**
+ * One role's permissions: what it holds now, which of them differ from tmb's defaults, and what a created role is
+ * for. `startOn` is the command that starts a created role role_hosts puts on another host than the caller's.
+ */
+export type RoleView = { role: string; purpose: string | null; permissions: Permission[]; granted: Permission[]; revoked: Permission[]; startOn?: StartOn };
 
 /**
  * Names no created role takes: the roles tmb ships, the planner's other name, and the names the
@@ -40,11 +44,15 @@ export function changesInForce(store: Store): RoleChange[] {
 
 export const roleListSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
 
-/** Every role tmb ships and every role the project created, each with its permissions now. */
-export function roleList(store: Store, _actor: Actor, input: unknown, _context?: OperationContext): RoleView[] {
+/** Every role tmb ships and every role the project created, each with its permissions now, and a created one with its start on another host. */
+export function roleList(store: Store, actor: Actor, input: unknown, context?: OperationContext): RoleView[] {
   validateInput("team_role_list", roleListSchema, input);
   const changes = changesInForce(store);
-  return [...Object.keys(DEFAULT_ROLES), ...store.listRoles().map((role) => role.name)].map((role) => viewOf(store, role, changes));
+  const created = store.listRoles().map(({ name }): RoleView => {
+    const start = context === undefined ? null : hostStartOf(store, actor, name);
+    return { ...viewOf(store, name, changes), ...(start === null ? {} : { startOn: start(agentStartLine(name), context!.projectDir) }) };
+  });
+  return [...Object.keys(DEFAULT_ROLES).map((role) => viewOf(store, role, changes)), ...created];
 }
 
 function viewOf(store: Store, role: string, changes: readonly RoleChange[]): RoleView {

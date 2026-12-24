@@ -45,6 +45,21 @@ export type RoleRun = { readonly name: string; readonly model?: string; readonly
 /** The argv of a host's own run of one prompt as a role, `startLine` the prompt's first line and `folder` where it runs. */
 export type RoleCommand = (role: RoleRun, startLine: string, folder: string) => string[];
 
+/** The model and effort a host's command names for a role, each absent when it names none and the host picks its own. */
+export type CommandPair = { model?: string; effort?: string };
+
+const commandPairs = new Map<string, (role: RoleRun) => CommandPair>();
+
+/** Records which model and effort host `id`'s command names for a role; a later call for the same id replaces it. */
+export function registerCommandPair(id: string, pair: (role: RoleRun) => CommandPair): void {
+  commandPairs.set(id, pair);
+}
+
+/** The model and effort host `id`'s command names for `role`; none while no adapter registered them. */
+export function commandPairOf(id: string, role: RoleRun): CommandPair {
+  return commandPairs.get(id)?.(role) ?? {};
+}
+
 const roleCommands = new Map<string, RoleCommand>();
 
 /** Records how host `id` runs a role as a command; a later call for the same id replaces it. */

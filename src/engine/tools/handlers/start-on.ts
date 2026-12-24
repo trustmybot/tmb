@@ -1,10 +1,20 @@
 // The start of a role on another host: when role_hosts names a host other than the caller's, the
-// briefs carry the command that runs the role there, in place of the hints for starting a subagent
+// briefs, and team_role_list for a role the project created, carry the command that runs the role there, in place of the hints for starting a subagent
 // (ADAPTERS.md, "A worker or reviewer on another host"). The host's adapter builds the command.
 import { roleCommandOf, shellWord, subagentRolesOf } from "../../team/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { hostsSetUp, readSettings, roleHostRefusal } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
+
+/** The line a created role's prompt opens with on another host, which makes that host's main session its agent. */
+export function agentStartLine(name: string): string {
+  return `agent=${name}`;
+}
+
+/** The role a prompt's first line names with agentStartLine, or null when it opens with none. */
+export function agentNameInPrompt(prompt: string): string | null {
+  return /^agent=([a-z0-9-]+)(?![0-9A-Za-z_-])/u.exec(prompt)?.[1] ?? null;
+}
 
 /** The command that starts a role on another host: `command` is `argv` quoted for a shell with its stdin ended, and `folder` where it runs. */
 export type StartOn = { host: string; command: string; argv: string[]; folder: string };

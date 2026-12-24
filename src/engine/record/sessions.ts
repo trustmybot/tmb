@@ -11,14 +11,16 @@ import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /**
  * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
- * started it, and the task in whose worktree it started, if any.
+ * started it, and the task or the feature branch in whose task or review worktree it started, if any.
  */
-export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string };
+export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string };
 
 /** The key of a session's created event that names the task in whose worktree it started (trustmybot/tmb#802). */
 const STARTED_IN_TASK = "started_in_task";
-/** The sessions that started in a task's worktree: no planner's, whatever role their row holds. */
-const STARTED_IN_A_TASK = `EXISTS (SELECT 1 FROM events WHERE events.record_id = sessions.id AND events.type = 'created' AND json_extract(events.data, '$.${STARTED_IN_TASK}') IS NOT NULL)`;
+/** The key of a session's created event that names the feature branch in whose review worktree it started. */
+const STARTED_IN_REVIEW = "started_in_review";
+/** The sessions that started in a task's or a review's worktree: no planner's, whatever role their row holds. */
+const STARTED_IN_A_WORKTREE = `EXISTS (SELECT 1 FROM events WHERE events.record_id = sessions.id AND events.type = 'created' AND coalesce(json_extract(events.data, '$.${STARTED_IN_TASK}'), json_extract(events.data, '$.${STARTED_IN_REVIEW}')) IS NOT NULL)`;
 
 export type Session = {
   id: string;
@@ -164,7 +166,7 @@ export class SessionRepository {
       this.log.create(
         sessionActor({ id, host, role }),
         "session",
-        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version, ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }) },
+        { host, host_session_id: hostSessionId, role, parent_id: session.parentId ?? null, started_at: nowIso(), ended_at: null, cost: null, tmb_version: version, ...(session.startedInTask === undefined ? {} : { [STARTED_IN_TASK]: session.startedInTask }), ...(session.startedInReview === undefined ? {} : { [STARTED_IN_REVIEW]: session.startedInReview }) },
         id,
       );
       return id;
@@ -209,6 +211,12 @@ export class SessionRepository {
     return typeof task === "string" ? task : null;
   }
 
+  /** The feature branch in whose review worktree the session started, as its start recorded; null for any other session. */
+  startedInReview(id: string): string | null {
+    const feature = this.log.history(id)[0]?.data[STARTED_IN_REVIEW];
+    return typeof feature === "string" ? feature : null;
+  }
+
   /** Replaces the areas the session owns, written by `actor`; false when it owns those already. */
   setAreas(actor: Actor, id: string, areas: readonly string[]): boolean {
     return this.log.transaction(() => {
@@ -228,14 +236,14 @@ export class SessionRepository {
 
   /**
    * The newest session in `role` that started before the session `current`, or, with no current
-   * session, the newest in `role`; null when the record has none. One that started in a task's worktree is never it.
+   * session, the newest in `role`; null when the record has none. One that started in a task's or a review's worktree is never it.
    */
   previousSession(role: string, current: string | null): Session | null {
     const held = current === null ? null : this.getSession(current);
     const row = (
       held === null
-        ? this.log.db.query(`SELECT * FROM sessions WHERE role = ? AND NOT ${STARTED_IN_A_TASK} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role)
-        : this.log.db.query(`SELECT * FROM sessions WHERE role = ? AND id != ? AND started_at <= ? AND NOT ${STARTED_IN_A_TASK} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, held.id, held.startedAt)
+        ? this.log.db.query(`SELECT * FROM sessions WHERE role = ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role)
+        : this.log.db.query(`SELECT * FROM sessions WHERE role = ? AND id != ? AND started_at <= ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, held.id, held.startedAt)
     ) as SessionRow | null;
     return row === null ? null : toSession(row);
   }
