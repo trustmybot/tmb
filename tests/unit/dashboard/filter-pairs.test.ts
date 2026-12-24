@@ -2,6 +2,7 @@
 // picker per filter: which filters pair on each page, the wheels as dependent filters, the one change of the
 // address once the wheels rest or as the popover closes before that, and the keyboard.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ListStep, ListView } from "./list-filters-render.ts";
 
@@ -14,8 +15,8 @@ type Row = Record<string, unknown>;
 type Field = { key: string; label: string; chipOnly?: boolean; kind?: string; values: (row: Row) => string[] };
 type Pair = readonly [string, string];
 
-async function issues(hash: string, steps: ListStep[] = []): Promise<ListView[]> {
-  const proc = Bun.spawn(["bun", RENDER, "views/issues/IssueList.tsx", "IssueList", JSON.stringify({ rows: ISSUES }), hash, JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
+async function issues(hash: string, steps: ListStep[] = [], rows: Row[] = ISSUES): Promise<ListView[]> {
+  const proc = Bun.spawn(["bun", RENDER, "views/issues/IssueList.tsx", "IssueList", JSON.stringify({ rows }), hash, JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`list-filters-render.ts exited ${code}: ${err}`);
   return JSON.parse(out) as ListView[];
@@ -221,5 +222,46 @@ describe("a pair's wheel pickers by keyboard", () => {
   test("Enter closes the popover and applies the choice", () => {
     expect([steps[8]!.hash, steps[8]!.hashChanges, titles(steps[8]!)]).toEqual(["#/issues?type=bug", 1, ["Alpha", "Bravo"]]);
     expect(steps[8]!.pairs[PAIR]!.dialog).toBeNull();
+  });
+});
+
+describe("a pair's popover stays inside the window", () => {
+  const BUTTON = { left: 1000, width: 160 };
+  const POPOVER = 384;
+
+  test("it stands under its button's left edge when that fits, under the right edge when not, and inside the window when neither does", async () => {
+    const { popoverLeft } = (await import(path.join(WEB, "ui", "popoverAlign.ts"))) as { popoverLeft: (button: { left: number; width: number }, popoverWidth: number, windowWidth: number) => number };
+    const { POPOVER_EDGE } = (await import(path.join(WEB, "ui", "tourPlacement.ts"))) as { POPOVER_EDGE: number };
+    expect(popoverLeft(BUTTON, POPOVER, 1440)).toBe(0);
+    expect(popoverLeft(BUTTON, POPOVER, BUTTON.left + POPOVER + POPOVER_EDGE)).toBe(0);
+    expect(popoverLeft(BUTTON, POPOVER, BUTTON.left + POPOVER + POPOVER_EDGE - 1)).toBe(BUTTON.width - POPOVER);
+    expect(popoverLeft(BUTTON, POPOVER, 1280)).toBe(BUTTON.width - POPOVER);
+    const narrow = popoverLeft({ left: 150, width: 160 }, POPOVER, 400);
+    expect(150 + narrow).toBe(POPOVER_EDGE);
+    expect(popoverLeft({ left: 0, width: 160 }, 0, 1280)).toBe(0);
+  });
+
+  test("the popover is placed as it opens and again when the window is resized", async () => {
+    const at = (windowWidth: number) => ({ pair: PAIR, layout: { buttonLeft: BUTTON.left, buttonWidth: BUTTON.width, popoverWidth: POPOVER, windowWidth } });
+    const steps = await issues("#/issues", [at(1280), { pair: PAIR, open: true }, at(1440), at(1280)]);
+    expect(steps.slice(2).map((s) => s.pairs[PAIR]!.left)).toEqual([`${BUTTON.width - POPOVER}px`, "0px", `${BUTTON.width - POPOVER}px`]);
+  });
+});
+
+describe("a long value in a pair's wheel picker", () => {
+  const LONG = "area/a-label-far-longer-than-half-of-the-popover-is-wide";
+
+  test("carries its whole name as its tooltip, and any carries none", async () => {
+    const [, opened] = await issues("#/issues", [{ pair: PAIR, open: true }], [issue("Golf", { type: "bug", labels: [LONG] })]);
+    const label = opened!.pairs[PAIR]!.wheels.find((w) => w.label === "Label")!;
+    expect([label.items, label.titles]).toEqual([["Any label", LONG], [null, LONG]]);
+  });
+
+  test("is cut with an ellipsis on one line", () => {
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    const rule = /\.tmb-filter-pair \.tmb-wheel-picker-item \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("text-overflow: ellipsis");
+    expect(rule).toContain("white-space: nowrap");
+    expect(rule).toContain("overflow: hidden");
   });
 });

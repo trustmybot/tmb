@@ -23,6 +23,7 @@ export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './Page
 export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
 export { SETTLE_MS, WheelPicker, type WheelPickerItem, WheelPickerWindow } from './MonthYearWheelPicker.tsx';
+export { popoverLeft } from './popoverAlign.ts';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
 export { periodColour, type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
 export { ARIA_SORT, SortIcon } from './SortIcon.tsx';

@@ -11,12 +11,14 @@ export type PairEl = {
   click(): void;
 };
 
-export type WheelView = { label: string; items: string[]; selected: string[]; tabIndex: string | null; focused: boolean };
+export type WheelView = { label: string; items: string[]; /** Each item's tooltip, null where it has none. */ titles: Array<string | null>; selected: string[]; tabIndex: string | null; focused: boolean };
 
 export type PairView = {
   /** The button's words: both filters' names, then what is chosen. */
   trigger: string;
   popover: string | null;
+  /** How far the popover's left edge stands from its button's, as the pair's style says it. */
+  left: string | null;
   expanded: string | null;
   /** The open popover's name, null while it is shut. */
   dialog: string | null;
@@ -27,8 +29,11 @@ export type PairView = {
   buttons: string[];
 };
 
-/** One step on the pair named as its two keys, "type+label". `press` sends a key to the wheel named; `rest` waits until the wheels have rested for the settle time. */
-export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { rest: true } | { close: "outside" | "trigger" });
+/** A layout the DOM under test has none of: where the pair's button stands, and how wide its popover and the window are. */
+export type PairLayout = { buttonLeft: number; buttonWidth: number; popoverWidth: number; windowWidth: number };
+
+/** One step on the pair named as its two keys, "type+label". `layout` gives the page a layout and tells it the window was resized; `press` sends a key to the wheel named; `rest` waits until the wheels have rested for the settle time. */
+export type PairStep = { pair: string } & ({ open: true } | { turn: string; to: string } | { press: string; on: string } | { rest: true } | { layout: PairLayout } | { close: "outside" | "trigger" });
 
 const all = (el: PairEl, selector: string) => Array.from(el.querySelectorAll(selector));
 const pairOf = (root: PairEl, pair: string) => root.querySelector(`[data-filter-pair="${pair}"]`);
@@ -44,11 +49,13 @@ export const pairViews = (root: PairEl, activeElement: () => unknown): Record<st
         {
           trigger: trigger.textContent ?? "",
           popover: trigger.getAttribute("aria-haspopup"),
+          left: /--tmb-filter-pair-left:\s*([^;]+)/.exec(el.getAttribute("style") ?? "")?.[1] ?? null,
           expanded: trigger.getAttribute("aria-expanded"),
           dialog: dialog?.getAttribute("aria-label") ?? null,
           wheels: all(el, "[role=listbox]").map((wheel) => ({
             label: wheel.getAttribute("aria-label") ?? "",
             items: all(wheel, "[role=option]").map((o) => o.textContent ?? ""),
+            titles: all(wheel, "[role=option]").map((o) => o.getAttribute("title")),
             selected: all(wheel, "[role=option][aria-selected=true]").map((o) => o.textContent ?? ""),
             tabIndex: wheel.getAttribute("tabindex"),
             focused: activeElement() === wheel,
@@ -75,6 +82,14 @@ async function wheelsRest(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + REST_MARGIN_MS));
 }
 
+function layOut(trigger: PairEl, { buttonLeft, buttonWidth, popoverWidth, windowWidth }: PairLayout): void {
+  const view = globalThis as unknown as { HTMLElement: { prototype: object }; dispatchEvent(event: Event): boolean };
+  Object.assign(trigger, { getBoundingClientRect: () => ({ left: buttonLeft, width: buttonWidth, right: buttonLeft + buttonWidth, top: 0, bottom: 0, height: 0 }) });
+  Object.defineProperty(view.HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: PairEl) { return this.getAttribute("role") === "dialog" ? popoverWidth : 0; } });
+  Object.defineProperty(view, "innerWidth", { configurable: true, value: windowWidth });
+  view.dispatchEvent(new Event("resize"));
+}
+
 export async function takePairStep(root: PairEl, body: PairEl, step: PairStep): Promise<void> {
   const el = found(pairOf(root, step.pair), `the pair ${step.pair}`);
   const trigger = el.querySelector("button")!;
@@ -82,6 +97,7 @@ export async function takePairStep(root: PairEl, body: PairEl, step: PairStep): 
   else if ("turn" in step) found(all(found(wheelOf(el, step.turn), `the ${step.turn} wheel picker`), "[role=option]").find((o) => o.textContent === step.to), `${step.turn}: ${step.to}`).click();
   else if ("press" in step) found(wheelOf(el, step.on), `the ${step.on} wheel picker`).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.press }));
   else if ("rest" in step) await wheelsRest();
+  else if ("layout" in step) layOut(trigger, step.layout);
   else if (step.close === "trigger") trigger.click();
   else body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 }

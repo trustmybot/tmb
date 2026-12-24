@@ -1771,7 +1771,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-filter-pair .tmb-wheel-picker-window {
     top: calc(100% + var(--tmb-calendar-space-small));
-    left: 0;
+    left: var(--tmb-filter-pair-left, 0);
     z-index: 50;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: var(--tmb-wheel-picker-item) calc(var(--tmb-wheel-picker-height) - 2px) auto;

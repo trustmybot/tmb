@@ -7,8 +7,8 @@ import { MONTH_NAMES, monthAt, monthNumber, QUARTER_NAMES, quarterNumber, yearOf
 /** How long a wheel picker rests on an item before its turn is told, and before it turns back from one after today to today's. */
 export const SETTLE_MS = 250;
 
-/** `key` tells apart two items of one label. */
-export type WheelPickerItem = { label: string; after: boolean; key?: string };
+/** `key` tells apart two items of one label; `title` is the whole label of an item its wheel picker may cut short. */
+export type WheelPickerItem = { label: string; after: boolean; key?: string; title?: string };
 
 /** `onTurn` hears each item that reaches the band; `onPick`, when given, takes a click in its place. */
 export function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPick = onTurn }: { label: string; items: readonly WheelPickerItem[]; at: number; takesFocus?: boolean; onTurn: (index: number) => void; onPick?: (index: number) => void }) {
@@ -34,7 +34,7 @@ export function WheelPicker({ label, items, at, takesFocus = false, onTurn, onPi
   return (
     <div ref={wheelPicker} role="listbox" aria-label={label} tabIndex={0} aria-activedescendant={`${id}-${at}`} className="tmb-wheel-picker" onScroll={() => inBand() !== at && onTurn(inBand())} onKeyDown={onKeyDown}>
       {items.map((item, i) => (
-        <div key={item.key ?? item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
+        <div key={item.key ?? item.label} id={`${id}-${i}`} role="option" aria-selected={i === at} aria-disabled={item.after || undefined} title={item.title} className="tmb-wheel-picker-item" onClick={() => onPick(i)}>
           {item.label}
         </div>
       ))}
