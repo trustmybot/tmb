@@ -27,8 +27,12 @@ export type FoldCount = { created: number; updated: number; skipped: number };
 export const UNTITLED = "(untitled)";
 
 const shortId = (id: string): string => id.slice(-8).toLowerCase();
-/** What ends the stand-in title of a milestone whose title another one took on the remote. */
-const standInMark = (id: string): string => ` (stand-in ${shortId(id)})`;
+
+/** The title `held` stands in for, when it is the stand-in title of the milestone `id`; null when it is none. */
+function titleStoodInFor(held: string, id: string): string | null {
+  const mark = new RegExp(` \\(stand-in ${shortId(id)}(?: \\d+)?\\)$`).exec(held);
+  return mark === null ? null : held.slice(0, mark.index);
+}
 
 /** tmb's syncer, naming the remote account that made the change when the remote says who. */
 export function syncerActor(account: string | null): Actor {
@@ -453,31 +457,41 @@ export class Folder {
     // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
     // A gone mirrored row is never adopted: localMilestoneTitled finds only rows with no remote id.
     const held = this.store.mirror.findMirrored("milestone", milestone.remoteId) ?? this.store.mirror.localMilestoneTitled(this.repo(), title);
-    if (held === null || held.title !== title) this.freeTitle(title, held?.id ?? null);
+    if (held === null || held.title !== title) this.freeTitle(title, held?.id ?? null, milestone.remote);
     this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
   }
 
   /**
    * Frees `title` for the milestone about to take it, since a repo holds one milestone of each title:
    * another row of this repo that holds it is renamed, keeping its id and its issues. A local row
-   * becomes `<title> (local)` and one gone from the remote `<title> (gone)`. One still on the remote
-   * has another title there by now, so it waits under a stand-in title until the fold reaches it.
+   * becomes `<title> (local)` and one gone from the remote `<title> (gone)`. One still on `remote`,
+   * the taker's, has another title there by now, so it waits under a stand-in title until the fold
+   * reaches it. One of another remote is named as a gone one: the repo reads one remote, so no poll
+   * brings its own title.
    */
-  private freeTitle(title: string, takerId: string | null): void {
+  private freeTitle(title: string, takerId: string | null, remote: string): void {
     const holder = this.store.mirror.milestoneOfRepoTitled(this.repo(), title);
     if (holder === null || holder.id === takerId) return;
-    const renamed =
-      holder.remote_id === null ? this.titleAside(title, "local", holder.id)
-      : holder.remote_gone_at !== null ? this.titleAside(title, "gone", holder.id)
-      : `${title}${standInMark(holder.id)}`;
-    this.store.mirror.retitleMilestone(syncerActor(null), holder.id, renamed);
+    const why =
+      holder.remote_id === null ? "local"
+      : holder.remote_gone_at !== null || holder.remote !== remote ? "gone"
+      : "stand-in";
+    this.store.mirror.retitleMilestone(syncerActor(null), holder.id, this.titleAside(title, why, holder.id));
     this.count.updated += 1;
   }
 
-  /** `<title> (<why>)`, or `<title> (<why> <short id>)` when another milestone of the repo has that title. */
-  private titleAside(title: string, why: "local" | "gone", id: string): string {
+  /**
+   * The first of these no milestone of the repo has: `<title> (<why>)`, but for a stand-in, which
+   * always names its row; `<title> (<why> <short id>)`; then the same with a counter from 2.
+   */
+  private titleAside(title: string, why: "local" | "gone" | "stand-in", id: string): string {
+    const free = (each: string): boolean => this.store.mirror.milestoneOfRepoTitled(this.repo(), each) === null;
     const plain = `${title} (${why})`;
-    return this.store.mirror.milestoneOfRepoTitled(this.repo(), plain) === null ? plain : `${title} (${why} ${shortId(id)})`;
+    if (why !== "stand-in" && free(plain)) return plain;
+    const named = `${title} (${why} ${shortId(id)}`;
+    let aside = `${named})`;
+    for (let count = 2; !free(aside); count += 1) aside = `${named} ${count})`;
+    return aside;
   }
 
   /**
@@ -486,9 +500,8 @@ export class Folder {
    * title back when no milestone has it now. Null when its title is no stand-in.
    */
   private titleOnceGone(id: string): string | null {
-    const held = String(this.store.mirror.rowOf("milestone", id)?.title ?? "");
-    if (!held.endsWith(standInMark(id))) return null;
-    const title = held.slice(0, -standInMark(id).length);
+    const title = titleStoodInFor(String(this.store.mirror.rowOf("milestone", id)?.title ?? ""), id);
+    if (title === null) return null;
     return this.store.mirror.milestoneOfRepoTitled(this.repo(), title) === null ? title : this.titleAside(title, "gone", id);
   }
 
