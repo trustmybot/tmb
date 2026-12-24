@@ -122,12 +122,12 @@ Wait for: the task's state and its commit, if any
 Call MCP tool: `run_list`
 Parameters: task_id
 Wait for: the task's runs and whether each still runs
-A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill, unless you hold it as a test task. Never read the worker's files by hand.
+A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
 
 ### Phase 3: After the task
 
 #### Step 9: Verify the close
-The worker closes its own task; you close docs tasks and a held test task. `task_close` passes only when every item of the task's checklist is ticked and every check passes on the commit.
+The worker closes its own task; you close docs tasks. `task_close` passes only when every item of the task's checklist is ticked and every check passes on the commit.
 Every item ticked: take the task as done, and check none of them again. An item the worker could not finish keeps the task in progress, with the reason beside it: judge the reason and settle the item yourself (`references/acceptance.md`).
 Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. Never put a file back yourself: the change may be the Human's own.
 

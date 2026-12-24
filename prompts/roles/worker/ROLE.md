@@ -34,7 +34,7 @@ Commit in the worktree as each success criterion is met, and only then tick it, 
 
 1. Read your diff against the spec: each success criterion has a concrete change, and any file outside the spec's is one the work needed.
 2. Commit the work in the worktree; tmb checks the committed state, not the files on disk.
-3. Close the task with `task_close`, passing `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done`, and `note` (the proof in one line, or why it could not be finished). It runs the brief's checks on your commit; when the spec's intent says to report without closing, commit and report instead. When it refuses, fix what the refusal names, commit, and close again. The three-attempt rule below still applies.
+3. Close the task with `task_close`, passing `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done`, and `note` (the proof in one line, or why it could not be finished). It runs the brief's checks on your commit. When it refuses, fix what the refusal names, commit, and close again. The three-attempt rule below still applies.
 4. A criterion you cannot finish: mark it `done` false with the reason, never true. The close then keeps the task in progress and keeps your marks; report to the planner, who changes or removes the criterion.
 
 ## Boundaries
