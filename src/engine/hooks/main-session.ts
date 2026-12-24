@@ -1,6 +1,8 @@
 // What a host's main session is told and how its run ends when it is not the planner's: one that claimed a
 // worker's, a reviewer's or a created role's run with its first prompt, or one that started in a task's or a
 // review's worktree and claimed none yet (trustmybot/tmb#802).
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
 import { plannerTurnOn } from "../session/index.ts";
@@ -11,8 +13,11 @@ import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
 /** The start of a role by tmb: the line that names its work, and an id of this one start, which one session may claim. */
 export type RoleStart = { readonly line: string; readonly id: string };
-/** The main session an event came from: its host, the host's own id for it, the folder it works in, and the start its environment names, each when known. */
-export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart };
+/**
+ * The main session an event came from: its host, the host's own id for it, the folder it works in, and the start its environment names,
+ * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
+ */
+export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart };
 /** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it. */
 export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null };
 /** What a main session's own transcript says of it so far. */
@@ -30,6 +35,24 @@ function onRecord<T>(projectDir: string, otherwise: T, use: (store: Store) => T)
     }
   } catch {
     return otherwise;
+  }
+}
+
+/**
+ * The folder a starting session was launched in, as its row stores it: relative to the project root, with forward
+ * slashes, `.` for the root. Null when the host named none, or one that is not absolute, does not resolve or lies
+ * outside the project, so no path of the Human's machine enters the record. Never throws.
+ */
+export function launchFolderOf({ projectDir, folder, folderIsFallback }: Pick<MainSession, "projectDir" | "folder" | "folderIsFallback">): string | null {
+  if (folder === undefined || folderIsFallback === true || !path.isAbsolute(folder)) return null;
+  try {
+    // Real paths, as macOS gives /tmp and /private/tmp for one folder.
+    const relative = path.relative(realpathSync(projectDir), realpathSync(folder));
+    if (relative === "") return ".";
+    const segments = relative.split(path.sep);
+    return segments[0] === ".." || path.isAbsolute(relative) ? null : segments.join("/");
+  } catch {
+    return null;
   }
 }
 
@@ -129,13 +152,15 @@ function openingRole(store: Store, session: MainSession & { host: string }): str
   return (start === null ? null : startLineRole(store, start.line)) ?? hostRole(store, session.host);
 }
 
-/** Opens the row of a session that started in a task's or a review's worktree, or that claimed a run; a failure leaves it to the session's first event. */
+/**
+ * Opens the row of the session that starts, before its first prompt is judged, which would open it with no
+ * launch folder; a failure leaves it to the session's first event.
+ */
 function openOwnSession(store: Store, session: MainSession): void {
   const { host, hostSessionId } = session;
   try {
-    const started = startedIn(store, session);
-    if (host === undefined || hostSessionId === undefined || (started === null && runOf(store, session) === null)) return;
-    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), ...started });
+    if (host === undefined || hostSessionId === undefined) return;
+    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), ...startedIn(store, session) });
   } catch {
     // The claim below opens the row itself.
   }

@@ -4,7 +4,7 @@ import { type Answer, AnswerError, type Answers, checkAnswer, type Question, YES
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
 import { parseRoleModel } from "../team/index.ts";
-import { type IssueSync, type RoleModel, roleModelText, SettingError, validateSetting } from "../workspace/index.ts";
+import { type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
 /**
  * Checks one answer against its question, as checkAnswer does, and a typed value as the setting
@@ -35,7 +35,8 @@ export type OnboardAnswers = {
   base_branch?: string;
   checks?: string[];
   shared_folders?: string[];
-  issue_sync?: IssueSync;
+  issue_sync?: SyncPreset;
+  mentions_from?: MentionsFrom;
   lists?: ListsAnswer;
   /** Each role's model by the role's name: its pair, the session's included; the handler records them under the host that offered them. */
   role_models: Record<string, RoleModel>;

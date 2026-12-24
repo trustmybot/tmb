@@ -8,6 +8,7 @@ import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireTask } from "./task-brief.ts";
+import { TextWithholder } from "./withhold.ts";
 import { loginsOf, readSettings } from "../../workspace/index.ts";
 
 // --- run_list -----------------------------------------------------------------------------
@@ -164,6 +165,10 @@ export type FailedCheckView = {
   id: string;
   pullRequest: string;
   name: string;
+  /** Said, with the writer of the pull request, when a stranger opened it: `name`, `failures` and the names shared with other pull requests are then left out, as the stranger's code chose them. */
+  textWithheld?: string;
+  remoteAuthor?: string | null;
+  authorAssociation?: string;
   conclusion: string;
   commit: string;
   endedAt: string | null;
@@ -195,22 +200,22 @@ function isOurs(linked: boolean, author: string | null, logins: ReadonlySet<stri
   return logins === null || author === null ? null : logins.has(author.toLowerCase());
 }
 
-function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, logins: ReadonlySet<string> | null): FailedCheckView {
+function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder): FailedCheckView {
   const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
   const clipped = (title: string): string => {
     const chars = Array.from(title);
     return chars.length <= CANDIDATE_TITLE_MAX ? title : `${chars.slice(0, CANDIDATE_TITLE_MAX - 1).join("")}…`;
   };
   const taskRef = ({ task, workerRuns }: CandidateTask): TaskRef => ({ task: task.id, kind: task.kind, title: clipped(task.title), workerRuns: workerRuns.map(runRef) });
+  const names = withholder.checkNames(check);
   return {
     id: check.id,
     pullRequest: pullRequestUrl,
-    name: check.name,
+    ...names,
     conclusion: check.conclusion,
     commit: check.headCommit,
     endedAt: check.endedAt,
     url: check.url,
-    failures: check.failures,
     ours: isOurs(linked, author, logins),
     linked,
     mayComeFrom: mayComeFrom.map(taskRef),
@@ -222,7 +227,7 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     lastPass: check.lastPass,
     repeats: {
       total: repeats.length,
-      pullRequests: repeats.slice(0, REPEATS_MAX).map((each) => ({ failedCheck: each.id, pullRequest: each.pullRequestUrl, ending: each.ending, endedAt: each.endedAt, sharedFailures: each.sharedFailures })),
+      pullRequests: repeats.slice(0, REPEATS_MAX).map((each) => ({ failedCheck: each.id, pullRequest: each.pullRequestUrl, ending: each.ending, endedAt: each.endedAt, sharedFailures: names.textWithheld === undefined ? each.sharedFailures : [] })),
     },
   };
 }
@@ -241,7 +246,8 @@ export function failedCheckList(store: Store, _actor: Actor, input: unknown): Fa
   if (id !== undefined && store.getFailedCheck(id) === null) throw new HandlerError("not_found", `no failed check ${id} in the record; failed_check_list with no id lists them`);
   const page = pageFailedCheckWork(store, { id, escapedReview: escaped_review, pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
   const logins = loginsOf(readSettings(store).account);
-  const failedChecks = page.checks.map((work) => failedCheckView(work, logins));
+  const withholder = new TextWithholder(store);
+  const failedChecks = page.checks.map((work) => failedCheckView(work, logins, withholder));
   const next = offset + failedChecks.length;
   if (next >= page.total) return { failedChecks, total: page.total };
   return { failedChecks, total: page.total, more: `${page.total - next} more failed checks are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
@@ -297,7 +303,7 @@ export type TrailEntry =
 
 /** The most failed checks each list of a task's history names, the newest. */
 const HISTORY_FAILED_CHECKS_MAX = 10;
-type FailedCheckRef = { id: string; pullRequest: string; name: string; conclusion: string; commit: string; failures: string[] | null };
+type FailedCheckRef = { id: string; pullRequest: string; name: string; conclusion: string; commit: string; failures: string[] | null; textWithheld?: string };
 /** The failed checks of a task: those it was started or reopened to fix, and those it may have caused, a candidate and not blame. */
 export type TaskFailedChecks = { startedToFix: FailedCheckRef[]; mayHaveCaused: FailedCheckRef[]; more: string };
 
@@ -362,8 +368,9 @@ function checkRunEntry(check: CheckRun): TrailEntry {
 function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
   const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, task);
   if (startedToFix.length + mayHaveCaused.length === 0) return null;
+  const withholder = new TextWithholder(store);
   const refs = (works: readonly FailedCheckWork[]): FailedCheckRef[] =>
-    works.slice(0, HISTORY_FAILED_CHECKS_MAX).map(({ check, pullRequestUrl }) => ({ id: check.id, pullRequest: pullRequestUrl, name: check.name, conclusion: check.conclusion, commit: check.headCommit, failures: check.failures }));
+    works.slice(0, HISTORY_FAILED_CHECKS_MAX).map(({ check, pullRequestUrl }) => ({ id: check.id, pullRequest: pullRequestUrl, ...withholder.checkNames(check), conclusion: check.conclusion, commit: check.headCommit }));
   const left = [startedToFix, mayHaveCaused].reduce((sum, works) => sum + Math.max(0, works.length - HISTORY_FAILED_CHECKS_MAX), 0);
   return {
     startedToFix: refs(startedToFix),

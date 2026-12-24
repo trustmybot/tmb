@@ -9,7 +9,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/index.ts";
-import { BASE_LAYER, layerRow, openGraphDb } from "../../../../src/engine/graph/index.ts";
+import { BASE_LAYER, layerRow, machinePlaces, openGraphDb, stillBuiltWith } from "../../../../src/engine/graph/index.ts";
+import { withBuiltinRuntime } from "../../../../src/engine/graph/typescript-runtime.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import { resolutionStrategyOf } from "../../../../src/engine/workspace/settings.ts";
@@ -203,5 +204,32 @@ describe("the default strategy", () => {
     expect(layerRow(view.db, BASE_LAYER)?.strategy).toBe("type-based");
     expect(call(edges(view.db, view.layer), "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", strategy: "type-based" });
     view.db.close();
+  });
+});
+
+// tmb runs from source here, so "compiled" is given, and bun, which runs these tests, is the binary its script runs.
+describe.skipIf(process.platform === "win32")("on a machine with no node or bun, a compiled tmb, which runs the compiler itself", () => {
+  const compiled = { compiled: true, execPath: process.execPath };
+
+  test("finds a layer no runtime could resolve due for a rebuild, and keeps the rebuilt one (trustmybot/tmb#887)", async () => {
+    const head = commit(CART);
+    const noRuntime = path.join(project, "empty-path");
+    mkdirSync(noRuntime);
+    const places = { ...machinePlaces(), searchPath: noRuntime };
+    const db = openGraphDb(project);
+    try {
+      await buildLayer(db, project, head, BASE_LAYER, { strategy: "type-based", places });
+      const degraded = layerRow(db, BASE_LAYER)!;
+      expect(degraded.strategy_note).toContain("the TypeScript compiler cannot run");
+      expect(stillBuiltWith(project, degraded.built_with, places)).toBe(true);
+      expect(stillBuiltWith(project, degraded.built_with, places, compiled)).toBe(false);
+
+      await buildLayer(db, project, head, BASE_LAYER, { strategy: "type-based", places: withBuiltinRuntime(places, compiled) });
+      const rebuilt = layerRow(db, BASE_LAYER)!;
+      expect(rebuilt.strategy_note ?? "").not.toContain("cannot run");
+      expect(stillBuiltWith(project, rebuilt.built_with, places, compiled)).toBe(true);
+    } finally {
+      db.close();
+    }
   });
 });

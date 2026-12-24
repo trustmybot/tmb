@@ -1,6 +1,7 @@
 // `tmb search`: search issues, notes, decisions and pull request reviews.
-import type { SearchHit } from "../../engine/index.ts";
+import type { ShownHit } from "../../engine/index.ts";
 import { listed, parseWithJson, words } from "../program/index.ts";
+import { leftOut } from "./issue.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 
 export class SearchCommand extends RecordCommand {
@@ -19,14 +20,21 @@ ${JSON_NOTE}`;
   }
 }
 
-function formatHits(hits: SearchHit[]): string {
+function formatHits(hits: ShownHit[]): string {
   if (hits.length === 0) return "No matches.";
   // A doc names no issue, so its own id leads its line; a pull request's comment or review with no issue is led by its pull request, which `tmb issue show` reads.
-  return hits.map((hit) => `${hit.issueId ?? ("pullRequestId" in hit ? hit.pullRequestId : hit.id)}  ${hit.state.padEnd(6)}  ${hit.title}${hit.more === 0 ? "" : `  (+${hit.more} more)`}\n  ${hit.kind === "issue" ? "" : `${hit.kind} ${hit.id}: `}${hitText(hit)}`).join("\n");
+  return hits.map((hit) => `${hit.issueId ?? ("pullRequestId" in hit ? hit.pullRequestId : hit.id)}  ${hit.state.padEnd(6)}  ${hitTitle(hit)}${hit.more === 0 ? "" : `  (+${hit.more} more)`}\n  ${hit.kind === "issue" ? "" : `${hit.kind} ${hit.id}: `}${hitText(hit)}`).join("\n");
 }
 
-/** The hit's matching text; for a review whose text is left out, who wrote it and that it is left out. */
-function hitText(hit: SearchHit): string {
-  if (hit.kind !== "pull_request_review" || hit.textWithheld === undefined) return hit.snippet;
-  return `(text left out: written by ${hit.remoteAuthor ?? "an unnamed account"}, ${hit.authorAssociation ?? "unknown"})`;
+/** The title of what a hit names; for a stranger's issue, who wrote it and that it is left out. */
+function hitTitle(hit: ShownHit): string {
+  if (hit.issueWriter !== undefined) return leftOut("title", hit.issueWriter, hit.issueWriter.remoteUrl);
+  return hit.kind === "issue" && hit.textWithheld !== undefined ? leftOut("title", hit, hit.remoteUrl) : hit.title;
+}
+
+/** The hit's matching text; for one whose text is left out, who wrote it and that it is left out. */
+function hitText(hit: ShownHit): string {
+  // A withheld text is empty; a hit whose title alone is left out still has its own.
+  if (hit.textWithheld === undefined || hit.snippet !== "") return hit.snippet;
+  return leftOut("text", hit, hit.kind === "issue" ? hit.remoteUrl : hit.url);
 }

@@ -147,12 +147,12 @@ Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`
 When a planner's session starts and the base branch or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
-- **It asks you issue sync, the issue lists and each role's model** on cards, with the host's question tool (AskUserQuestion in Claude Code).
+- **It asks you issue sync, under participating whose mentions count, the issue lists and each role's model** on cards, with the host's question tool (AskUserQuestion in Claude Code).
 
 | Tool | Does |
 |---|---|
-| `settings_questions` | The onboarding questions as one document: issue sync, [the issue lists](../flows/2_ONBOARD.md#the-issue-lists-are-one-question) and each role's model, with tmb's recommendation for each, and the values it recommends for the settings that get no card |
-| `settings_answer` | Stores your answers, all or none |
+| `settings_questions` | The onboarding questions as one document: [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice), [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question), [the issue lists](../flows/2_ONBOARD.md#the-issue-lists-are-one-question) and each role's model, with tmb's recommendation for each, and the values it recommends for the settings that get no card |
+| `settings_answer` | Stores your answers, all or none, and says when another question follows |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
 With several sessions at work, you can give one an area in your own words, such as "you own Dashboard". The planner records it with `settings_set` as `session_areas`, a list of labels such as `["area/dashboard"]`; it replaces that session's list, and `[]` gives the areas up. That session's start then lists those areas' open issues first, and keeps them through a compaction, a resume and a restart. A session after `/clear` is new and owns none. It is refused for a label no list holds and no issue carries, and in an unattended run. `settings_get` shows `session_areas` when the session owns some.

@@ -1,7 +1,7 @@
 // Onboard's questionnaire, built once from the project's state: what each question says, the
 // options with the recommended one first and why, and the actual values tmb found. The planner
 // shows the Human's questions on the host's cards (docs/flows/2_ONBOARD.md).
-import { FALLBACK_BASE_BRANCH, issueSyncAnswerOf } from "../workspace/index.ts";
+import { FALLBACK_BASE_BRANCH } from "../workspace/index.ts";
 import { foreignHooks } from "../gates/index.ts";
 import { type Question, type Questionnaire } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
@@ -9,7 +9,7 @@ import type { ModelAdvice } from "../team/index.ts";
 import type { FromRemote, IssueFields, IssueTypes, LabelList, RepoPolicies, Settings } from "../workspace/index.ts";
 import { ONBOARD, type OnboardKind, onboardQuestionId } from "./onboard-question-ids.ts";
 import { listsQuestion, type ListsRead } from "./onboard-lists.ts";
-import { issueSyncQuestion } from "./onboard-mode-questions.ts";
+import { issueSyncQuestion, mentionsQuestion } from "./onboard-mode-questions.ts";
 import { roleModelQuestions } from "./onboard-model-questions.ts";
 import { baseBranchQuestion, checksQuestion, pushGateQuestion, sharedFoldersQuestion } from "./onboard-repo-questions.ts";
 
@@ -21,6 +21,8 @@ export type OnboardInputs = {
   host?: string;
   /** The repos with no label list and their remotes' kept lists (listsReads); without them the lists are not asked. */
   lists?: readonly ListsRead[];
+  /** Whether the account belongs to the project (accountBelongs), for whose mentions tmb recommends; null or left out when that is not known. */
+  accountBelongs?: boolean | null;
 };
 
 /**
@@ -46,7 +48,8 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
     }
   }
   const lists = listsQuestion(inputs.lists ?? []);
-  questions.push(issueSyncQuestion(issueSyncAnswerOf(settings)), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)));
+  const mentions = mentionsQuestion(settings.sync, inputs.accountBelongs ?? null);
+  questions.push(issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };

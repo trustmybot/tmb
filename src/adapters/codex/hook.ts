@@ -125,6 +125,7 @@ export class CodexHookTranslator {
       texts: { withRole: true, hostNote: START_SUBAGENT_NOTE, hostFamily: MODEL_FAMILY, model: stringField(input, "model") },
       hostSessionId: hostSessionIdOf(input),
       folder: folderOf(input),
+      folderIsFallback: stringField(input, "cwd") === undefined,
       start: run.start,
     });
     return answer.context;

@@ -58,7 +58,7 @@ A subagent role starts with a header, one `field: value` per line, every field r
 
 The planner's header holds its name only: the Human's session sets the rest.
 
-A role is measured with the rules that apply to it. The planner stays within 8,000 characters: it reaches its session as one session-start hook's text, within the session-text budget, because only that hook reaches the planner alone; the reviewer's role is held to the same when a session runs it. A subagent role (worker, reviewer) stays within 200 lines and 40,000 characters, Anthropic's limits for an always-loaded instruction file. When a new every-run line must go in and the file is full, cut a line before you add one.
+A role is measured with the rules that apply to it. The planner stays within 8,000 characters, [the unattended run's section included](PROMPT_FILES.md): it reaches its session as one session-start hook's text, within the session-text budget, because only that hook reaches the planner alone; the reviewer's role is held to the same when a session runs it. A subagent role (worker, reviewer) stays within 200 lines and 40,000 characters, Anthropic's limits for an always-loaded instruction file. When a new every-run line must go in and the file is full, cut a line before you add one.
 
 ### 4. Write a skill
 
@@ -233,7 +233,7 @@ A skill made in a tmb project, by a user or for one, keeps its cases in its own 
 Steps: the boundary test keeps the judgment (which failures the worker fixes, which go to the Human) and leaves "close refuses on a failing check" to `task_close`. The flowchart places it in a skill. The description: "Finds why a task's checks failed at close and who fixes them. Use when the user says 'the checks keep failing' or 'why won't it close?', or a close is refused on a check. Covers reading the failing check's output and deciding whether the worker or the Human fixes it. Do NOT use for a conflict at close (use tmb-recovery instead)." Steps name `task_history` and `task_start`. Cases: two load, two skip, one function. A code task registers the folder.
 Result: one pull request with the skill, its cases and the self-score; the Human approves the case wording.
 
-**A role over budget.** `bun test tests/lint` fails: "the planner's and the session reviewer's text, with their rules, are at most 8000 characters", or "every subagent role, with its rules, is at most 200 lines and 40000 characters".
+**A role over budget.** `bun test tests/lint` fails: "the planner's text, with the unattended section, and the session reviewer's, each with its rules, are at most 8000 characters under each program name", or "every subagent role, with its rules, is at most 200 lines and 40000 characters under each program name".
 Steps: find the lines the role acts on only in one situation and move them to the skill for that situation, leaving a one-line pointer; delete the lines a check already enforces.
 Result: the lint passes and the role reads as identity, loop, boundaries and pointers.
 

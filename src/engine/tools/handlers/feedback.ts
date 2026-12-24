@@ -64,7 +64,7 @@ function matchesNext(draft: Draft): string {
   if (addable.length === 0) return skipped;
   return (
     skipped +
-    "Show the Human each match, its title and link, before asking to send: it may be the same failure. Ask whether to add this report to one of them instead of sending a new one. " +
+    "Show the Human each match, its title and link, before asking to send: it may be the same failure. For a match with textWithheld, give its writer and role in place of the title. Ask whether to add this report to one of them instead of sending a new one. " +
     "On their yes to a match, call feedback_send with add_to set to that match's url; on their yes to a new report, call feedback_send without add_to. "
   );
 }

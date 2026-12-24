@@ -48,6 +48,7 @@ export * from "./task-brief.ts";
 export * from "./task-close.ts";
 export * from "./task-inputs.ts";
 export * from "./trail.ts";
+export * from "./withhold.ts";
 export * from "./dry-run.ts";
 export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 

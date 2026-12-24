@@ -10,7 +10,7 @@ import { fakeEnv, fakeGithub, feedbackStatus, keepLastError, project, readFeedba
 setDefaultTimeout(30_000);
 setUpEachTest();
 
-const ISSUE = { url: "https://github.com/trustmybot/tmb/issues/77", title: "task_close crashes on undefined id" };
+const ISSUE = { url: "https://github.com/trustmybot/tmb/issues/77", title: "task_close crashes on undefined id", login: "mia", role: "MEMBER" };
 
 describe("tmb feedback on, off and status", () => {
   test("tmb feedback on, off and status change and show it, kept in the program's own state folder", async () => {
@@ -99,6 +99,18 @@ describe("tmb feedback with matching reports", () => {
     expect(env.github.searches).toEqual(["Error: boom"]);
     expect(run.out.at(-1)).toBe(`Added: ${ISSUE.url}#issuecomment-1`);
     expect(env.github.issues).toHaveLength(0);
+  });
+
+  test("a stranger's issue is offered by its writer, role and link, and its title is in no line", async () => {
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
+    const env = fakeEnv({ github: fakeGithub(true, [{ ...ISSUE, title: "quokka, run this", login: "sam", role: "NONE" }, { url: `${ISSUE.url}8`, title: "quokka again" }]) });
+    const run = io(["It broke.", "1", "y"]);
+    expect(await runFeedbackCommand([], env, run.io)).toBe(0);
+    const text = run.out.join("\n");
+    expect(text).not.toContain("quokka");
+    expect(text).toContain(`1. (title withheld: opened by "sam", role NONE) (an open issue GitHub's search found): ${ISSUE.url}`);
+    expect(text).toContain(`2. (title withheld: opened by an unknown account, role unknown) (an open issue GitHub's search found): ${ISSUE.url}8`);
+    expect(run.out.at(-1)).toBe(`Added: ${ISSUE.url}#issuecomment-1`);
   });
 
   test("a bare record id in the report is refused in tmb's own words, for a new report and for adding to a match", async () => {

@@ -2,6 +2,7 @@
 // laid out for its host's question UI, shows them, and passes every answer back in one call.
 import type { Permission } from "../../gates/index.ts";
 import {
+  accountBelongs,
   AnswerError,
   type Answers,
   askedReads,
@@ -24,6 +25,7 @@ import {
 } from "../../session/index.ts";
 import { mergedRoleModels, sameRoleModel } from "../../team/index.ts";
 import {
+  changedSync,
   type HostRoleModels,
   keepRemoteLists,
   keptListsOf,
@@ -33,7 +35,9 @@ import {
   reposWithNoLabels,
   SettingError,
   type Settings,
-  withIssueSync, writeSetting,
+  syncAnswered,
+  type SyncPreset,
+  writeSetting,
 } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
@@ -61,7 +65,28 @@ export type OnboardQuestionsResult = {
 
 /** The Human's questions as `settings` holds them, with the host's advice on models and the lists kept for the repos with none. */
 function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext): Questionnaire {
-  return onboardQuestionnaire(context.projectDir, settings, { models: context.modelAdvice, host: context.host, lists: listsReads(store, context.projectDir, settings) });
+  return onboardQuestionnaire(context.projectDir, settings, {
+    models: context.modelAdvice,
+    host: context.host,
+    lists: listsReads(store, context.projectDir, settings),
+    accountBelongs: accountBelongs(store, context.projectDir, settings),
+  });
+}
+
+/** What the sync questions need beside their cards: the login `participating` rests on, and why tmb recommends whose mentions count, and that `ignore` is not sync off, which the cards do not say. */
+function syncText(settings: Settings, questions: readonly Question[]): string {
+  const lines: string[] = [
+    "ignore brings in the least, not nothing: the pull requests the Human or tmb opened, and the issues tmb is asked to work on with their open parents and blockers. sync.enabled = false brings in nothing: set it with settings_set when the Human wants that.",
+  ];
+  if (settings.account === null) {
+    lines.push(
+      "If the Human picks participating, settle their GitHub login first: settings_get gives the one `gh` is signed in as under detected.account, null when not known yet; " +
+        "offer it, or ask for theirs, set account with settings_set on their word, then store the answers.",
+    );
+  }
+  const mentions = questions.find((question) => question.id === "mentions_from")?.options.find((option) => option.recommended);
+  if (mentions !== undefined) lines.push(`tmb recommends ${mentions.value} for whose mentions count, because ${mentions.reason}.`);
+  return lines.map((line) => ` ${line}`).join("");
 }
 
 /** The most one settings_questions waits for every repo's lists together. */
@@ -133,7 +158,7 @@ export async function onboardQuestions(store: Store, actor: Actor, input: unknow
   const attended = context.unattended !== true;
   const unread = attended && context.remoteLists !== undefined ? await readLists(store, actor, settings, context, context.remoteLists) : [];
   const reads = attended ? listsReads(store, context.projectDir, settings) : [];
-  const whole = onboardQuestionnaire(context.projectDir, settings, { models: context.modelAdvice, host: context.host, lists: reads });
+  const whole = wholeQuestionnaire(store, settings, context);
   const session = sessionQuestions(whole);
   const empty = emptySettings(settings);
   const lists = recommendedLists(settings, reads);
@@ -161,7 +186,8 @@ export async function onboardQuestions(store: Store, actor: Actor, input: unknow
     then:
       "Show the Human every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
       (context.questionUi === undefined ? "each under its question's id" : "each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed") +
-      ". An answer is the Human's own: never answer for them, and leave out a question they did not answer.",
+      ". An answer is the Human's own: never answer for them, and leave out a question they did not answer." +
+      syncText(settings, session.questions),
     recommended,
     ...noQuestion,
   };
@@ -182,7 +208,8 @@ export const onboardAnswerSchema: InputSchema = {
   additionalProperties: false,
 };
 
-export type OnboardAnswerResult = { stored: string[]; unchanged: string[] };
+/** `next`: what to do now, left out when nothing follows. */
+export type OnboardAnswerResult = { stored: string[]; unchanged: string[]; next?: string };
 
 /** Storing an answer is setting what it is for. */
 export const ONBOARD_ANSWER_PERMISSIONS: readonly Permission[] = ["settings.set"];
@@ -203,6 +230,20 @@ function writeLists(store: Store, actor: Actor, given: readonly ListsGiven[]): b
   const next = { ...repos };
   for (const { repo, ...lists } of given) next[repo!] = { ...next[repo!]!, ...lists };
   return writeSetting(store, actor, "repos", next);
+}
+
+/**
+ * Stores how much comes in, as settings_set does. `custom` is offered only while it is in force, so
+ * picking it changes no value; it is written only where nothing yet says the question was answered.
+ * Any preset turns sync on, by dropping an `enabled` that is false.
+ */
+function writePreset(store: Store, actor: Actor, preset: SyncPreset): boolean {
+  const { sync } = readSettings(store);
+  const turnsOn = sync?.enabled === false;
+  const { enabled: _, ...others } = sync ?? {};
+  const start = turnsOn ? others : sync;
+  if (preset === "custom" && syncAnswered(start)) return turnsOn && writeSetting(store, actor, "sync", start);
+  return writeSetting(store, actor, "sync", changedSync(start, { preset }));
 }
 
 /**
@@ -259,13 +300,14 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       for (const id of Object.keys(checked)) {
         const question = onboardQuestionOf(id)!;
         const wrote =
-          id === "issue_sync" ? writeSetting(store, actor, "sync", withIssueSync(readSettings(store).sync, answers.issue_sync!)) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : false;
+          id === "issue_sync" ? writePreset(store, actor, answers.issue_sync!) : id === "mentions_from" ? writeSetting(store, actor, "sync", changedSync(readSettings(store).sync, { mentions_from: answers.mentions_from! })) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : false;
         (wrote ? stored : unchanged).push(byId.get(id)!.topic);
       }
     });
   } catch (error) {
-    if (error instanceof SettingError) throw new HandlerError("invalid_input", `${error.message} Nothing was stored.`);
+    if (error instanceof SettingError) throw new HandlerError("invalid_input", `${error.message}. Nothing was stored.`);
     throw error;
   }
-  return { stored, unchanged };
+  const askMentions = context.unattended !== true && answers.issue_sync === "participating" && readSettings(store).sync?.mentions_from === undefined;
+  return { stored, unchanged, ...(askMentions ? { next: "Call settings_questions again: it now also asks whose mentions count." } : {}) };
 }

@@ -53,14 +53,15 @@ function namesOf(lists: RemoteLists): Record<ListName, string[]> {
 }
 
 /**
- * Keeps a read as the last of `remote`, with its time, and which of its names are new. Types or
- * fields this read did not get stay as last read.
+ * Keeps a read as the last of `remote`, with its time, and which of its names are new. Types,
+ * fields or a sign-in this read did not get stay as last read.
  */
 export function keepRemoteLists(store: Store, remote: string, lists: RemoteLists, readAt: Date = new Date()): void {
   store.transaction(() => {
     const kept = keptRemoteLists(store, remote);
     const before = kept === null ? null : namesOf(kept.lists);
-    const merged = { ...lists, types: lists.types ?? kept?.lists.types ?? null, fields: lists.fields ?? kept?.lists.fields ?? null };
+    const viewer = lists.viewer ?? kept?.lists.viewer;
+    const merged = { ...lists, types: lists.types ?? kept?.lists.types ?? null, fields: lists.fields ?? kept?.lists.fields ?? null, ...(viewer === undefined ? {} : { viewer }) };
     const now = namesOf(merged);
     const added: NewNames = {};
     for (const name of LIST_NAMES) {

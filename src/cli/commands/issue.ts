@@ -1,5 +1,5 @@
 // `tmb issue`: list and show issues. The planner records and changes them, with its tools.
-import { type Comment, type Issue, type IssueDetail, type IssueList, type IssueProgress, type IssueSummary, isPullRequestDetail, type PullRequest, type PullRequestDetail, type PullRequestReview } from "../../engine/index.ts";
+import { type Comment, type IssueDetail, type IssueList, type IssueProgress, isPullRequestDetail, type PullRequest, type PullRequestDetail, type PullRequestReview, type Shown, type ShownIssue, type ShownSummary } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
 
@@ -45,8 +45,14 @@ ${JSON_NOTE}`;
   }
 }
 
-function issueLine(issue: IssueSummary | Issue): string {
-  return `${issue.id}  ${(issue.status ?? issue.state).padEnd(11)}  ${issue.title}${issue.milestone ? `  [${issue.milestone}]` : ""}`;
+/** What stands in place of a stranger's words: who wrote them, that account's role and the link. */
+export function leftOut(what: "title" | "text", { remoteAuthor, authorAssociation }: { remoteAuthor?: string | null; authorAssociation?: string | null }, link: string | null | undefined): string {
+  return `(${what} left out: written by ${remoteAuthor ?? "an unnamed account"}, ${authorAssociation ?? "unknown"}${link ? `, ${link}` : ""})`;
+}
+
+function issueLine(issue: ShownSummary | ShownIssue): string {
+  const title = issue.textWithheld === undefined ? issue.title : leftOut("title", issue, issue.remoteUrl);
+  return `${issue.id}  ${(issue.status ?? issue.state).padEnd(11)}  ${title}${issue.milestone ? `  [${issue.milestone}]` : ""}`;
 }
 
 function count(value: string | undefined, flag: string): number | undefined {
@@ -62,9 +68,9 @@ function formatList({ issues, total, nextOffset }: IssueList): string {
 }
 
 /** A comment's writer: the remote account and its role there for one mirrored from the remote, else who recorded it. */
-function commentLine(comment: Comment): string {
-  const by = comment.remoteAuthor === null ? who(comment.createdBy) : `${remoteWriter(comment.remoteAuthor, comment.authorAssociation)} on the remote`;
-  return `- ${comment.createdAt} ${comment.kind} by ${by} (${comment.id}):\n  ${comment.body.replace(/\n/g, "\n  ")}`;
+function commentLine(comment: Shown<Comment>): string {
+  const by = comment.remoteAuthor === null && comment.textWithheld === undefined ? who(comment.createdBy) : `${remoteWriter(comment.remoteAuthor, comment.authorAssociation)} on the remote`;
+  return `- ${comment.createdAt} ${comment.kind} by ${by} (${comment.id}):\n  ${(comment.textWithheld === undefined ? comment.body : leftOut("text", comment, comment.url)).replace(/\n/g, "\n  ")}`;
 }
 
 /** A remote account with its role there; `an unnamed account` when the remote names none. */
@@ -76,6 +82,7 @@ function formatDetail(detail: IssueDetail | PullRequestDetail): string {
   if (isPullRequestDetail(detail)) return formatPullRequestDetail(detail);
   const { issue, comments, newestDecision, intent, progress, pullRequests = [], pullRequestReviews = [] } = detail;
   const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`, ...remoteIssueLines(issue)];
+  if (issue.textWithheld !== undefined) lines.push("", issue.textWithheld);
   if (issue.body.trim() !== "") lines.push("", issue.body.trimEnd());
   if (intent.parents.length > 0) lines.push("", "Parents, nearest first:", ...intent.parents.flatMap(parentLines));
   lines.push("", ...progressLines(progress));
@@ -86,7 +93,7 @@ function formatDetail(detail: IssueDetail | PullRequestDetail): string {
 }
 
 /** What the remote says of a mirrored issue, one line per fact it gave; none for a local issue. */
-function remoteIssueLines(issue: Issue): string[] {
+function remoteIssueLines(issue: ShownIssue): string[] {
   const lines: string[] = [];
   if (issue.remoteAuthor !== undefined) lines.push(`Opened by ${remoteWriter(issue.remoteAuthor, issue.authorAssociation)} on the remote.`);
   if (issue.pinned === true) lines.push("Pinned.");
@@ -102,9 +109,9 @@ function remoteIssueLines(issue: Issue): string[] {
 const reactionsText = (reactions: Record<string, number>): string => Object.entries(reactions).map(([name, count]) => `${name} ${count}`).join(", ");
 
 /** A pull request's lines: its address, state and title, then each fact the remote gave, then its reviews among `reviews`, in the order given. */
-function pullRequestLines(pullRequest: PullRequest, reviews: readonly PullRequestReview[], withText = false): string[] {
+function pullRequestLines(pullRequest: Shown<PullRequest>, reviews: readonly Shown<PullRequestReview>[], withText = false): string[] {
   const { url, state, draft, title, commits, additions, deletions, changedFiles, mergeAsLastRead, checks, reactions } = pullRequest;
-  const lines = [`- ${url}  ${state}${draft ? ", draft" : ""}${title === undefined ? "" : `  ${title}`}`];
+  const lines = [`- ${url}  ${state}${draft ? ", draft" : ""}${pullRequest.textWithheld !== undefined ? `  ${leftOut("title", pullRequest, null)}` : title === undefined ? "" : `  ${title}`}`];
   if (pullRequest.remoteAuthor !== undefined) lines.push(`  Opened by ${remoteWriter(pullRequest.remoteAuthor, pullRequest.authorAssociation)} on the remote.`);
   const size = [
     ...(commits === undefined ? [] : [`${commits} commits`]),
@@ -123,14 +130,16 @@ function pullRequestLines(pullRequest: PullRequest, reviews: readonly PullReques
 }
 
 /** A review's reviewer, role, verdict and time; with `withText`, its text below. */
-function reviewLine({ id, remoteAuthor, authorAssociation, state, submittedAt, body }: PullRequestReview, withText: boolean): string[] {
+function reviewLine({ id, remoteAuthor, authorAssociation, state, submittedAt, body, url, textWithheld }: Shown<PullRequestReview>, withText: boolean): string[] {
   const line = `  - ${remoteWriter(remoteAuthor, authorAssociation)}: ${state}${submittedAt === undefined ? ", not submitted" : ` at ${submittedAt}`} (${id})`;
+  if (withText && textWithheld !== undefined) return [`${line}:`, `    ${leftOut("text", { remoteAuthor, authorAssociation }, url)}`];
   return withText && body !== undefined ? [`${line}:`, `    ${body.trimEnd().replace(/\n/g, "\n    ")}`] : [line];
 }
 
 /** A pull request read by itself: the notice for text written on the remote, its facts and reviews, its text, its commits and its comments. */
 function formatPullRequestDetail({ pullRequest, pullRequestCommits = [], pullRequestReviews = [], pullRequestComments = [], untrusted }: PullRequestDetail): string {
   const lines = [`Pull request ${pullRequest.id}:`, ...pullRequestLines(pullRequest, pullRequestReviews, true)];
+  if (pullRequest.textWithheld !== undefined) lines.push("", pullRequest.textWithheld);
   if (pullRequest.body !== undefined && pullRequest.body.trim() !== "") lines.push("", pullRequest.body.trimEnd());
   const commits = pullRequestCommits.flatMap((each) => each.commits);
   if (commits.length > 0) lines.push("", "Commits, oldest first:", ...commits.map((commit) => `- ${commit}`));
@@ -140,8 +149,9 @@ function formatPullRequestDetail({ pullRequest, pullRequestCommits = [], pullReq
 }
 
 /** A parent's title, the first line of its body, and the first line of each of its decisions, oldest first: an earlier decision holds until a later one replaces it. */
-function parentLines({ id, ref, title, state, body, decisions }: IssueDetail["intent"]["parents"][number]): string[] {
-  const lines = [`- ${title} (${ref ?? id}, ${state})`];
+function parentLines(parent: IssueDetail["intent"]["parents"][number]): string[] {
+  const { id, ref, title, state, body, decisions } = parent;
+  const lines = [`- ${parent.textWithheld === undefined ? title : leftOut("title", parent, parent.remoteUrl)} (${ref ?? id}, ${state})`];
   const constraint = firstLine(body);
   if (constraint !== "") lines.push(`  ${constraint}`);
   if (decisions.length === 0) return [...lines, "  No decisions."];
@@ -157,7 +167,7 @@ function progressLines({ delivery, outcomes, ambiguity, acceptance, nextAction }
   const { done, inProgress, inReview, approved, failed, abandoned } = delivery.tasks;
   const counts = `Tasks: ${done} done, ${inProgress} in progress, ${inReview} in review, ${approved} approved, ${failed} failed, ${abandoned} abandoned.`;
   const merged = delivery.merged ? "Its work is merged into the base branch." : "Its work is not all merged into the base branch.";
-  const items = (outcomes ?? []).map((outcome) => `- ${outcome.status}: ${outcome.evidence}`);
+  const items = (outcomes ?? []).map((outcome) => `- ${outcome.status}${outcome.evidence === "" ? "" : `: ${outcome.evidence}`}`);
   const flagged = ambiguity === null ? [] : [`  Ambiguity: ${ambiguity}.`];
   return [
     "Delivery:",

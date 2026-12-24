@@ -1,10 +1,11 @@
 // How `config.toml` is written for a person to read and grep: the settings in fixed groups, each
-// under a comment heading, with the options of a setting that takes one of a fixed set listed
-// above it (CONFIG.md, "The file's layout").
+// under a comment heading, and each key with a comment that names its values or says what it
+// takes (CONFIG.md, "Project settings live in a config file").
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { HOST_ROLES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, SYNC_KINDS, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { FROM_REMOTE, HOST_ROLES, PR_MERGERS, type PrTests, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { presetCovers } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
@@ -16,33 +17,76 @@ const CONFIG_FILE_POINTERS = [
   "# Every key: CONFIG.md, in tmb's repository",
 ];
 
-/** The values a setting may take, for the settings that take one of a fixed set; the lists are the code's own. */
-const OPTIONS: Partial<Record<SettingName, readonly string[]>> = {
-  pr_merger: PR_MERGERS,
-  tmb_files: TMB_FILES_VALUES,
-  graph_resolution: RESOLUTION_STRATEGIES,
+/** The longest line that still takes its comment behind the value, in characters. */
+const LINE_WIDTH = 80;
+
+const oneOf = (values: readonly string[]): string => values.join(" | ");
+const ON_OR_OFF = oneOf(["true", "false"]);
+
+/** The settings written key by key, each key under its own comment. */
+type KeyedSetting = "sync" | "dashboard" | "repos" | "pr_tests";
+
+/**
+ * What each setting and repo policy field takes, as its comment says it: the values of a fixed set,
+ * from the code's own lists, else a few words, which CONFIG.md's Type line of the key repeats.
+ * `graph_resolution` takes code-graph's list, so it has no comment while code-graph is not loaded.
+ */
+export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPolicy, KeyedSetting | "graph_resolution">, string> & { graph_resolution: string | null }> = {
+  pr_merger: oneOf(PR_MERGERS),
+  base_branch: "a branch name",
+  checks: "commands run at each task's close",
+  shared_folders: "folders inside the repo",
+  account: "your logins on the remote",
+  attribution: ON_OR_OFF,
+  tmb_files: oneOf(TMB_FILES_VALUES),
+  host_roles: `each host: ${oneOf(HOST_ROLES)}`,
+  role_hosts: "each role: the id of the host that runs it",
+  role_models: "each role: a model, and an effort or none",
+  // Read when a line is written, not as this module loads: the list is undefined when code-graph did not
+  // load, and tmb must still start to say so.
+  get graph_resolution() {
+    return RESOLUTION_STRATEGIES === undefined ? null : oneOf(RESOLUTION_STRATEGIES);
+  },
+  issue_remote: "a git remote's name, or an owner/name",
+  labels: `groups of labels, each label with a description, or "${FROM_REMOTE}"`,
+  types: `each issue type with what it means, or "${FROM_REMOTE}"`,
+  fields: `each issue field with the values it allows, or "${FROM_REMOTE}"`,
+  required: `${ON_OR_OFF}; labels and fields also take names`,
+  // A policy holds each of these only as the one value.
+  exempt: "true",
+  git: "false",
 };
 
-/** What stands above `attribution`: what it does, its values and the risk of turning it off. */
-const ATTRIBUTION_COMMENT = [
+/** The same for the two keys of `pr_tests`. */
+export const PR_TESTS_COMMENTS: Readonly<Record<keyof PrTests, string>> = {
+  command: "the command that runs the full test suite",
+  report: "the path of the JUnit XML report it writes",
+};
+
+/** What stands above `attribution`: what it does and the risk of turning it off. */
+const ATTRIBUTION_RISK = [
   "# Ends each issue, comment and pull request body posted to the remote",
-  "# with a line saying whose decision it was. Valid values: true, false.",
+  "# with a line saying whose decision it was.",
   "# RISK when false: the Human and the planner share one remote account,",
   "# so a reader cannot tell which of them a post speaks for.",
 ];
 
-/** The comment above a setting: its options, for host_roles the roles each host takes, for attribution its own. */
-function optionsComment(name: SettingName): string[] {
-  if (name === "attribution") return ATTRIBUTION_COMMENT;
-  if (name === "host_roles") return [`# each host: ${HOST_ROLES.join(" | ")}`];
-  const options = OPTIONS[name];
-  return options === undefined ? [] : [`# ${options.join(" | ")}`];
+/** What stands above each group of sync keys: whether a preset sets them. */
+const PRESET_SETS = ["# The preset sets the keys in this group.", "# Change one of them and the preset becomes custom.", "# ignore still brings in your own pull requests and the issues tmb works on."];
+const PRESET_NEVER_SETS = ["# The preset never changes the keys in this group."];
+
+/** A key's lines with its comment, if it has one: behind the value when that one line fits, else on the line above the first. */
+function commented(comment: string | null, lines: readonly string[]): string[] {
+  if (comment === null) return [...lines];
+  const behind = `${lines[0]} # ${comment}`;
+  // Spread, so a character outside the BMP counts as one.
+  return lines.length === 1 && [...behind].length <= LINE_WIDTH ? [behind] : [`# ${comment}`, ...lines];
 }
 
-/** The scalar settings by group, in the file's order; a group with no key set is left out. */
+/** The settings by group, in the file's order; a group with no key set is left out. */
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
-  { heading: "Issues", names: ["account", "attribution"] },
+  { heading: "Remote", names: ["account", "attribution", "sync"] },
   { heading: "Hosts", names: ["tmb_files", "host_roles", "role_hosts", "role_models"] },
 ];
 
@@ -52,49 +96,67 @@ const TABLED: readonly SettingName[] = ["role_models"];
 const isSet = (value: unknown): boolean => value !== null && value !== undefined;
 const asToml = (value: unknown): TomlValue => value as TomlValue;
 
-/** The lines of each setting of `names` that is set, each under its options comment; a tabled setting is left to tableBlocks. */
-function settingBlock(settings: Partial<Settings>, names: readonly SettingName[]): string[] {
-  return names.filter((name) => isSet(settings[name]) && !TABLED.includes(name)).flatMap((name) => [...optionsComment(name), ...tomlLines({ [name]: asToml(settings[name]) })]);
+/**
+ * `sync` as dotted keys, so the keys after it stay top-level ones, in up to three parts, each after
+ * a blank line: `enabled`, the keys a preset sets, then those it never changes, each kind's in the
+ * kinds' order. A part with nothing to hold is left out. An empty setting, or an empty kind, is one
+ * empty inline table, so it reads back as set; an empty kind stands where its `enabled` would.
+ */
+function syncLines(sync: SyncSettings): string[] {
+  const own = (key: keyof typeof SYNC_OWN_VALUES): string[] => (isSet(sync[key]) ? commented(oneOf(SYNC_OWN_VALUES[key].map(String)), tomlLines({ sync: { [key]: asToml(sync[key]) } })) : []);
+  const kinds = (covered: boolean): string[] =>
+    SYNC_KINDS.flatMap((kind) => {
+      const table = sync[kind] as Record<string, unknown> | undefined;
+      if (!isSet(table)) return [];
+      const comments: Record<string, string> = { enabled: ON_OR_OFF };
+      for (const [key, values] of Object.entries<readonly string[]>(SYNC_VALUES[kind])) comments[key] = oneOf(values);
+      const set = Object.keys(comments).filter((key) => isSet(table![key]));
+      if (set.length === 0) return presetCovers(kind, "enabled") === covered ? commented(`its keys: ${Object.keys(comments).join(", ")}`, tomlLines({ sync: { [kind]: {} } })) : [];
+      return set.filter((key) => presetCovers(kind, key) === covered).flatMap((key) => commented(comments[key]!, tomlLines({ sync: { [kind]: { [key]: asToml(table![key]) } } })));
+    });
+  const headed = (heading: readonly string[], lines: readonly string[]): string[] => (lines.length === 0 ? [] : [...heading, ...lines]);
+  const parts = [own("enabled"), headed(PRESET_SETS, [...own("preset"), ...kinds(true)]), headed(PRESET_NEVER_SETS, [...own("mentions_from"), ...kinds(false)])].filter((part) => part.length > 0);
+  if (parts.length === 0) parts.push(commented(`its keys: ${[...Object.keys(SYNC_OWN_VALUES), ...SYNC_KINDS].join(", ")}`, tomlLines({ sync: {} })));
+  return parts.flatMap((part) => ["", ...part]);
 }
 
-/** One `[role_models.<host>]` table per host, in the host's id order, each role's pair an inline table; a host with no role has its header alone. */
+/** The lines of one setting or repo policy field with its comment; `pr_tests` has one for each of its two keys. */
+function keyLines(name: Exclude<SettingName | keyof RepoPolicy, "sync" | "dashboard" | "repos">, value: unknown): string[] {
+  if (name === "pr_tests") return (Object.keys(PR_TESTS_COMMENTS) as (keyof PrTests)[]).flatMap((key) => commented(PR_TESTS_COMMENTS[key], tomlLines({ pr_tests: { [key]: (value as PrTests)[key] } })));
+  return [...(name === "attribution" ? ATTRIBUTION_RISK : []), ...commented(VALUE_COMMENTS[name], tomlLines({ [name]: asToml(value) }))];
+}
+
+/** The lines of each setting of `names` that is set, each with its comment; a tabled setting is left to roleModelBlocks. */
+function settingBlock(settings: Partial<Settings>, names: readonly SettingName[]): string[] {
+  return names.filter((name) => isSet(settings[name]) && !TABLED.includes(name)).flatMap((name) => (name === "sync" ? syncLines(settings.sync!) : keyLines(name as Parameters<typeof keyLines>[0], settings[name])));
+}
+
+/** One `[role_models.<host>]` table per host, in the host's id order, each role's pair an inline table; a host with no role has its header alone. The setting's comment stands above the first. */
 function roleModelBlocks(settings: Partial<Settings>): string[][] {
   if (!isSet(settings.role_models)) return [];
   const hosts = settings.role_models as Record<string, Record<string, unknown>>;
   return Object.keys(hosts)
     .sort()
-    .map((host) => tomlInlineTableBlock(["role_models", host], hosts[host] as TomlTable));
+    .map((host) => tomlInlineTableBlock(["role_models", host], hosts[host] as TomlTable))
+    .map((table, at) => (at === 0 ? [`# ${VALUE_COMMENTS.role_models}`, ...table] : table));
 }
 
-/** One repo's policy as a table: its fields in a fixed order. */
+/** One repo's policy as a table: its fields in a fixed order, each with its comment. */
 function repoBlock(name: string, policy: Record<string, unknown>, ignored: readonly string[] = []): string[] {
-  const table: TomlTable = {};
-  for (const field of REPO_POLICY_FIELDS) if (isSet(policy[field])) table[field] = asToml(policy[field]);
-  return [...tomlTableBlock(["repos", name], table), ...ignored];
+  const fields = REPO_POLICY_FIELDS.filter((field) => isSet(policy[field])).flatMap((field) => keyLines(field, policy[field]));
+  return [...tomlTableBlock(["repos", name], {}), ...fields, ...ignored];
 }
 
-/** The `[dashboard]` table: each Theme setting the project sets, under its options comment. */
+/** The `[dashboard]` table: each Theme setting the project sets, with its values. */
 function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[] {
   const set = THEME_SETTING_NAMES.filter((name) => isSet(dashboard[name]));
-  return ["[dashboard]", ...set.flatMap((name) => [`# ${THEME_SETTINGS[name].values.join(" | ")}`, ...tomlLines({ [name]: asToml(dashboard[name]) })])];
-}
-
-/** One `[sync.<kind>]` table per kind set, each key under its values; an empty setting is its header alone. */
-function syncBlocks(sync: SyncSettings): string[][] {
-  const blocks = SYNC_KINDS.flatMap((kind) => {
-    const table = sync[kind] as Record<string, unknown> | undefined;
-    if (table === undefined) return [];
-    const values: Readonly<Record<string, readonly string[]>> = SYNC_VALUES[kind];
-    const comment = (key: string): string => (key === "enabled" ? "# true | false" : `# ${key === "filter" ? "a list of " : ""}${values[key]!.join(" | ")}`);
-    const lines = ["enabled", ...Object.keys(values)].filter((key) => isSet(table[key])).flatMap((key) => [comment(key), ...tomlLines({ [key]: asToml(table[key]) })]);
-    return [[`[sync.${kind}]`, ...lines]];
-  });
-  return blocks.length === 0 ? [["[sync]"]] : blocks;
+  return ["[dashboard]", ...set.flatMap((name) => commented(oneOf(THEME_SETTINGS[name].values), tomlLines({ [name]: asToml(dashboard[name]) })))];
 }
 
 /**
- * The config file's text for `settings`: the header, then each set key in its group, scalar keys
- * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[sync.<kind>]` tables, the `[dashboard]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
+ * The config file's text for `settings`: the header, then each set key in its group, a group's
+ * tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the
+ * `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
  * Unset keys are left out. `ignored` is the old file's ignored keys, each written back in its table.
  */
 export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {
@@ -105,11 +167,10 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
     const block = settingBlock(settings, group.names);
     const tables = group.names.includes("role_models") ? roleModelBlocks(settings) : [];
     // An empty role_models has no host table to hold it, so it stays one key before the tables.
-    const empty = group.names.includes("role_models") && isSet(settings.role_models) && tables.length === 0 ? ["role_models = {}"] : [];
+    const empty = group.names.includes("role_models") && isSet(settings.role_models) && tables.length === 0 ? commented(VALUE_COMMENTS.role_models, tomlLines({ role_models: {} })) : [];
     const lines = [...block, ...empty, ...tables.flatMap((table, at) => [...(at === 0 && block.length + empty.length === 0 ? [] : [""]), ...table])];
     if (lines.length > 0) sections.push([`# ${group.heading}`, ...lines]);
   }
-  if (isSet(settings.sync)) sections.push(["# Sync: what comes in from the remote, one table per kind", ...syncBlocks(settings.sync!).flatMap((block, at) => [...(at === 0 ? [] : [""]), ...block])]);
   if (isSet(settings.dashboard)) sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(settings.dashboard!)]);
   const defaults = [...settingBlock(settings, REPO_DEFAULT_NAMES), ...ignored.defaults];
   if (defaults.length > 0) sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...defaults]);
@@ -122,4 +183,4 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
 }
 
 /** Every setting in the order the file writes them; CONFIG.md's key headings follow it. */
-export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), "sync", "dashboard", ...REPO_DEFAULT_NAMES, "repos"];
+export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), "dashboard", ...REPO_DEFAULT_NAMES, "repos"];
