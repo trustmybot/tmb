@@ -24,7 +24,7 @@ export { NOT_REPEATED, REPOS_SHAPE, roleHostRefusal, SettingError, validateHostR
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf } from "./tmb-files.ts";
 export { billingOf, hostRole, hostsSetUp, hostsWithNoBilling, issueRemoteOf, settingsOf, loginsOf, syncTakesMore, syncerRuns, syncOf, attributionOn, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting, writeSettings } from "./settings.ts";
 export { type LoginsByRepo, loginsByRepo, remoteNamed, reposByValue, setsItsOwn, type SettingsByRepo, settingsByRepo } from "./repo-settings.ts";
-export { deciderOfRemote, settingsSynced, syncDeciders, syncNoEffect } from "./shared-remotes.ts";
+export { type MustAllow, mustAllow, settingsSynced, syncDeciders, syncNoEffect } from "./shared-remotes.ts";
 export { changedSync, NAMED_PRESETS, syncAnswered, syncPresetOf } from "./sync-preset.ts";
 export { type LinkOutcome, SharedFolders, type StaleFolders, staleFoldersLine } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";

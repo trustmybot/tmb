@@ -829,5 +829,64 @@ describe("two repos of one workspace, each by its own settings", () => {
       const own = (repo: string, login: string) => withStore((store) => store.accounts.isOwn(store.findRepo(repo), login, null));
       expect([own("api", "ann"), own("api", "zax")]).toEqual([true, false]);
     });
+
+    describe("once the repository was renamed on GitHub and the origins keep its old name", () => {
+      const FIELDS: SyncSettings = { issues: { direction: "bidirectional", push: ["fields"] } };
+      const PULL: SyncSettings = { issues: { direction: "pull" } };
+      const pointAt = (name: string, address: string) => spawnSync("git", ["-C", join(dir, name), "remote", "set-url", "origin", address]);
+      /** The Human's change to the assignees of issue 1: what was sent, and the refusal when there is one. */
+      async function assign() {
+        const sent: unknown[] = [];
+        const { id } = heldIssue(1) as { id: string };
+        const before = withStore((store) => store.getIssue(id));
+        const remoteIssues: Parameters<typeof runTool>[4]["remoteIssues"] = async (_target, edit) => {
+          sent.push(edit);
+          return { ok: true, issue: { title: "issue 1", body: "", state: "open", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: at(21), assignees: ["hubot"] } };
+        };
+        try {
+          await withStore((store) => runTool("issue_update", store, { kind: "human" }, { id, assignees: ["hubot"] }, { projectDir: dir, remoteIssues }));
+          return { sent, refused: null };
+        } catch (error) {
+          if (!(error instanceof Error) || !("code" in error) || error.code !== "refused") throw error;
+          expect(withStore((store) => store.getIssue(id))).toEqual(before);
+          return { sent, refused: error.message };
+        }
+      }
+
+      beforeEach(async () => {
+        for (const name of ["api", "web"]) pointAt(name, "https://github.com/trustmybot/oldname.git");
+        // web alone syncs at first, so the issue is web's; its page address gives the new name.
+        share({ api: { sync: { enabled: false } }, web: { sync: FIELDS } });
+        await pollShared(items);
+        expect(heldIssue(1)).toMatchObject({ remote: REMOTE, repo_id: withStore((store) => store.findRepo("web")) });
+      });
+
+      test.each([
+        ["web bidirectional with fields", { api: { sync: PULL }, web: { sync: FIELDS } }],
+        ["web exempt under a workspace that sends fields", { api: { sync: PULL }, web: { exempt: true } }],
+      ] as [string, Repos][])("api's pull holds a change to web's issue, with %s, and the origins at the new name leave api to decide", async (_, repos) => {
+        set("sync", FIELDS);
+        share(repos);
+        await pollShared(items);
+        const { sent, refused } = await assign();
+        expect(sent).toEqual([]);
+        expect(refused).toContain(`no repo whose sync is on has its origin on ${REMOTE}`);
+        expect(refused).toContain("the repo api's sync.issues.direction = \"pull\"");
+        for (const name of ["api", "web"]) pointAt(name, `https://${REMOTE}.git`);
+        const known = await assign();
+        expect(known.sent).toEqual([]);
+        expect(known.refused).toContain("as api decides for the remote");
+        share({ ...repos, api: {} });
+        expect(await assign()).toEqual({ sent: [{ assignees: ["hubot"] }], refused: null });
+      });
+
+      test("setting what the refusal names has the change sent, with the origins as they were", async () => {
+        set("sync", FIELDS);
+        share({ api: { sync: PULL }, web: {} });
+        expect((await assign()).refused).toContain('set sync.issues.direction = "bidirectional" for the repo api');
+        share({ api: { sync: { issues: { direction: "bidirectional" } } }, web: {} });
+        expect(await assign()).toEqual({ sent: [{ assignees: ["hubot"] }], refused: null });
+      });
+    });
   });
 });

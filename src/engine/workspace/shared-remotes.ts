@@ -35,13 +35,19 @@ function comparedRemotes(projectDir: string, settings: Settings): (repo: string)
 /** GitHub ignores case in a repository's name. */
 const compared = (remote: string | null): string | null => remote?.toLowerCase() ?? null;
 
+/** The repos whose settings must all allow a change that is sent: the issue's own, null for the project folder, then the `others`. `decider` is the one that decides for the remote, null when none is known. */
+export type MustAllow = { own: string | null; others: string[]; decider: string | null };
+
 /**
- * The repo that decides for `remote`, a `host/owner/name`: the first by path on it whose sync is on; null when no repo syncs it, or in a
- * single-repo project. What is sent to a remote asks this, as the repo an item is recorded under may be exempt, renamed or moved elsewhere.
+ * Which repos must allow a change sent to an issue of `own` on `remote`, a `host/owner/name`: always `own`, and the first repo by path on
+ * that remote whose sync is on. When none is on it, every repo whose sync is on: a clone's origin keeps the old name of a repository renamed
+ * or moved on GitHub, while its issues carry the new one, so any of them may be the one that decides. A single-repo project has `own` alone.
  */
-export function deciderOfRemote(projectDir: string, settings: Settings, remote: string): string | null {
+export function mustAllow(projectDir: string, settings: Settings, own: string | null, remote: string): MustAllow {
+  const syncing = syncingRepos(settings);
   const remoteOf = comparedRemotes(projectDir, settings);
-  return syncingRepos(settings).find((repo) => remoteOf(repo) === compared(remote)) ?? null;
+  const decider = syncing.find((repo) => remoteOf(repo) === compared(remote)) ?? null;
+  return { own, others: (decider === null ? syncing : [decider]).filter((repo) => repo !== own), decider };
 }
 
 /**

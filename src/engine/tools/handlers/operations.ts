@@ -53,11 +53,12 @@ import {
   labelsInForce,
   loginsByRepo,
   loginsOf,
+  type MustAllow,
+  mustAllow,
   readSettings,
   type Settings,
   settingsByRepo,
   settingsOf,
-  deciderOfRemote,
   syncOf,
   resolveRepo,
   withGraphAreas,
@@ -117,22 +118,27 @@ function fieldsNotPushed(settings: Settings, repo: string | null, named = false)
 }
 
 /**
- * fieldsNotPushed for an issue of `repo` on a remote `decider` decides for (deciderOfRemote), null when no repo syncs it: both must send,
- * `repo` as its own settings are a limit no other repo lifts, and `decider` as the remote is read by its settings, so a field it does not
- * send would drift.
+ * Why tmb does not send those fields of an issue on `remote`, and the ways to have it do so; null when every repo that must allow it
+ * (mustAllow) does. The issue's own settings are a limit no other repo lifts, and the remote is read by the deciding repo's, so a field that
+ * repo does not send would drift.
  */
-function fieldsNotSent(settings: Settings, repo: string | null, decider: string | null): { why: string; needs: string } | null {
-  const inForce = settingsOf(settings, repo);
+function fieldsNotSent(settings: Settings, { own, others, decider }: MustAllow, remote: string): { why: string; ways: string } | null {
+  const inForce = settingsOf(settings, own);
   // While the sync of the issue's own repo is off, that alone is said: it holds the write whoever decides.
   const ownOff = inForce !== settings && inForce.sync?.enabled === false;
-  if (decider === null || decider === repo || ownOff) return fieldsNotPushed(settings, repo);
-  const own = fieldsNotPushed(settings, repo, true);
-  const deciding = fieldsNotPushed(settings, decider, true);
-  if (deciding === null) return own;
-  const why = `${deciding.why}, as ${decider} decides for the remote,`;
-  if (own === null) return { why, needs: deciding.needs };
-  // One change of a workspace's value can serve both.
-  return { why: `${own.why.replace(/,$/, "")}, and ${why}`, needs: own.needs === deciding.needs ? own.needs : `${own.needs}, and ${deciding.needs}` };
+  const ownStop = fieldsNotPushed(settings, own, others.length > 0 && !ownOff);
+  const otherStops = ownOff ? [] : others.flatMap((repo) => fieldsNotPushed(settings, repo, true) ?? []);
+  if (otherStops.length === 0) return ownStop === null ? null : { why: ownStop.why, ways: `set ${ownStop.needs}` };
+  const stops = [...(ownStop === null ? [] : [ownStop]), ...otherStops];
+  const why = stops.map((stop) => stop.why.replace(/,$/, "")).join(", and ");
+  // One change of a workspace's value can serve several repos.
+  const set = `set ${[...new Set(stops.map((stop) => stop.needs))].join(", and ")}`;
+  if (decider !== null) return { why: `${why}, as ${decider} decides for the remote,`, ways: set };
+  return {
+    why: `no repo whose sync is on has its origin on ${remote}, so tmb cannot tell which repo decides for it, and ${why},`,
+    // Once the deciding repo is known, the issue's own settings still count.
+    ways: `if the repository was renamed or moved, point the origin of each of its clones at the new name (\`git remote set-url origin <address>\`)${ownStop === null ? "" : ` and set ${ownStop.needs}`}, or ${set}`,
+  };
 }
 
 /** Whether two lists of names say the same, whatever their order and letter case, as GitHub reads a label's name and a login. */
@@ -660,8 +666,7 @@ export class IssueService {
    * are the record's alone; an agent changes nothing else of it. The Human's change to it is written
    * to its remote first and recorded only once the remote took it; its type, labels and assignees
    * go there only under `sync.issues.direction = "bidirectional"` with `fields` in
-   * `sync.issues.push`, for the issue's repo and for the one that decides for its remote
-   * (deciderOfRemote), and its priority cannot be written there yet, so a change to it is refused.
+   * `sync.issues.push`, for every repo that must allow it (mustAllow), and its priority cannot be written there yet, so a change to it is refused.
    */
   private async applyUpdate(input: unknown): Promise<{ issue: Issue; changed: IssueUpdateResult["changed"] }> {
     const named = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
@@ -756,11 +761,11 @@ export class IssueService {
     if (remoteOnly.length > 0) {
       const settings = readSettings(this.store);
       const repo = this.store.repoNameById(String(mirrored.repo_id));
-      const blocked = fieldsNotSent(settings, repo, deciderOfRemote(path.dirname(this.store.folder), settings, String(mirrored.remote)));
+      const blocked = fieldsNotSent(settings, mustAllow(path.dirname(this.store.folder), settings, repo, String(mirrored.remote)), String(mirrored.remote));
       if (blocked !== null) {
         throw new HandlerError(
           "refused",
-          `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: ${blocked.why} tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or set ${blocked.needs} to change them from here. The record is unchanged.`,
+          `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: ${blocked.why} tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or ${blocked.ways} to change them from here. The record is unchanged.`,
         );
       }
     }
