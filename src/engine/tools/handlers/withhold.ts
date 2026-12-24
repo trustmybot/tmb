@@ -1,0 +1,166 @@
+// What a tool's answer gives of a post by a stranger (`PostRow` 4 in session/post-author.ts): who wrote it,
+// their role, the link and the facts the remote sets, and none of the words the stranger chose. The
+// record keeps every word, and the code's own logic reads it there; only the answers go through here.
+import type { Comment, FailedCheck, Issue, IssueProgress, IssueSummary, PullRequest, PullRequestReview, SearchHit, StoredEvent, Store } from "../../record/index.ts";
+import { reviewWriterOf, strangerOf, TEXT_WITHHELD, type Writer, writerOf } from "../../session/index.ts";
+import { loginsOf, readSettings } from "../../workspace/index.ts";
+
+/** What stands in an answer beside a text left out. */
+type WithheldMark = { remoteAuthor: string | null; authorAssociation: string; textWithheld: string };
+/** An item as an answer gives it: whole, or marked and without its writer's words. */
+export type Shown<T> = T & { textWithheld?: string };
+/** An issue as an answer gives it; a stranger's has a null `remoteAuthor` when the remote names no account. */
+export type ShownIssue = Omit<Issue, "remoteAuthor"> & { remoteAuthor?: string | null; textWithheld?: string };
+/** An issue in a list; one by a stranger names its writer and link, which any other leaves out. */
+export type ShownSummary = Shown<IssueSummary> & { remoteAuthor?: string | null; authorAssociation?: string; remoteUrl?: string | null };
+/** Who wrote a stranger's issue, on an answer that names the issue without being it. */
+type IssueWriter = { remoteAuthor: string | null; authorAssociation: string; remoteUrl: string | null };
+/** A search hit; `issueWriter` stands on a hit whose text is shown or another's, when a stranger wrote the title of the issue it names. */
+export type ShownHit = SearchHit & { textWithheld?: string; remoteAuthor?: string | null; authorAssociation?: string | null; remoteUrl?: string | null; url?: string | null; issueWriter?: IssueWriter };
+/** An event of an issue's history; `withheld` names the fields left out of its data. */
+export type ShownEvent = StoredEvent & { withheld?: string[]; remoteAuthor?: string | null; authorAssociation?: string; url?: string | null; textWithheld?: string };
+
+const roleOf = ({ role }: Writer): string => role ?? "unknown";
+const markOf = (writer: Writer): WithheldMark => ({ remoteAuthor: writer.login, authorAssociation: roleOf(writer), textWithheld: TEXT_WITHHELD });
+const issueWriterOf = (writer: Writer): IssueWriter => ({ remoteAuthor: writer.login, authorAssociation: roleOf(writer), remoteUrl: writer.url });
+
+/** The fields of each kind of record that hold its writer's words, or text made from them, by their names in an event's data. */
+const WORDS = {
+  // GitHub names an issue's linked branch after its title.
+  issue: ["title", "body", "linked_branches", "agent_family"],
+  comment: ["body", "path", "diff_hunk", "agent_family"],
+  pull_request: ["title", "body", "head_branch", "head_remote", "agent_family"],
+  pull_request_review: ["body"],
+  // The names of a check and of the tests that failed in it come from the pull request's own code.
+  failed_check: ["name", "workflow", "failures"],
+} as const;
+
+/** Leaves strangers' words out of the answers of one call. */
+export class TextWithholder {
+  private readonly logins: ReadonlySet<string> | null;
+
+  constructor(private readonly store: Store) {
+    this.logins = loginsOf(readSettings(store).account);
+  }
+
+  /** Whether an issue's text was written on the remote by someone other than the project's account. */
+  isOthersIssue(id: string): boolean {
+    return (writerOf(this.store, "issue", id, this.logins)?.row ?? 1) >= 3;
+  }
+
+  issue(issue: Issue): ShownIssue {
+    const stranger = strangerOf(this.store, "issue", issue.id, this.logins);
+    if (stranger === null) return issue;
+    const { linkedBranches: _branches, author: _author, ...facts } = issue;
+    return { ...facts, title: "", body: "", ...markOf(stranger) };
+  }
+
+  /** A title and a state that name an issue, such as one whose task changed a file. */
+  named<T extends { id: string; title: string }>(issue: T): T & Partial<IssueWriter> & { textWithheld?: string } {
+    const stranger = strangerOf(this.store, "issue", issue.id, this.logins);
+    return stranger === null ? issue : { ...issue, title: "", ...issueWriterOf(stranger), textWithheld: TEXT_WITHHELD };
+  }
+
+  summary(issue: IssueSummary): ShownSummary {
+    const named = this.named(issue);
+    return named.textWithheld === undefined ? named : { ...named, snippet: "" };
+  }
+
+  comment(comment: Comment): Shown<Comment> {
+    const stranger = strangerOf(this.store, "comment", comment.id, this.logins);
+    if (stranger === null) return comment;
+    const { path: _path, author: _author, ...facts } = comment;
+    return { ...facts, body: "", ...markOf(stranger) };
+  }
+
+  pullRequest(pullRequest: PullRequest): Shown<PullRequest> {
+    const stranger = strangerOf(this.store, "pull_request", pullRequest.id, this.logins);
+    if (stranger === null) return pullRequest;
+    const { title: _title, body: _body, headBranch: _branch, author: _author, ...facts } = pullRequest;
+    return { ...facts, ...markOf(stranger) };
+  }
+
+  /** A review with no text has nothing to leave out, so it carries no note. */
+  review(review: PullRequestReview): Shown<PullRequestReview> {
+    const writer = this.reviewWriter(review);
+    if (writer.row !== 4 || review.body === undefined) return review;
+    const { body: _body, ...facts } = review;
+    return { ...facts, ...markOf(writer) };
+  }
+
+  private reviewWriter({ remoteAuthor, authorAssociation, url }: Pick<PullRequestReview, "remoteAuthor" | "authorAssociation" | "url">): Writer {
+    return reviewWriterOf({ remote_author: remoteAuthor, author_association: authorAssociation, url }, this.logins);
+  }
+
+  /** The progress of an issue: an outcome's evidence is the text of the issue's body, so a stranger's is left out and its status stays. */
+  progress(issueId: string, progress: IssueProgress): IssueProgress {
+    if (progress.outcomes === null || strangerOf(this.store, "issue", issueId, this.logins) === null) return progress;
+    return { ...progress, outcomes: progress.outcomes.map(({ status }) => ({ status, evidence: "" })) };
+  }
+
+  /** A hit without the snippet a stranger wrote, and without the title of a stranger's issue. */
+  hit(found: SearchHit): ShownHit {
+    const hit: ShownHit = found.kind === "pull_request_review" ? { ...found, authorAssociation: found.authorAssociation ?? "unknown" } : found;
+    const opener = found.issueId === null ? null : strangerOf(this.store, "issue", found.issueId, this.logins);
+    if (found.kind === "issue") return opener === null ? hit : ({ ...hit, title: "", snippet: "", ...issueWriterOf(opener), textWithheld: TEXT_WITHHELD } as ShownHit);
+    const writer = this.hitWriter(found);
+    return {
+      ...hit,
+      ...(opener === null ? {} : { title: "", issueWriter: issueWriterOf(opener), textWithheld: TEXT_WITHHELD }),
+      ...(writer === null ? {} : { snippet: "", ...markOf(writer), url: writer.url }),
+    } as ShownHit;
+  }
+
+  /** The stranger who wrote the text a hit found; null for any other writer, and for a task's or a doc's. */
+  private hitWriter(hit: SearchHit): Writer | null {
+    if (hit.kind === "comment") return strangerOf(this.store, "comment", hit.id, this.logins);
+    if (hit.kind !== "pull_request_review") return null;
+    const url = this.store.pullRequestReviews.list(hit.pullRequestId).find(({ id }) => id === hit.id)?.url;
+    const writer = this.reviewWriter({ remoteAuthor: hit.remoteAuthor, authorAssociation: hit.authorAssociation, url });
+    return writer.row === 4 ? writer : null;
+  }
+
+  /**
+   * The events of one record. Who wrote it is read from what the record holds now, so an event from
+   * before the record kept a writer is judged as a new one, and a stranger's title stays out whoever last changed it.
+   */
+  events(events: readonly StoredEvent[]): ShownEvent[] {
+    const first = events[0];
+    if (first === undefined || !(first.recordKind in WORDS)) return [...events];
+    const kind = first.recordKind as keyof typeof WORDS;
+    const stranger = this.eventsWriter(kind, first.recordId, events);
+    if (stranger === null) return [...events];
+    const words: readonly string[] = WORDS[kind];
+    return events.map((event) => {
+      const withheld = Object.keys(event.data).filter((field) => words.includes(field));
+      if (withheld.length === 0) return event;
+      const data = Object.fromEntries(Object.entries(event.data).filter(([field]) => !withheld.includes(field)));
+      return { ...event, data, withheld, ...markOf(stranger), url: stranger.url };
+    });
+  }
+
+  private eventsWriter(kind: keyof typeof WORDS, id: string, events: readonly StoredEvent[]): Writer | null {
+    if (kind === "pull_request_review") {
+      const writer = reviewWriterOf(Object.assign({}, ...events.map(({ data }) => data)) as Record<string, unknown>, this.logins);
+      return writer.row === 4 ? writer : null;
+    }
+    if (kind !== "failed_check") return strangerOf(this.store, kind, id, this.logins);
+    const check = this.store.getFailedCheck(id);
+    return check === null ? null : this.checkWriter(check);
+  }
+
+  /**
+   * The stranger whose pull request a check failed on; null for any other. A pull request tmb linked to its
+   * own work runs the project's code, whoever's account opened it.
+   */
+  checkWriter({ pullRequestId }: Pick<FailedCheck, "pullRequestId">): Writer | null {
+    if (this.store.mirror.rowOf("pull_request", pullRequestId)?.link_source === "tmb") return null;
+    return strangerOf(this.store, "pull_request", pullRequestId, this.logins);
+  }
+
+  /** What a failed check's answer gives of its names: none of them when a stranger's code chose them. */
+  checkNames(check: FailedCheck): { name: string; failures: string[] | null } & Partial<WithheldMark> {
+    const stranger = this.checkWriter(check);
+    return stranger === null ? { name: check.name, failures: check.failures } : { name: "", failures: null, ...markOf(stranger) };
+  }
+}

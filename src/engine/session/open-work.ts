@@ -7,6 +7,7 @@ import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSumm
 import { loginsOf, readSettings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { oneLineText } from "./project-map.ts";
+import { titleOf } from "./post-author.ts";
 import { type FeatureTip, type FeatureTips, memoisedTipOf, needsAttention } from "./needs-attention.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
@@ -40,7 +41,7 @@ function issueList(store: Store, max: number, open: readonly IssueSummary[]): st
   const lines = open.slice(0, max).map((issue) => {
     const decision = store.newestDecision(issue.id);
     const others = othersAssignees(issue.assignees, logins);
-    return `- ${issue.id} ${issue.title}${others ? ` (assigned to ${others.join(", ")})` : ""}${decision ? ` (decision: ${clip(decision.body)})` : ""}`;
+    return `- ${issue.id} ${titleOf(store, issue, logins)}${others ? ` (assigned to ${others.join(", ")})` : ""}${decision ? ` (decision: ${clip(decision.body)})` : ""}`;
   });
   if (open.length > max) lines.push(`- …and ${open.length - max} older open issues; issue_list shows them all.`);
   return `Newest first:\n\n${lines.join("\n")}`;
@@ -73,10 +74,11 @@ function openFeatures(store: Store, max: number, tipOf: FeatureTips): string {
 function featureLine(store: Store, feature: Feature, tipOf: FeatureTips): string {
   const tasks = store.listFeatureTasks(feature.id);
   const issues = [...new Set(tasks.map((task) => task.issueId))].flatMap((id) => store.getIssue(id) ?? []);
-  const served = issues.length === 0 ? "no issue yet" : issues.map((issue) => `issue ${issue.id} ${issue.title} (goal: ${goalAbove(store, issue.id)})`).join(", ");
+  const logins = loginsOf(readSettings(store).account);
+  const served = issues.length === 0 ? "no issue yet" : issues.map((issue) => `issue ${issue.id} ${titleOf(store, issue, logins)} (goal: ${goalAbove(store, issue.id, logins)})`).join(", ");
   const counts = COUNTED_TASK_STATES.map(([state, label]) => `${tasks.filter((task) => task.state === state).length} ${label}`).join(", ");
   const tip = tipOf(feature);
-  const blocked = issues.filter((issue) => issue.state === OPEN && issue.blocked).map((issue) => `${issue.id} ${issue.title}`);
+  const blocked = issues.filter((issue) => issue.state === OPEN && issue.blocked).map((issue) => `${issue.id} ${titleOf(store, issue, logins)}`);
   const waits = featureDependencies(store, feature).map(waitLine);
   const parts = [`issues: ${served}`, `tasks: ${counts}`, tipReview(store, feature, tip), `blocked: ${blocked.length === 0 ? "none" : blocked.join(", ")}`, ...(waits.length === 0 ? [] : [waits.join(", ")]), "feature_brief shows its next step"];
   return `- ${feature.name} (repo ${feature.repo ?? "project folder"}): ${parts.join("; ")}`;
@@ -89,11 +91,11 @@ function waitLine(dependency: FeatureDependency): string {
 }
 
 /** The nearest parent's title and newest decision, the goal issue_get's intent names first; "none" when it has no parent. */
-function goalAbove(store: Store, issueId: string): string {
+function goalAbove(store: Store, issueId: string, logins: ReadonlySet<string> | null): string {
   const parent = store.parentsOf(issueId, 1)[0];
   if (parent === undefined) return "none";
   const decision = store.newestDecision(parent.id);
-  return `${parent.id} ${parent.title}${decision ? `, decision: ${clip(decision.body)}` : ""}`;
+  return `${parent.id} ${titleOf(store, parent, logins)}${decision ? `, decision: ${clip(decision.body)}` : ""}`;
 }
 
 /**
