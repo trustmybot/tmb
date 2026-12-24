@@ -272,12 +272,13 @@ describe("a run", () => {
 describe("list-fields", () => {
   const SYNCER = { kind: "tmb", source: "syncer" } as const;
   const AT = "2026-12-01T00:00:00Z";
+  const OPENED = "2026-10-31T00:00:00Z";
   /** Holds an issue as a record from before version 52 did: with the columns of then alone, and its author named by its first event only. */
   const oldIssue = (remoteId: string, number: number, login: string | null = "ann"): void =>
     withStore((store) => void store.mirror.createMirrored(login === null ? SYNCER : { ...SYNCER, remote: login }, "issue", { title: "t", body: "words", state: "closed", remote: REMOTE, remote_id: remoteId, remote_url: `https://${REMOTE}/issues/${number}`, remote_updated_at: AT }));
-  /** Holds a merged pull request the same way. */
+  /** Holds a merged pull request the same way: with when the remote says it was opened, kept since before; the version 52 step copied its title and branches from its events, and no fold since read it, so it holds no description and no lock. */
   const oldPull = (remoteId: string, number: number, login = "ann"): void =>
-    withStore((store) => void store.mirror.createMirrored({ ...SYNCER, remote: login }, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/${number}`, state: "merged", draft: false, head_commit: "abc1234", author: login, remote: REMOTE, remote_id: remoteId, remote_updated_at: AT, number }));
+    withStore((store) => void store.mirror.createMirrored({ ...SYNCER, remote: login }, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/${number}`, state: "merged", draft: false, head_commit: "abc1234", author: login, remote: REMOTE, remote_id: remoteId, remote_updated_at: AT, number, remote_created_at: OPENED, title: "As its events left it", base_branch: "main", head_branch: "feat/old" }));
   /** The batched ask's nodes, as GitHub's GraphQL gives the fields of a list. */
   const issueNode = (more: Raw = {}): Raw => ({ state: "CLOSED", author: { login: "ann" }, authorAssociation: "MEMBER", createdAt: "2026-11-01T00:00:00Z", closedAt: "2026-11-02T00:00:00Z", locked: true, activeLockReason: "TOO_HEATED", reactionGroups: [{ content: "THUMBS_UP", reactors: { totalCount: 2 } }, { content: "HEART", reactors: { totalCount: 0 } }], subIssuesSummary: { total: 3, completed: 1 }, ...more });
   const pullNode = (more: Raw = {}): Raw => ({
@@ -302,7 +303,7 @@ describe("list-fields", () => {
     const asks = stand({ I1: issueNode(), P1: pullNode() });
     expect(await fill(asks)).toEqual({ remote: REMOTE, read: 2, requests: 1, left: 0, owed: 0, everyAuthor: false, stopped: null });
     const filled = held();
-    expect(filled.pulls).toMatchObject([{ title: "Keep the description", body: "What it does.", base_branch: "dev", head_branch: "feat/x", author: "ann", author_association: "OWNER", remote_created_at: "2026-11-01T00:00:00Z", remote_closed_at: "2026-11-03T00:00:00Z", remote_merged_at: "2026-11-03T00:00:00Z", merge_commit: "fedcba9", auto_merge: null, locked: 0, lock_reason: null, requested_reviewers: '["bob"]', requested_teams: '["core"]', state: "merged", head_commit: "abc1234", remote_updated_at: AT, commit_count: null, closes_read: null }]);
+    expect(filled.pulls).toMatchObject([{ title: "As its events left it", body: "What it does.", base_branch: "main", head_branch: "feat/old", author: "ann", author_association: "OWNER", remote_created_at: OPENED, remote_closed_at: "2026-11-03T00:00:00Z", remote_merged_at: "2026-11-03T00:00:00Z", merge_commit: "fedcba9", auto_merge: null, locked: 0, lock_reason: null, requested_reviewers: '["bob"]', requested_teams: '["core"]', state: "merged", head_commit: "abc1234", remote_updated_at: AT, commit_count: null, closes_read: null }]);
     expect(filled.issues).toMatchObject([{ title: "t", body: "words", remote_author: "ann", author_association: "MEMBER", remote_created_at: "2026-11-01T00:00:00Z", remote_closed_at: "2026-11-02T00:00:00Z", locked: 1, lock_reason: "too heated", reactions: '{"+1":2}', sub_issues: '{"total":3,"completed":1}', remote_updated_at: AT, pinned: null }]);
     const { query } = asks.asked[0]!.graphql!;
     expect(query).toContain("baseRefName");
@@ -312,17 +313,31 @@ describe("list-fields", () => {
     expect(held()).toEqual(filled);
   });
 
+  test("lists a pull request that holds its title and branches, no description and no lock, and gives it its description", async () => {
+    mine();
+    oldPull("P1", 2);
+    expect(held().pulls).toMatchObject([{ title: "As its events left it", base_branch: "main", head_branch: "feat/old", body: null, locked: null, remote_created_at: OPENED }]);
+    expect(await owes()).toBe(1);
+    const asks = stand({ P1: pullNode() });
+    expect(await fill(asks)).toMatchObject({ read: 1, requests: 1, left: 0, owed: 0 });
+    expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([["P1"]]);
+    expect(held().pulls).toMatchObject([{ title: "As its events left it", body: "What it does.", author_association: "OWNER", remote_created_at: OPENED, remote_closed_at: "2026-11-03T00:00:00Z", remote_merged_at: "2026-11-03T00:00:00Z", merge_commit: "fedcba9", locked: 0, requested_reviewers: '["bob"]', requested_teams: '["core"]' }]);
+    expect(withStore((store) => store.mirror.listFieldsLacking(store.findRepo(".")!))).toEqual([]);
+  });
+
   test("run again asks the remote nothing and changes nothing, also for a pull request whose description is empty", async () => {
     mine();
     oldPull("P1", 2);
-    // One a fold stored since the record kept the fields: its empty description is held as none, and its title says it was read.
+    // One a fold stored since the record kept the fields: its empty description is held as none, and its lock says it was read.
     hold([], [pull("P9", 9)]);
-    expect(held().pulls).toMatchObject([{ title: null, body: null }, { title: "t", body: null }]);
+    expect(held().pulls).toMatchObject([{ title: "As its events left it", body: null, locked: null }, { title: "t", body: null, locked: 0 }]);
     expect(await owes()).toBe(1);
     const asks = stand({ P1: pullNode({ body: "" }), P9: pullNode({ body: "late" }) });
     expect(await fill(asks)).toMatchObject({ read: 1, requests: 1, owed: 0 });
     expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([["P1"]]);
-    expect(held().pulls).toMatchObject([{ title: "Keep the description", body: null }, { title: "t", body: null }]);
+    // The empty description stays none; the lock read with it is what tells the row apart from then on.
+    expect(held().pulls).toMatchObject([{ body: null, locked: 0 }, { title: "t", body: null, locked: 0 }]);
+    expect(withStore((store) => store.mirror.listFieldsLacking(store.findRepo(".")!))).toEqual([]);
     const [events, rows] = [eventCount(), syncRows()];
     expect(await fill(asks)).toEqual({ remote: REMOTE, read: 0, requests: 0, left: 0, owed: 0, everyAuthor: false, stopped: null });
     expect(asks.asked).toHaveLength(1);
@@ -337,7 +352,7 @@ describe("list-fields", () => {
     withStore((store) => store.mirror.updateMirrored(SYNCER, "pull_request", held().pulls[0]!.id as string, { head_branch: "held" }));
     const asks = stand({ I1: { state: "CLOSED" }, P1: pullNode({ headRefName: "renamed", reviewRequests: { totalCount: 1, nodes: [{ requestedReviewer: { __typename: "Bot" } }] } }) });
     expect(await fill(asks)).toMatchObject({ read: 3, requests: 1, owed: 0 });
-    expect(held()).toMatchObject({ pulls: [{ head_branch: "held", title: "Keep the description", requested_reviewers: null, requested_teams: null }], issues: [{ author_association: null }, { author_association: null }] });
+    expect(held()).toMatchObject({ pulls: [{ head_branch: "held", title: "As its events left it", body: "What it does.", requested_reviewers: null, requested_teams: null }], issues: [{ author_association: null }, { author_association: null }] });
     expect(await fill(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
     expect(asks.asked).toHaveLength(1);
   });
@@ -368,10 +383,10 @@ describe("list-fields", () => {
     expect(batchedAsks(asks.asked)).toEqual([]);
     // What a poll's batched ask reads is as it was: the list's fields are asked for by this kind alone.
     for (const field of ["baseRefName", "authorAssociation createdAt", "subIssuesSummary", "reviewRequests", "autoMergeRequest"]) expect(detailsQuery()).not.toContain(field);
-    expect(held()).toMatchObject({ issues: [{ author_association: null }], pulls: [{ title: null }] });
+    expect(held()).toMatchObject({ issues: [{ author_association: null }], pulls: [{ body: null, locked: null }] });
     expect(JSON.parse(withStore((store) => syncRowOf(store, REMOTE, "backfills"))!.resume!).kinds["list-fields"]).toMatchObject({ owed: 2, requests: 1 });
     set("sync", { issues: { state: "all" }, pull_requests: { enabled: false } });
     expect(await fill(asks)).toMatchObject({ read: 1, owed: 0, skipped: expect.stringContaining("no pull request was read") });
-    expect(held()).toMatchObject({ issues: [{ author_association: "MEMBER" }], pulls: [{ title: null }] });
+    expect(held()).toMatchObject({ issues: [{ author_association: "MEMBER" }], pulls: [{ body: null, locked: null }] });
   });
 });
