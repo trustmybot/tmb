@@ -71,7 +71,7 @@ function hostRoleModelsRead(stored: unknown): unknown {
 /**
  * Today's names for values stored under older ones: issue_sync reads as the matching sync tables, and
  * the old keys and values of the resolution strategy read as the new ones, for the workspace and each
- * repo. A repo's ignored keys are left out.
+ * repo. An account given as one text reads as a list of one. A repo's ignored keys are left out.
  */
 export function normalisedSettings(storedFile: Record<string, unknown>): Settings {
   const stored = withRepoDefaults(storedFile).flat;
@@ -86,6 +86,7 @@ export function normalisedSettings(storedFile: Record<string, unknown>): Setting
   }
   settings.sync ??= issueSyncBeforeTable(stored[ISSUE_SYNC_BEFORE_TABLE]);
   settings.graph_resolution = resolutionRenamed(settings.graph_resolution);
+  if (typeof settings.account === "string") settings.account = [settings.account];
   if (settings.repos !== null) {
     const repos = settings.repos as Record<string, Record<string, unknown>>;
     settings.repos = Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, repoPolicyRenamed(withoutIgnoredKeys(policy))]));

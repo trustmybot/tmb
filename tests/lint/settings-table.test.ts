@@ -3,15 +3,16 @@
 // name in SETTING_NAMES has exactly one `### `name`` heading, in the order the config file writes the
 // keys, the repos policy table's fields against REPO_POLICY_FIELDS, the choices each key's Type
 // bullet lists for graph_resolution, pr_merger, host_roles and dashboard against their constants,
-// the sync key table's keys, values and defaults, and the defaults of graph_resolution and pr_merger. It reads only a
+// the sync key table's keys, values and defaults, each key's comment in the file against its Type bullet,
+// each TOML sample in the docs against the file tmb writes for its values, and the defaults of graph_resolution and pr_merger. It reads only a
 // key's own section, so prose elsewhere in the file cannot match. A check, not a generator: the Set by
 // and Effect bullets are prose, and only the values named here are compared.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../../src/engine/graph/index.ts";
-import { CONFIG_FILE_SETTING_ORDER } from "../../src/engine/workspace/config-layout.ts";
-import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
+import { CONFIG_FILE_SETTING_ORDER, configFileContents, PR_TESTS_COMMENTS, VALUE_COMMENTS } from "../../src/engine/workspace/config-layout.ts";
+import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, SETTING_NAMES, type Settings, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
 import { syncPresetOf } from "../../src/engine/workspace/sync-preset.ts";
 import { THEME_SETTINGS } from "../../src/theme-settings.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
@@ -127,6 +128,31 @@ describe(`${DOC}'s key headings and repos policy table match the code`, () => {
   test("the repos policy table lists exactly REPO_POLICY_FIELDS", () => expect(found.repoFields).toEqual([]));
   test("each listed choice set equals its constant", () => expect(found.choices).toEqual([]));
   test("the graph_resolution and pr_merger defaults are the code's", () => expect(found.defaults).toEqual([]));
+});
+
+/** Each TOML sample of a page, without the indentation of a list it stands in. */
+const tomlSamples = (page: string): string[] =>
+  [...page.matchAll(/^( *)```toml\n([\s\S]*?)^ *```$/gm)].map((match) => match[2]!.split("\n").map((line) => line.slice(match[1]!.length)).join("\n"));
+
+/** The file tmb writes for the settings a sample holds. */
+function asWritten(sample: string): string {
+  const { [REPO_DEFAULTS_KEY]: defaults, ...top } = Bun.TOML.parse(sample) as Record<string, object>;
+  return configFileContents({ ...top, ...defaults } as Partial<Settings>);
+}
+
+describe("the comments tmb writes in the file match the docs", () => {
+  test("the words of each key's comment stand in its Type bullet", () => {
+    const comments = [...Object.entries(VALUE_COMMENTS).filter(([name]) => (SETTING_NAMES as readonly string[]).includes(name)), ...Object.values(PR_TESTS_COMMENTS).map((comment) => ["pr_tests", comment] as const)];
+    for (const [name, comment] of comments) expect(bulletOf(markdown, name, "Type").replaceAll("`", "")).toContain(comment);
+  });
+
+  test("CONFIG.md's first sample is a whole file as tmb writes it, and every sample in the docs is lines of one", () => {
+    expect(asWritten(tomlSamples(markdown)[0]!)).toBe(tomlSamples(markdown)[0]!);
+    const pages = [...new Bun.Glob("docs/**/*.md").scanSync(ROOT)];
+    const samples = pages.flatMap((page) => tomlSamples(readFileSync(path.join(ROOT, page), "utf8")));
+    expect(samples.length).toBeGreaterThanOrEqual(5);
+    for (const sample of samples) expect(asWritten(sample)).toContain(sample);
+  });
 });
 
 describe("the check names each drift", () => {

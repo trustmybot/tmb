@@ -53,9 +53,9 @@ function login(value: unknown): string {
   return value;
 }
 
-/** Checks the account setting: a login, or a list of them, each kept once whatever its case. Throws SettingError. */
+/** Checks the account setting: a login, or a list of them, as the list of logins, each kept once whatever its case. Throws SettingError. */
 function account(value: unknown): Account {
-  if (!Array.isArray(value)) return login(value);
+  if (!Array.isArray(value)) return [login(value)];
   if (value.length === 0) throw new SettingError("account must be a GitHub login or a list of at least one, got []");
   const logins = value.map(login);
   return logins.filter((each, at) => logins.findIndex((other) => other.toLowerCase() === each.toLowerCase()) === at);

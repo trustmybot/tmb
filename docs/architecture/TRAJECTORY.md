@@ -1203,7 +1203,7 @@ On a tag's row, every column from `name` to `remote_updated_at` but `commit_sha`
 
 - **The role.** It changes only when an item that is new or changed gives one. Of two items read together, the one changed last on the remote says it. So a repeat read with nothing new writes nothing.
 - **The project's own.** `own` is set from the setting as it is at the read. A changed setting is applied to every row at the start of the next sync, by one event for each row that changes. Until then the rows say what the old setting did, so only the [sync filter](CONFIG.md#sync), which runs inside a sync, asks this table. Every other reader asks the setting.
-- **Example.** `Ann` opens an issue and `bo`, a member, comments on it. There are two rows, `Ann` with the role the issue gives and `bo` with `MEMBER`. With `account = "ann"`, the row of `Ann` is the project's own.
+- **Example.** `Ann` opens an issue and `bo`, a member, comments on it. There are two rows, `Ann` with the role the issue gives and `bo` with `MEMBER`. With `account = ["ann"]`, the row of `Ann` is the project's own.
 - **Edge case.** `bo` is renamed `bob` on GitHub. The next item that names `bob` makes a new row, and the row of `bo` stays.
 - **The upgrade to version 58** made a row for each login the record's rows named then, and asked the remote for nothing. The setting is in `config.toml`, which the upgrade does not read, so `own` was 0 until the next sync.
 

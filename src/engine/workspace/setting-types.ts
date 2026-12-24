@@ -94,8 +94,8 @@ export type PrTests = { command: string; report: string };
 
 /** A GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (trustmybot/tmb#411). */
 export const ACCOUNT_PATTERN = "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$";
-/** The user's login on the remote, or the logins of a user with several accounts. */
-export type Account = string | string[];
+/** The user's logins on the remote, one or more; a single text given or read is a list of one. */
+export type Account = string[];
 /** One part of an issue remote: a git remote's name, or the owner or the name of an owner/name. */
 export const REMOTE_PART_PATTERN = "^[A-Za-z0-9._-]+$";
 /** Where issues come from: a git remote's name, such as upstream, or an owner/name (trustmybot/tmb#411). */

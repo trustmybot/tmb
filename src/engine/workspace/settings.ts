@@ -204,8 +204,8 @@ export function syncTakesMore(before: SyncInForce, after: SyncInForce): boolean 
   });
 }
 
-/** The logins the `account` setting names, in lower case, as GitHub's logins compare ignoring case; null when it is not set. */
-export function loginsOf(account: Account | null): ReadonlySet<string> | null {
+/** The logins the `account` setting names, in lower case, as GitHub's logins compare ignoring case; null when it is not set. One login alone may come as a text, as a poll of an older tmb kept it. */
+export function loginsOf(account: Account | string | null): ReadonlySet<string> | null {
   return account === null ? null : new Set([account].flat().map((login) => login.toLowerCase()));
 }
 

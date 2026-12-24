@@ -108,7 +108,8 @@ describe("settings_set: account and issue_remote (trustmybot/tmb#411)", () => {
     expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject({ account: null, issue_remote: null });
     const set = settingsSet(store, PLANNER, { account: "octo-cat", issue_remote: "upstream" }, context());
     expect(set.changed).toEqual(["account", "issue_remote"]);
-    expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject({ account: "octo-cat", issue_remote: "upstream" });
+    expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject({ account: ["octo-cat"], issue_remote: "upstream" });
+    for (const account of ["octo-cat", ["octo-cat"]]) expect(settingsSet(store, PLANNER, { account }, context()).changed).toEqual([]);
     expect(settingsSet(store, PLANNER, { issue_remote: "octo/shop" }, context()).settings.issue_remote).toBe("octo/shop");
   });
 
@@ -341,7 +342,7 @@ describe("settings_set sync", () => {
     for (const preset of ["participating", "all-activity", "ignore"] as const) {
       settingsSet(store, PLANNER, { account: "octo", sync: { preset: "custom", mentions_from: "members", issues: { enabled: false, state: "all", filter: ["assigned"] }, pull_requests: { filter: ["authored"] }, labels: { enabled: false }, releases: { enabled: true } } }, context());
       expect(change({ preset })).toEqual({ preset, mentions_from: "members", issues: { state: "all" }, releases: { enabled: true } });
-      expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).not.toContain("filter");
+      expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).not.toMatch(/^[^#\n]*filter/m);
     }
   });
 

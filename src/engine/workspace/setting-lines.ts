@@ -141,7 +141,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     }
     if (name === "sync") return `${LABELS[name]}: ${syncText(value as SyncSettings | null)}${value === null ? " (not set)" : ""}`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
-    if (name === "account") return `${LABELS[name]}: ${[value as Account].flat().join(", ")}`;
+    if (name === "account") return `${LABELS[name]}: ${(value as Account).join(", ")}`;
     if (name === "attribution" && value === null) return `${LABELS[name]}: ${DEFAULT_ATTRIBUTION} (not set)`;
     if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;
     if (name === "pr_merger" && value === null) return `${LABELS[name]}: ${DEFAULT_PR_MERGER} (not set)`;

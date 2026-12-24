@@ -13,7 +13,8 @@ export const PARTICIPATING_FILTERS = {
 /** The presets that decide the covered keys themselves, every one but `custom`: the choices a question starts from. */
 export const NAMED_PRESETS = SYNC_PRESETS.filter((preset) => preset !== "custom");
 
-const COVERED_KINDS = SYNC_KINDS.filter((kind) => SYNC_DEFAULTS[kind].enabled);
+/** The kinds whose `enabled` and `filter` a preset decides. */
+export const COVERED_KINDS = SYNC_KINDS.filter((kind) => SYNC_DEFAULTS[kind].enabled);
 type KindTable = Record<string, unknown>;
 const tableOf = (sync: SyncSettings, kind: SyncKind): KindTable => sync[kind] ?? {};
 

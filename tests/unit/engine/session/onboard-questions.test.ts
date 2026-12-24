@@ -42,7 +42,7 @@ const card = (id: string, settings?: Settings) => cards(settings).questions.find
 const workspace = (): Settings => ({ ...readSettings(store), repos: { api: { base_branch: "dev" }, web: { base_branch: "main" } } });
 
 /** The project's settings with `sync` as given, and an account, which `participating` needs. */
-const synced = (sync: Settings["sync"]): Settings => ({ ...readSettings(store), account: "octo", sync });
+const synced = (sync: Settings["sync"]): Settings => ({ ...readSettings(store), account: ["octo"], sync });
 
 /** Every card a session shows: issue sync, whose mentions count and each role's model, in a project of one repo and in a workspace, under each preset. */
 function sessionCards(): Question[] {

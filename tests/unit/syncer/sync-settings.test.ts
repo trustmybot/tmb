@@ -358,6 +358,22 @@ describe("state and filter", () => {
     expect(issueNumbers()).toEqual([1, 3]);
   });
 
+  test("an account an older tmb kept as a text is no login added", async () => {
+    sync({ issues: { filter: ["assigned"] } });
+    const theirs = world({ issues: [issue(1, { assignees: ["zax"] })] });
+    await poll(theirs);
+    const keptAs = (account: unknown) =>
+      withStore((store) => {
+        const [row] = store.mirror.syncRows(REMOTE).filter((each) => JSON.parse(each.resume ?? "null")?.account !== undefined);
+        store.mirror.putSyncRow({ ...row!, resume: JSON.stringify({ ...JSON.parse(row!.resume!), account }) });
+      });
+    keptAs("zax");
+    expect((await poll(theirs)).outcome).toMatchObject({ fullPass: false });
+    // The row is the one the poll compares with: another login there is one added now.
+    keptAs("ann");
+    expect((await poll(theirs)).outcome).toMatchObject({ fullPass: true });
+  });
+
   test("a comment on a skipped item, which the issues list was read past, holds no place", async () => {
     sync({ issues: { filter: ["assigned"] } });
     await poll(world({ issues: [issue(3, { day: 22 })] }));

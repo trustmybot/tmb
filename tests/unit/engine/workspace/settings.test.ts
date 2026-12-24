@@ -344,7 +344,7 @@ describe("role_hosts", () => {
     setUp();
     expect(writeSetting(store, HUMAN, "role_hosts", { worker: " host-b " })).toBe(true);
     expect(readSettings(store).role_hosts).toEqual({ worker: "host-b" });
-    expect(configFileText(store.folder)).toContain('role_hosts.worker = "host-b"\n');
+    expect(configFileText(store.folder)).toContain('role_hosts.worker = "host-b" # each role: the id of the host that runs it\n');
     expect(settingLines(readSettings(store))).toContain("role hosts: worker host-b");
     expect(writeSetting(store, HUMAN, "role_hosts", {})).toBe(true);
     expect(settingLines(readSettings(store))).toContain("role hosts: each role a subagent of the planner's own host");
@@ -413,7 +413,7 @@ describe("dashboard", () => {
 
 describe("account and issue remote (trustmybot/tmb#411)", () => {
   test("account takes a GitHub login and refuses anything else, naming the value and the shape", () => {
-    for (const login of ["octo", "octo-cat", "A1", "a".repeat(39)]) expect(validateSetting("account", login)).toBe(login);
+    for (const login of ["octo", "octo-cat", "A1", "a".repeat(39)]) expect(validateSetting("account", login)).toEqual([login]);
     for (const bad of ["-octo", "octo_cat", "", "a".repeat(40), "octo cat", 7]) {
       expect(() => validateSetting("account", bad)).toThrow(`account must be a GitHub login`);
       expect(() => validateSetting("account", bad)).toThrow(JSON.stringify(bad));
@@ -430,10 +430,35 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     expect(loginsOf(readSettings(store).account)).toEqual(new Set(["octo", "ann"]));
   });
 
-  test("a config file with one login reads as it did, and one with a list reads as the list", () => {
+  test("one login is written as a list, and the login in force set again, as a string or a list, writes and records nothing", () => {
+    const file = () => readFileSync(configFilePath(dir), "utf8");
+    writeSetting(store, HUMAN, "account", "octo");
+    expect(file()).toContain('\naccount = ["octo"] # your logins on the remote\n');
+    writeFileSync(configFilePath(dir), 'account = "octo"\n');
+    const changes = store.listSettingChanges().length;
+    for (const text of ['account = "octo"\n', 'account = ["octo"]\n']) {
+      writeFileSync(configFilePath(dir), text);
+      for (const same of ["octo", ["octo"]]) expect(writeSetting(store, HUMAN, "account", same)).toBe(false);
+      expect(file()).toBe(text);
+    }
+    expect(store.listSettingChanges()).toHaveLength(changes);
+    writeFileSync(configFilePath(dir), 'account = "octo"\n');
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(file()).toContain('\naccount = ["octo"] # your logins on the remote\n');
+    expect(store.newestSettingChange("account", null)!.newValue).toBe('["octo"]');
+  });
+
+  test("a record with no file whose account row holds a string reads as a list of one, and setting it again records nothing", () => {
+    store.recordSettingChange(HUMAN, { key: "account", oldValue: null, newValue: '"octo"' });
+    expect(readSettings(store).account).toEqual(["octo"]);
+    expect(writeSetting(store, HUMAN, "account", "octo")).toBe(false);
+    expect(store.listSettingChanges()).toHaveLength(1);
+  });
+
+  test("a config file with one login as a string reads as a list of one, and one with a list reads as the list", () => {
     writeSetting(store, HUMAN, "account", "octo");
     writeFileSync(configFilePath(dir), 'account = "Octo-Cat"\n');
-    expect(readSettings(store).account).toBe("Octo-Cat");
+    expect(readSettings(store).account).toEqual(["Octo-Cat"]);
     expect(loginsOf(readSettings(store).account)).toEqual(new Set(["octo-cat"]));
     writeFileSync(configFilePath(dir), 'account = ["octo", "ann"]\n[sync.pull_requests]\nfilter = ["authored"]\n');
     expect(readSettings(store).account).toEqual(["octo", "ann"]);
@@ -452,7 +477,7 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     expect(readSettings(store)).toMatchObject({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, attribution: null });
     writeSetting(store, HUMAN, "account", "octo-cat");
     writeSetting(store, HUMAN, "issue_remote", "upstream");
-    expect(readSettings(store)).toMatchObject({ account: "octo-cat", issue_remote: "upstream" });
+    expect(readSettings(store)).toMatchObject({ account: ["octo-cat"], issue_remote: "upstream" });
     const lines = settingLines(readSettings(store));
     expect(lines).toContain("account: octo-cat");
     expect(lines).toContain("issue remote: upstream");
@@ -626,11 +651,11 @@ describe("sync", () => {
     expect(readSettings(store).sync).toEqual({ issues: { state: "all" } });
   });
 
-  test("the file holds dotted keys, kind by kind, each under its values", () => {
+  test("the file holds dotted keys, kind by kind, each with its values behind it", () => {
     account();
     writeSetting(store, HUMAN, "sync", { issues: { enabled: true, filter: ["assigned"] }, labels: { direction: "pull" } });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-      ["# true | false", "sync.issues.enabled = true", "# a list of assigned | authored | mentioned", 'sync.issues.filter = ["assigned"]', "# pull", 'sync.labels.direction = "pull"'].join("\n"),
+      ["sync.issues.enabled = true # true | false", 'sync.issues.filter = ["assigned"] # assigned | authored | mentioned', 'sync.labels.direction = "pull" # pull'].join("\n"),
     );
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});
@@ -639,7 +664,7 @@ describe("sync", () => {
   test("issues take the direction bidirectional: it is in force once set, and the file is written with both values and read back", () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional" } });
     expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "bidirectional", push: [], state: "open", filter: [] });
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain(["# pull | bidirectional", 'sync.issues.direction = "bidirectional"'].join("\n"));
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain('sync.issues.direction = "bidirectional" # pull | bidirectional\n');
     writeFileSync(configFilePath(dir), readFileSync(configFilePath(dir), "utf8").replace('direction = "bidirectional"', 'direction = "pull"'));
     expect(syncOf(readSettings(store)).issues.direction).toBe("pull");
     writeFileSync(configFilePath(dir), readFileSync(configFilePath(dir), "utf8").replace('direction = "pull"', 'direction = "bidirectional"'));
@@ -671,11 +696,11 @@ describe("sync", () => {
     }
   });
 
-  test("push is named once, written under its values, shown in the settings lines, and kept by the issue sync card", () => {
+  test("push is named once, written with its values, shown in the settings lines, and kept by the issue sync card", () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields", "fields"] } });
     const { sync } = readSettings(store);
     expect(sync).toEqual({ issues: { direction: "bidirectional", push: ["fields"] } });
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain(["# pull | bidirectional", 'sync.issues.direction = "bidirectional"', "# a list of fields", 'sync.issues.push = ["fields"]'].join("\n"));
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain(['sync.issues.direction = "bidirectional" # pull | bidirectional', 'sync.issues.push = ["fields"] # fields'].join("\n"));
     expect(settingLines(readSettings(store))).toContain("sync: issues open (push: fields), pull requests all, labels on, milestones on, releases off");
     writeSetting(store, HUMAN, "sync", changedSync(sync, { preset: "all-activity" }));
     expect(syncOf(readSettings(store)).issues).toMatchObject({ enabled: true, direction: "bidirectional", push: ["fields"] });
@@ -777,7 +802,7 @@ describe("sync", () => {
       expect(settingLines(read).find((one) => one.startsWith("sync:"))).toStartWith("sync: preset custom, mentions from members, issues all (authored, assigned), pull requests all (assigned, authored, mentioned, review-requested)");
       expect(readFileSync(configFilePath(dir), "utf8")).toContain('preset = "participating"');
       writeSetting(store, HUMAN, "base_branch", "dev");
-      expect(readFileSync(configFilePath(dir), "utf8")).toContain('# all-activity | participating | custom | ignore\nsync.preset = "custom"');
+      expect(readFileSync(configFilePath(dir), "utf8")).toContain('sync.preset = "custom" # all-activity | participating | custom | ignore\n');
       expect(readSettings(store).sync).toEqual(custom as never);
     });
 
@@ -796,12 +821,12 @@ describe("sync", () => {
       expect(syncerRuns(read)).toBe(true);
     });
 
-    test("the file holds both keys under their values, before the kinds' keys, and reads back", () => {
+    test("the file holds both keys with their values, before the kinds' keys, and reads back", () => {
       account();
       const sync = { issues: { state: "all" }, mentions_from: "members", preset: "participating" } as const;
       writeSetting(store, HUMAN, "sync", sync);
       expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-        ["# all-activity | participating | custom | ignore", 'sync.preset = "participating"', "# anyone | members", 'sync.mentions_from = "members"', "# open | closed | all", 'sync.issues.state = "all"'].join("\n"),
+        ['sync.preset = "participating" # all-activity | participating | custom | ignore', 'sync.mentions_from = "members" # anyone | members', 'sync.issues.state = "all" # open | closed | all'].join("\n"),
       );
       expect(readSettings(store).sync).toEqual(sync);
     });
@@ -843,7 +868,7 @@ describe("sync", () => {
     const on = { releases: { enabled: true } };
     expect(releases(changedSync(on, { preset: "all-activity" }))).toBe(true);
     writeSetting(store, HUMAN, "sync", on);
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain("# true | false\nsync.releases.enabled = true");
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain("sync.releases.enabled = true # true | false\n");
     expect(readSettings(store).sync).toEqual(on);
   });
 
@@ -889,7 +914,7 @@ describe("graph resolution under its old name", () => {
     expect(store.listSettingChanges()).toHaveLength(1);
     writeSetting(store, HUMAN, "base_branch", "main");
     const text = readFileSync(configFilePath(dir), "utf8");
-    expect(text).toContain('[repo_defaults]\n# name-based | type-based\ngraph_resolution = "name-based"');
+    expect(text).toContain('[repo_defaults]\ngraph_resolution = "name-based" # name-based | type-based\n');
     expect(text).not.toContain("graph_links");
   });
 
@@ -908,7 +933,7 @@ describe("graph resolution under its old name", () => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const text = readFileSync(configFilePath(dir), "utf8");
     expect(text).not.toContain("graph_links");
-    expect(text).toContain('[repos.web]\nbase_branch = "main"\ngraph_resolution = "type-based"');
+    expect(text).toContain('[repos.web]\nbase_branch = "main" # a branch name\ngraph_resolution = "type-based" # name-based | type-based\n');
     expect(writeSetting(store, HUMAN, "repos", repos)).toBe(false);
   });
 
@@ -940,22 +965,22 @@ describe("the tmb_files setting", () => {
     expect(validateSetting("tmb_files", "private")).toBe("private");
   });
 
-  test("config.toml shows the key with its two values above it", () => {
+  test("config.toml shows the key with its two values behind it", () => {
     writeSetting(store, HUMAN, "tmb_files", "shared");
-    expect(readFileSync(path.join(dir, "config.toml"), "utf8")).toContain('# private | shared\ntmb_files = "shared"');
+    expect(readFileSync(path.join(dir, "config.toml"), "utf8")).toContain('tmb_files = "shared" # private | shared\n');
   });
 });
 
 describe("attribution (trustmybot/tmb#970)", () => {
-  test("written under the comment that says what it does, its values and the risk, and read back", () => {
+  test("written under the comment that says what it does and the risk, its values behind it, and read back", () => {
     writeSetting(store, HUMAN, "attribution", false);
     expect(readFileSync(path.join(dir, "config.toml"), "utf8")).toContain(
       [
         "# Ends each issue, comment and pull request body posted to the remote",
-        "# with a line saying whose decision it was. Valid values: true, false.",
+        "# with a line saying whose decision it was.",
         "# RISK when false: the Human and the planner share one remote account,",
         "# so a reader cannot tell which of them a post speaks for.",
-        "attribution = false",
+        "attribution = false # true | false",
       ].join("\n"),
     );
     expect(readSettings(store).attribution).toBe(false);
