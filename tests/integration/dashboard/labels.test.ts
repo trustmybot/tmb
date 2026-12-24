@@ -352,7 +352,7 @@ describe("a workspace whose repos name their own lists, as onboarding leaves it"
     const id = workspace();
     const options = (await (await request("issues/new?repo=api")).json()) as IssueOptions;
     expect(options.label_groups.flatMap((group) => group.labels.map((label) => label.name))).toContain("needs design");
-    const actions: NewIssueAction[] = [{ click: "Edit labels" }, { wait: "needs design" }];
+    const actions: NewIssueAction[] = [{ wait: "Choose labels" }, { click: "Labels: Choose labels" }];
     const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "new-issue-render.ts"), dashboard.url, `#/issues/${id}`, JSON.stringify(actions)], { stdout: "pipe", stderr: "pipe" });
     const views = JSON.parse(await new Response(child.stdout).text()) as NewIssueView[];
     expect(views.at(-1)!.menus["Labels"]!.join(" ")).toContain("needs design");
