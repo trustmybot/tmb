@@ -77,7 +77,7 @@ export function RoleTokensCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightTokens>('tokens', scope);
   return (
     <InsightCard title={byMeasure(scope.measure, { tokens: 'Tokens by role over time', amount: 'Amount by role over time' })} subtitle={byMeasure(scope.measure, { tokens: 'Output tokens over time, stacked by role', amount: 'Amount over time, stacked by role' })} q={q} scope={scope} model={(read) => roleTokens(read, scope.period, scope.measure)}>
-      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} />}
+      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} fractionalTicks={m.view.measure === 'amount'} />}
     </InsightCard>
   );
 }

@@ -344,6 +344,32 @@ describe("BarList with intervals", () => {
   });
 });
 
+describe("ColumnChart's axis ticks", () => {
+  const ticks = (values: Record<string, number>[], of: Record<string, unknown> = {}) => {
+    const series = Object.keys(values[0]!).map((key, slot) => ({ key, label: key, slot }));
+    const markup = html(createElement(ColumnChart, { label: "Values per day", series, categories: values.map((held, i) => ({ key: `d${i}`, label: `Day ${i}`, values: held })), ...of }));
+    return [...markup.matchAll(/data-tick="([^"]+)"/g)].map((m) => Number(m[1]));
+  };
+
+  test("counts get whole-number ticks only, every one up to a small highest value", () => {
+    expect(ticks([{ n: 1 }, { n: 0 }])).toEqual([0, 1]);
+    expect(ticks([{ n: 2 }])).toEqual([0, 1, 2]);
+    expect(ticks([{ n: 3 }])).toEqual([0, 1, 2, 3]);
+    expect(ticks([{ n: 0 }])).toEqual([0, 1]);
+    for (let highest = 1; highest <= 60; highest++) expect(ticks([{ n: highest }]).every(Number.isInteger)).toBe(true);
+  });
+
+  test("the highest value is a stack's total, or a grouped chart's highest column", () => {
+    expect(ticks([{ a: 1, b: 1 }])).toEqual([0, 1, 2]);
+    expect(ticks([{ a: 1, b: 1 }], { grouped: true })).toEqual([0, 1]);
+  });
+
+  test("rates keep fractional ticks, and so do whole amounts of money that ask for them", () => {
+    expect(ticks([{ rate: 0.4 }, { rate: 1 }])).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
+    expect(ticks([{ amount: 1 }], { fractionalTicks: true })).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
+  });
+});
+
 describe("LineChart", () => {
   const point = (key: string, value: number | null, of: Record<string, unknown> = {}) => ({ key, label: key, value, interval: value === null ? null : { low: value / 2, high: value * 2 }, counts: [12], few: false, words: `${key}: ${value} tokens`, ...of });
   const points = [point("1.0.0", 100), point("1.1.0", 150, { few: true, counts: [3] }), point("1.2.0", null, { counts: [0] })];

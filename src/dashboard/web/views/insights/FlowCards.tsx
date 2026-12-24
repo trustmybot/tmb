@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { InsightFlow } from '../../api/index.ts';
-import { ENTITY_LINK, goQuery } from '../../shared/index.ts';
+import { ENTITY_LINK, goQuery, useListParams } from '../../shared/index.ts';
 import { BarList, CalendarHeatmap, type Choice, ChoiceMenu, ColumnChart, ColumnPanels, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
@@ -10,7 +10,7 @@ import { InsightCard } from './InsightCard.tsx';
 import { byMeasure } from './measure.ts';
 import { BACKLOG_SPLITS, backlogByMilestone, backlogMilestones, type BacklogSplit, backlogTrend, issueTokens, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
 import { dayWords, localToday } from './period.ts';
-import { type InsightScope, MILESTONE_PARAM, useInsight } from './reads.ts';
+import { BACKLOG_MILESTONE_PARAM, type InsightScope, MILESTONE_PARAM, useInsight } from './reads.ts';
 import { More, Remarks } from './Section.tsx';
 
 /** The read whatever the milestone: what every card but the burn-up draws, and the milestones there are to pick. */
@@ -103,7 +103,7 @@ function MilestoneField({ none, options, chosen, onChange }: { none?: string; op
 export function BacklogCard({ scope }: { scope: InsightScope }) {
   const q = useFlow(scope);
   const [split, setSplit] = useState<BacklogSplit>('changes');
-  const [milestone, setMilestone] = useState<string | null>(null);
+  const milestone = useListParams().get(BACKLOG_MILESTONE_PARAM);
   const splitControl = <SegmentedControl label="Backlog to show" segments={BACKLOG_SPLITS} value={split} onChange={setSplit} />;
   if (split === 'milestone') {
     return (
@@ -117,7 +117,7 @@ export function BacklogCard({ scope }: { scope: InsightScope }) {
   const controls = (
     <>
       {splitControl}
-      {milestones.length > 0 && <MilestoneField none="All milestones" options={milestones} chosen={chosen} onChange={setMilestone} />}
+      {milestones.length > 0 && <MilestoneField none="All milestones" options={milestones} chosen={chosen} onChange={(id) => goQuery({ [BACKLOG_MILESTONE_PARAM]: id })} />}
     </>
   );
   return (

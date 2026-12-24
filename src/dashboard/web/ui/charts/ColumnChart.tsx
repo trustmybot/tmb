@@ -44,6 +44,8 @@ export interface ColumnChartProps {
   height?: number;
   /** The least room left of the columns, so that charts over the same categories line up; the axis's own labels when left out. */
   axisRoom?: number;
+  /** Lets the axis count in parts of one though every value is whole, as for money or a rate; otherwise whole values get whole-number ticks. */
+  fractionalTicks?: boolean;
 }
 
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
@@ -63,23 +65,27 @@ function groupCategoriesIntoOther(given: readonly Series[], givenCategories: rea
 const totalsOf = (series: readonly Series[], categories: readonly ColumnCategory[], grouped: boolean) =>
   categories.map((c) => (c.notMeasured ? 0 : grouped ? Math.max(0, ...series.map((s) => c.values[s.key] ?? 0)) : series.reduce((sum, s) => sum + (c.values[s.key] ?? 0), 0)));
 
-function yAxisOf(totals: readonly number[], height: number, format: (value: number) => string) {
-  const y = scaleLinear<number>({ domain: [0, Math.max(0, ...totals) || 1], range: [height - MARGIN.bottom, MARGIN.top], nice: Y_TICKS });
-  const ticks = y.ticks(Y_TICKS);
+const allWhole = (series: readonly Series[], categories: readonly ColumnCategory[]) => categories.every((c) => c.notMeasured || series.every((s) => Number.isInteger(c.values[s.key] ?? 0)));
+
+function yAxisOf(totals: readonly number[], height: number, format: (value: number) => string, wholeTicks: boolean) {
+  const highest = Math.max(0, ...totals) || 1;
+  const tickCount = wholeTicks ? Math.min(Y_TICKS, highest) : Y_TICKS;
+  const y = scaleLinear<number>({ domain: [0, highest], range: [height - MARGIN.bottom, MARGIN.top], nice: tickCount });
+  const ticks = y.ticks(tickCount);
   return { y, ticks, room: Math.max(...ticks.map((t) => textWidth(format(t)))) + TICK_GAP };
 }
 
 /** The room a chart's own axis labels take left of its columns. */
-export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format).room;
+export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT, fractionalTicks = false }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format, !fractionalTicks && allWhole(series, categories)).room;
 
-function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, width }: ColumnChartProps & { width: number }) {
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, fractionalTicks = false, width }: ColumnChartProps & { width: number }) {
   const { series, categories } = groupCategoriesIntoOther(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
   const looks = seriesLooks(series);
   const totals = totalsOf(series, categories, grouped);
-  const { y, ticks, room } = yAxisOf(totals, plotHeight, format);
+  const { y, ticks, room } = yAxisOf(totals, plotHeight, format, !fractionalTicks && allWhole(series, categories));
   const left = Math.max(room, axisRoom);
   const x = scaleBand<string>({ domain: categories.map((c) => c.key), range: [left, width - MARGIN.right], padding: BAND_PADDING });
   const step = labelStep(categories.length, width - left - MARGIN.right);
@@ -93,7 +99,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
       <ChartSvg label={label} width={width} height={height} focusable={totals.some((total) => total > 0)}>
         <SeriesPatterns prefix={prefix} looks={looks} />
         {ticks.map((t) => (
-          <Group key={t} top={y(t)}>
+          <Group key={t} top={y(t)} data-tick={t}>
             <line x1={left} x2={width - MARGIN.right} className={t === 0 ? 'stroke-(--tmb-chart-axis)' : 'stroke-(--tmb-chart-grid)'} />
             <text x={left - 6} dy="0.32em" textAnchor="end" className={LABEL_CLASS}>
               {format(t)}

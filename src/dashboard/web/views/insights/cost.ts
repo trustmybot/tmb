@@ -124,6 +124,7 @@ export function usageOverTime(read: InsightTokens, period: InsightPeriod): Usage
         series: [{ key: 'amount', label: 'Amount', slot: 0 }],
         categories: buckets.map((bucket) => ({ ...bucketColumn(bucket), values: { amount: bucket.low ?? 0 }, notMeasured: bucket.units > 0 && bucket.low === null, tips: { amount: `${coverageWords(bucket.amount)}, ${exactCount(bucket.tokens)} tokens` } })),
         format,
+        fractionalTicks: true,
       },
     ],
     label: peak === undefined || peak.low === null ? 'No amount over time' : `The amount was largest ${bucketPhrase(peak, read.granularity)}, ${format(peak.low)}.`,

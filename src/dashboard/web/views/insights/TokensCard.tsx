@@ -40,7 +40,7 @@ export function TokensCard({ scope, measure = LEAD_TOKEN_MEASURE, action }: { sc
         </>
       )}
     >
-      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} />}
+      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} fractionalTicks={m.view.measure === 'amount'} />}
     </InsightCard>
   );
 }

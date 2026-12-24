@@ -165,7 +165,7 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
         </div>
       </Box>
       <InsightCard title={byMeasure(scope.measure, { tokens: `Output tokens, ${allPeriods}`, amount: `Amount, ${allPeriods}` })} subtitle="" q={q} scope={scope} model={(data) => periodsChart(data, scope.measure)}>
-        {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} grouped />}
+        {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} grouped fractionalTicks={m.view.measure === 'amount'} />}
       </InsightCard>
     </div>
   );

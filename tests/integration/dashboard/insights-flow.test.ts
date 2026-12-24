@@ -361,6 +361,27 @@ describe("the page", () => {
     expect(none!.labels).toContain("No milestone: 1 issue open at the end of the period.");
   });
 
+  test("the milestone chosen on the Backlog card is in the address, which alone shows it again; an unknown one shows all", async () => {
+    const CARD = '[data-insights-card="backlog"]';
+    const MENU = `${CARD} [data-choice-menu="Milestone"] > button`;
+    const PICKER = "[data-milestone-picker]";
+    const beta = (await flow()).backlog.milestones.find((m) => m.title === "Beta")!;
+    const [chosen] = render([{ hash: "#/insights/flow?days=7", press: [MENU, `${CARD} [role="menuitemradio"]:nth-of-type(2)`], texts: ["On 4 issues opened or closed"], selectors: [MENU] }]);
+    expect(chosen!.hash).toBe(`#/insights/flow?days=7&backlog_milestone=${beta.id}`);
+    const [reloaded] = render([{ hash: chosen!.hash, texts: ["On 4 issues opened or closed"], selectors: [MENU] }]);
+    expect(reloaded!.found[MENU]).toEqual(chosen!.found[MENU]!);
+    expect(reloaded!.found[MENU]![0]).toContain("Beta");
+    expect(reloaded!.labels).toContain("Beta: 4 issues opened and 4 closed in the last 7 days.");
+    const [unknown, burnUpOnly, cleared] = render([
+      { hash: "#/insights/flow?days=7&backlog_milestone=gone", texts: ["On 6 issues opened or closed"], selectors: [MENU] },
+      { hash: `#/insights/flow?days=7&milestone=${(await flow()).burnUp.milestones.find((m) => m.title === "Alpha")!.id}`, texts: ["Alpha: the issues it holds today", "On 6 issues opened or closed"], selectors: [MENU, PICKER] },
+      { hash: chosen!.hash, press: [MENU, `${CARD} [role="menuitemradio"]:nth-of-type(1)`], texts: ["On 6 issues opened or closed"], selectors: [MENU] },
+    ]);
+    for (const page of [unknown!, burnUpOnly!, cleared!]) expect(page.found[MENU]![0]).toContain("All milestones");
+    expect(burnUpOnly!.found[PICKER]![0]).toContain("Alpha");
+    expect(cleared!.hash).toBe("#/insights/flow?days=7");
+  });
+
   test("the new charts say their finding, and a milestone in the address is the one drawn and picked", async () => {
     const alpha = (await flow()).burnUp.milestones.find((m) => m.title === "Alpha")!;
     const CARD = (card: string) => `[data-insights-card="${card}"]`;

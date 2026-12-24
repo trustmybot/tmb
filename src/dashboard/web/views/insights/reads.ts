@@ -18,6 +18,9 @@ export const LABEL_GROUP_PARAM = 'label_group';
 /** The address's and the flow read's name for the milestone whose burn-up is drawn. */
 export const MILESTONE_PARAM = 'milestone';
 
+/** The address's name for the milestone the Backlog card is narrowed to, apart from the burn-up's so that neither choice moves the other. */
+export const BACKLOG_MILESTONE_PARAM = 'backlog_milestone';
+
 export const GRANULARITY_CHOICES: readonly { value: Granularity; label: string }[] = [
   { value: 'week', label: 'Week' },
   { value: 'day', label: 'Day' },
