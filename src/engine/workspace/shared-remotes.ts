@@ -1,16 +1,27 @@
 // Repos of a workspace whose issues come from one remote. A remote has one set of kept lists, so it can only
 // be read one way: by the settings of the first of its repos, by path, whose sync is on (TRAJECTORY.md,
-// "Repos on one remote").
+// "Repos on one remote"). What is sent to it needs the item's own repo to allow it too (operations.ts).
 import { listsSource } from "./kept-lists.ts";
 import { workingRepos } from "./repos.ts";
-import { setsItsOwn } from "./repo-settings.ts";
-import type { Settings } from "./setting-types.ts";
+import type { Settings, SyncSettings } from "./setting-types.ts";
 import { settingsOf, syncerRuns, syncOf } from "./settings.ts";
 
 /** The repos tmb works in whose sync is on, by path; none in a single-repo project. */
 const syncingRepos = (settings: Settings): string[] => (settings.repos === null ? [] : workingRepos(settings.repos).filter((repo) => syncerRuns(settingsOf(settings, repo))).sort());
 
-const syncsAlike = (settings: Settings, one: string, other: string): boolean => Bun.deepEquals(syncOf(settingsOf(settings, one)), syncOf(settingsOf(settings, other)));
+/** What of a `sync` says how the remote is read: all but `direction` and `push`, which say what is sent. */
+function readPart<T extends SyncSettings>(sync: T): Omit<T, "issues"> & { issues: Partial<NonNullable<T["issues"]>> } {
+  const { direction: _direction, push: _push, ...issues } = sync.issues ?? {};
+  return { ...sync, issues: issues as Partial<NonNullable<T["issues"]>> };
+}
+
+const readAlike = (settings: Settings, one: string, other: string): boolean => Bun.deepEquals(readPart(syncOf(settingsOf(settings, one))), readPart(syncOf(settingsOf(settings, other))));
+
+/** Whether a repo itself sets something of how its remote is read. */
+function setsItsRead(settings: Settings, repo: string): boolean {
+  const { issues, ...others } = readPart(settings.repos?.[repo]?.sync ?? {});
+  return Object.keys(issues).length > 0 || Object.keys(others).length > 0;
+}
 
 /**
  * The repo that decides for the remote a repo's issues come from: the first by path on that remote whose sync is on.
@@ -30,26 +41,26 @@ export function syncDeciders(projectDir: string, settings: Settings): (repo: str
   };
 }
 
-/** The settings in force for a repo, as settingsOf gives them, with the `sync` its remote is read by. */
+/** The settings in force for a repo, as settingsOf gives them, with the `sync` its remote is read by: for reading, as its `direction` and `push` may be another repo's. */
 export function settingsSynced(projectDir: string, settings: Settings): (repo: string | null) => Settings {
   const [first, ...rest] = syncingRepos(settings);
-  // Repos that all sync alike need no git to tell who decides.
-  if (first === undefined || rest.every((repo) => syncsAlike(settings, first, repo))) return (repo) => settingsOf(settings, repo);
+  // Repos that all read alike need no git to tell who decides.
+  if (first === undefined || rest.every((repo) => readAlike(settings, first, repo))) return (repo) => settingsOf(settings, repo);
   const deciderOf = syncDeciders(projectDir, settings);
   return (repo) => ({ ...settingsOf(settings, repo), sync: settingsOf(settings, deciderOf(repo)).sync });
 }
 
-/** A repo whose `sync` differs from the one its remote is read by: whether it is the repo's own, who decides, and one line that says so. */
+/** A repo whose `sync` would read its remote otherwise than it is read: whether that is the repo's own, who decides, and one line that says so. */
 export type SyncNoEffect = { own: boolean; decider: string; line: string };
 
-/** Whether the `sync` in force for a repo has no effect, as another repo decides for its remote; null when it has, or says the same. */
+/** Whether the `sync` in force for a repo has no effect on what is read, as another repo decides for its remote; null when it has, or reads the same. Its `direction` and `push` always count. */
 export function syncNoEffect(projectDir: string, settings: Settings, deciderOf = syncDeciders(projectDir, settings)): (repo: string | null) => SyncNoEffect | null {
   return (repo) => {
     const decider = deciderOf(repo);
-    if (repo === null || decider === null || decider === repo || syncsAlike(settings, repo, decider)) return null;
-    const own = setsItsOwn(settings, repo, "sync");
+    if (repo === null || decider === null || decider === repo || readAlike(settings, repo, decider)) return null;
+    const own = setsItsRead(settings, repo);
     const { remote } = listsSource(projectDir, settings, repo);
-    const line = `${repo}: ${own ? "its own sync has no effect" : "the workspace's sync has no effect there"}: ${decider} is on ${remote} too, and a remote syncs by the settings of the first of its repos, by path, whose sync is on`;
+    const line = `${repo}: ${own ? "its own sync has no effect on what is read" : "the workspace's sync has no effect on what is read there"}: ${decider} is on ${remote} too, and a remote is read by the settings of the first of its repos, by path, whose sync is on`;
     return { own, decider, line };
   };
 }

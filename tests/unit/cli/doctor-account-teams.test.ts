@@ -109,14 +109,35 @@ describe("in a workspace, each repo by its own settings (trustmybot/tmb#1048)", 
   test("on one remote, a repo whose sync has no effect is named with why; equal settings, or one that is off, give no line", () => {
     git(`${project}/web`, "remote", "set-url", "origin", `https://${remoteOf("api")}.git`);
     const lines = () => of(runChecks(env()), "remote sync").filter(({ summary }) => summary.includes("no effect"));
-    const why = `api is on ${remoteOf("api")} too, and a remote syncs by the settings of the first of its repos, by path, whose sync is on`;
+    const why = `api is on ${remoteOf("api")} too, and a remote is read by the settings of the first of its repos, by path, whose sync is on`;
     repos({ sync: { issues: { state: "all" } } });
-    expect(lines()).toMatchObject([{ status: "warn", summary: `web: its own sync has no effect: ${why}`, fix: { say: `ask the planner to set sync for the repo api, or to take it out of the repo web` } }]);
+    expect(lines()).toMatchObject([{ status: "warn", summary: `web: its own sync has no effect on what is read: ${why}`, fix: { say: `ask the planner to set what is read in the sync of the repo api, or to take it out of the repo web's; direction and push there still count` } }]);
     repos({}, { sync: { issues: { state: "all" } } });
-    expect(lines()).toMatchObject([{ status: "ok", summary: `web: the workspace's sync has no effect there: ${why}` }]);
+    expect(lines()).toMatchObject([{ status: "ok", summary: `web: the workspace's sync has no effect on what is read there: ${why}` }]);
+    // Direction and push say what is sent, where a repo's own always count.
+    repos({ sync: { issues: { direction: "bidirectional", push: ["fields"] } } }, { sync: { issues: { state: "all" } } });
+    expect(lines()).toMatchObject([{ status: "ok", summary: `web: the workspace's sync has no effect on what is read there: ${why}` }]);
+    repos({ sync: { issues: { direction: "bidirectional", push: ["fields"] } } });
+    expect(lines()).toEqual([]);
     repos({ sync: { issues: { state: "open" } } });
     expect(lines()).toEqual([]);
     repos({ sync: { issues: { state: "all" } } }, { sync: { enabled: false } });
     expect(lines()).toEqual([]);
+  });
+
+  test("on a fork, the lines are about the remote issue_remote names, which the sync reads, not origin", () => {
+    const upstream = "github.com/octo/upstream";
+    record.set("issue_remote", "octo/upstream");
+    record.putSyncRow(upstream, "issues", { syncedAt: "2026-12-01T00:00:00.000Z" });
+    record.putSyncRow(remoteOf("web"), "issues", { lastError: "no_network: offline" });
+    repos({ sync: { issues: { state: "all" } } });
+    expect(said("remote sync")).toEqual([
+      `api: ${upstream} last synced 2026-12-01T00:00:00.000Z`,
+      `web: ${upstream} last synced 2026-12-01T00:00:00.000Z`,
+      expect.stringContaining(`web: its own sync has no effect on what is read: api is on ${upstream} too`),
+    ]);
+    repos({ issue_remote: "fork" });
+    git(`${project}/web`, "remote", "add", "fork", "/srv/git/fork.git");
+    expect(said("remote sync")).toContain("web: issue_remote fork names no GitHub repository, so the record is all there is");
   });
 });

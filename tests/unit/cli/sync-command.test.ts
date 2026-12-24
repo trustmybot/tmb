@@ -77,7 +77,7 @@ describe("tmb sync", () => {
     expect(lines).toEqual([
       expect.stringMatching(/^api \(/),
       expect.stringMatching(/^web \(/),
-      `web: its own sync has no effect: api is on ${REMOTE} too, and a remote syncs by the settings of the first of its repos, by path, whose sync is on`,
+      `web: its own sync has no effect on what is read: api is on ${REMOTE} too, and a remote is read by the settings of the first of its repos, by path, whose sync is on`,
     ]);
     repos({ issues: { state: "open" } });
     expect((await sync({ askFor: () => asked.ask })).lines).toHaveLength(2);

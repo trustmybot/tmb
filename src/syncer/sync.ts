@@ -108,7 +108,7 @@ export type SyncOptions = {
 
 /**
  * What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names.
- * `noEffect` is one line that says the repo's `sync` has no effect, when another repo decides otherwise for its remote.
+ * `noEffect` is one line that says the repo's `sync` has no effect on what is read, when another repo decides otherwise for its remote.
  */
 export type SyncOutcome = (
   | { repo: string; remote: string; ok: true; changed: boolean; count: FoldCount; incomplete: ListName[]; fullPass: boolean }

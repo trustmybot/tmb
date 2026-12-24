@@ -357,12 +357,15 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 
 #### Repos on one remote
 
-**A remote several repos of a workspace share is read by the settings in force for the first of them, by path, whose sync is on.** A remote has one place kept for each list and one row of settings, so it can be read only one way. The other repos follow: each poll of them reads by that repo's `sync` and `account`, so none reads the whole remote again because they differ, and what comes in belongs to that repo. Whether a changed field is sent back goes by its `sync` too.
+**A remote several repos of a workspace share is read by the settings in force for the first of them, by path, whose sync is on.** A remote has one place kept for each list and one row of settings, so it can be read only one way. The other repos follow: each poll of them reads by that repo's `sync` and `account`, so none reads the whole remote again because they differ, and what comes in belongs to that repo.
 
-- **What is said.** When a following repo's `sync` differs, `tmb sync` and `tmb doctor` say in one line that it has no effect, and why. With equal values nothing is said.
+**Sending needs both.** A change to an issue's labels, type or assignees is sent only when the settings in force for the issue's own repo allow it, and those for the deciding repo too: sync on, `sync.issues.direction = "bidirectional"` and `fields` in `sync.issues.push`. A repo's own `pull` is a limit its owner set, so no other repo lifts it; and the remote is read by the deciding repo's settings, so a field that repo does not send would drift. Otherwise the change is refused, and the refusal names each repo and setting that stops it.
+
+- **What is said.** When a following repo's `sync` would read the remote otherwise, `tmb sync` and `tmb doctor` say in one line that it has no effect on what is read, and why. When it reads the same, nothing is said. A `direction` or `push` that differs is not named there, as it counts.
 - **The account.** Whose post an item is still goes by the `account` of the repo the item belongs to. A filter takes the items of the deciding repo's `account`.
 - **A repo whose sync is off** decides nothing and is not polled, and the next by path decides. The remote's items still come in for the others.
 - **Example.** `api` and `web` both have `github.com/octo/shop` as origin, `api` with no `sync` of its own and `web` with `sync.issues.state = "all"`. The open issues alone come in, by the default in force for `api`, and `tmb doctor` names `web`. Once `api` has `sync.enabled = false`, `web` decides, and the next poll brings the closed issues in by one whole read.
+- **Example of sending.** `api` is `bidirectional` with `push = ["fields"]`, and `web` is `pull`. The Human relabels an issue of `web`, such as one that came in while `api`'s sync was off: it is refused, naming `web`'s direction. An issue of `api` is relabelled on the remote. With the two the other way round, both changes are refused, naming `api`'s direction. Once `api` has `sync.enabled = false`, `web` decides for itself, and its own settings alone say whether its change is sent.
 
 #### A mention of the project's account
 

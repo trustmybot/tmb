@@ -539,9 +539,10 @@ What is in force for the repo is checked as the workspace's `sync` is: `push` ne
 - **Edge case.** The workspace's own `sync` is checked against the workspace's `account` alone. `participating` there needs an `account` there, though each repo has one.
 - **`sync` and `repos` in one `settings_set` call** are checked as the whole the call leaves behind. Setting the workspace's direction to `pull` and taking `shop`'s `push` out in one call is stored; a call whose result breaks a rule stores nothing.
 
-**Repos on one remote sync by one of them: the first by path whose sync is on.** The `sync` of the others has no effect, and `tmb doctor` and `tmb sync` say so in one line ([how such a remote is read](TRAJECTORY.md#repos-on-one-remote)).
+**Repos on one remote are read by the settings of one of them, the deciding repo: the first by path whose sync is on. Sending needs both that repo and the issue's own.** What the `sync` of the others says of reading has no effect, and `tmb doctor` and `tmb sync` say so in one line. Their `sync.issues.direction` and `sync.issues.push` still count: a change to an issue's labels, type or assignees is sent only when the settings in force for its own repo and for the deciding repo both allow it ([the rule](TRAJECTORY.md#repos-on-one-remote)).
 
-- **Example.** `api` and `web` have the same origin, and only `web` sets `sync.issues.state = "all"`. The default in force for `api` decides, so no closed issue comes in. Set it for `api`, or for the workspace.
+- **Example of reading.** `api` and `web` have the same origin, and only `web` sets `sync.issues.state = "all"`. The default in force for `api` decides, so no closed issue comes in. Set it for `api`, or for the workspace.
+- **Example of sending.** `api` has `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`, and `web` has `sync.issues.direction = "pull"`. A change to the labels of an issue of `web` is refused, naming `web`'s direction; one of `api` is sent.
 
 ```toml
 [repos.shop]

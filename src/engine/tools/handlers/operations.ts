@@ -84,9 +84,10 @@ const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees"] as const;
 /**
  * Why tmb does not send those fields of an issue of `repo`, as the start of a sentence, and the values that would have it do so; null when it
  * sends them. Each value is named where it is in force, the repo's own table or the workspace's. Where the repo sets one of them itself,
- * what to change is named in its own table, so no other repo changes with it.
+ * what to change is named in its own table, so no other repo changes with it. `named` names the repo beside a workspace's value too, for a
+ * refusal that speaks of two repos.
  */
-function fieldsNotPushed(settings: Settings, repo: string | null): { why: string; needs: string } | null {
+function fieldsNotPushed(settings: Settings, repo: string | null, named = false): { why: string; needs: string } | null {
   const inForce = settingsOf(settings, repo);
   // The repo's own values, when they have effect.
   const own = inForce === settings || repo === null ? undefined : settings.repos?.[repo]?.sync;
@@ -96,17 +97,32 @@ function fieldsNotPushed(settings: Settings, repo: string | null): { why: string
   const { direction, push } = issuesOf(inForce);
   const pull = direction !== "bidirectional";
   if (!off && !pull && push.includes("fields")) return null;
-  const at = (isOwn: boolean): string => (isOwn ? `the repo ${repo}'s ` : "");
+  const inRepo = (before: string, value: string, isOwn: boolean): string => (isOwn ? `${before} the repo ${repo}'s ${value}` : `${before} ${value}${named ? ` in the repo ${repo}` : ""}`);
   const why = off
-    ? `while ${at(own?.enabled !== undefined)}sync.enabled is false`
+    ? inRepo("while", "sync.enabled is false", own?.enabled !== undefined)
     : pull
-      ? `under ${at(own?.issues?.direction !== undefined)}sync.issues.direction = "pull"`
-      : `while ${at(own?.issues?.push !== undefined)}sync.issues.push does not hold "fields"`;
+      ? inRepo("under", 'sync.issues.direction = "pull"', own?.issues?.direction !== undefined)
+      : inRepo("while", 'sync.issues.push does not hold "fields"', own?.issues?.push !== undefined);
   // Under pull the push in force is empty; once the direction is set, the workspace's counts again for a repo with none of its own.
   const pushes = (own?.issues?.push ?? issuesOf(settings).push).includes("fields");
   const needs = [...(off ? ["sync.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes ? [] : ['sync.issues.push = ["fields"]'])];
   const inOwnTable = [own?.enabled, own?.issues?.direction, own?.issues?.push].some((value) => value !== undefined);
   return { why, needs: `${needs.join(", ").replace(/, ([^,]*)$/, " and $1")}${inOwnTable ? ` for the repo ${repo}` : ""}` };
+}
+
+/**
+ * fieldsNotPushed for an issue of `repo` on a remote `decider` decides for (syncDeciders): both must send, `repo` as its own settings are a
+ * limit no other repo lifts, and `decider` as the remote is read by its settings, so a field it does not send would drift.
+ */
+function fieldsNotSent(settings: Settings, repo: string | null, decider: string | null): { why: string; needs: string } | null {
+  if (decider === repo) return fieldsNotPushed(settings, repo);
+  const own = fieldsNotPushed(settings, repo, true);
+  const deciding = fieldsNotPushed(settings, decider, true);
+  if (deciding === null) return own;
+  const why = `${deciding.why}, as ${decider} decides for the remote,`;
+  if (own === null) return { why, needs: deciding.needs };
+  // One change of a workspace's value can serve both.
+  return { why: `${own.why}, and ${why}`, needs: own.needs === deciding.needs ? own.needs : `${own.needs}, and ${deciding.needs}` };
 }
 
 /** Whether two lists of names say the same, whatever their order and letter case, as GitHub reads a label's name and a login. */
@@ -634,7 +650,8 @@ export class IssueService {
    * are the record's alone; an agent changes nothing else of it. The Human's change to it is written
    * to its remote first and recorded only once the remote took it; its type, labels and assignees
    * go there only under `sync.issues.direction = "bidirectional"` with `fields` in
-   * `sync.issues.push`, and its priority cannot be written there yet, so a change to it is refused.
+   * `sync.issues.push`, for the issue's repo and for the one that decides for its remote
+   * (syncDeciders), and its priority cannot be written there yet, so a change to it is refused.
    */
   private async applyUpdate(input: unknown): Promise<{ issue: Issue; changed: IssueUpdateResult["changed"] }> {
     const named = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
@@ -728,8 +745,8 @@ export class IssueService {
     const remoteOnly = BIDIRECTIONAL_FIELDS.filter((field) => changes[field] !== undefined);
     if (remoteOnly.length > 0) {
       const settings = readSettings(this.store);
-      // What is sent to a remote follows the repo that decides for it, as what is read from it does.
-      const blocked = fieldsNotPushed(settings, syncDeciders(path.dirname(this.store.folder), settings)(this.store.repoNameById(String(mirrored.repo_id))));
+      const repo = this.store.repoNameById(String(mirrored.repo_id));
+      const blocked = fieldsNotSent(settings, repo, syncDeciders(path.dirname(this.store.folder), settings)(repo));
       if (blocked !== null) {
         throw new HandlerError(
           "refused",

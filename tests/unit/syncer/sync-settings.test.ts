@@ -14,9 +14,13 @@ import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 setDefaultTimeout(30_000);
 setUpEachTest();
 
+/** A wait after which a full pass is due. */
+const FULL = 8 * 24 * 60 * 60_000;
 let clock = 0;
 beforeEach(() => {
-  clock = Date.now() - 24 * 60 * 60_000;
+  // Further back than any test here moves it on: an id sorts after every one before it, so ids made ahead of
+  // the real clock would date the rows of the test files that follow in this process ahead too.
+  clock = Date.now() - FULL - 24 * 60 * 60_000;
   setSystemTime(new Date(clock));
 });
 afterEach(() => void setSystemTime());
@@ -123,7 +127,6 @@ const heldComment = (number: number) => withStore((store) => store.mirror.findMi
 const heldIssue = (number: number) => withStore((store) => store.mirror.findMirrored("issue", `I_${number}`));
 const rowOf = (list: string) => withStore((store) => syncRowOf(store, REMOTE, list));
 const listName = (path: string): string => path.split("?")[0]!.split("/").slice(3).join("/");
-const FULL = 8 * 24 * 60 * 60_000;
 
 const both = world({ issues: [issue(1, { milestone: "M_1" })], pulls: [pull(2)], comments: [comment(1, "issues/1"), comment(2, "pull/2")], milestones: [milestone("M_1", 1)] });
 
@@ -753,7 +756,7 @@ describe("two repos of one workspace, each by its own settings", () => {
       const paths = Object.fromEntries(Object.entries(asks).map(([name, { asked }]) => [name, asked.filter(({ path }) => path !== "graphql").map(({ path }) => path)]));
       return { outcomes, whole, paths, lines: outcomes.flatMap(({ noEffect }) => noEffect ?? []) };
     }
-    const RULE = "and a remote syncs by the settings of the first of its repos, by path, whose sync is on";
+    const RULE = "and a remote is read by the settings of the first of its repos, by path, whose sync is on";
 
     beforeEach(() => {
       for (const name of ["api", "lib", "web"]) {
@@ -785,9 +788,9 @@ describe("two repos of one workspace, each by its own settings", () => {
 
     test("the repo whose own sync has no effect is named, with why; one that only follows the workspace's reads so", async () => {
       share({ api: {}, web: { sync: { issues: { state: "all" } } } });
-      expect((await pollShared(items)).lines).toEqual([`web: its own sync has no effect: api is on ${REMOTE} too, ${RULE}`]);
+      expect((await pollShared(items)).lines).toEqual([`web: its own sync has no effect on what is read: api is on ${REMOTE} too, ${RULE}`]);
       share({ api: { sync: { issues: { state: "all" } } }, web: {} });
-      expect((await pollShared(items)).lines).toEqual([`web: the workspace's sync has no effect there: api is on ${REMOTE} too, ${RULE}`]);
+      expect((await pollShared(items)).lines).toEqual([`web: the workspace's sync has no effect on what is read there: api is on ${REMOTE} too, ${RULE}`]);
     });
 
     test("with equal settings nothing is said, and a forced poll asks what one repo alone would, twice", async () => {
@@ -804,7 +807,7 @@ describe("two repos of one workspace, each by its own settings", () => {
       share({ api: { sync: { enabled: false } }, lib: { sync: { issues: { state: "closed" } } }, web: { sync: { issues: { state: "all" } } } });
       const { outcomes, lines } = await pollShared(items);
       expect(outcomes).toMatchObject([{ repo: "api", cannot: "off" }, { repo: "lib", ok: true }, { repo: "web" }]);
-      expect(lines).toEqual([`web: its own sync has no effect: lib is on ${REMOTE} too, ${RULE}`]);
+      expect(lines).toEqual([`web: its own sync has no effect on what is read: lib is on ${REMOTE} too, ${RULE}`]);
       expect(issuesIn("web")).toEqual([3]);
       expect((await pollShared(items, true)).whole).toEqual([]);
     });

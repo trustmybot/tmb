@@ -476,18 +476,80 @@ describe("a mirrored issue in a workspace follows its own repo's settings (trust
     expect(store.getIssue(web)!.assignees).toEqual(["octocat"]);
   });
 
-  test("on one remote, the repo that decides for its sync decides the write too, and a refusal names it", async () => {
-    for (const repo of ["web", "api"]) {
-      spawnSync("git", ["init", "-q", `${record.dir}/${repo}`]);
-      spawnSync("git", ["-C", `${record.dir}/${repo}`, "remote", "add", "origin", "https://github.com/o/web.git"]);
-    }
-    const web = issueIn("web");
-    repos({ sync: FIELDS }, { sync: { issues: { direction: "pull" } } });
-    expect(await advice(web)).toEqual([`under the repo api's sync.issues.direction = "pull"`, 'set sync.issues.direction = "bidirectional" and sync.issues.push = ["fields"] for the repo api']);
-    repos({ sync: { issues: { direction: "pull" } } }, { sync: FIELDS });
-    const { writer, edits } = taking({ assignees: ["octocat"] });
-    await assign(web, writer);
-    expect(edits).toHaveLength(1);
+  describe("on one remote, where api decides, being the first by path", () => {
+    const PULL: SyncSettings = { issues: { direction: "pull" } };
+    const SIDES = {
+      "bidirectional with fields": { sync: FIELDS, says: null },
+      "bidirectional without fields": { sync: { issues: { direction: "bidirectional", push: [] } }, says: 'sync.issues.push does not hold "fields"' },
+      pull: { sync: PULL, says: 'sync.issues.direction = "pull"' },
+      off: { sync: { enabled: false, ...FIELDS }, says: "sync.enabled is false" },
+    } satisfies Record<string, { sync: SyncSettings; says: string | null }>;
+    type Side = keyof typeof SIDES;
+    const sides = Object.keys(SIDES) as Side[];
+
+    beforeEach(() => {
+      for (const repo of ["web", "api"]) {
+        spawnSync("git", ["init", "-q", `${record.dir}/${repo}`]);
+        spawnSync("git", ["-C", `${record.dir}/${repo}`, "remote", "add", "origin", "https://github.com/o/web.git"]);
+      }
+    });
+
+    test.each(sides.flatMap((web) => sides.map((api): [Side, Side] => [web, api])))("web %s, api %s: a field of web's issue is sent only when both allow it", async (web, api) => {
+      repos({ sync: SIDES[web].sync }, { sync: SIDES[api].sync });
+      const id = issueIn("web");
+      // A repo whose sync is off decides nothing, so then web decides for itself.
+      const apiDecides = web !== "off" && api !== "off";
+      const stops = [...(SIDES[web].says === null ? [] : [`the repo web's ${SIDES[web].says}`]), ...(!apiDecides || SIDES[api].says === null ? [] : [`the repo api's ${SIDES[api].says}`])];
+      for (const change of [{ labels: ["area/tests"] }, { type: "Bug" }, { assignees: ["octocat"] }]) {
+        const { writer, edits } = taking(change);
+        if (stops.length === 0) {
+          await run("issue_update", HUMAN, { id, ...change }, writer);
+          expect(edits).toEqual([change]);
+          continue;
+        }
+        const before = store.getIssue(id);
+        const { code, message } = await refusal(run("issue_update", HUMAN, { id, ...change }, writer));
+        expect(code).toBe("refused");
+        for (const stop of stops) expect(message).toContain(stop);
+        expect(message.match(/the repo \w+'s/g)).toHaveLength(stops.length);
+        expect(edits).toEqual([]);
+        expect(store.getIssue(id)).toEqual(before);
+      }
+    });
+
+    test.each(sides)("a field of the deciding repo's own issue goes by its own settings alone, with web %s", async (web) => {
+      const id = issueIn("api");
+      repos({ sync: SIDES[web].sync }, { sync: FIELDS });
+      const { writer, edits } = taking({ assignees: ["octocat"] });
+      await assign(id, writer);
+      expect(edits).toHaveLength(1);
+      repos({ sync: SIDES[web].sync }, { sync: PULL });
+      const { message } = await refusal(run("issue_update", HUMAN, { id, assignees: [] }, writer));
+      expect(message).toContain(`under the repo api's sync.issues.direction = "pull" tmb does not`);
+      expect(edits).toHaveLength(1);
+    });
+
+    test("a refusal names the repo and the setting that stops it, the workspace's value too, and all there is to set", async () => {
+      const web = issueIn("web");
+      const both = 'sync.issues.direction = "bidirectional" and sync.issues.push = ["fields"]';
+      repos({ sync: FIELDS }, { sync: PULL });
+      expect(await advice(web)).toEqual([`under the repo api's sync.issues.direction = "pull", as api decides for the remote,`, `set ${both} for the repo api`]);
+      repos({ sync: FIELDS });
+      expect(await advice(web)).toEqual([`under sync.issues.direction = "pull" in the repo api, as api decides for the remote,`, `set ${both}`]);
+      repos({}, { sync: FIELDS });
+      expect(await advice(web)).toEqual([`under sync.issues.direction = "pull" in the repo web`, `set ${both}`]);
+      repos({ sync: PULL }, { sync: PULL });
+      expect(await advice(web)).toEqual([
+        `under the repo web's sync.issues.direction = "pull", and under the repo api's sync.issues.direction = "pull", as api decides for the remote,`,
+        `set ${both} for the repo web, and ${both} for the repo api`,
+      ]);
+      repos({}, { sync: { issues: { state: "all" } } });
+      expect((await advice(web))[1]).toBe(`set ${both}`);
+      repos({ sync: FIELDS }, { sync: FIELDS });
+      const { writer, edits } = taking({ assignees: ["octocat"] });
+      await assign(web, writer);
+      expect(edits).toHaveLength(1);
+    });
   });
 
   test("a new body carries its attribution line, and the answer's line is read, by the account of its repo", async () => {
