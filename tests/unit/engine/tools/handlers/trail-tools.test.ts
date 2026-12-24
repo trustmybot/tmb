@@ -16,6 +16,7 @@ import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { asyncRefusal as refusal } from "../../../../lib/refusal.ts";
 import { codeSpec, commitWork } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -253,10 +254,10 @@ describe("task_history", () => {
     commitWork(started.worktree);
 
     writeSetting(store, HUMAN, "checks", ["echo it broke here && exit 3"]);
-    const refused = await refusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const refused = await refusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(refused.message).toContain("exited 3");
     writeSetting(store, HUMAN, "checks", ["echo project check"]);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     store.endRun(WORKER, run, { outcome: "finished" });
     store.appendReview(REVIEWER, { taskId: started.id, verdict: "pass", commitSha: "abc" });
 
@@ -276,6 +277,30 @@ describe("task_history", () => {
     expect(typeof checks[0]!.commands[0]!.durationMs).toBe("number");
     expect(checks[1]!.refusal).toBeNull();
     expect(kinds.indexOf("check_run")).toBeLessThan(kinds.indexOf("close"));
+  });
+
+  test("a close refused for unfinished items is a change that names each one's number and note, and nothing else of the spec", async () => {
+    const started = taskStart(store, PLANNER, spec({ criteria: ["SC1: it reads", "SC2: it writes", "SC3: it streams"] }), context());
+    commitWork(started.worktree);
+    const checklist = [
+      { item: 1, done: true, note: "read.test.ts passes" },
+      { item: 2, done: false, note: "the library cannot write it" },
+      { item: 3, done: false, note: "needs the writer" },
+    ];
+    await refusal(() => taskClose(store, WORKER, { id: started.id, checklist }, context()));
+    taskStart(store, PLANNER, { reopen: started.id, note: "reading is enough", criteria: ["SC1: it reads"] }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
+
+    const details = taskHistory(store, PLANNER, { id: started.id }).trail.flatMap((entry) => ("detail" in entry ? [entry] : []));
+    expect(details.find((entry) => entry.what === "change")!.detail).toEqual({
+      unfinished: [
+        { item: 2, note: "the library cannot write it" },
+        { item: 3, note: "needs the writer" },
+      ],
+    });
+    // The start, the reopen, the close and the push show no spec and no items.
+    expect(details.filter((entry) => "unfinished" in entry.detail)).toHaveLength(1);
+    expect(details.filter((entry) => "spec" in entry.detail)).toEqual([]);
   });
 
   test("holds the drop with its reason and the task started to replace it", () => {
@@ -312,7 +337,7 @@ describe("check_dry_run", () => {
   test("checks a feature branch's tip, runs every command after a failure, and removes its worktree", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const tip = git(project, "rev-parse", FEATURE);
 
     const result = await checkDryRun(store, PLANNER, { feature: FEATURE, commands: ["echo bad && exit 4", "test -f src/a/work.ts"] }, context());
@@ -341,7 +366,7 @@ describe("check_dry_run", () => {
     writeFileSync(path.join(started.worktree, "deps"), "a file\n");
     git(started.worktree, "add", "-f", "deps");
     git(started.worktree, "commit", "-q", "-m", "a file named deps");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     mkdirSync(path.join(project, "deps", "inner"), { recursive: true });
     writeSetting(store, HUMAN, "shared_folders", ["deps/inner"]);
 

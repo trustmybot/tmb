@@ -15,6 +15,7 @@ import { git } from "../../../../lib/git.ts";
 import * as fx from "./feature-branch-fixtures.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -211,7 +212,7 @@ describe("a feature branch moves its issue", () => {
     const id = featureStart(fx.store, fx.PLANNER, { name: fx.FEATURE }, fx.context()).id;
     const started = fx.startTask(["src/a.ts"], { feature: fx.FEATURE });
     fx.commitFile(started.worktree, "src/a.ts");
-    await taskClose(fx.store, fx.WORKER, { id: started.id }, fx.context());
+    await taskClose(fx.store, fx.WORKER, allDone(fx.store, started.id), fx.context());
     fx.store.appendReview(fx.PLANNER, { featureId: id, commitSha: fx.tip(), verdict: "pass" });
     expect(statusIn()).toBe("in_progress");
     return id;

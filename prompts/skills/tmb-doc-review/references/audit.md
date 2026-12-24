@@ -2,6 +2,17 @@
 
 Read this in Steps 8-12. Two tools do the work that needs no judgment: `rules_scan` reads every line once and writes each claim into exactly one table by what it is about, and `rules_merge` joins the agents' findings without losing one. The judgment agents only compare. A finding is missed far more often because two lines about one thing were labelled differently, or a finding was dropped in the merge, than because a line went unread: the vocabulary and the merge gate matter most.
 
+Copy this list into your working notes and tick each item as you finish it. An item you could not finish makes the audit partial.
+
+```markdown
+- [ ] Commit written down, toolchain checked, docs and decisions found (Steps 4-5)
+- [ ] Every line scanned: `linesInScope` equals `linesWritten` (Step 10)
+- [ ] Every table and page in exactly one load (Step 11)
+- [ ] Every load done (Step 12)
+- [ ] Merged, each finding re-read at the commit, the gate passed (Step 13)
+- [ ] Findings sorted and recorded, or reported (Step 14)
+```
+
 ## Contents
 
 1. The key vocabulary

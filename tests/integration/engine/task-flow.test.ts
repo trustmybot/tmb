@@ -9,6 +9,7 @@ import { openProjectStore } from "../../../src/engine/index.ts";
 import type { Run, Store } from "../../../src/engine/record/index.ts";
 import { callJson, type ToolResult, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { usingStore } from "../../lib/record.ts";
+import { closing } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -100,13 +101,13 @@ describe("task commands", () => {
     writeFileSync(path.join(started.worktree, "other.txt"), "x\n");
     git(started.worktree, "add", ".");
     git(started.worktree, "commit", "-q", "-m", "not yet");
-    const refused = call(project, "task_close", { id: started.id, role: "worker" });
+    const refused = call(project, "task_close", { ...closing(started), role: "worker" });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain(`\`test -f ${WORK_FILE}\` exited 1`);
     expect(refused.text).toContain("stays in progress");
 
     const head = commitWork(started.worktree);
-    const closed = tool(project, "task_close", { id: started.id, role: "worker" });
+    const closed = tool(project, "task_close", { ...closing(started), role: "worker" });
     expect(closed.brief).toMatchObject({ state: "done", commitSha: head });
     expect(git(project, "rev-parse", FEATURE)).toBe(head);
     expect(tmbJson<any[]>(["task", "list"], project).map((task) => task.title)).toEqual(["Other"]);
@@ -169,12 +170,12 @@ describe("task tools", () => {
       const brief = await callJson(client, "task_brief", { id: started.id, role: "worker" });
       expect(brief).toMatchObject({ worktree: started.worktree, branch: started.branch, checks: [`test -f ${WORK_FILE}`] });
 
-      const early = (await client.callTool({ name: "task_close", arguments: { id: started.id, role: "worker" } })) as ToolResult;
+      const early = (await client.callTool({ name: "task_close", arguments: { ...closing(started), role: "worker" } })) as ToolResult;
       expect(early.isError).toBe(true);
       expect(early.content[0]!.text).toContain("no commit past the base commit");
 
       const head = commitWork(started.worktree);
-      const closed = await callJson(client, "task_close", { id: started.id, role: "worker" });
+      const closed = await callJson(client, "task_close", { ...closing(started), role: "worker" });
       expect(closed.brief).toMatchObject({ state: "done", commitSha: head });
       expect(closed.checks[0]).toMatchObject({ command: `test -f ${WORK_FILE}`, status: "passed", exitCode: 0 });
       expect(await callJson<any[]>(client, "task_list", {})).toEqual([]);

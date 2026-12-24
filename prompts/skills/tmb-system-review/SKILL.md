@@ -13,6 +13,19 @@ It is part of every deep review, which the planner picks (tmb-planning's review 
 
 ## Instructions
 
+Copy this list into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
+
+```markdown
+- [ ] This skill owns the question; the mode picked (Steps 1-2)
+- [ ] The goal and each item of the issue's checklist written down (Step 3)
+- [ ] The design as built mapped; recorded evidence reused (Steps 4-5)
+- [ ] Independent and Full only: a fresh reviewer briefed (Step 6)
+- [ ] For each material question: a counterexample sought, the cheapest experiment named (Step 7)
+- [ ] Each finding marked defect, risk or question, with its evidence (Step 8)
+- [ ] The report gives the verdict, the mode, the revision and what was not tested (Step 9)
+- [ ] What changes the scope noted on the issue (Step 10)
+```
+
 ### Phase 1: Route and size the review
 
 #### Step 1: Check this skill owns the question
@@ -46,7 +59,7 @@ CRITICAL: a review is independent only when it ran in a fresh, separate context 
 Call MCP tool: `issue_get`
 Parameters: id (the issue the design serves)
 Wait for: its text, the notes and the decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the Human.
-Write down the goal, and the cost and quality criteria the Human agreed. A criterion nobody stated is an open question, not an assumption.
+Write down the goal, each item of the issue's checklist, and the cost and quality criteria the Human agreed. A criterion nobody stated is an open question, not an assumption.
 
 #### Step 4: Map the design as built
 Call MCP tool: `code_graph_scope`

@@ -8,6 +8,7 @@ import { featureStart, issueCreate, taskClose, taskStart } from "../../../src/en
 import { git } from "../../lib/git.ts";
 import { TMB_COMMAND } from "../../lib/paths.ts";
 import { a, HUMAN, PLANNER, setUpEachTest, WORKER, workspace } from "../../unit/engine/workspace/workspace-fixtures.ts";
+import { allDone } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest(TMB_COMMAND);
@@ -27,7 +28,7 @@ test("a task's close in a workspace pushes its feature branch past the repo's pu
     git(started.worktree, "commit", "-q", "-m", "one");
     const head = git(started.worktree, "rev-parse", "HEAD");
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context);
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context);
     expect(closed.push).toMatchObject({ result: "pushed" });
     expect(git(a, "ls-remote", "origin", "refs/heads/feat/x")).toStartWith(head);
   } finally {

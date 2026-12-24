@@ -8,6 +8,7 @@ import { openRunsOf } from "../../../../../src/engine/team/index.ts";
 import type { Actor, ModelUsage } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitFile, context, HUMAN, project, refusal, REVIEWER, startTask, store, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -20,7 +21,7 @@ async function featureWithWork(name: string): Promise<{ featureId: string; tip: 
   featureStart(store, HUMAN, { name }, context());
   const started = startTask([`${name.replace(/\W/g, "-")}.txt`], { feature: name });
   commitFile(started.worktree, `${name.replace(/\W/g, "-")}.txt`);
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   return { featureId: store.findFeature(name)!.id, tip: git(project, "rev-parse", name) };
 }
 
@@ -47,7 +48,7 @@ describe("a task's runs end with the task", () => {
     const otherRun = store.appendRun(WORKER, { taskId: other.id, role: "worker" });
     commitFile(started.worktree, "a.txt");
 
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
 
     for (const id of [worker, reviewer]) expect(store.getRun(id)).toMatchObject({ outcome: "finished", endedAt: expect.any(String) });
     expect(store.getRun(otherRun)).toMatchObject({ outcome: null, endedAt: null });
@@ -59,7 +60,7 @@ describe("a task's runs end with the task", () => {
     const started = startTask(["a.txt"], { feature: "feat/goal" });
     const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     commitFile(started.worktree, "a.txt");
-    await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(store.getRun(worker)).toMatchObject({ outcome: null, endedAt: null });
   });
 
@@ -76,7 +77,7 @@ describe("a task's runs end with the task", () => {
     const started = startTask(["a.txt"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
 
     const answer = workerStop(COST);
     expect(answer).toEqual({ decision: "allow", reason: `worker run ${worker} had ended with its task, so the stop's cost was written to it` });
@@ -88,7 +89,7 @@ describe("a task's runs end with the task", () => {
     const started = startTask(["a.txt"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const before = store.getRun(worker);
 
     expect(workerStop()).toEqual({ decision: "allow", reason: "no open worker run to end" });
@@ -102,9 +103,9 @@ describe("a task's runs end with the task", () => {
     const firstRun = startedWorkerRun(first.id);
     const secondRun = startedWorkerRun(second.id);
     commitFile(first.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
     commitFile(second.worktree, "b.txt");
-    await taskClose(store, WORKER, { id: second.id }, context());
+    await taskClose(store, WORKER, allDone(store, second.id), context());
 
     const answer = workerStop(COST);
     expect(answer.decision).toBe("allow");
@@ -119,9 +120,9 @@ describe("a task's runs end with the task", () => {
     const firstRun = startedWorkerRun(first.id);
     const secondRun = startedWorkerRun(second.id);
     commitFile(first.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
     commitFile(second.worktree, "b.txt");
-    await taskClose(store, WORKER, { id: second.id }, context());
+    await taskClose(store, WORKER, allDone(store, second.id), context());
 
     workerStop(COST, first.id);
     expect(store.getRun(firstRun)).toMatchObject({ cost: COST });
@@ -133,11 +134,11 @@ describe("a task's runs end with the task", () => {
     const first = startTask(["a.txt"], { feature: "feat/goal" });
     const older = startedWorkerRun(first.id);
     commitFile(first.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
     const second = startTask(["b.txt"], { feature: "feat/goal" });
     const newer = startedWorkerRun(second.id);
     commitFile(second.worktree, "b.txt");
-    await taskClose(store, WORKER, { id: second.id }, context());
+    await taskClose(store, WORKER, allDone(store, second.id), context());
 
     workerStop(COST);
     expect(store.getRun(newer)).toMatchObject({ cost: COST });
@@ -149,7 +150,7 @@ describe("a task's runs end with the task", () => {
     const started = startTask(["a.txt"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
 
     const answer = decide({ type: "after-agent-stop", projectDir: project, host: "host-b", role: "worker", action: "worker", cost: COST });
     expect(answer.reason).toBe("no open worker run to end");
@@ -163,7 +164,7 @@ describe("a task's runs end with the task", () => {
     store.appendRun(WORKER, { taskId: first.id, role: "worker" });
     const parallel = store.appendRun(WORKER, { taskId: second.id, role: "worker" });
     commitFile(first.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
 
     const answer = workerStop();
     expect(answer.decision).toBe("allow");
@@ -187,8 +188,8 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const runTwo = store.appendRun(REVIEWER, { role: "reviewer", featureId: two.featureId });
     const runOne = store.appendRun(REVIEWER, { role: "reviewer", featureId: one.featureId });
 
-    await reviewRecord(store, REVIEWER, { feature: "feat/one", commit: one.tip, verdict: "pass" }, context());
-    await reviewRecord(store, REVIEWER, { feature: "feat/two", commit: two.tip, verdict: "fail", blocking: ["x.txt:1 wrong"] }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/one", commit: one.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/one", one.tip) }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/two", commit: two.tip, verdict: "fail", blocking: ["x.txt:1 wrong"], checklist: reviewTicks(store, project, "feat/two", two.tip) }, context());
 
     expect(store.listRunReviews(runOne).map((review) => review.featureId)).toEqual([one.featureId]);
     expect(store.listRunReviews(runTwo).map((review) => review.featureId)).toEqual([two.featureId]);
@@ -199,7 +200,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const stale = store.appendRun(REVIEWER, { role: "reviewer" });
     const named = store.appendRun(REVIEWER, { role: "reviewer", featureId: goal.featureId });
 
-    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/goal", goal.tip) }, context());
 
     expect(store.listRunReviews(named)).toHaveLength(1);
     expect(store.listRunReviews(stale)).toEqual([]);
@@ -212,7 +213,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const otherRun = store.appendRun(REVIEWER, { role: "reviewer", featureId: other.featureId });
     const unnamed = store.appendRun(REVIEWER, { role: "reviewer" });
 
-    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/goal", goal.tip) }, context());
 
     expect(store.listRunReviews(unnamed)).toHaveLength(1);
     expect(store.getRun(unnamed)!.featureId).toBe(goal.featureId);
@@ -223,7 +224,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const goal = await featureWithWork("feat/goal");
     const other = await featureWithWork("feat/other");
     store.appendRun(REVIEWER, { role: "reviewer", featureId: other.featureId });
-    const error = await asyncRefusal(() => reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context()));
+    const error = await asyncRefusal(() => reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/goal", goal.tip) }, context()));
     expect(error.message).toContain("feature=feat/goal");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
@@ -237,7 +238,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const older = store.appendRun(asHost, { role: "reviewer", featureId: other.featureId });
     const named = store.appendRun(asHost, { role: "reviewer", featureId: goal.featureId });
 
-    await reviewRecord(store, asHost, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, asHost, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/goal", goal.tip) }, context());
 
     expect(store.getRun(named)).toMatchObject({ outcome: "finished", endedAt: expect.any(String) });
     expect(openRunsOf(store, reviewerHost).map((run) => run.id)).toEqual([older]);

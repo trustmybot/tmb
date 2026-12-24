@@ -5,6 +5,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -37,10 +38,11 @@ describe("closing a task", () => {
         criteria: ["SC1: the value is right"],
       });
       const worker = { id: started.id, role: "worker" };
+      const close = { ...closing(started), role: "worker" };
 
       // 1. The worker commits a change that keeps the check failing: the close is refused and the task stays open.
       const stillWrong = commitValue(started.worktree, "still wrong");
-      const refused = await callRefused(client, "task_close", worker);
+      const refused = await callRefused(client, "task_close", close);
       expect(refused).toContain(`\`${CHECK}\` exited 1`);
       expect(refused).toContain(`task ${started.id} stays in progress`);
       expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "in_progress", commitSha: null });
@@ -49,13 +51,13 @@ describe("closing a task", () => {
       // 2. The fix is committed: the close succeeds and records the commit it checked.
       const fix = commitValue(started.worktree, "right");
       expect(fix).not.toBe(stillWrong);
-      const closed = await callJson(client, "task_close", worker);
+      const closed = await callJson(client, "task_close", close);
       expect(closed.brief).toMatchObject({ state: "done", commitSha: fix });
       expect(closed.checks).toMatchObject([{ command: CHECK, status: "passed", exitCode: 0 }]);
       expect(await callJson(client, "task_list", { state: "done" })).toMatchObject([{ id: started.id, state: "done", commitSha: fix }]);
 
       // 3. A second close of the same task is refused, and the record keeps the first.
-      const again = await callRefused(client, "task_close", worker);
+      const again = await callRefused(client, "task_close", close);
       expect(again).toContain(`task ${started.id} is done; only a task in progress closes`);
       expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "done", commitSha: fix });
     } finally {

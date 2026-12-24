@@ -20,6 +20,7 @@ import { graphFind, graphMap, graphScope, graphSymbol } from "../tools/code-grap
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { asyncRefusal as refusal } from "../../../lib/refusal.ts";
+import { allDone } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -246,7 +247,7 @@ describe("a task's overlay", () => {
     expect(onTask.cards[0]?.symbol.path).toBe("src/pricing/tax.ts");
     expect(onTask.freshness.task).toMatchObject({ id: task.id, commit: git(task.worktree!, "rev-parse", "HEAD") });
 
-    await taskClose(store, WORKER, { id: task.id }, context());
+    await taskClose(store, WORKER, allDone(store, task.id), context());
     expect(store.getTask(task.id)?.state).toBe("done");
     // Its work is folded into feat/tax, still open: the task's id now reads that branch.
     const afterClose = await graphSymbol(store, WORKER, { name: "addTax", task_id: task.id }, context());
@@ -293,7 +294,7 @@ describe("a feature branch", () => {
       context(),
     );
     commit(task.worktree!, { "src/pricing/tax.ts": "export function addTax(total: number) { return total * 1.2; }\n" }, "tax");
-    await taskClose(store, WORKER, { id: task.id }, context());
+    await taskClose(store, WORKER, allDone(store, task.id), context());
     expect(store.getTask(task.id)?.state).toBe("done");
     return store.findFeature("feat/tax")!.id;
   }

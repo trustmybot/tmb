@@ -29,6 +29,7 @@ import {
   commitFile,
   tip,
 } from "./feature-branch-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -44,7 +45,7 @@ describe("folding a closed task into its feature branch", () => {
     const started = startTask(["src/a"]);
     const head = commitFile(started.worktree, "src/a/one.ts");
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(tip()).toBe(head);
     expect(closed.fold).toEqual({ feature: FEATURE, from: before, to: head, rebased: false });
     expect(closed.cleanupProblems).toEqual([]);
@@ -61,9 +62,9 @@ describe("folding a closed task into its feature branch", () => {
     const second = startTask(["src/b"]);
     const firstHead = commitFile(first.worktree, "src/a/one.ts");
     const secondHead = commitFile(second.worktree, "src/b/two.ts");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
 
-    const closed = await taskClose(store, WORKER, { id: second.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, second.id), context());
     const folded = tip();
     expect(folded).not.toBe(secondHead);
     expect(git(project, "rev-parse", `${folded}^`)).toBe(firstHead);
@@ -83,9 +84,9 @@ describe("folding a closed task into its feature branch", () => {
     const second = startTask(["src/b"], { checks: ["test ! -f src/a/one.ts"] });
     const firstHead = commitFile(first.worktree, "src/a/one.ts");
     const secondHead = commitFile(second.worktree, "src/b/two.ts");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
 
-    const error = await asyncRefusal(() => taskClose(store, WORKER, { id: second.id }, context()));
+    const error = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, second.id), context()));
     expect(error.message).toContain("`test ! -f src/a/one.ts` exited 1 on the task rebased onto the feature branch");
     expect(error.message).toContain(`The worktree is back at ${secondHead}, as it was.`);
     expect(tip()).toBe(firstHead);
@@ -102,9 +103,9 @@ describe("folding a closed task into its feature branch", () => {
     const task = startTask(["src/b"], { checks: ["test -f src/a/fix.ts"] });
     const fixHead = commitFile(fix.worktree, "src/a/fix.ts");
     const taskHead = commitFile(task.worktree, "src/b/two.ts");
-    await taskClose(store, WORKER, { id: fix.id }, context());
+    await taskClose(store, WORKER, allDone(store, fix.id), context());
 
-    const closed = await taskClose(store, WORKER, { id: task.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, task.id), context());
     const folded = tip();
     expect(git(project, "rev-parse", `${folded}^`)).toBe(fixHead);
     expect(closed.fold).toEqual({ feature: FEATURE, from: fixHead, to: folded, rebased: true });
@@ -120,7 +121,7 @@ describe("folding a closed task into its feature branch", () => {
       const first = startTask(["src/a"]);
       const second = startTask(["src/b"]);
       const firstHead = commitFile(first.worktree, "src/a/one.ts", "same\n");
-      await taskClose(store, WORKER, { id: first.id }, context());
+      await taskClose(store, WORKER, allDone(store, first.id), context());
       if (rebased) {
         // Another message keeps the commit distinct from the first's even when both land in the same second.
         mkdirSync(path.join(second.worktree, "src/a"), { recursive: true });
@@ -133,7 +134,7 @@ describe("folding a closed task into its feature branch", () => {
       const secondHead = git(second.worktree, "rev-parse", "HEAD");
       expect(secondHead === firstHead).toBe(!rebased);
 
-      const error = await asyncRefusal(() => taskClose(store, WORKER, { id: second.id }, context()));
+      const error = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, second.id), context()));
       expect(error.code).toBe("refused");
       expect(error.message).toContain(`the task's work is already on the feature branch ${FEATURE} at ${firstHead}`);
       expect(error.message).toContain(`task ${second.id} stays in progress`);
@@ -157,7 +158,7 @@ describe("folding a closed task into its feature branch", () => {
     moveFeature(project, FEATURE, from, head, "a fold that stopped before it recorded the close");
     expect(store.getTask(task.id)).toMatchObject({ state: "in_progress", commitSha: null });
 
-    const result = await taskClose(store, WORKER, { id: task.id }, context());
+    const result = await taskClose(store, WORKER, allDone(store, task.id), context());
     expect(result.fold).toEqual({ feature: FEATURE, from: head, to: head, rebased: false });
     expect(result.cleanupProblems).toEqual([]);
     expect(tip()).toBe(head);
@@ -171,9 +172,9 @@ describe("folding a closed task into its feature branch", () => {
     const second = startTask(["src/b"]);
     const firstHead = commitFile(first.worktree, "README.md", "first's words\n");
     const secondHead = commitFile(second.worktree, "README.md", "second's words\n");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
 
-    const error = await asyncRefusal(() => taskClose(store, WORKER, { id: second.id }, context()));
+    const error = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, second.id), context()));
     expect(error.message).toContain(`rebasing the task onto the feature branch ${FEATURE} at ${firstHead} conflicts in:\nREADME.md`);
     expect(error.message).toContain("The rebase was undone");
     expect(tip()).toBe(firstHead);
@@ -192,7 +193,7 @@ describe("folding a closed task into its feature branch", () => {
 
     const first = startTask(["src/a"]);
     const firstHead = commitFile(first.worktree, "src/a/one.ts");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
     expect(git(checkout, "rev-parse", "HEAD")).toBe(firstHead);
     expect(existsSync(path.join(checkout, "src/a/one.ts"))).toBe(true);
     expect(git(checkout, "status", "--porcelain")).toBe("");
@@ -200,7 +201,7 @@ describe("folding a closed task into its feature branch", () => {
     const second = startTask(["src/b"]);
     const secondHead = commitFile(second.worktree, "src/b/two.ts");
     writeFileSync(path.join(checkout, "README.md"), "edited by hand\n");
-    const error = await asyncRefusal(() => taskClose(store, WORKER, { id: second.id }, context()));
+    const error = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, second.id), context()));
     expect(error.message).toContain(`the feature branch ${FEATURE} is checked out at ${checkout} with changes that are not committed`);
     expect(tip()).toBe(firstHead);
     expect(store.getTask(second.id)!.state).toBe("in_progress");
@@ -222,7 +223,7 @@ describe("folding a closed task into its feature branch", () => {
     const head = commitFile(started.worktree, "src/a/one.ts");
     git(project, "worktree", "lock", started.worktree);
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(store.getTask(started.id)).toMatchObject({ state: "done", commitSha: head });
     expect(tip()).toBe(head);
     expect(closed.cleanupProblems).toEqual([
@@ -237,7 +238,7 @@ describe("folding a closed task into its feature branch", () => {
     writeFileSync(path.join(started.worktree, ".gitignore"), ".tmb/\ndist/\n");
     commitFile(started.worktree, "src/a/one.ts");
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.cleanupProblems).toEqual([]);
     expect(closed.cleanedUp).toEqual([`Removed the worktree ${started.worktree} with the files git ignores in it: dist/`]);
     expect(existsSync(started.worktree)).toBe(false);
@@ -249,7 +250,7 @@ describe("folding a closed task into its feature branch", () => {
     const started = startTask(["src/a"]);
     commitFile(started.worktree, "src/a/one.ts");
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(store.getTask(started.id)).toMatchObject({ state: "done" });
     expect(closed.cleanupProblems).toHaveLength(1);
     expect(closed.cleanupProblems[0]).toContain(`the worktree ${started.worktree} and the branch ${started.branch} were kept: it holds files git does not ignore`);
@@ -271,7 +272,7 @@ describe("folding a closed task into its feature branch", () => {
     const started = startTask(["src/a"]);
     commitFile(started.worktree, "src/a/one.ts");
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.cleanupProblems[0]).not.toContain("Commit or ignore them");
     expect(closed.cleanupProblems[0]).toContain("Ignore them or remove them");
     expect(closed.cleanupProblems[0]).toContain(`A commit made in that worktree stays on the branch ${started.branch} and is not folded into the feature branch`);
@@ -281,7 +282,7 @@ describe("folding a closed task into its feature branch", () => {
     writeSetting(store, HUMAN, "checks", ["echo built > app.tsbuildinfo"]);
     const started = startTask(["src/a"]);
     const folded = commitFile(started.worktree, "src/a/one.ts");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const followUp = commitFile(started.worktree, "app.tsbuildinfo", "built\n");
 
     sessionStartContext(project, false);
@@ -302,7 +303,7 @@ describe("folding a closed task into its feature branch", () => {
     writeSetting(store, HUMAN, "checks", ["echo built > app.tsbuildinfo"]);
     const started = startTask(["src/a"]);
     commitFile(started.worktree, "src/a/one.ts");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     rmSync(path.join(started.worktree, "app.tsbuildinfo"));
 
     sessionStartContext(project, false);
@@ -315,7 +316,7 @@ describe("folding a closed task into its feature branch", () => {
     const started = startTask(["src/a"]);
     commitFile(started.worktree, "src/a/one.ts");
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.cleanupProblems).toEqual([`the worktree ${started.worktree} and the branch ${started.branch} were kept: it has changes that are not committed: README.md`]);
     expect(existsSync(started.worktree)).toBe(true);
     // Retrying changes nothing while the change is there.
@@ -331,7 +332,7 @@ describe("folding a closed task into its feature branch", () => {
     commitFile(host, "src/a/one.ts");
     git(project, "worktree", "lock", host);
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.cleanupProblems[0]).toContain(`the worktree ${host} and the branch ${started.branch} were kept: the host locked the worktree`);
     expect(retryKeptCheckouts(store, project, store.listTasks("done"))).toEqual([]);
 
@@ -346,7 +347,7 @@ describe("folding a closed task into its feature branch", () => {
     const started = startTask(["src/a"]);
     commitFile(started.worktree, "src/a/one.ts");
     git(project, "worktree", "lock", started.worktree);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     git(project, "worktree", "unlock", started.worktree);
 
     const other = startTask(["src/b"]);
@@ -365,7 +366,7 @@ describe("folding a closed task into its feature branch", () => {
   test("a docs task takes the same checks and fold, committed by the planner", async () => {
     const started = startTask(["docs"], { kind: "docs", checks: ["test -f docs/guide.md"] });
     const head = commitFile(started.worktree, "docs/guide.md");
-    const closed = await taskClose(store, PLANNER, { id: started.id }, context());
+    const closed = await taskClose(store, PLANNER, allDone(store, started.id), context());
     expect(tip()).toBe(head);
     expect(closed.checks.map((check) => check.command)).toEqual(["true", "test -f docs/guide.md"]);
     expect(store.getTask(started.id)).toMatchObject({ state: "done", kind: "docs", reviewMode: null, commitSha: head });
@@ -379,7 +380,7 @@ describe("folding a closed task into its feature branch", () => {
     const head = commitFile(worktree, "old.txt");
     const before = tip();
 
-    const closed = await taskClose(store, WORKER, { id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, id), context());
     expect(closed).toMatchObject({ fold: null, push: null, cleanupProblems: [] });
     expect(store.getTask(id)).toMatchObject({ state: "done", commitSha: head, reviewMode: null });
     expect(tip()).toBe(before);

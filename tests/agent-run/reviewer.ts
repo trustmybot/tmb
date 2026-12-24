@@ -11,6 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
 import { CODE_TOOLS, MODEL, Tmb, agentLog, askClaude, bareOrigin, fail, fixtureProject, git, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
+import { doneMarks } from "../lib/checklist.ts";
 
 // prompts/reviewer.txt is Human-authored: never edit it to make this test pass.
 const prompt = readPrompt(path.join(import.meta.dir, "prompts/reviewer.txt"));
@@ -34,7 +35,7 @@ writeSettings(project, { base_branch: base, checks: [check] });
 // The fix lands as a task on the feature branch, through the planner's and the worker's tools, so there is a finished branch to review.
 const issue = tmb.tool<{ id: string }>("issue_create", { title: "add returns the wrong sum" }).id;
 tmb.tool("feature_start", { name: feature });
-const started = tmb.tool<{ id?: string; worktree?: string }>("task_start", { issue_id: issue, kind: "code", intent: "Make add return the sum", files: ["src/math.ts"], criteria: ["add(2, 3) is 5"] });
+const started = tmb.tool<{ id?: string; worktree?: string; brief?: { spec: { criteria: string[] } } }>("task_start", { issue_id: issue, kind: "code", intent: "Make add return the sum", files: ["src/math.ts"], criteria: ["add(2, 3) is 5"] });
 const { id: task, worktree } = started;
 if (!task || !worktree || !existsSync(worktree)) fail(`task_start gave no task or worktree: ${JSON.stringify(started)}`);
 const source = path.join(worktree, "src/math.ts");
@@ -44,7 +45,7 @@ try {
 } catch (error) {
   fail(`could not commit the fix in ${worktree}: ${error instanceof Error ? error.message : String(error)}`);
 }
-tmb.tool("task_close", { id: task, role: "worker" });
+tmb.tool("task_close", { id: task, checklist: doneMarks(started.brief?.spec.criteria ?? []), role: "worker" });
 
 console.log(`Asking claude (${MODEL}): ${prompt}`);
 const status = askClaude(project, prompt, log, { allowedTools: CODE_TOOLS });

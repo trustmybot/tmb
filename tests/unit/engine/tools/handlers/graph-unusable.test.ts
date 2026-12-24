@@ -11,6 +11,7 @@ import { resolveRepo } from "../../../../../src/engine/workspace/repos.ts";
 import { chooseCodeGraph } from "../../../../lib/code-graph-release.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitWork, context, expectNothingWritten, FEATURE, HUMAN, issueId, PLANNER, project, REVIEWER, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 useTaskProject();
@@ -79,7 +80,7 @@ describe.each(BROKEN)("with the graph file $kind", ({ make, undo, reason, fix })
     make();
     try {
       expectLine((await asyncRefusal(taskStartTool({ reopen: started.id, note: "again" }))).message);
-      await taskClose(store, WORKER, { id: started.id }, context());
+      await taskClose(store, WORKER, allDone(store, started.id), context());
       expect(store.getTask(started.id)!.state).toBe("done");
     } finally {
       undo();

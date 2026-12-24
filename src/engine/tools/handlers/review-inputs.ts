@@ -14,7 +14,8 @@ export type Verdict = (typeof VERDICTS)[number];
 /** The state of a feature branch once its pull request is linked. */
 export { PR_OPEN };
 
-export type Finding = { text: string; blocking: boolean };
+/** One finding of a verdict; `undone` marks one made from a checklist item a fail left undone, which the next round's checklist carries. */
+export type Finding = { text: string; blocking: boolean; undone?: true };
 
 export type ReviewSummary = {
   id: string;
@@ -33,8 +34,8 @@ export type ReviewGroup = { task: string; title: string; kind: string | null; fr
 
 /**
  * The commits a review judges, from..to, as tmb fixes them from the record:
- * a first review reads from where the work leaves its base, a later one only the commits since the
- * last recorded verdict. `why` says which rule applied.
+ * a first review reads from where the work leaves its base, a later one the commits since the
+ * last recorded verdict, and what a carried checklist item names over its own range. `why` says which rule applied.
  */
 export type ReviewRange = { from: string; to: string; round: "first" | "later"; why: string };
 
@@ -108,6 +109,8 @@ export type FeatureBrief = {
   docFindings?: DocFinding[];
   /** Why the doc review could not run over reviewRange; absent when it ran. */
   docReviewProblem?: string;
+  /** The review's checklist, each item led by its number, for feature_review's marks; absent where no feature_brief made the brief. */
+  checklist?: string[];
   /**
    * The worktree feature_brief hands the reviewer: detached at the tip, clean, its dependency folders
    * linked. Null on a branch that takes no review; absent where no feature_brief made the brief.
@@ -142,7 +145,7 @@ export type ReviewRecordResult = {
 /** A waiver as feature_waive records it, with what became of its mark on GitHub. */
 export type WaiveResult = Waiver & { mark: MarkResult; next: string; localMerge: LocalMerge | null };
 
-function findingsOf(review: Review): Finding[] {
+export function findingsOf(review: Review): Finding[] {
   return review.findings.filter((item): item is Finding => typeof item === "object" && item !== null && typeof (item as Finding).text === "string");
 }
 
@@ -185,12 +188,25 @@ export const reviewRecordSchema: InputSchema = {
       description: "Each finding that does not block or was on the base already.",
       items: FINDING_ITEM,
     },
+    checklist: {
+      type: "array",
+      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why. A pass needs every item done.",
+      items: {
+        type: "object",
+        properties: { item: { type: "integer", minimum: 1 }, done: { type: "boolean" }, note: { type: "string", pattern: NOT_BLANK } },
+        required: ["item", "done"],
+        additionalProperties: false,
+      },
+    },
   },
   required: ["feature", "commit", "verdict"],
   additionalProperties: false,
 };
 
-export type ReviewRecordInput = { feature: string; commit: string; verdict: Verdict; blocking?: string[]; notes?: string[] };
+/** What the reviewer says of one item of the review's checklist: `item` is its number, from 1; `note` says why it is not done. */
+export type ReviewItemMark = { item: number; done: boolean; note?: string };
+
+export type ReviewRecordInput = { feature: string; commit: string; verdict: Verdict; blocking?: string[]; notes?: string[]; checklist?: ReviewItemMark[] };
 
 // --- feature_waive ------------------------------------------------------------------------
 

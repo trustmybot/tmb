@@ -6,6 +6,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -46,7 +47,7 @@ describe("a feature branch collects its tasks", () => {
       });
       expect(code.brief).toMatchObject({ feature: FEATURE, kind: "code", baseCommit: base });
       const codeCommit = commitFile(code.worktree, CODE_FILE, "export const greet = () => 'hi';\n", "add greet");
-      const codeClosed = await callJson(client, "task_close", { id: code.id, role: "worker" });
+      const codeClosed = await callJson(client, "task_close", { ...closing(code), role: "worker" });
       expect(codeClosed.fold).toEqual({ feature: FEATURE, from: base, to: codeCommit, rebased: false });
       expect(codeClosed.push).toMatchObject({ result: "skipped" });
       expect(git(project, "rev-parse", FEATURE)).toBe(codeCommit);
@@ -63,7 +64,7 @@ describe("a feature branch collects its tasks", () => {
       });
       expect(docs.brief).toMatchObject({ feature: FEATURE, kind: "docs", baseCommit: codeCommit });
       const docsCommit = commitFile(docs.worktree, DOCS_FILE, "# Greeting\n\nCall greet().\n", "document greet");
-      const docsClosed = await callJson(client, "task_close", { id: docs.id });
+      const docsClosed = await callJson(client, "task_close", closing(docs));
       expect(docsClosed.brief).toMatchObject({ state: "done", kind: "docs", commitSha: docsCommit });
 
       // The feature branch holds both commits, the code first, on top of the base it was cut from.

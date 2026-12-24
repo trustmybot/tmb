@@ -7,6 +7,7 @@ import path from "node:path";
 import { reviewRecord } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { reviewTicks } from "../../../../lib/checklist.ts";
 import { asyncRefusal, commitFile, mergeInto, context, FEATURE, PLANNER, project, refusal, REVIEWER, scratch, store, tip, useFeatureProject, featureWithWork } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -19,7 +20,7 @@ const HOST_OWN_FILES = [".claude/agents/reviewer.md", ".claude/agents/worker.md"
 async function passFeature(commit: string, ownFiles?: readonly string[]) {
   store.appendRun(REVIEWER, { role: "reviewer" });
   const hostOwnFiles = ownFiles === undefined ? undefined : () => [...ownFiles];
-  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, { ...context(), hostOwnFiles });
+  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass", checklist: reviewTicks(store, project, FEATURE, commit) }, { ...context(), hostOwnFiles });
 }
 
 /** What tmb init leaves in a project: its lines appended to .gitignore, and its agent files and .mcp.json written. */

@@ -60,7 +60,7 @@ How large each file may be follows from how it loads:
 |---|---|---|
 | "You plan, route and gate the work." | `prompts/roles/planner/ROLE.md` | Identity: every run |
 | "When you disagree with the Human, say so once with your reasons, then yield to their call." | `prompts/roles/planner/ROLE.md` | Judgment on any turn |
-| "The reviewer and the worker judge the work from the spec alone, not from this conversation, so everything they need is in it." | The planning skill | Only when a task is about to start |
+| "The worker and the reviewer know the work from the spec alone, not from this conversation, so a spec built on a guess sends them after the wrong thing." | The planning skill | Only when a task is about to start |
 | "Resume the task with a new worker, or abandon it." | The recovery skill | Only after a stall |
 | "A task closes only when its checks pass." | Code: the close | A check can decide it |
 | "Remove the abandoned task's worktree, then its branch." | Code: the tool that abandons a task; the skill names the tool | A state change goes through a tool |

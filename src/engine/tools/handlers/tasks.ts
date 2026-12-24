@@ -9,7 +9,7 @@ import { graphFault, type Repo, resolveRepo, repoOfRow, workingRepos } from "../
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, type ReviewPick, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST, type ReviewStrategy } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, type ReviewPick, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST, type ReviewStrategy } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
@@ -27,8 +27,9 @@ import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, withWorkerStart, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { type HostStart, hostStartOf } from "./start-on.ts";
+import { type CriterionMark, refuseUnfinished, requireEveryMark, specWithMarks } from "./task-checklist.ts";
 import { reworkMove } from "./rework-cause.ts";
-import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, type TaskCloseRequest, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
@@ -223,7 +224,7 @@ export class TaskService {
   /**
    * Reopens a task in review, failed or open on its own branch (trustmybot/tmb#458, trustmybot/tmb#438): it moves to
    * open with the cause given, or reopened with none, and the note, or stays open with the reopen still recorded. Spec fields given
-   * replace the old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
+   * replace the old ones, which stay in the task's events, and the checklist's marks are dropped. A missing worktree is added again from the task's branch.
    */
   private reopen(request: TaskStartRequest, id: string, hostStart: HostStart | null): TaskStartResult {
     const { store, actor } = this;
@@ -246,7 +247,8 @@ export class TaskService {
       criteria: request.criteria ?? old.criteria,
       ...(review === undefined ? (old.review === undefined ? {} : { review: old.review }) : { review }),
     };
-    const amended = request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined || review !== undefined;
+    // The marks of an earlier close go: with new criteria they no longer fit, and without them the work changes again.
+    const amended = old.checklist !== undefined || request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined || review !== undefined;
     const dir = taskDir(store, projectDir, task);
     const worktree = task.worktree ?? taskWorktreePath(projectDir, id);
     const readded = !existsSync(worktree);
@@ -323,28 +325,33 @@ export class TaskService {
   /**
    * Closes a task; the record names who closed it. A docs task is the planner's own work, as a
    * code task is its worker's. The planner closes a code task too, as a recovery, only with a
-   * reason, which is kept as a note on the task's issue once the close is recorded.
+   * reason, which is kept as a note on the task's issue once the close is recorded. Every close
+   * marks each of the task's criteria.
    */
   async close(input: unknown): Promise<TaskCloseResult> {
     const { store, actor } = this;
-    const { id, reason, failed, detail } = validateInput<{ id: string; reason?: string; failed?: FailureCause; detail?: string }>("task_close", taskCloseSchema, input);
+    const { id, reason, checklist = [], failed, detail } = validateInput<TaskCloseRequest>("task_close", taskCloseSchema, input);
     requireNotFrozen(store, "task_close");
     if (failed !== undefined || detail !== undefined) throw new HandlerError("invalid_input", "failed and detail mark the task failed, which closes nothing: call task_close through its tool");
     const recovery = actor.kind === "agent" && actor.role === PLANNER && store.getTask(id)?.kind !== "docs";
     if (recovery && (reason === undefined || reason.trim() === "")) {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
     }
-    const closed = await this.closeTask(id);
+    const closed = await this.closeTask(id, checklist);
     const result = { ...closed, brief: withSpawnNames(closed.brief, this.context?.spawnName) };
     if (recovery) store.appendComment(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
     return result;
   }
 
-  private async closeTask(id: string): Promise<TaskCloseResult> {
+  private async closeTask(id: string, checklist: CriterionMark[]): Promise<TaskCloseResult> {
     const { store, actor } = this;
     const context = this.context!;
     let task = requireTask(store, id);
     if (task.state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress closes`);
+    const { criteria } = specOf(task);
+    const marks = requireEveryMark(id, criteria, checklist);
+    refuseUnfinished(store, actor, task, criteria, marks);
+    const spec = specWithMarks(task, marks);
     if (!worktreeReady(task)) throw new HandlerError("refused", `task ${id}'s worktree ${task.worktree ?? "(none)"} is missing, so there is nothing to check`);
     const worktree = task.worktree!;
 
@@ -359,9 +366,9 @@ export class TaskService {
       const runs = [await checkCommit(store, actor, task, head, commands, context)];
       const findings = await closeFindings(store, task, head, dir, context.projectDir);
       store.transaction(() => {
-        if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
+        this.requireUnchanged(task);
         requireHeadAt(worktree, head);
-        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: head });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: head });
         endTaskRuns(store, actor, id, FINISHED);
       });
       recordFindings(task, dir);
@@ -384,7 +391,7 @@ export class TaskService {
       // it recorded the task closed. Only another task recording the commit makes it not the task's own.
       const runs = [await checkCommit(store, actor, task, head, commands, context)];
       if (store.listTasks().some((other) => other.id !== id && other.commitSha === head)) throw alreadyOnFeature();
-      return this.finishFold(task, head, feature.name, runs, findings);
+      return this.finishFold(task, head, feature.name, runs, findings, spec);
     }
     let folded = head;
     const runs: CheckRunOutcome[] = [];
@@ -404,9 +411,9 @@ export class TaskService {
     const fold: { undo?: () => void } = {};
     try {
       store.transaction(() => {
-        if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
+        this.requireUnchanged(task);
         requireHeadAt(worktree, folded);
-        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: folded, foldedFrom: from });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: folded, foldedFrom: from });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
         fold.undo = moveFeature(dir, feature.name, from, folded, `tmb: fold task ${id} into ${feature.name}`);
@@ -472,7 +479,10 @@ export class TaskService {
    */
   fail(input: unknown): TaskFailResult {
     const { store, actor } = this;
-    const { id, failed: cause, detail } = validateInput<{ id: string; reason?: string; failed?: FailureCause; detail?: string }>("task_close", taskCloseSchema, input);
+    const { id, checklist, failed: cause, detail } = validateInput<TaskCloseRequest>("task_close", taskCloseSchema, input);
+    if (cause !== undefined && checklist !== undefined) {
+      throw new HandlerError("invalid_input", "failed and checklist do not go together: pass failed with detail to mark the task failed, or checklist without failed to close it");
+    }
     if (cause === undefined) throw new HandlerError("invalid_input", "detail goes with failed: pass failed, environment_broken or spec_contradictory, to mark the task failed");
     const note = detail?.trim() ?? "";
     if (note === "") throw new HandlerError("invalid_input", `failed needs detail: say what is broken or which parts of the spec contradict each other, for the planner to act on`);
@@ -501,6 +511,13 @@ export class TaskService {
   /** The project folder; every operation but a list needs one. */
   private projectDir(): string {
     return this.context!.projectDir;
+  }
+
+  /** Refuses to record a close when the task was closed, or reopened with another spec than the one its criteria were marked on, while its checks ran. */
+  private requireUnchanged(task: Task): void {
+    const now = requireTask(this.store, task.id);
+    if (now.state !== IN_PROGRESS) throw new HandlerError("refused", `task ${task.id} was closed while its checks ran`);
+    if (now.spec !== task.spec) throw new HandlerError("refused", `task ${task.id}'s spec changed while its checks ran, so its checklist no longer fits and it stays in progress; read the brief again, then close again`);
   }
 
   private requireOpenIssue(issueId: string): void {
@@ -604,15 +621,15 @@ export class TaskService {
    * Closes a task whose commit the feature branch already holds at its tip, folded by an earlier close that
    * stopped before it recorded the task closed: records the close, then cleans up and pushes as a fold does.
    */
-  private finishFold(task: Task, head: string, featureName: string, runs: CheckRunOutcome[], findings: CloseFindings): TaskCloseResult {
+  private finishFold(task: Task, head: string, featureName: string, runs: CheckRunOutcome[], findings: CloseFindings, spec: string | undefined): TaskCloseResult {
     const { store, actor } = this;
     const projectDir = this.projectDir();
     const id = task.id;
     const worktree = task.worktree!;
     store.transaction(() => {
-      if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
+      this.requireUnchanged(task);
       requireHeadAt(worktree, head);
-      store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: head });
+      store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: head });
       endTaskRuns(store, actor, id, FINISHED);
     });
     const dir = taskDir(store, projectDir, task);

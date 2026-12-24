@@ -15,6 +15,7 @@ import {
   refusal,
   commitWork,
 } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -48,7 +49,7 @@ describe("task_brief and task_list", () => {
   test("the list takes a state: in_progress by default, done, or all oldest first; any other, an old name among them, is refused", async () => {
     const done = taskStart(store, PLANNER, spec(), context());
     const head = commitWork(done.worktree);
-    await taskClose(store, WORKER, { id: done.id }, context());
+    await taskClose(store, WORKER, allDone(store, done.id), context());
     const open = taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
 
     const ids = (state?: string) => taskList(store, HUMAN, state === undefined ? {} : { state }).map((task) => task.id);

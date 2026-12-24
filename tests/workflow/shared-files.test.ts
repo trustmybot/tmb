@@ -7,6 +7,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -35,8 +36,8 @@ describe("two open tasks share a file", () => {
       // Different lines of the same file: git merges them, so both fold.
       commitFile(a.worktree, SHARED, ORIGINAL.replace("one = 1", "one = 10"), "change one");
       commitFile(b.worktree, SHARED, ORIGINAL.replace("five = 5", "five = 50"), "change five");
-      await callJson(client, "task_close", { id: a.id, role: "worker" });
-      const bClosed = await callJson(client, "task_close", { id: b.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(a), role: "worker" });
+      const bClosed = await callJson(client, "task_close", { ...closing(b), role: "worker" });
       expect(bClosed.fold.rebased).toBe(true);
       const both = git(project, "show", `${FEATURE}:${SHARED}`);
       expect(both).toContain("one = 10");
@@ -48,8 +49,8 @@ describe("two open tasks share a file", () => {
       expect(d.sharedFiles.map((shared: any) => shared.task)).toEqual([c.id]);
       commitFile(c.worktree, SHARED, both.replace("three = 3", "three = 30") + "\n", "three is 30");
       const dHead = commitFile(d.worktree, SHARED, both.replace("three = 3", "three = 300") + "\n", "three is 300");
-      await callJson(client, "task_close", { id: c.id, role: "worker" });
-      const refused = await callRefused(client, "task_close", { id: d.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(c), role: "worker" });
+      const refused = await callRefused(client, "task_close", { ...closing(d), role: "worker" });
       expect(refused).toContain("conflicts in");
       expect(refused).toContain(SHARED);
       expect(await callJson(client, "task_brief", { id: d.id })).toMatchObject({ state: "in_progress", commitSha: null });
