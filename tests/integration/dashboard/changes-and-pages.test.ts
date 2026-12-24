@@ -38,6 +38,27 @@ describe("the Human's changes", () => {
     expect((await api<IssueDetail>(`issues/${ids.issueId}`)).comments).toHaveLength(before.comments.length);
   });
 
+  test("refuses a change from another origin with a wrong or missing token, writes nothing, and gives that origin no leave to read the token", async () => {
+    const origin = { origin: "https://evil.example" };
+    const before = await api<IssueDetail>(`issues/${ids.issueId}`);
+    const comment = `issues/${ids.issueId}/comment`;
+    const wrong = await post(comment, { body: "from another origin" }, { ...origin, "x-tmb-token": "0".repeat(64) });
+    expect([wrong.status, ((await wrong.json()) as ApiFailure).error]).toEqual([403, "forbidden"]);
+    expect((await post(comment, { body: "from another origin" }, origin)).status).toBe(403);
+    // The one content type a page of another origin may send with no preflight.
+    expect((await post(comment, { body: "from another origin" }, { ...origin, "content-type": "text/plain" })).status).toBe(403);
+    expect((await post(`issues/${ids.issueId}/edit`, { title: "From another origin", updated_at: before.issue.updated_at }, { ...origin, "x-tmb-token": "0".repeat(64) })).status).toBe(403);
+    expect(await api<IssueDetail>(`issues/${ids.issueId}`)).toEqual(before);
+
+    const asked = { ...origin, "access-control-request-method": "POST", "access-control-request-headers": "content-type,x-tmb-token" };
+    const answers = await Promise.all([
+      realFetch(new URL("api/token", base), { headers: origin }),
+      realFetch(new URL("api/token", base), { method: "OPTIONS", headers: asked }),
+      realFetch(new URL(`api/${comment}`, base), { method: "OPTIONS", headers: asked }),
+    ]);
+    for (const answer of answers) expect([...answer.headers.keys()].filter((name) => name.startsWith("access-control-"))).toEqual([]);
+  });
+
   test("records a note and a decision as the Human", async () => {
     const t = await token();
     expect((await post(`issues/${ids.issueId}/comment`, { body: "A note from the page." }, { "x-tmb-token": t })).status).toBe(200);

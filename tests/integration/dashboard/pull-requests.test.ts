@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
+import { TOKEN_HEADER } from "../../../src/dashboard/http/constants.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
 import { writeSetting } from "../../../src/engine/workspace/index.ts";
@@ -93,4 +94,26 @@ test("a pull request's commits are served from the project's own clone, on a rou
   dashboard = startDashboard({ projectDir: project, port: 0 });
   const answer = (await (await fetch(new URL(`api/pull-requests/${id}/commits`, dashboard.url))).json()) as any;
   expect(answer).toMatchObject({ total: 1, missing: null, commits: [{ sha: head, subject: "the feature's change", task_id: null }] });
+});
+
+test("no route changes a pull request: a change's route does not exist, and any other method on its three reads answers the read and writes nothing", async () => {
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  const feature = opened.store.createFeature(PLANNER, { name: "feat/z", baseBranch: "main", baseCommit: "0".repeat(40) });
+  opened.store.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: PR });
+  opened.store.close();
+  dashboard = startDashboard({ projectDir: project, port: 0 });
+  const get = async (route: string) => (await (await fetch(new URL(`api/${route}`, dashboard!.url))).json()) as any;
+  const { token } = await get("token");
+  const [{ id }] = await get("pull-requests");
+  const send = (method: string, route: string) =>
+    fetch(new URL(`api/${route}`, dashboard!.url), { method, headers: { "content-type": "application/json", [TOKEN_HEADER]: token }, body: JSON.stringify({ state: "closed", title: "Changed from the page" }) });
+  for (const change of ["close", "reopen", "merge", "edit", "comment", "review", "approve"]) expect((await send("POST", `pull-requests/${id}/${change}`)).status).toBe(404);
+  for (const route of ["pull-requests", `pull-requests/${id}`, `pull-requests/${id}/commits`]) {
+    const read = await get(route);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(await (await send(method, route)).json()).toEqual(read);
+    expect(await get(route)).toEqual(read);
+  }
+  expect((await get(`pull-requests/${id}`)).pull_request).toMatchObject({ url: PR, state: "open" });
+  expect((await get("features"))[0].state).toBe("pr_open");
 });

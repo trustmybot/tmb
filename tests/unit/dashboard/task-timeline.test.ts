@@ -184,6 +184,21 @@ describe("a failed remote check on a task's page", () => {
     expect(text).not.toContain("Also Come From");
   });
 
+  test("shows on the timeline the time the check ended, and no Ended row for one whose end is not recorded", () => {
+    const ended = renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ failed_checks: [failedCheck("f1", "11:30")] }) }));
+    expect(words(ended)).toContain("|Ended|");
+    expect(ended).toMatch(new RegExp(`Ended</dt><dd[^>]*><time dateTime="${at("11:30")}"[^>]*>[^<]+</time>`, "i"));
+    const open = renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ failed_checks: [failedCheck("f1", null)] }) }));
+    expect(words(open)).not.toContain("|Ended|");
+    expect(open).not.toContain(at("11:30"));
+  });
+
+  test("a fix task's banner links each failed remote check to its pull request's page", () => {
+    const markup = page([failedCheck("f1", "11:30"), failedCheck("f2", "11:40", { pull_request_id: "p13", pull_request_url: "https://github.com/o/r/pull/13" })]);
+    const banners = markup.slice(0, markup.indexOf(">Spec<")).split("data-fixes-remote-check").slice(1);
+    expect(banners.map((banner) => /<a\b[^>]*href="(#\/pulls\/[^"]*)"/.exec(banner)?.[1])).toEqual(["#/pulls/p12", "#/pulls/p13"]);
+  });
+
   test("a fix task's page names above its spec each check it fixes, how it ended and the tasks it may come from; another task's says nothing", () => {
     const markup = page([failedCheck("f1", "11:30", { ending: "merged_red", may_come_from: others })]);
     const text = words(markup);

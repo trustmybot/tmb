@@ -118,6 +118,14 @@ describe("the Pull Requests list", () => {
     expect(kept({ failed_check: ["yes"], state: ["draft"] })).toEqual([ids.branch]);
   });
 
+  test("links each row to its page on GitHub, and no cell of any row is a control that changes the pull request", () => {
+    const rows = queries.pullRequests();
+    const cells = (row: AnyRow) => PULL_REQUEST_COLUMNS.map((column: { cell: (row: AnyRow) => ReactElement }) => renderToStaticMarkup(createElement("p", null, column.cell(row))));
+    const remote = PULL_REQUEST_COLUMNS.findIndex((c: { key: string }) => c.key === "url");
+    expect(rows.map((row) => /<a\b[^>]*href="([^"]*)"/.exec(cells(row)[remote]!)?.[1])).toEqual([11, 12, 13, 14, 15].map((number) => `https://${REMOTE}/pull/${number}`));
+    for (const row of rows) expect(cells(row).join("")).not.toMatch(/<(button|input|textarea|select|form)\b/);
+  });
+
   test("narrows to a repo, and a merge known only from the feature branch reads as merged", () => {
     expect(queries.pullRequests("shop")).toEqual([]);
     expect(queries.pullRequests("tools")).toHaveLength(5);
