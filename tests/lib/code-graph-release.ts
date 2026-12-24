@@ -3,7 +3,7 @@
 // holds made-up files, whose command prints the version and its arguments, unless `files` gives others.
 import { spyOn } from "bun:test";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CODE_GRAPH_MCP_NAMES, CODE_GRAPH_NAMES } from "../../src/engine/graph/names.ts";
 import * as copy from "../../src/engine/graph/copy.ts";
@@ -64,7 +64,8 @@ export async function publishInstalledCodeGraph(dir: string, target: string): Pr
 /** Lays the real code-graph in node_modules out in `dir` as a download is: one flat folder. */
 export function layOutInstalledCodeGraph(dir: string): void {
   mkdirSync(dir, { recursive: true });
-  cpSync(ownPackage(), dir, { recursive: true });
+  // A task worktree links each package to the main folder's, and cpSync copies a link as a link.
+  cpSync(realpathSync(ownPackage()), dir, { recursive: true });
   cpSync(path.join(mainPackage, "package.json"), path.join(dir, "package.json"));
   cpSync(path.join(mainPackage, "dist"), path.join(dir, "dist"), { recursive: true });
 }
