@@ -124,8 +124,8 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54 and 56 add to a record of a version before: no commit of a pull request read, none linked to a task, and no release. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [] };
+/** What the upgrades to versions 54, 56 and 57 add to a record of a version before: no commit of a pull request read, none linked to a task, no release and no passed check. */
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };
@@ -140,8 +140,19 @@ export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]):
   }));
 }
 
+/** Turns a current database back into what version 56 stored: no passed checks, and a failed check has no workflow, in rows or in events. The caller sets the user_version. */
+export function downgradePassedChecksToV56(db: Database): void {
+  db.run("DROP TABLE passed_checks");
+  db.run("ALTER TABLE failed_checks DROP COLUMN workflow");
+  rewritingEvents(db, () => {
+    db.run("DELETE FROM events WHERE record_kind = 'passed_check'");
+    db.run("UPDATE events SET data = json_remove(data, '$.workflow') WHERE record_kind = 'failed_check'");
+  });
+}
+
 /** Turns a current database back into what version 55 stored: no releases or tags, in rows or in events. The caller sets the user_version. */
 export function downgradeReleasesToV55(db: Database): void {
+  downgradePassedChecksToV56(db);
   db.run("DROP TABLE releases");
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'release'"));
 }

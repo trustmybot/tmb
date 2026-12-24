@@ -50,6 +50,7 @@ A vocabulary is owned in one of three places:
 | `pull_request_review` | `pull_request_reviews` |
 | `label` | `labels` |
 | `release` | `releases` |
+| `passed_check` | `passed_checks` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -248,7 +249,17 @@ GitHub's words in lowercase (`src/syncer/github.ts`), and not `reviews.verdict`,
 | `action_required` | GitHub | The check run ended asking for someone to act |
 | `error` | GitHub | The commit status is an error |
 
-These are GitHub's words in lowercase. The syncer records an attempt that ended with one of them (`src/syncer/github.ts`); a canceled, skipped or neutral run is no failure. No `CHECK`.
+These are GitHub's words in lowercase. The syncer records an attempt that ended with one of them (`src/syncer/github.ts`); a skipped or neutral run is a [passed check](#passed_checksconclusion--how-a-passed-check-ended), and a canceled one is not kept. No `CHECK`.
+
+### `passed_checks.conclusion` — how a passed check ended
+
+| Value | Source | Meaning |
+|---|---|---|
+| `success` | GitHub | The check run or the commit status passed |
+| `neutral` | GitHub | The check run ended with no verdict, and blocks nothing |
+| `skipped` | GitHub | The check run was skipped, and blocks nothing |
+
+These are GitHub's words in lowercase. The syncer records a run that ended with one of them (`src/syncer/github.ts`). No `CHECK`.
 
 ### A failed check's ending
 

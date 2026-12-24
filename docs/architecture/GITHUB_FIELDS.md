@@ -123,6 +123,22 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | `id`, `head.label`, `head.user`, `diff_url`, `patch_url`, `_links` and the other API addresses | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest is derived or an API address |
 | `agentMerge`, `stack`, `stackEntry`, `planningStatus`, `isArchived` | Newer fields in the schema | Not kept: no use for them is known |
 
+## Checks
+
+A check that failed is kept for every pull request that is read. One that passed is kept only for a pull request [linked to local work](TRAJECTORY.md#passed-checks-are-kept-for-the-pull-requests-of-local-work).
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `checkRuns.id`, `status.contexts.id` | GitHub's lasting id for the run or the status | `failed_checks.remote_id`, `passed_checks.remote_id` |
+| `checkRuns.name`, `status.contexts.context` | The check's name | `failed_checks.name`, `passed_checks.name` |
+| `checkRuns.conclusion`, `status.contexts.state` | How it ended | `failed_checks.conclusion`, `passed_checks.conclusion`. Canceled and stale runs are not kept |
+| `checkRuns.startedAt` | When it started | `passed_checks.started_at` |
+| `checkRuns.completedAt`, `status.contexts.createdAt` | When it ended, or was set | `failed_checks.ended_at`, `passed_checks.ended_at` |
+| `checkRuns.detailsUrl`, `status.contexts.targetUrl` | Its page address | `failed_checks.url`, `passed_checks.url` |
+| `commit.oid` | The commit it ran on | `failed_checks.head_commit`, `passed_checks.head_commit` |
+| `checkSuites.workflowRun.workflow.name`, `checkSuites.app.name` | Its workflow, and the app that made it | `failed_checks.workflow`, `passed_checks.workflow`: the workflow, else the app |
+| `checkSuites.workflowRun.runAttempt` | The newest attempt of its workflow run | `passed_checks.suite_attempt`, as it was when the check was read |
+
 ## Reviews and review threads
 
 A review is a verdict with a text. A thread groups the comments on one place of the change, and has no row of its own: its marks are on each of its comments.

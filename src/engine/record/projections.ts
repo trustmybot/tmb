@@ -34,6 +34,7 @@ export const RECORD_KINDS = [
   "pull_request_review",
   "label",
   "release",
+  "passed_check",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -240,8 +241,16 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   // hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.
   failed_check: {
     table: "failed_checks",
-    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures", "workflow"],
     updatable: ["pull_request_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    hasUpdatedAt: false,
+    searchable: false,
+  },
+  // One check that passed on a pull request linked to local work (trustmybot/tmb#1005). It never changes.
+  passed_check: {
+    table: "passed_checks",
+    columns: ["pull_request_id", "remote_id", "name", "workflow", "head_commit", "conclusion", "suite_attempt", "started_at", "ended_at", "url"],
+    updatable: [],
     hasUpdatedAt: false,
     searchable: false,
   },

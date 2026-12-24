@@ -1,13 +1,14 @@
-// The failed checks of pull requests (trustmybot/tmb#864, trustmybot/tmb#886): asked for after the batched
+// The failed checks of pull requests (trustmybot/tmb#864, trustmybot/tmb#886), and the passed ones of those linked to
+// local work, which the same ask brings (trustmybot/tmb#1005): asked for after the batched
 // ask, in queries of their own, so a refusal never costs that ask, and recorded as rows never removed. What
 // was read is kept even when the rest of an ask fails, and a pull request not read to its end is asked
 // for again at a later poll. A pull request that holds a failure with no known ending is also asked for the
 // later passes of that check. An open one whose checks are not known to have passed is read again at each
 // poll, in turns, as a check that finishes does not change it. Those linked to its work before the first such poll
 // are read once, a few a poll.
-import { type CheckPass, emptySyncRow, type FailedCheck, type MirroredRow, type NewFailedCheck, type PassesAround, type Store, type SyncRow } from "../engine/index.ts";
+import { type CheckPass, emptySyncRow, type FailedCheck, type MirroredRow, type NewFailedCheck, type NewPassedCheck, type PassesAround, type Store, type SyncRow } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
-import { type ChecksQuery, checksQuery, COMMITS_PAGE, GRAPHQL_PATH, moreRunsQuery, moreSuitesQuery, type NamedPass, PASS_NAMES_MAX, type Repo, remoteName, runAliases, runAsFailedCheck, runAsPass, statusAsFailedCheck, statusAsPass } from "./github.ts";
+import { type ChecksQuery, checksQuery, COMMITS_PAGE, GRAPHQL_PATH, moreRunsQuery, moreSuitesQuery, type NamedPass, PASS_NAMES_MAX, type Repo, remoteName, runAliases, runAsFailedCheck, runAsPass, runAsPassedCheck, statusAsFailedCheck, statusAsPass, statusAsPassedCheck, type SuiteSource, suiteSource } from "./github.ts";
 import { graphqlBody, type Refusal, refusalOf } from "./reader.ts";
 import type { Ask } from "./transport.ts";
 import type { RemoteDetails } from "./types.ts";
@@ -39,12 +40,23 @@ type Json = Record<string, any>;
 
 /** What one read of a pull request's checks found. `failure` is null once it was read to its end; `answered` says the remote gave the pull request at all. */
 type ChecksRead<T> = { found: T[]; commits: string[]; failure: Refusal | null; answered: boolean };
-export type FailedChecksRead = ChecksRead<NewFailedCheck>;
+/** The failed checks found, and the passed ones. */
+export type FailedChecksRead = ChecksRead<NewFailedCheck> & { passed: NewPassedCheck[] };
 
 type ReadOptions = { repo: Repo; ask: Ask; id: string; now?: Date; /** How many commits it holds, when known. */ commitCount?: number };
 
-/** Reads every failed attempt on every commit of one pull request, by its remote id. Never throws. */
-export const readFailedChecks = (options: ReadOptions): Promise<FailedChecksRead> => readChecks(options, null, runAsFailedCheck, statusAsFailedCheck);
+type FinishedCheck = { failed: NewFailedCheck | null; passed: NewPassedCheck | null };
+
+/** Reads every failed and passed attempt on every commit of one pull request, by its remote id, in one read. Never throws. */
+export async function readFailedChecks(options: ReadOptions): Promise<FailedChecksRead> {
+  const { found, ...read } = await readChecks<FinishedCheck>(
+    options,
+    null,
+    (run, commit, source) => ({ failed: runAsFailedCheck(run, commit, source), passed: runAsPassedCheck(run, commit, source) }),
+    (status, commit) => ({ failed: statusAsFailedCheck(status, commit), passed: statusAsPassedCheck(status, commit) }),
+  );
+  return { ...read, found: found.flatMap(({ failed }) => failed ?? []), passed: found.flatMap(({ passed }) => passed ?? []) };
+}
 
 /** Reads every passed attempt of the checks with these names on every commit of one pull request. Never throws. */
 export async function readPasses(options: ReadOptions, names: readonly string[]): Promise<ChecksRead<NamedPass>> {
@@ -62,13 +74,13 @@ export async function readPasses(options: ReadOptions, names: readonly string[])
 }
 
 /**
- * Reads the check runs and commit statuses of every commit of one pull request: the failed runs when `names` is
- * null, else the passed runs of those names. `commits` are its commits, oldest first.
+ * Reads the check runs and commit statuses of every commit of one pull request: the failed and passed runs when `names`
+ * is null, else the passed runs of those names. `commits` are its commits, oldest first.
  */
 async function readChecks<T>(
   options: ReadOptions,
   names: readonly string[] | null,
-  ofRun: (run: Json | null, commit: string) => T | null,
+  ofRun: (run: Json | null, commit: string, source: SuiteSource) => T | null,
   ofStatus: (status: Json | null, commit: string) => T | null,
 ): Promise<ChecksRead<T>> {
   const { repo, ask } = options;
@@ -113,18 +125,19 @@ async function readChecks<T>(
   };
 
   const longCommits: { id: string; oid: string; after: string }[] = [];
-  const longSuites: { id: string; oid: string; after: string; list: (typeof lists)[number] }[] = [];
+  const longSuites: { id: string; oid: string; source: SuiteSource; after: string; list: (typeof lists)[number] }[] = [];
   const lists = runAliases(names);
-  const takeRuns = (runs: Json | null | undefined, oid: string): void => {
-    for (const run of runs?.nodes ?? []) add(ofRun(run, oid));
+  const takeRuns = (runs: Json | null | undefined, oid: string, source: SuiteSource): void => {
+    for (const run of runs?.nodes ?? []) add(ofRun(run, oid, source));
   };
   const takeSuites = (suites: Json | null | undefined, oid: string): void => {
     for (const suite of suites?.nodes ?? []) {
+      const source = suiteSource(suite);
       for (const list of lists) {
         const runs = suite?.[list.alias] as Json | null | undefined;
-        takeRuns(runs, oid);
+        takeRuns(runs, oid, source);
         const after = next(runs?.pageInfo?.hasNextPage, runs?.pageInfo?.endCursor, null);
-        if (after !== null) longSuites.push({ id: String(suite.id), oid, after, list });
+        if (after !== null) longSuites.push({ id: String(suite.id), oid, source, after, list });
       }
     }
   };
@@ -169,7 +182,7 @@ async function readChecks<T>(
       if (node === null) return { found, commits, failure: failure ?? failed(`a check suite of commit ${suite.oid} is gone`), answered };
       // Asked for alone, a list is the first of its query, whatever its place was in the suite.
       const runs = node[runAliases(suite.list.names)[0]!.alias] as Json | null | undefined;
-      takeRuns(runs, suite.oid);
+      takeRuns(runs, suite.oid, suite.source);
       after = next(runs?.pageInfo?.hasNextPage, runs?.pageInfo?.endCursor, after);
     }
   }
@@ -277,13 +290,14 @@ export function keepFailedChecksToAsk({ store, remote, wanted, poll, now }: { st
   if (ids.length > 0) keepPending(store, remote, FAILED_CHECKS_ROW, (held) => [...ids, ...held]);
 }
 
-/** Reads one pull request's failures into the record, then the passes of the failures whose ending is not known yet. */
-async function readInto(store: Store, options: ReadOptions, firstReadAt: string | null): Promise<Omit<FailedChecksRead, "found">> {
-  const { found, ...read } = await readFailedChecks(options);
+/** Reads one pull request's failures, and its passes when it is linked to local work, into the record, then the passes of the failures whose ending is not known yet. */
+async function readInto(store: Store, options: ReadOptions, firstReadAt: string | null): Promise<Omit<FailedChecksRead, "found" | "passed">> {
+  const { found, passed, ...read } = await readFailedChecks(options);
   const held = store.mirror.findMirrored("pull_request", options.id);
   if (held === null) return read;
   const isPast = (check: NewFailedCheck): boolean => firstReadAt !== null && check.endedAt !== null && Date.parse(check.endedAt) < Date.parse(firstReadAt);
   if (found.length > 0) store.recordFailedChecks(syncerActor(null), held.id, found.map((check) => (isPast(check) ? { ...check, past: true } : check)));
+  if (passed.length > 0) store.passedChecks.recordPassedChecks(syncerActor(null), held.id, passed);
   // One the remote no longer has gives no commit, and says nothing about how its failures ended.
   if (read.failure !== null || read.commits.length === 0) return read;
   const unended = store.failedChecks.unendedFailedChecks(held.id);

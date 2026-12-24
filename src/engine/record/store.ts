@@ -29,6 +29,7 @@ import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
 import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./failed-checks.ts";
+import { PassedCheckRepository } from "./passed-checks.ts";
 import { PullRequestCommitRepository } from "./pull-request-commits.ts";
 import { PullRequestTaskRepository } from "./pull-request-tasks.ts";
 import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
@@ -114,6 +115,8 @@ export class Store {
   readonly mirror: MirrorRepository;
   /** The failed checks of pull requests (trustmybot/tmb#864): the syncer adds them. */
   readonly failedChecks: FailedCheckRepository;
+  /** The passed checks of pull requests linked to local work, and the checks of a commit in order: the syncer adds them. */
+  readonly passedChecks: PassedCheckRepository;
   /** The reviews of pull requests on the remote; tmb's own reviewer's are elsewhere. */
   readonly pullRequestReviews: PullRequestReviewRepository;
   /** The commit ids of pull requests on the remote: the syncer writes them. */
@@ -148,6 +151,7 @@ export class Store {
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
     this.failedChecks = new FailedCheckRepository(this.log);
+    this.passedChecks = new PassedCheckRepository(this.log);
     this.pullRequestReviews = new PullRequestReviewRepository(this.log);
     this.pullRequestCommits = new PullRequestCommitRepository(this.log);
     this.pullRequestTasks = new PullRequestTaskRepository(this.log);

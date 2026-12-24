@@ -194,10 +194,10 @@ flowchart LR
 
 ### Failed checks are read attempt by attempt
 
-**Whenever the syncer asks for the details of a new or changed pull request, whoever opened it, it also asks which checks failed on each of its commits, and keeps every failed attempt as a [`failed_checks`](#failed_checks) row. An open one whose checks are not known to have all passed is read again at each poll, also when nothing changed it.** The details hold only the checks' latest result, so without this a failure that a rerun or a new push replaced leaves no trace.
+**Whenever the syncer asks for the details of a new or changed pull request, whoever opened it, it also asks which checks finished on each of its commits, and keeps every failed attempt as a [`failed_checks`](#failed_checks) row. The same answer brings the [checks that passed](#passed-checks-are-kept-for-the-pull-requests-of-local-work). An open one whose checks are not known to have all passed is read again at each poll, also when nothing changed it.** The details hold only the checks' latest result, so without this a failure that a rerun or a new push replaced leaves no trace.
 
 - **What counts.** A check run that failed, timed out, failed to start or asked for action, and a commit status that is a failure or an error. A canceled or skipped run does not count, nor does `tmb/review`, tmb's own mark of the local review.
-- **What it costs.** One query for each pull request, and one more for each list that goes on: about 21 rate-limit points for 100 commits. The query asks for no more commits than the pull request holds, so one of 10 commits costs 2 points. A pull request with a failure that has no ending yet costs one query more ([below](#how-a-failed-check-ended)). A poll asks about at most 10 pull requests and leaves the rest to the next poll.
+- **What it costs.** One query for each pull request, and one more for each list that goes on, such as a check suite with more than 20 finished runs, passed ones included: about 21 rate-limit points for 100 commits. The query asks for no more commits than the pull request holds, so one of 10 commits costs 2 points. A pull request with a failure that has no ending yet costs one query more ([below](#how-a-failed-check-ended)). A poll asks about at most 10 pull requests and leaves the rest to the next poll.
 - **Open ones are read again.** A check that finishes does not mark its pull request as changed on GitHub. So each poll asks again about the open pull requests whose overall result is pending, failed or not read, whoever opened them. One batched ask brings the overall result of up to 100, with their other details, for about 1 point for each 3 of them. Then their failures are read in turns, within the same 10. A turn ends early once the pull requests it read hold 100 commits in all: about 42 points a poll with one failed check name, more when the last one read is large or has more names. The `failed_checks_open` row of `sync_state` keeps whose turn comes next. One that passed and did not change is not asked, nor are the failures of one whose head commit has no check at all.
 - **Who goes first.** The new and changed ones, then the open ones read again, then the past. Two places of the 10 are kept for each of the last two while they have any. A row whose last ask failed goes after the others, so a pull request the remote always refuses holds none of them back.
 - **When it fails or is given up.** The ask runs after the lists and the details are kept, so it never costs either. The new and changed pull requests are kept in the `failed_checks` row of `sync_state` in the same transaction as the fold that wrote them, and each leaves it once read to its end. So a poll given up at any point after the fold, as a session start gives one up after 5 seconds, leaves them to the next poll. What was read is recorded. When the remote gives no answer at all, the asking stops there, so a server that does not know the query costs one request a poll.
@@ -211,6 +211,20 @@ flowchart LR
 - **Edge case 2.** GitHub gives only the latest state of a commit status. A status that failed and passed again on the same commit between two reads is not seen.
 - **Edge case 3.** The planner is told that checks failed before their ask ends. The line then names none of them. Each is told by its own line once it is read, and `failed_check_list` shows them.
 - **Edge case 4.** A check finishes after its pull request merged or closed and was read a last time. Its failure is not seen, unless the pull request changes again.
+
+### Passed checks are kept for the pull requests of local work
+
+**The read of failed checks also brings the checks that passed, and the record keeps each as a [`passed_checks`](#passed_checks) row when its pull request is linked to local work.** So the record shows a check that failed and then passed on the same commit, and what passed on a commit that was merged.
+
+- **What counts.** A check run that ended as `success`, `neutral` or `skipped`, and a commit status that is a success. A canceled run is not read, and tmb's own `tmb/review` does not count.
+- **Which pull requests.** One linked to a task in [`pull_request_tasks`](#pull_request_tasks), however the link was made, or one that is a feature branch's own. The passes of any other are read and dropped. One linked later gets its passes at its next read.
+- **When.** Whenever its failed checks are read, the past ones included, with no switch of its own: it follows `sync.pull_requests`. It is one query for each pull request, as before. A suite with more than 20 finished runs costs a further query for each 100 more, as a suite with that many failures did.
+- **The order of a commit's checks.** The record reads a commit's checks, failed and passed, in the order they ended. A pass is a rerun of a failure when a failed check of the same commit, workflow and name ended before it. This is worked out on each read and not stored. The order is tmb's own and can differ from GitHub's attempt number: canceled runs are not read, and a copied job has no row. `suite_attempt` keeps GitHub's number for the whole workflow run, the newest when the check was read, and not that of the one check.
+- **The planner is told nothing** of a pass.
+
+- **Example.** `test` of the workflow `CI` fails on a commit, is run again and passes. There is one `failed_checks` row and one `passed_checks` row, and the pass reads as a rerun of a failure.
+- **Edge case 1.** A failure recorded before schema version 57 has no workflow, nor has a failed commit status. It is matched by name alone, so when two workflows share a check name, a pass of one can read as a rerun of the other's failure.
+- **Edge case 2.** GitHub gives only the latest state of a commit status, so a status that failed and then passed between two reads leaves only its pass.
 
 ### What failed inside a failed check
 
@@ -690,14 +704,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 56` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 57` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -720,7 +734,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `pull_request_reviews`, `labels`, `releases`, `remotes`, `sync_state`) stay empty without one.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -762,6 +776,7 @@ erDiagram
     issues ||--o{ issue_links : "to"
     pull_requests |o--o{ comments : "has"
     pull_requests ||--o{ failed_checks : "failed"
+    pull_requests ||--o{ passed_checks : "passed"
     pull_requests ||--o{ pull_request_reviews : "reviewed in"
     pull_requests ||--o{ pull_request_commits : "holds"
     pull_requests ||--o{ pull_request_tasks : "traced by"
@@ -793,7 +808,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1150,12 +1165,36 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 | `next_pass_commit`, `next_pass_at` | TEXT | nullable | The first later pass of the same check on the pull request: its commit and when it ended. NULL while none is known |
 | `last_pass_commit`, `last_pass_at` | TEXT | nullable | The last pass of the same check before the failure. NULL when none is known |
 | `no_pass` | INTEGER | NOT NULL | Default 0. 1 once the pull request had ended when its passes were read, and none came after the failure |
+| `workflow` | TEXT | nullable | The workflow it belongs to, or the app that made it when it has none. NULL for a commit status, and on a row made before version 57 |
 | `failures` | TEXT | nullable | A JSON list of the names of [what failed inside it](#what-failed-inside-a-failed-check): at most 100, of at most 300 characters. NULL: not read yet. `[]`: it names none, or can no longer be read |
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
 
 - **Example.** `test` fails twice on one commit and passes the third time. There are two rows, with the same name and commit.
 - **Edge case: a copied job.** When one job of a GitHub Actions run is run again, GitHub copies the run's other finished jobs into the new attempt, with new ids. A failure whose Actions run (the repo and the run number in its `url`), `name`, `head_commit` and `ended_at` are those of one already held, on whichever pull request, is that copy: it adds no row, and is treated as the held one read again. One with no end, or with no Actions run in its `url`, is told apart by its `remote_id` alone.
 - **Edge case.** Two pull requests hold the same commit. A failed attempt on it is one row. A pull request tmb linked comes before one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), and that one before one with no link. Of two linked the same way, the one whose feature branch or task has the commit comes first, else the one read first. When the closer one is read second, also through a copied job, an `updated` event moves the row to it.
+
+#### `passed_checks`
+
+One row per check that passed on a pull request linked to local work (trustmybot/tmb#1005), written by the syncer and never changed or removed. Record kind `passed_check`. [How they are read and put in order](#passed-checks-are-kept-for-the-pull-requests-of-local-work).
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `pull_request_id` | TEXT | NOT NULL | FK → `pull_requests.id` |
+| `remote_id` | TEXT | NOT NULL | UNIQUE. The remote's own id for the run, so a second read of it writes nothing |
+| `name` | TEXT | NOT NULL | The check's name, in the remote's words |
+| `workflow` | TEXT | nullable | The workflow it belongs to, or the app that made it when it has none. NULL for a commit status |
+| `head_commit` | TEXT | NOT NULL | The commit it ran on |
+| `conclusion` | TEXT | NOT NULL | The remote's word in lowercase ([ENUMS.md](../contributing/ENUMS.md#canonical-enum-tables)) |
+| `suite_attempt` | INTEGER | nullable | The newest attempt of its workflow run when it was read, in GitHub's count. NULL for a check that is no workflow's |
+| `started_at` | TEXT | nullable | When it started. NULL when the remote names no time, as for a commit status |
+| `ended_at` | TEXT | NOT NULL | When it ended. For a commit status, when it was set. A pass with no end has no row |
+| `url` | TEXT | nullable | Its page. NULL when the remote gives no web address |
+| `created_by`, `created_at` | TEXT | NOT NULL |  |
+
+- **Edge case: a copied job.** A passed job that GitHub copies into a later attempt of its run adds no row, by the rule of [`failed_checks`](#failed_checks).
+- **Edge case.** Two linked pull requests hold the same commit. A pass on it is one row, on the one read first.
+- **The upgrade to version 57** made the table empty, gave `failed_checks` its `workflow`, and asked the remote for nothing.
 
 #### `features`
 
@@ -1571,6 +1610,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_remotes_repo` | `remotes` | `repo_id, id` | no |
 | `idx_pull_requests_repo`, `idx_pull_requests_feature`, `idx_pull_requests_task` | `pull_requests` | the column, then `id` | no |
 | `idx_failed_checks_pull_request` | `failed_checks` | `pull_request_id, id` | no |
+| `idx_passed_checks_commit` | `passed_checks` | `head_commit, name` | no |
 | `idx_pull_request_reviews_pull_request` | `pull_request_reviews` | `pull_request_id, id` | no |
 | `idx_pull_request_commits_commit` | `pull_request_commits` | `commit_sha, pull_request_id` | no |
 | `idx_pull_request_tasks_task` | `pull_request_tasks` | `task_id, pull_request_id` | no |

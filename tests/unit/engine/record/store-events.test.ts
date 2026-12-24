@@ -97,6 +97,7 @@ describe("events", () => {
     s.releases.recordLists(synced, { repoId, remoteId: s.mirror.remoteOf(synced, remote.remote) }, { releases: null, tags: { items: [{ name: "v1.0", commit: "abc1234" }], whole: true } }, () => synced);
     s.pullRequestCommits.recordCommits(synced, pullRequestId, ["abc1234", "def5678"], false);
     s.pullRequestTasks.recordTasks(synced, pullRequestId, [{ task: taskId, linkSource: "commit" }]);
+    s.passedChecks.recordPassedChecks(synced, pullRequestId, [{ remoteId: "CR2", name: "test", workflow: "CI", headCommit: "abc1234", conclusion: "success", suiteAttempt: 2, startedAt: null, endedAt: "2026-11-18T01:00:00Z", url: null }]);
     s.linkIssues(issueId, "blocked_by", other, PLANNER);
     s.linkIssues(issueId, "parent", mirrored, PLANNER);
     s.unlinkIssues(issueId, "parent", mirrored, HUMAN);

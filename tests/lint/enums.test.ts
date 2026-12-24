@@ -43,7 +43,7 @@ import {
   USAGE_SOURCES,
   EFFORT_SOURCES,
 } from "../../src/engine/record/values.ts";
-import { FAILED_CONCLUSIONS } from "../../src/syncer/github.ts";
+import { FAILED_CONCLUSIONS, PASSED_CONCLUSIONS } from "../../src/syncer/github.ts";
 import { STALL_JUDGMENTS } from "../../src/engine/session/index.ts";
 import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
 import { GRAPH_LOOKUPS } from "../../src/engine/tools/handlers/graph.ts";
@@ -96,6 +96,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`pull_requests.merge_state` — how a pull request stands for its merge", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
   { section: "`pull_request_reviews.state` — a review's verdict on the remote", source: { skip: "GitHub's own enum, kept as it comes in lowercase; no list in code" } },
   { section: "`failed_checks.conclusion` — how a failed check ended", source: FAILED_CONCLUSIONS },
+  { section: "`passed_checks.conclusion` — how a passed check ended", source: PASSED_CONCLUSIONS },
   { section: "A failed check's ending", source: FAILED_CHECK_ENDINGS },
   // task_list's filter is the states and `all`, which the section says is not a state.
   { section: "`tasks.state` — task lifecycle", source: TASK_LIST_STATES.filter((state) => state !== "all") },

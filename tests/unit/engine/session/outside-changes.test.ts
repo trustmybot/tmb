@@ -80,6 +80,15 @@ describe("what the planner is told", () => {
     }
   });
 
+  test("a passed check on tmb's own pull request tells nothing", () => {
+    const featureId = store.createFeature(PLANNER, { name: "feat/a", baseBranch: "dev", baseCommit: "abc1234" });
+    store.updateFeature(PLANNER, featureId, { prUrl: "https://github.com/o/r/pull/7", state: "pr_open" });
+    const pullRequestId = store.mirror.pullRequestAt("https://github.com/o/r/pull/7")!.id;
+    takeOutsideChanges(store);
+    expect(store.passedChecks.recordPassedChecks(SYNCER, pullRequestId, [{ remoteId: "CR1", name: "test", workflow: "CI", headCommit: "aaa1111", conclusion: "success", suiteAttempt: 1, startedAt: null, endedAt: "2026-12-21T10:00:00Z", url: null }])).toBe(1);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("a change the syncer writes joins the same list", () => {
     const id = store.createIssue(PLANNER, { title: "Synced" });
     takeOutsideChanges(store);
