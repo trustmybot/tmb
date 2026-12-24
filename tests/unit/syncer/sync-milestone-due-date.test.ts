@@ -61,7 +61,7 @@ test("the first poll after the upgrade to version 50 fills the dates of held mil
   expect((await poll(remote)).fullPass).toBe(true);
   expect([held(1).due_on, held(2).due_on]).toEqual(["2027-01-18", "2027-03-01"]);
   withStore((store) => {
-    expect(store.history(held(1).id as string).at(-1)!.data).toEqual({ due_on: "2027-01-18", remote_updated_at: "2026-11-01T00:00:00Z" });
+    expect(store.history(held(1).id as string).at(-1)!.data).toEqual({ due_on: "2027-01-18", number: 1, url: `https://${REMOTE}/milestone/1`, remote_updated_at: "2026-11-01T00:00:00Z" });
     store.rebuildProjections();
   });
   expect(held(1).due_on).toBe("2027-01-18");
