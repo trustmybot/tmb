@@ -90,6 +90,8 @@ describe("a run", () => {
       reviews: [{ state: "commented" }],
       commits: SAVED.pull_request.commitIds.nodes.map(({ commit }: Raw, index: number) => ({ position: index + 1, commit_sha: commit.oid })),
     });
+    // A review from before the record kept them is no news: its event says so, and the planner is not told of it.
+    expect(queryRecord("SELECT data FROM events WHERE record_kind = 'pull_request_review'").map(({ data }) => JSON.parse(data).past)).toEqual([true]);
     const events = eventCount();
     expect(await run(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
     expect(asks.asked).toHaveLength(1);

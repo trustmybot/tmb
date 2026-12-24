@@ -523,9 +523,19 @@ describe("the fields the syncer keeps of GitHub's lists and batched ask", () => 
     expect(lines[1]).toContain(': failed check ');
   });
 
-  test("a review of a pull request is not told", () => {
+  test("a review of a pull request tmb linked to no work is not told", () => {
     const { pull } = rows(true);
-    store.pullRequestReviews.recordReviews(SYNCER, pull, [{ remoteId: "R1", state: "approved", body: "Fine", author: "bob", authorAssociation: "MEMBER", commit: null, submittedAt: null, url: null }], true, () => SYNCER);
+    store.pullRequestReviews.recordReviews(SYNCER, pull, [{ remoteId: "R1", state: "approved", body: "Fine", author: "bob", authorAssociation: "MEMBER", commit: null, submittedAt: "2026-12-01T00:00:00Z", url: null }], true, () => SYNCER);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a comment whose writer's role changed tells nothing, and an edit beside it is still told", () => {
+    const { comment, review } = rows(true);
+    update("comment", comment, { author_association: "OWNER" });
+    update("comment", review, { author_association: "NONE", remote_updated_at: "2026-12-02T00:00:00Z" });
+    expect(takeOutsideChanges(store)).toBe("");
+    update("comment", comment, { author_association: "COLLABORATOR", body: "edited" });
+    expect(told()).toEqual([expect.stringContaining('comment edited: "edited", by "alice" (COLLABORATOR) on the remote')]);
     expect(takeOutsideChanges(store)).toBe("");
   });
 });
@@ -977,6 +987,138 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
     expect(lines[0]).toContain(pullUrl(2));
     expect(lines[0]).not.toContain("PR TITLE");
     expect(lines[0]).not.toContain("the project's account");
+  });
+
+  test("a change to a stranger's issue names the account that made it, and still hides the title", () => {
+    const id = issue(1, STRANGER);
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored({ ...SYNCER, remote: "bob" }, "issue", id, { labels: ["bug"], title: "NEW words" });
+    store.mirror.updateMirrored(SYNCER, "issue", id, { assignees: ["mia"] });
+    const lines = told();
+    expect(lines).toHaveLength(2);
+    expect(lines.join("\n")).not.toContain("words");
+    expect(lines[0]).toStartWith(`- ${id}: retitled, labels changed, by "bob" on the remote, through tmb's syncer, on an issue opened by "eve" (NONE), "${issueUrl(1)}" at `);
+    // An event that names no account still says only whose issue it is.
+    expect(lines[1]).toStartWith(`- ${id}: assignees changed, opened by "eve" (NONE) on the remote, through tmb's syncer, "${issueUrl(1)}" at `);
+  });
+
+  test("a change to a member's issue names the account that made it, beside its title", () => {
+    const id = issue(1, MEMBER, "Fine");
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored({ ...SYNCER, remote: "bob" }, "issue", id, { state: "closed" });
+    expect(told()).toEqual([expect.stringContaining(`- ${id} "Fine": closed, by "bob" on the remote, through tmb's syncer, on an issue opened by "mia" (MEMBER), "${issueUrl(1)}" at `)]);
+  });
+
+  describe("a review submitted on a pull request", () => {
+    const reviewUrl = (n: number) => `${pullUrl(2)}#pullrequestreview-${n}`;
+    type Review = { state?: string; body?: string; submittedAt?: string | null };
+    /** Stores review `n` of a pull request as the syncer read it; `past` as a backfill does. */
+    const review = (pr: string, n: number, who: By, { state = "approved", body = "REVIEW words", submittedAt = "2026-12-01T00:00:00Z" }: Review = {}, past = false) =>
+      store.pullRequestReviews.recordReviews(SYNCER, pr, [{ remoteId: `R${n}`, state, body, author: who.author, authorAssociation: who.role, commit: "abc1234", submittedAt, url: reviewUrl(n) }], false, (author) => ({ ...SYNCER, remote: author }), past);
+    /** A pull request tmb opened for a feature branch. */
+    const ours = (link: Record<string, unknown> = { link_source: "tmb" }) => pull(2, OWN, { feature_id: store.createFeature(PLANNER, { name: "feat/reviewed", baseBranch: "main", baseCommit: "abc1234" }), ...link });
+    const reviewId = (pr: string) => store.pullRequestReviews.list(pr)[0]!.id;
+
+    test("is told once on one tmb linked, with the verdict, the text, the reviewer, their role and the address", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER, { state: "changes_requested" });
+      const lines = told();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(new RegExp(`^- pull request #2 ${pullUrl(2).replaceAll(".", "\\.")} \\(feature branch feat/reviewed\\): review changes requested: "REVIEW words", written by "mia" \\(MEMBER\\) on the remote, through tmb's syncer, "${reviewUrl(1).replaceAll(".", "\\.")}" at \\d{4}-.* \\(review ${reviewId(pr)}; pull request ${pr}\\)$`));
+      // Read again unchanged, it writes nothing and tells nothing.
+      review(pr, 1, MEMBER, { state: "changes_requested" });
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("with no text is told without one", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER, { body: "" });
+      expect(told()).toEqual([expect.stringContaining(`: review approved, written by "mia" (MEMBER) on the remote`)]);
+    });
+
+    test("by a writer whose text is withheld is told with login, role and address and none of its text", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, STRANGER, { state: "commented" });
+      const lines = told();
+      expect(lines).toEqual([expect.stringContaining(`: review commented, written by "eve" (NONE) on the remote, through tmb's syncer, "${reviewUrl(1)}" at `)]);
+      expect(lines[0]).not.toContain("words");
+    });
+
+    test("by the project's own account is not told", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, ACCOUNT);
+      review(pr, 2, OWN);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test.each([
+      ["linked by evidence", { link_source: "commit" }],
+      ["linked to no work", { feature_id: null }],
+    ] as const)("on a pull request %s is not told", (_, link) => {
+      const pr = ours(link);
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("read by a backfill is kept and not told, nor is one held before the planner was last told", () => {
+      const pr = ours();
+      review(pr, 1, MEMBER);
+      takeOutsideChanges(store);
+      review(pr, 2, MEMBER, {}, true);
+      expect(store.pullRequestReviews.list(pr)).toHaveLength(2);
+      expect(takeOutsideChanges(store)).toBe("");
+      // A backfill that reads a held one's later verdict tells nothing either.
+      review(pr, 1, MEMBER, { state: "dismissed" }, true);
+      expect(store.pullRequestReviews.list(pr).map(({ state }) => state)).toEqual(["dismissed", "approved"]);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("begun and not submitted is not told until it is submitted", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER, { state: "pending", submittedAt: null });
+      expect(takeOutsideChanges(store)).toBe("");
+      review(pr, 1, MEMBER, { state: "approved" });
+      expect(told()).toEqual([expect.stringContaining(`: review approved: "REVIEW words", written by "mia" (MEMBER)`)]);
+    });
+
+    test("that is dismissed later tells its new verdict once, and an edit of only its text tells nothing", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER);
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER, { body: "EDITED words" });
+      expect(takeOutsideChanges(store)).toBe("");
+      review(pr, 1, MEMBER, { state: "dismissed", body: "EDITED words" });
+      expect(told()).toEqual([expect.stringContaining(`: review now dismissed: "EDITED words", written by "mia" (MEMBER) on the remote, through tmb's syncer, "${reviewUrl(1)}" at `)]);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("with a verdict the record does not know, or gone from the remote, is not told", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER, { state: "constructor" });
+      expect(takeOutsideChanges(store)).toBe("");
+      review(pr, 2, MEMBER);
+      expect(told()).toHaveLength(1);
+      store.pullRequestReviews.recordReviews(SYNCER, pr, [], true, () => SYNCER);
+      expect(store.pullRequestReviews.list(pr).every(({ remoteGoneAt }) => typeof remoteGoneAt === "string")).toBe(true);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("counts toward the cap of lines like any other change", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      for (const n of [1, 2, 3]) review(pr, n, MEMBER);
+      const lines = listed(takeOutsideChanges(store, 2));
+      expect(lines).toHaveLength(3);
+      expect(lines[2]).toContain("…and 1 more changes");
+    });
   });
 
   test("the Human's own change is told as before, with no writer named", () => {

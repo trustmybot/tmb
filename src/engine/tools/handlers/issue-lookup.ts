@@ -6,7 +6,7 @@ import { issueRemoteOf, syncOf, readSettings, repoDirOf, workingRepos, workspace
 import { HandlerError } from "../errors.ts";
 import { validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
-import { discussionAppendSchema, historySchema, issueGetSchema, type IssueUpdateRequest, issueUpdateSchema, REFERENCE, resolveIssueRef, UPDATABLE } from "./operations.ts";
+import { discussionAppendSchema, historySchema, issueGetSchema, type IssueUpdateRequest, issueUpdateSchema, REFERENCE, resolveIssueRef, resolveReadTarget, UPDATABLE } from "./operations.ts";
 import { startedIssueOf } from "./tasks.ts";
 
 /** The tools whose input names an issue, so one the record lacks is brought in before they run. */
@@ -38,6 +38,16 @@ function namedIssues(tool: string, store: Store, actor: Actor, input: unknown): 
   }
 }
 
+/** Whether issue_get's `id` names a pull request the record holds and no issue; false when the call would be refused for it. */
+function heldPullRequestNamed(store: Store, named: string): boolean {
+  try {
+    return "pullRequest" in resolveReadTarget(store, named);
+  } catch (error) {
+    if (error instanceof HandlerError) return false;
+    throw error;
+  }
+}
+
 /** The repos the record's issues come from, each with the remote repository its issue_remote names. */
 function issueRemotes(store: Store, projectDir: string): { path: string; dir: string; remote: GithubRepo }[] {
   const settings = readSettings(store);
@@ -65,6 +75,8 @@ export async function bringNamedIssues(tool: string, store: Store, actor: Actor,
   const missing = new Map<string, { repo: string; number: number }>();
   for (const named of namedIssues(tool, store, actor, input)) {
     const [, repo, number] = REFERENCE.exec(named) ?? [];
+    // issue_get also reads a pull request the record holds, which is never asked for on the remote.
+    if (tool === "issue_get" && heldPullRequestNamed(store, named)) continue;
     try {
       const id = resolveIssueRef(store, named);
       // A record id the record lacks fails the call; issue_history's may name a comment.

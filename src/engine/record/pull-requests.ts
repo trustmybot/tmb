@@ -152,13 +152,32 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
       ORDER BY coalesce(p.remote_created_at, p.created_at) DESC, p.id DESC`,
     )
     .all(issueId) as PullRequestRow[];
-  const links = new PullRequestTaskRepository(log);
-  const releases = new ReleaseRepository(log);
-  return rows.map((row) => {
-    const linkedTasks = links.list(row.id);
-    const firstRelease = releases.firstOf(row.id);
-    return { ...toPullRequest(row), ...(linkedTasks.length === 0 ? {} : { linkedTasks }), ...(firstRelease === null ? {} : { firstRelease }) };
-  });
+  return rows.map((row) => readPullRequest(log, row));
+}
+
+/** One pull request by its id, tied to an issue or not, as `pullRequestsOfIssue` reads each; null when the record holds none. */
+export function pullRequestById(log: EventLog, id: string): PullRequest | null {
+  const row = log.db
+    .query(
+      `SELECT p.*,
+        CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id AND n.link_source = 'tmb') THEN 'merged' ELSE p.state END AS state
+      FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id WHERE p.id = ?`,
+    )
+    .get(id) as PullRequestRow | null;
+  return row === null ? null : readPullRequest(log, row);
+}
+
+/** The reference a person reads for a pull request at this address, owner/repo#N; null for an address of another shape. */
+export function pullRequestRefOf(url: string): string | null {
+  const found = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/(\d+)$/.exec(url.trim());
+  return found ? `${found[1]}/${found[2]}#${found[3]}` : null;
+}
+
+/** The row as a read gives it, with the tasks it is linked to and the first release that holds its merge. */
+function readPullRequest(log: EventLog, row: PullRequestRow): PullRequest {
+  const linkedTasks = new PullRequestTaskRepository(log).list(row.id);
+  const firstRelease = new ReleaseRepository(log).firstOf(row.id);
+  return { ...toPullRequest(row), ...(linkedTasks.length === 0 ? {} : { linkedTasks }), ...(firstRelease === null ? {} : { firstRelease }) };
 }
 
 function toPullRequest(row: PullRequestRow): PullRequest {
