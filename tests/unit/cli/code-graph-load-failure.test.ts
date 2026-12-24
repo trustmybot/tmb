@@ -3,6 +3,7 @@
 // trace, and a run from source brings none (a compiled one does: flow 1.2); `update`, `--version`, `--help`, `uninstall` and the removed `graph` and `index` still run. The failure is made with
 // CODE_GRAPH_ADDON naming a file that is not there, as code-graph's own loader reports it.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 
@@ -60,5 +61,21 @@ describe("tmb when code-graph does not load", () => {
     expect(processes.run(["--help"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("Usage: tmb") });
     expect(processes.run(["update", "--help"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("tmb update") });
     expect(processes.run(["uninstall", "--help"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("tmb uninstall") });
+  });
+
+  // Reading the setting itself without code-graph: tests/unit/engine/workspace/settings.test.ts.
+  test.each([
+    ["at the top level", 'graph_resolution = "name-based"\n'],
+    ["in [repo_defaults]", '[repo_defaults]\ngraph_resolution = "name-based"\n'],
+    ["in a repo's table", '[repos.web]\nbase_branch = "main"\ngraph_resolution = "name-based"\n'],
+  ])("a project with graph_resolution set %s gets the one message, and its config file stays as written", (_where, text) => {
+    const project = processes.newProject();
+    const file = path.join(project, ".tmb", "config.toml");
+    mkdirSync(path.dirname(file));
+    writeFileSync(file, text);
+    const result = processes.run(["tools"], project);
+    expect(result.status).toBe(1);
+    expectOneShortMessage(result.stderr);
+    expect(readFileSync(file, "utf8")).toBe(text);
   });
 });
