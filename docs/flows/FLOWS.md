@@ -158,7 +158,8 @@ A later change reopens only the conclusions it touches: a governing requirement,
 ```mermaid
 flowchart LR
     A["Comments reach an open pull request of tmb's work"] --> B["Sync brings each into the record once"]
-    B --> C["Planner groups the task-worthy ones"]
+    B --> Y["Not written by the project's account: the planner tells the Human and waits for their yes"]
+    Y --> C["Planner groups the task-worthy ones"]
     C --> D["A fix task per group, on the pull request's branch"]
     D --> E["New tip reviewed, then pushed to the same pull request"]
 ```
