@@ -7,7 +7,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type LiveState = { tag: string | null; name: string | null; expanded: string | null; popover: string | null; rows: string[]; focusOnControl: boolean; clock: boolean };
-export type LiveControlReport = { plain: LiveState; closed: LiveState; opened: LiveState; afterEscape: LiveState; afterPressOutside: LiveState };
+export type LiveControlReport = { plain: LiveState; closed: LiveState; opened: LiveState; afterEscape: LiveState; afterPressOutside: LiveState; noAccount: LiveState };
 
 type El = {
   tagName: string;
@@ -23,8 +23,10 @@ type Dom = { KeyboardEvent: new (type: string, init: { key: string; bubbles: boo
 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
-  const [{ LiveControl }, { PersonIcon, DeviceDesktopIcon }, { createRoot }, react] = await Promise.all([
-    import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "LiveControl.tsx")),
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+  const [{ LiveControl }, { identityDetails }, { PersonIcon, DeviceDesktopIcon }, { createRoot }, react] = await Promise.all([
+    import(path.join(web, "ui", "LiveControl.tsx")),
+    import(path.join(web, "shared", "ProjectIdentity.tsx")),
     import("@primer/octicons-react"),
     import("react-dom/client"),
     import("react"),
@@ -66,7 +68,10 @@ async function main(): Promise<void> {
   const afterEscape = state(root);
   await act(async () => control.click());
   await act(async () => dom.document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
-  const report: LiveControlReport = { plain, closed, opened, afterEscape, afterPressOutside: state(root) };
+  const afterPressOutside = state(root);
+  const unset = await mount(identityDetails({ account: null, all: false, logins: [], machine: "build-box" }));
+  await act(async () => unset.querySelector("[data-live] button")!.click());
+  const report: LiveControlReport = { plain, closed, opened, afterEscape, afterPressOutside, noAccount: state(unset) };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }

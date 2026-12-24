@@ -37,6 +37,10 @@ test("Escape closes the popover and returns the focus to the button; a press out
   expect(report.afterPressOutside).toMatchObject({ expanded: "false", popover: null });
 });
 
+test("with no remote account set, the account's row says so in words and the machine's row is unchanged", () => {
+  expect(report.noAccount).toMatchObject({ tag: "button", expanded: "true", rows: ["Remote account: No account set", "Machine: build-box"] });
+});
+
 test("the header holds no account or machine item of its own: the app hands them to the Live control", () => {
   const app = readFileSync(path.join(WEB, "App.tsx"), "utf8");
   expect(app).toContain("live={<ProjectIdentity />}");

@@ -388,16 +388,16 @@ describe("the filters", () => {
     expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, effort: null, intent: null });
   });
 
-  test("a menu's options are the read's values with their runs and main sessions counted, null as the no-value option", () => {
+  test("a menu's options are the read's values with their runs and main sessions counted, null as the no-value option, whose tooltip says sessions with no token use are counted", () => {
     const field = filters.FILTER_FIELDS.find((f: { key: string }) => f.key === "model");
     const options = filters.optionsOf(field, { role: [], model: [{ value: "opus", runs: 3, sessions: 2 }, { value: null, runs: 1, sessions: 0 }], effort: [] });
     expect(options).toEqual([
       { value: "opus", name: "opus", count: 5 },
-      { value: "~none", name: "No model recorded", count: 1, title: "1 run whose record names no model" },
+      { value: "~none", name: "No model recorded", count: 1, title: "1 run whose record names no model. Sessions with no token use are counted here." },
     ]);
     const title = (runs: number, sessions: number) => filters.optionsOf(field, { model: [{ value: null, runs, sessions }] })[0].title;
-    expect(title(2, 30)).toBe("2 runs and 30 main sessions whose record names no model");
-    expect(title(0, 1)).toBe("1 main session whose record names no model");
+    expect(title(2, 30)).toBe("2 runs and 30 main sessions whose record names no model. Sessions with no token use are counted here.");
+    expect(title(0, 1)).toBe("1 main session whose record names no model. Sessions with no token use are counted here.");
   });
 
   test("every Model setting's value reads its plain name, and only a role says it is a main session's", () => {

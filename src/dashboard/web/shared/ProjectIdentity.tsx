@@ -1,7 +1,7 @@
 // Whose dashboard this is, folded into the header's Live control: its popover names the remote
 // account and the machine the dashboard runs on, unless the Theme menu hides them. With an account
-// set, its row chooses among the setting's logins and every account at once; with none set there is
-// no such row.
+// set, its row chooses among the setting's logins and every account at once; with none set the row
+// says so in words.
 import { DeviceDesktopIcon, PersonIcon } from '@primer/octicons-react';
 import { ALL_ACCOUNTS } from '../../../account-choice.ts';
 import type { Identity } from '../api/index.ts';
@@ -11,6 +11,8 @@ import { hrefSelecting, useSelectedAccount } from './account.ts';
 
 const ACCOUNT_LABEL = 'Remote account';
 const ALL_ACCOUNTS_NAME = 'All accounts';
+/** What the account's row reads while the project has no remote account set. */
+export const NO_ACCOUNT = 'No account set';
 
 function AccountChoice({ logins, chosen }: { logins: readonly string[]; chosen: string }) {
   return (
@@ -25,10 +27,11 @@ function AccountChoice({ logins, chosen }: { logins: readonly string[]; chosen: 
   );
 }
 
-function details({ account, all, logins, machine }: Identity): LiveDetail[] {
+/** The popover's rows for one identity: the account's, then the machine's. */
+export function identityDetails({ account, all, logins, machine }: Identity): LiveDetail[] {
   const chosen = all ? ALL_ACCOUNTS : account;
   return [
-    ...(chosen === null ? [] : [{ label: ACCOUNT_LABEL, icon: PersonIcon, content: <AccountChoice logins={logins} chosen={chosen} /> }]),
+    { label: ACCOUNT_LABEL, icon: PersonIcon, content: chosen === null ? NO_ACCOUNT : <AccountChoice logins={logins} chosen={chosen} /> },
     { label: 'Machine', icon: DeviceDesktopIcon, content: machine },
   ];
 }
@@ -36,5 +39,5 @@ function details({ account, all, logins, machine }: Identity): LiveDetail[] {
 export function ProjectIdentity() {
   const shown = IDENTITY.use() === 'shown';
   const { data } = useSelectedAccount();
-  return <LiveControl details={shown && data !== undefined ? details(data) : []} />;
+  return <LiveControl details={shown && data !== undefined ? identityDetails(data) : []} />;
 }
