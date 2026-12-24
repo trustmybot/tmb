@@ -8,7 +8,8 @@
 // - `meta` is answered with the call's `_meta` as it came, in JSON;
 // - `issue_create` with a blank `title` is refused, as tmb's own is;
 // - `big` is answered with its version and `size` more characters;
-// - `die` ends the engine after `ms`, unanswered.
+// - `die` ends the engine after `ms`, unanswered;
+// - `gone` is answered with a JSON-RPC error, as a tool the build does not have.
 // `slow`, `refuse` and `die` with a `gate` wait until that file exists instead of `ms`.
 // It says which cancels it hears in a `notifications/message`, and appends its version to the file
 // STALL_ENGINE_LOG names once its input closes. It answers `server/discover` only when argv[3]
@@ -73,6 +74,10 @@ let asking: string | number | null = null;
 
 async function call(id: string | number, name: string | undefined, { title, ms = 0, gate, size = 0, reads, mark = true }: Arguments): Promise<void> {
   if (name === "stall") return;
+  if (name === "gone") {
+    send({ id, error: { code: -32602, message: "Unknown tool: gone" } });
+    return;
+  }
   if (name === "ask") {
     asking = id;
     send({ id: 1, method: "elicitation/create", params: { message: version } });

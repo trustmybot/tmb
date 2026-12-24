@@ -37,7 +37,7 @@ type HostRequest = {
   line: string;
   /** The engine that holds it; null while it waits for one, before it is sent or between its two runs. */
   engine: Engine | null;
-  /** A line to add to its answer. */
+  /** A line to add to its answer alone; the note of a move is in `owed` instead. */
   note: Note | null;
   /** Whether it was refused for a newer record, so its one more run is used. */
   refused: boolean;
@@ -303,14 +303,42 @@ export async function runFront(options: FrontOptions): Promise<number> {
     from.retire();
   };
 
-  /** Gives the host the answer to a request, with the line the front adds to it, if any. */
+  /**
+   * What moves have still to tell the session, oldest first, each with the call that moved it. A call
+   * answered with a JSON-RPC error, or cancelled, carries no line, so the next answered call does.
+   */
+  let owed: { text: string; call: HostRequest }[] = [];
+
+  /** Keeps the note of a move owed until an answer carries it; returns the note for `call`'s answer alone, if it is one. */
+  const owe = (call: HostRequest, note: Note | null): Note | null => {
+    if (note === null || note.onlyOnError) return note;
+    owed.push({ text: note.toolChanges ? `${note.text} ${note.toolChanges}` : note.text, call });
+    return null;
+  };
+
+  /** Gives the host the answer to a request, with the lines the front adds to it, if any. */
   const answerHost = (request: HostRequest, message: Message, line: string) => {
     const from = request.engine;
     requests.delete(request.message.id!);
     const { note } = request;
-    if (note !== null && message.result && (!note.onlyOnError || message.result.isError === true)) {
-      const content = Array.isArray(message.result.content) ? message.result.content : [];
-      message.result.content = [...content, { type: "text", text: note.toolChanges ? `${note.text} ${note.toolChanges}` : note.text }];
+    const texts: string[] = [];
+    if (message.result) {
+      let own = note !== null && (!note.onlyOnError || message.result.isError === true) ? note.text : null;
+      if (request.message.method === "tools/call") {
+        // What is owed for a call the host still waits for goes out on that call's answer.
+        for (const { text, call } of owed) {
+          if (awaited(call)) continue;
+          // What its own move owes follows this call's own line, in one text.
+          texts.push(call === request && own !== null ? `${own} ${text}` : text);
+          if (call === request) own = null;
+        }
+        owed = owed.filter(({ call }) => awaited(call));
+      }
+      if (own !== null) texts.unshift(own);
+    }
+    if (texts.length > 0) {
+      const content = Array.isArray(message.result!.content) ? message.result!.content : [];
+      message.result!.content = [...content, ...texts.map((text) => ({ type: "text", text }))];
       toHost(message);
     } else toHost(line);
     retireIfDone(from);
@@ -572,16 +600,17 @@ export async function runFront(options: FrontOptions): Promise<number> {
   const runAgain = async (request: HostRequest, from: Engine, refusal: Message, line: string) => {
     if (hostClosed || !awaited(request)) return;
     const note = await maybeMove(request.message);
-    if (!awaited(request)) return;
     if (engine === from) {
-      request.note = note ?? request.note;
-      answerHost(request, refusal, line);
+      request.note = owe(request, note) ?? request.note;
+      if (awaited(request)) answerHost(request, refusal, line);
       return;
     }
+    // Its own line replaces the move's; the tool changes are owed as any move's.
+    if (note?.toolChanges) owed.push({ text: note.toolChanges, call: request });
+    if (!awaited(request)) return;
     request.note = {
       text: `${options.program} ran this call twice: an update landed while it ran, and the build it started on could not write the updated record. This is the answer of the second run, on ${engineVersion}; what the first run had already done stays.`,
       onlyOnError: false,
-      toolChanges: note?.toolChanges,
     };
     sendOn(request);
   };
@@ -599,11 +628,12 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   /**
    * Whether the front may be replaced: the host waits for no answer but its subscriptions', no engine
-   * but the session's own runs, and nothing is on its way to or from the host.
+   * but the session's own runs, nothing is on its way to or from the host, and the session was told of every move.
    */
   const isQuiet = () =>
     !over &&
     queued === 0 &&
+    owed.length === 0 &&
     unflushed === 0 &&
     !host.midLine &&
     !host.ended &&
@@ -761,7 +791,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     inTurn(async () => {
       if (!awaited(request)) return;
       if (message.method === "initialize") initialize = message;
-      if (message.method === "tools/call") request.note = await maybeMove(message);
+      if (message.method === "tools/call") request.note = owe(request, await maybeMove(message));
       if (awaited(request)) sendOn(request);
     });
   };

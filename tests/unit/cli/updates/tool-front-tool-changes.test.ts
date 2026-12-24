@@ -1,6 +1,7 @@
 // The line that says a session moved to another build also says how the tools changed
 // (docs/flows/1_INSTALL.md, "Hot update"). The engines are stand-ins (stall-engine.ts) that list what
-// the test gives each build; tool-changes.test.ts holds the text's own cases.
+// the test gives each build; tool-changes.test.ts holds the text's own cases. When the call that moved
+// the session gets no answer that can carry the line, the next answered call carries it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,6 +53,8 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     const log = path.join(scratch, "ended.log");
     writeFileSync(log, "");
     let installed = OWN;
+    /** How often the front asked to replace its own process, which fails here. */
+    let replacements = 0;
     const engine = (version: string) => [process.execPath, STAND_IN, version, ...(modern ? [MODERN] : [])];
     const front = runFront({
       ownEngine: engine(OWN),
@@ -64,12 +67,22 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       restartHost: "restart it",
       reloadTools: "a new chat",
       program: "tmb",
+      replacement: {
+        ready: Promise.resolve(),
+        successor: async () => ({ version: INSTALLED, current: () => true }),
+        replace: () => {
+          replacements++;
+          throw new Error("no other process in a test");
+        },
+        onStays: () => {},
+      },
       input,
       output,
     });
     ends.push(() => (input.end(), front));
+    const send = (message: Record<string, unknown>) => void input.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
     const ask = async (id: number, method: string, params: Record<string, unknown>) => {
-      input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params: modern ? { ...params, _meta: META } : params })}\n`);
+      send({ id, method, params: modern ? { ...params, _meta: META } : params });
       for (;;) {
         const answer = seen.find((message) => message.id === id && message.method === undefined);
         if (answer !== undefined) return (answer.result?.content ?? []).map((part) => part.text);
@@ -78,7 +91,8 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     };
     const call = (id: number, name = "echo", args: Record<string, unknown> = {}) => ask(id, "tools/call", { name, arguments: args });
     await ask(1, protocol, modern ? {} : { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
-    return { call, failures, install: () => void (installed = INSTALLED), ended: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
+    const cancel = (id: number) => send({ method: "notifications/cancelled", params: { requestId: id } });
+    return { call, cancel, failures, replacements: () => replacements, install: () => void (installed = INSTALLED), ended: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
   }
 
   describe(`the line of a move (${protocol})`, () => {
@@ -131,6 +145,39 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       expect(answer).toBe(INSTALLED);
       expect(note).toStartWith("tmb ran this call twice: ");
       expect(note).toEndWith(["The tool definitions changed:", "- New tools: new", CLOSING].join("\n"));
+    });
+
+    test("goes out on the next answered call, once, when the call that moved the session is answered with an error", async () => {
+      const host = await session([[tool("gone")]], [[tool("new")]]);
+      host.install();
+      expect(await host.call(2, "gone")).toEqual([]);
+      expect(await host.call(3)).toEqual([INSTALLED, [`${MOVED} The tool definitions changed:`, "- New tools: new", "- Tools that are gone: gone", CLOSING].join("\n")]);
+      expect(await host.call(4)).toEqual([INSTALLED]);
+    });
+
+    test("goes out on the next answered call, once, when the host cancels the moving call during the comparison", async () => {
+      const host = await session("silent", [[tool("new")]]);
+      host.install();
+      void host.call(2);
+      // The comparison waits 3 s for the engine that lists nothing.
+      await Bun.sleep(300);
+      host.cancel(2);
+      expect(await host.call(3)).toEqual([INSTALLED, `${MOVED} ${UNKNOWN}`]);
+      expect(await host.call(4)).toEqual([INSTALLED]);
+    });
+
+    test("goes out on the next answered call, once, when the host cancels the moving call before its answer, and the front is not replaced before that", async () => {
+      const host = await session([[]], [[tool("new")]]);
+      host.install();
+      void host.call(2, "stall");
+      await Bun.sleep(500);
+      host.cancel(2);
+      // Long enough for the engine the session left to end, which a replacement waits for.
+      await Bun.sleep(500);
+      expect(host.replacements()).toBe(0);
+      expect(await host.call(3)).toEqual([INSTALLED, [`${MOVED} The tool definitions changed:`, "- New tools: new", CLOSING].join("\n")]);
+      while (host.replacements() === 0) await Bun.sleep(5);
+      expect(await host.call(4)).toEqual([INSTALLED]);
     });
   });
 }
