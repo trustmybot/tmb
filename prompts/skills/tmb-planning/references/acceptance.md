@@ -43,6 +43,17 @@ Every delivery path runs it before the planner reports a goal met: this skill's 
 - **An intermediate pull request** delivers a slice. Say which outcomes it leaves open: it claims no goal met, and open outcomes do not hold it back.
 - **On a failure.** An unmet outcome goes to the Human before you report completion, as what is unmet and why; its fix is a new task, like a review fail. An outcome failing while every unit test passes calls for a deep review (`references/review-strategy.md`): explain the gap before you expand the work.
 
+## Before you open the pull request
+Tick each in your working notes; the delivery report names one you could not tick, with why.
+
+```markdown
+- [ ] Every task on the branch done or abandoned, its unfinished items settled
+- [ ] The base branch merged in, and a pass or the Human's waiver on the pushed tip
+- [ ] The design fit judged; in a deep review, the system review run
+- [ ] Each item of the issue's checklist ticked with evidence, or named as left open
+- [ ] The docs say what the branch now does
+```
+
 ## The delivery report
 At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the Human one integrated conclusion in their explanation style. A routine fix gets at most three sentences: the outcome and its evidence; "Standard review" and why; the recommendation. Follow-up ideas belong in a note, not this report. Tasks done, tests passed and branches pushed are a progress report, not this.
 - **Product acceptance.** The Human's original objective; the outcomes shown, with their evidence; the outcomes unmet, untested, blocked or removed by the Human; material limitations and risks.

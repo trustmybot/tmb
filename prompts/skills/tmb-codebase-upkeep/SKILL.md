@@ -11,6 +11,20 @@ The code graph lists candidates; it does not prove them. Its raw lists are mostl
 
 ## Instructions
 
+Copy the list of the phase you run into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
+
+```markdown
+What can go (Phase 1)
+- [ ] Every page of both lists read (Step 1), each candidate classed (Step 2), its chain followed (Step 3)
+- [ ] Each candidate confirmed outside the graph (Step 4) and against the design (Step 5)
+- [ ] Each wrong row recorded (Step 6), the list handed over (Step 7)
+
+Modules (Phase 2)
+- [ ] Each module has a code area and a tests area (Step 8)
+- [ ] Each crossing import judged by its line (Step 9), the rule made a check (Step 10)
+- [ ] The tests of each move run (Step 11)
+```
+
 ### Phase 1: Find what can go
 
 #### Step 1: List the candidates

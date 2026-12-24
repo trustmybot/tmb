@@ -11,6 +11,17 @@ Code is read far more often than it is written, by people and agents who never s
 
 ## Instructions
 
+Beside the task's own checklist, copy this list into your working notes and tick each item as you finish it.
+
+```markdown
+- [ ] Brief read, each criterion actionable (Step 1)
+- [ ] Reuse looked for before new code (Step 2)
+- [ ] A defect: a test that failed first for the brief's reason (Step 3)
+- [ ] The change checked against each rule (Step 4)
+- [ ] Each criterion has a unit test (Step 5); the checks and the covering tests pass (Step 6)
+- [ ] Committed, and each caller of a changed symbol checked (Step 7)
+```
+
 ### Phase 1: Before you code
 
 #### Step 1: Read the brief

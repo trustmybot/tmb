@@ -11,6 +11,16 @@ A docs task changes only docs or prompts and no program behaviour, and you write
 
 ## Instructions
 
+Copy this list into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
+
+```markdown
+- [ ] It is a docs task (Step 1)
+- [ ] The brief read, the work in its worktree (Step 2)
+- [ ] Every page that states the fact found (Step 3)
+- [ ] Each claim checked against the code or a decision, and stated in one place (Step 4)
+- [ ] Committed, then closed with each criterion marked (Steps 5-6)
+```
+
 ### Step 1: Confirm it is a docs task
 Decide from what the change touches, before tmb-planning starts the task:
 
