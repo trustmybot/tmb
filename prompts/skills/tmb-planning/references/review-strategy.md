@@ -23,7 +23,7 @@ These risks call for a deep review:
 ## The acceptance test in a deep review
 A worker who writes both the code and its tests can pass a wrong reading of the spec. In a deep review, for a task whose behaviour a test can state from the spec alone, have another worker write that test without seeing the work. A refactoring or a docs change gets none.
 
-1. Start two code tasks from the same tip of the feature branch: the implementing task, and a test task whose `files` are the new test files only. The test task's intent quotes the behaviour and the interface from the implementing spec, and says to write no implementation, to commit, and to report without closing. Start a different worker on each; neither worktree holds the other's change.
+1. Start two code tasks from the same tip of the feature branch: the implementing task, and a test task whose `files` are the new test files only and whose `checks` run them. The test task's intent quotes the behaviour and the interface from the implementing spec, and says to write no implementation, to commit, and to report without closing. Start a different worker on each; neither worktree holds the other's change.
 2. Once the implementing task has closed, close the test task yourself with `task_close` and a `reason`. The close rebases the test onto the work and runs the project's checks with the test's own command among them, so the test runs against code its author never saw.
 3. A refused close means the test and the work disagree. Read both against the spec: wrong work gets a fix task, a wrong test goes back to its author, and a wrong spec is yours to correct before either is redone.
 
