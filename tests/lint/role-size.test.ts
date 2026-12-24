@@ -7,8 +7,9 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { plannerRole, reviewerRole, SKILLS, SUBAGENT_ROLES } from "../../src/engine/index.ts";
+import { plannerRole, reviewerRole, SKILLS, SUBAGENT_ROLES, UNATTENDED_SECTION } from "../../src/engine/index.ts";
 import { LOCAL_PROGRAM, namingProgram, programName } from "../../src/engine/platform/program.ts";
+import { joined } from "../../src/engine/session/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -33,8 +34,11 @@ const PROGRAM_NAMES = ["tmb", programName("rc"), programName("dev"), LOCAL_PROGR
 const lineCount = (text: string) => text.trimEnd().split("\n").length;
 
 describe("role size", () => {
+  // The planner's role is measured in its longest fixed text: with no role hook, the role and the state
+  // are one text, and in an unattended run that text always starts with the unattended section, so a role
+  // that fits alone can still be over the budget. The session start joins the two with the same function.
   const sessionTexts: [string, string][] = [
-    ["planner", plannerRole],
+    ["planner", joined([UNATTENDED_SECTION, plannerRole])],
     ["reviewer (session)", reviewerRole],
   ];
   const subagents: [string, string][] = SUBAGENT_ROLES.map((role): [string, string] => [role.name, role.prompt]);
@@ -45,7 +49,7 @@ describe("role size", () => {
     expect([...sessionTexts, ...subagents].map(([name]) => name)).toEqual(expect.arrayContaining(["planner", "reviewer", "worker"]));
   });
 
-  test(`the planner's and the session reviewer's text, with their rules, are at most ${SESSION_TEXT_BUDGET} characters under each program name`, () => {
+  test(`the planner's text, with the unattended section, and the session reviewer's, each with its rules, are at most ${SESSION_TEXT_BUDGET} characters under each program name`, () => {
     const over = PROGRAM_NAMES.flatMap((program) =>
       sessionTexts
         .map(([name, text]): [string, number] => [`prompts/roles/${name} under ${program}`, namingProgram(text, program).length])

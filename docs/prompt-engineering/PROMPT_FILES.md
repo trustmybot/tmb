@@ -36,7 +36,7 @@ How large each file may be follows from how it loads:
 
 | File | Limit | Why |
 |---|---|---|
-| The planner's `ROLE.md`, with its rules | 8,000 characters | It reaches the Human's session as a session-start hook's text, the only text that reaches the planner alone, and a host shows that text whole only up to its cap. The reviewer's role, when a session runs it, is held to the same. |
+| The planner's `ROLE.md`, with its rules and the unattended run's section | 8,000 characters | It reaches the Human's session as a session-start hook's text, the only text that reaches the planner alone, and a host shows that text whole only up to its cap. With no role hook, an unattended run's section comes before the role in the same text, so it counts too. The reviewer's role, when a session runs it, is held to the same limit, measured without that section. |
 | A subagent role's `ROLE.md` (worker, reviewer), with its rules | 200 lines and 40,000 characters | It loads as the subagent's own prompt, held to Anthropic's limits for an always-loaded instruction file. |
 | A skill's `SKILL.md` | 500 lines | Anthropic's limit for a skill's main file. |
 | All rule files together | Under 200 lines | Each loads on every run of the roles it names. |
