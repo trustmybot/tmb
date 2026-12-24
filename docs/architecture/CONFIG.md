@@ -90,7 +90,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 [sync.issues]
 # open | closed | all
 state = "all"
-# a list of assigned | authored
+# a list of assigned | authored | mentioned
 filter = ["assigned"]
 
 [sync.labels]
