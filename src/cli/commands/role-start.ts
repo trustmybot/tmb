@@ -40,7 +40,8 @@ export class RoleStarter {
     const adapter = this.adapters.find(({ id }) => id === plan.host)!;
     const reader = adapter.runReader();
     const start = { line: request.prompt, id: randomUUID() };
-    const ended = await this.run(plan, roleStartEnvironment(start), (line) => {
+    if (plan.warning !== undefined) this.error(plan.warning);
+    const ended = await this.run(plan, roleStartEnvironment(start, projectDir), (line) => {
       if (line.trim() !== "" && !reader.read(line)) this.error(`${adapter.name}: ${line}`);
     });
     if ("problem" in ended) {

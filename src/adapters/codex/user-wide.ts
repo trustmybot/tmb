@@ -18,7 +18,7 @@ const PRIVATE_MODE = 0o600;
 type ProjectList = { projects: string[]; created: { config: boolean; hooks: boolean } };
 
 /** A folder's path with every link in it followed, so two spellings of one folder compare equal. */
-function resolved(dir: string): string {
+export function resolved(dir: string): string {
   try {
     return realpathSync.native(dir);
   } catch {
