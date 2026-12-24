@@ -140,7 +140,7 @@ const DEFINITIONS = {
     title: "Search issues",
     permission: "record.read",
     description:
-      "Search issues, notes, decisions, tasks and design docs by words, for ranked snippets: an entry matches any word, and more words, rarer words and title matches rank higher. Use it to find earlier work or decisions before asking the Human; pass several phrasings in queries when your first words may not be the ones the earlier work used.",
+      "Search issues, notes, decisions, tasks and design docs by words, for ranked snippets: an entry matches any word, and more words, rarer words and title matches rank higher. One hit per issue; `more` counts its other matches. Use it to find earlier work or decisions before asking the Human; pass several phrasings in queries when your first words may not be the ones the earlier work used.",
     inputSchema: op.searchSchema,
     run: op.search,
     annotations: { readOnlyHint: true, openWorldHint: true },

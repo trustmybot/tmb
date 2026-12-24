@@ -124,7 +124,8 @@ describe("an upgrade from v31 to the adopted table names", () => {
     expect(s.mirror.findMirrored("comment", "IC_12")?.id).toBe(written.mirrored);
     expect(s.listGateDecisions().map((gate) => gate.decision)).toEqual(["pending", "deny", "allow"]);
     expect(s.history(written.note).map((event) => event.recordKind)).toEqual(["comment", "comment"]);
-    expect(s.search("widget").map((hit) => hit.kind).sort()).toEqual(["comment", "comment", "issue"]);
+    // The issue and its two comments match, so they answer as one hit.
+    expect(s.search("widget").map((hit) => [hit.issueId, hit.more])).toEqual([[written.issueId, 2]]);
 
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(expected);
