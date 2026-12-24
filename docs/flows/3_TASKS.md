@@ -25,7 +25,7 @@ tmb checks the outcome at these three gates and watches no step in between ([PRI
 | Unit | What it is |
 |---|---|
 | **Issue** | One goal of the Human's, with the notes and decisions that shaped it |
-| **Task** | One change, with a spec: the intent, the files it may touch, the checks that must pass and the success criteria |
+| **Task** | One change, with a spec: the intent, the files it may touch, the checks that must pass and the success criteria, which are its checklist |
 | **Milestone** | A group of issues the Human wants to ship together, such as a first usable build. It can hold several topics |
 | **Topic** | A body of related work one planner session carries from start to end |
 
@@ -39,7 +39,7 @@ tmb checks the outcome at these three gates and watches no step in between ([PRI
 ```mermaid
 flowchart LR
     H["Human: intent"] --> P["Planner: spec and design fit"]
-    P --> W["Author: functionality<br/>gate: checks at close"]
+    P --> W["Author: functionality<br/>gate: checklist and checks at close"]
     W --> R["Reviewer: the diff<br/>gate: the review"]
     R --> G["Planner or Human: the pull request<br/>gate: the merge"]
     G --> CI["CI confirms, it does not discover"]
@@ -65,7 +65,7 @@ flowchart LR
 - **Edge case 1.** A worker only adds new tests to an existing test file. The reviewer has no expected value to judge: new lines change no value the test expected before.
 - **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then guards nothing here, and the review carries it.
 
-Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)). In a deep review, where a test can state the behaviour from the spec, another worker, told not to read the work, writes the acceptance test in a task of its own, and the planner closes that task after the work, so the test first runs against code its author did not write to ([the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md#the-acceptance-test-in-a-deep-review), trustmybot/tmb#968).
+Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts, and before the pull request ticks an outcome once the task items that serve it are ticked, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)). In a deep review, where a test can state the behaviour from the spec, another worker, told not to read the work, writes the acceptance test in a task of its own, and the planner closes that task after the work, so the test first runs against code its author did not write to ([the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md#the-acceptance-test-in-a-deep-review), trustmybot/tmb#968).
 
 ## 3.1 Task
 
@@ -75,7 +75,7 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 |---|---|---|---|
 | Ask | Human | judgment | Intent. When it is vague, the Human and the planner pin it down |
 | Record the goal | planner | judgment | An issue whose text the Human agreed in chat, in clean prose with no quoted chat, posted before any planning. The planner's assumptions and open questions are marked as its own. When no one can answer, it is posted at once, marked as the planner's reading |
-| Spec | planner | judgment | Scoped from the code graph, not by reading files: what to change and why, the files, the checks, and success criteria a check can prove. The planner names the task's kind, and the design doc the task implements, from the docs the record holds. The worker reads that doc in `task_brief`, the reviewer in `task_brief` or `feature_brief`'s groups, and the planner judges design fit against it |
+| Spec | planner | judgment | Scoped from the code graph, not by reading files: what to change and why, the files, the checks, and the task's checklist: success criteria a check can prove, each naming the issue's item it serves. The planner names the task's kind, and the design doc the task implements, from the docs the record holds. The worker reads that doc in `task_brief`, the reviewer in `task_brief` or `feature_brief`'s groups, and the planner judges design fit against it |
 | Start the task | engine | deterministic | The task's branch and worktree ([3_GIT.md](3_GIT.md#starting-a-task)) and its brief. Refused until the repo has a base branch. The engine names the tasks in progress that share a file, as information |
 | Start the worker | host, checked by the gate | deterministic | A worker starts only on a task in progress whose worktree is ready. The start is recorded as a run |
 | Implement | worker | judgment | The spec exactly, in the task's worktree. No edit or command is checked on the way. The worker ticks each criterion as it is met |

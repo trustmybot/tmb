@@ -7,7 +7,7 @@ metadata:
 
 # Planning a task, from request to pull request
 
-The worker and the reviewer judge the work from the spec alone, not from this conversation, so a spec built on a guess sends them after the wrong thing. The phases run in order.
+The worker and the reviewer know the work from the spec alone, not from this conversation, so a spec built on a guess sends them after the wrong thing. The phases run in order.
 
 ## Instructions
 

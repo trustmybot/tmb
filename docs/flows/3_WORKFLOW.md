@@ -4,7 +4,7 @@ How a done task reaches the base branch: through its feature branch, which is re
 
 ```mermaid
 flowchart TD
-    S["A task closes on its checks"] --> A1["Fast-forward merged into the feature branch, no review of its own"]
+    S["A task closes on its checklist and checks"] --> A1["Fast-forward merged into the feature branch, no review of its own"]
     A1 --> A2["Topic done: one review of the whole branch"]
     A2 --> A3["One pull request per feature branch"]
     A3 --> H["Human merges, or the planner when pr_merger is planner"]
@@ -27,7 +27,7 @@ flowchart TD
     A["Human names a topic"] --> B["Planner names the feature branch and its scope"]
     B --> C["Engine cuts the feature branch from a fresh base branch"]
     C --> D["Engine cuts each task branch from the feature branch's tip"]
-    D --> E["Task closes on its checks and is fast-forward merged into the feature branch locally"]
+    D --> E["Task closes on its checklist and checks and is fast-forward merged into the feature branch locally"]
     E --> F["Engine pushes the feature branch as a backup, with no pull request"]
     F --> D
     F --> T["The Human tries the feature branch in a separate worktree"]
@@ -52,7 +52,7 @@ flowchart TD
 
 ### Safe close
 
-**A task has no review of its own.** Its close refuses on its checks ([3_TASKS.md](3_TASKS.md#31-task)), and then the task is fast-forward merged.
+**A task has no review of its own.** Its close refuses on its checklist and its checks ([3_TASKS.md](3_TASKS.md#31-task)), and then the task is fast-forward merged.
 
 ```mermaid
 flowchart TD
