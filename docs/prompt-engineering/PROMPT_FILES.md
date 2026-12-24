@@ -58,7 +58,7 @@ How large each file may be follows from how it loads:
 
 | The line (the first four are from tmb's files, some shortened; the rest constructed) | Goes to | Why |
 |---|---|---|
-| "You plan the work, route it, and gate every step of it." | `prompts/roles/planner/ROLE.md` | Identity: every run |
+| "You plan, route and gate the work." | `prompts/roles/planner/ROLE.md` | Identity: every run |
 | "When you disagree with the Human, say so once with your reasons, then yield to their call." | `prompts/roles/planner/ROLE.md` | Judgment on any turn |
 | "The reviewer and the worker judge the work from the spec alone, not from this conversation, so everything they need is in it." | The planning skill | Only when a task is about to start |
 | "Resume the task with a new worker, or abandon it." | The recovery skill | Only after a stall |
