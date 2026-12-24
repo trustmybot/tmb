@@ -1,3 +1,4 @@
+import { DeviceDesktopIcon, SyncIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { RemoteLink } from '../../shared/index.ts';
 
@@ -16,6 +17,30 @@ const remoteUrl = (row: Row): string | null => (typeof row['remote_url'] === 'st
 export function remoteNumber(row: Row): number | undefined {
   const digits = /\/(\d+)$/.exec(remoteUrl(row) ?? '')?.[1];
   return digits === undefined ? undefined : Number(digits);
+}
+
+const SYNC_LOOK = { local: { name: 'Local', icon: DeviceDesktopIcon }, synced: { name: 'Synced', icon: SyncIcon } } as const;
+
+type SyncStatusName = keyof typeof SYNC_LOOK;
+
+// The record's ISSUE_SYNC_STATUSES, which the web code may not import (a test keeps the two equal).
+export const SYNC_STATUS_ORDER = Object.keys(SYNC_LOOK) as SyncStatusName[];
+
+/** An issue's sync status: `local` while only the record holds it, `synced` once the record holds its address on the remote. */
+export const syncStatus = (row: Row): SyncStatusName => (remoteUrl(row) === null ? 'local' : 'synced');
+
+export const syncStatusName = (status: string): string => (status in SYNC_LOOK ? SYNC_LOOK[status as SyncStatusName].name : status);
+
+/** The issue's sync status as a word with its icon. */
+export function SyncStatus({ row }: { row: Row }) {
+  const status = syncStatus(row);
+  const { name, icon: StatusIcon } = SYNC_LOOK[status];
+  return (
+    <span data-sync-status={status} className="inline-flex items-center gap-1 whitespace-nowrap">
+      <StatusIcon size={14} aria-hidden="true" />
+      {name}
+    </span>
+  );
 }
 
 /** The issue's number on its remote, `#12`, linked to it there and naming the repo in its tooltip. Nothing for a local one. */

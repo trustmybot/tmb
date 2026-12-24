@@ -69,3 +69,20 @@ describe("a locked issue", () => {
     for (const id of [mirrored({ locked: 0 }), record.store.createIssue(HUMAN, { title: "Local", body: "" })]) expect(page(id)).not.toContain("octicon-lock");
   });
 });
+
+describe("an issue's sync status", () => {
+  const syncSection = (markup: string) => /<section data-sidebar-section="Sync".*?<\/section>/s.exec(markup)?.[0] ?? "";
+
+  test("is Synced, with an icon and the issue's address on the remote, for an issue the record holds an address for", () => {
+    const section = syncSection(page(mirrored({})));
+    expect(section).toMatch(/<span data-sync-status="synced"[^>]*><svg[^>]*aria-hidden="true"[^>]*class="octicon octicon-sync"[^>]*>.*?<\/svg>Synced<\/span>/s);
+    expect(section).toContain(`href="https://${REMOTE}/issues/5"`);
+  });
+
+  test("is Local, with an icon and no address, for an issue only the record holds", () => {
+    const section = syncSection(page(record.store.createIssue(HUMAN, { title: "Local", body: "" })));
+    expect(section).toMatch(/<span data-sync-status="local"[^>]*><svg[^>]*aria-hidden="true"[^>]*class="octicon octicon-device-desktop"[^>]*>.*?<\/svg>Local<\/span>/s);
+    expect(section).not.toContain("<a ");
+    expect(section).not.toContain("Synced");
+  });
+});

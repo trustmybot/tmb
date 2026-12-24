@@ -56,9 +56,9 @@ const field = (key: string) => narrowing.find((f) => f.key === key)!;
 const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, narrowing, choice).map((r) => r.id);
 
 describe("the Issues page's filters", () => {
-  test("the Issues page offers status, author, milestone, intent, type, label, assignee and priority filters, status straight after the state's tabs, and no State filter", () => {
+  test("the Issues page offers status, author, milestone, intent, type, label, assignee, priority and sync filters, status straight after the state's tabs, and no State filter", () => {
     expect(narrowing.slice(0, 2).map((f) => f.key)).toEqual(["state", "status"]);
-    expect(fields.map((f) => f.key)).toEqual(["status", "author", "milestone", "intent", "type", "label", "assignee", "priority"]);
+    expect(fields.map((f) => f.key)).toEqual(["status", "author", "milestone", "intent", "type", "label", "assignee", "priority", "sync"]);
     expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["intent", "label", "assignee"]);
   });
 
@@ -78,6 +78,31 @@ describe("the Issues page's filters", () => {
 
   test("the Status filter lists the statuses in the engine's order", async () => {
     expect(field("status").order).toEqual([...ISSUE_STATUSES]);
+  });
+
+  test("the Sync filter offers Local and Synced, in no pair, and narrows the list and its counts by whether the issue has an address on the remote", async () => {
+    const { ISSUE_FILTER_PAIRS } = (await import(path.join(WEB, "views", "issues", "IssueList.tsx"))) as { ISSUE_FILTER_PAIRS: readonly (readonly string[])[] };
+    expect(ISSUE_FILTER_PAIRS.flat()).not.toContain("sync");
+    const rows: Row[] = [
+      { id: "l", state: "open", remote_url: null },
+      { id: "e", state: "open", remote_url: "" },
+      { id: "s", state: "open", remote_url: "https://github.com/o/shop/issues/9" },
+      { id: "t", state: "closed", remote_url: "https://github.com/o/shop/issues/7" },
+    ];
+    const sync = field("sync");
+    const options = (choice: Record<string, string[]>) => facets.facetOptions(rows, narrowing, choice, sync).map((o) => [o.value, o.name, o.count]);
+    expect(options({})).toEqual([["local", "Local", 2], ["synced", "Synced", 2]]);
+    expect(options({ state: ["open"], sync: ["synced"] })).toEqual([["local", "Local", 2], ["synced", "Synced", 1]]);
+    const under = (choice: Record<string, string[]>) => facets.applyFilters(rows, narrowing, choice).map((r) => r.id);
+    expect(under({ sync: ["local"] })).toEqual(["l", "e"]);
+    expect(under({ sync: ["synced"] })).toEqual(["s", "t"]);
+    expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["synced"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 1], ["Active", 0], ["Closed", 1]]);
+    expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["local"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 2], ["Active", 0], ["Closed", 0]]);
+  });
+
+  test("the Sync filter's choices are the sync statuses the Issues list's API read takes", async () => {
+    const { ISSUE_SYNC_STATUSES } = await import(path.join(WEB, "..", "record", "index.ts"));
+    expect(field("sync").order).toEqual([...ISSUE_SYNC_STATUSES]);
   });
 
   test("each field filters alone", () => {
@@ -223,8 +248,8 @@ describe("the Issues page in a browser", () => {
     expect(issueTone({ status: "in_progress", status_category: null, state: "closed" })).toBe("neutral");
   });
 
-  test("the table's columns read Priority, Status, Title, Remote, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
-    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "Status", "Title", "Remote", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
+  test("the table's columns read Priority, Status, Title, Sync, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
+    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "Status", "Title", "Sync", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
   });
 
   // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
@@ -254,26 +279,54 @@ describe("the Issues page in a browser", () => {
     return (JSON.parse(out) as IssueListView[])[0]!;
   };
 
-  test("the Remote column links each issue's number to its page on the remote in a new tab, and is empty for a local issue", async () => {
+  test("the Sync column says Local or Synced for each issue, as a word with an icon", async () => {
+    const open = await loadedAt(REMOTE_ROWS, "#/issues");
+    expect(open.titles).toEqual(["Hundred", "Large", "Local", "Nine"]);
+    expect(open.syncStatuses).toEqual([
+      { status: "synced", word: "Synced", icons: 1 },
+      { status: "synced", word: "Synced", icons: 1 },
+      { status: "local", word: "Local", icons: 1 },
+      { status: "synced", word: "Synced", icons: 1 },
+    ]);
+  });
+
+  test("choosing Synced in the Sync filter narrows the list and the tabs' counts, with a chip, and the address keeps it", async () => {
+    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(REMOTE_ROWS), "#/issues", "sync"], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code !== 0) throw new Error(`issue-filters-render.ts exited ${code}: ${err}`);
+    const [loaded, synced] = JSON.parse(out) as IssueListView[];
+    expect(loaded!.menus["sync"]!.items.map((i) => i.name)).toEqual(["Any sync", "Local", "Synced"]);
+    expect(loaded!.tabs.map((t) => t.text)).toEqual(["Open 4", "Active 0", "Closed 1"]);
+    expect(synced!.hash).toBe("#/issues?sync=synced");
+    expect(synced!.titles).toEqual(["Hundred", "Large", "Nine"]);
+    expect(synced!.tabs.map((t) => t.text)).toEqual(["Open 3", "Active 0", "Closed 1"]);
+    expect(synced!.chips).toEqual(["Sync: Synced|Remove filter Sync: Synced"]);
+    const local = await loadedAt(REMOTE_ROWS, "#/issues?sync=local");
+    expect(local.titles).toEqual(["Local"]);
+    expect(local.tabs.map((t) => t.text)).toEqual(["Open 1", "Active 0", "Closed 0"]);
+    expect(local.chips).toEqual(["Sync: Local|Remove filter Sync: Local"]);
+  });
+
+  test("the Sync column links each synced issue's number to its page on the remote in a new tab, and names no number for a local issue", async () => {
     const open = await loadedAt(REMOTE_ROWS, "#/issues");
     expect(open.titles).toEqual(["Hundred", "Large", "Local", "Nine"]);
     expect(open.remotes[1]).toEqual({
-      cell: "#10896",
+      cell: "Synced#10896",
       besideTitle: "#10896",
       href: "https://github.com/o/tools/issues/10896",
       tooltip: "o/tools#10896",
       target: "_blank",
       leaves: "opens on the remote",
     });
-    expect(open.remotes[2]).toEqual({ cell: "", besideTitle: "", href: null, tooltip: null, target: null, leaves: null });
-    expect(open.headers.find((h) => h.text === "Remote")!.tooltip).toContain("number on its remote");
-    expect((await loadedAt(REMOTE_ROWS, "#/issues?state=closed")).remotes.map((r) => r.cell)).toEqual(["#7"]);
+    expect(open.remotes[2]).toEqual({ cell: "Local", besideTitle: "", href: null, tooltip: null, target: null, leaves: null });
+    expect(open.headers.find((h) => h.text === "Sync")!.tooltip).toContain("number on its remote");
+    expect((await loadedAt(REMOTE_ROWS, "#/issues?state=closed")).remotes.map((r) => r.cell)).toEqual(["Synced#7"]);
   });
 
-  test("the Remote column sorts by number, with local issues last in both directions", async () => {
+  test("the Sync column sorts by number, with local issues last in both directions", async () => {
     const [ascending, descending] = await Promise.all(["asc", "desc"].map((order) => loadedAt(REMOTE_ROWS, `#/issues?sort=remote_url&order=${order}`)));
-    expect(ascending!.remotes.map((r) => r.cell)).toEqual(["#9", "#100", "#10896", ""]);
-    expect(descending!.remotes.map((r) => r.cell)).toEqual(["#10896", "#100", "#9", ""]);
+    expect(ascending!.remotes.map((r) => r.cell)).toEqual(["Synced#9", "Synced#100", "Synced#10896", "Local"]);
+    expect(descending!.remotes.map((r) => r.cell)).toEqual(["Synced#10896", "Synced#100", "Synced#9", "Local"]);
   });
 
   test("open issues show newest first, with no sort control among the filters", () => {
@@ -281,7 +334,7 @@ describe("the Issues page in a browser", () => {
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.selects).toBe(0);
     expect(loaded.sortWords).toBe(false);
-    expect(Object.keys(loaded.menus)).toEqual([]);
+    expect(Object.keys(loaded.menus)).toEqual(["sync"]);
     expect(Object.keys(loaded.pairs)).toEqual(["status+priority", "author+assignee", "milestone+intent", "type+label"]);
     expect(loaded.tabs).toEqual([
       { text: "Open 3", checked: "true", bold: true, outlined: true },

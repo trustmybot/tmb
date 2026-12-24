@@ -6,7 +6,7 @@ import { Development } from './Development.tsx';
 import { capitalized, PRIORITIES } from './issueColumns.tsx';
 import { milestoneName } from './NewIssue.tsx';
 import { Relationships } from './Relationships.tsx';
-import { MirroredFrom } from './remote.tsx';
+import { MirroredFrom, SyncStatus } from './remote.tsx';
 import { None, Section } from './Section.tsx';
 import { WriteError } from './WriteError.tsx';
 
@@ -77,13 +77,12 @@ export function Sidebar({ detail }: { detail: IssueDetail }) {
       <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
       <Development tasks={tasks} pullRequests={detail.pull_requests} branches={listValues('linked_branches')(issue)} />
       <Section title="Participants">{participants.length > 0 ? <Names names={participants} /> : <None />}</Section>
-      {issue['remote_url'] ? (
-        <Section title="Remote">
-          <span className="text-fg">
-            <MirroredFrom row={issue} />
-          </span>
-        </Section>
-      ) : null}
+      <Section title="Sync">
+        <span className="flex flex-col gap-1 text-fg">
+          <SyncStatus row={issue} />
+          <MirroredFrom row={issue} />
+        </span>
+      </Section>
       <Section title="Recorded By">
         <span className="text-fg">{actorText(issue['created_by'])}</span>
       </Section>

@@ -1,8 +1,9 @@
 // Renders the Issues page's list in a DOM of its own process, as data-table-render.ts does, at the
 // address given, then clicks through it, and prints what a user would see after each step as JSON.
 //
-// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded]
-// With `loaded` it clicks nothing and prints the first view only.
+// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded | sync]
+// With `loaded` it clicks nothing and prints the first view only. With `sync` it then chooses Synced
+// in the Sync filter's menu and prints that view too.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { pairViews, pickInPair, type PairView } from "./filter-pair-driver.ts";
@@ -16,6 +17,7 @@ export type IssueListView = {
   statuses: string[];
   highlightTones: Array<string | null>;
   remotes: Array<{ cell: string; besideTitle: string; href: string | null; tooltip: string | null; target: string | null; leaves: string | null }>;
+  syncStatuses: Array<{ status: string | null; word: string; icons: number }>;
   chips: string[];
   clearFilters: boolean;
   selects: number;
@@ -72,7 +74,7 @@ async function main(): Promise<void> {
     statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Status")]?.textContent ?? "").filter((t) => t !== ""),
     highlightTones: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => tr.getAttribute("data-hover-highlight-tone")),
     remotes: all(root, "tbody tr").flatMap((tr) => {
-      const cell = all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Remote")];
+      const cell = all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Sync")];
       if (!cell) return [];
       const link = cell.querySelector("a");
       return [
@@ -86,6 +88,7 @@ async function main(): Promise<void> {
         },
       ];
     }),
+    syncStatuses: all(root, "tbody td [data-sync-status]").map((s) => ({ status: s.getAttribute("data-sync-status"), word: s.textContent ?? "", icons: all(s, "svg[aria-hidden=true]").length })),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
     selects: all(bar(), "select").length,
@@ -123,6 +126,13 @@ async function main(): Promise<void> {
   await settle();
   const out: IssueListView[] = [view("loaded")];
   if (only === "loaded") return void process.stdout.write(JSON.stringify(out));
+  if (only === "sync") {
+    const menu = root.querySelector('[data-filter-menu="sync"]');
+    await click(menu?.querySelector("button"), "Sync filter");
+    await click(all(menu!, "[role=menu] button").find((b) => all(b, "span")[0]?.textContent === "Synced"), "Synced in the Sync filter");
+    out.push(view("sync Synced"));
+    return void process.stdout.write(JSON.stringify(out));
+  }
   await click(header("Status"), "Status header");
   out.push(view("sorted by status"));
   await click(header("Opened"), "Opened header");

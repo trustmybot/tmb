@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from 'react';
-import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, TagIcon, TypographyIcon, FlameIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, SyncIcon, TagIcon, TypographyIcon, FlameIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
@@ -30,6 +30,7 @@ import {
 import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { capitalized, ISSUE_COLUMNS, PRIORITIES, words } from './issueColumns.tsx';
+import { SYNC_STATUS_ORDER, syncStatus, syncStatusName } from './remote.tsx';
 
 // The engine's ISSUE_STATUSES, in its order: the dashboard's web code may not import the engine (a test keeps the two equal).
 export const ISSUE_STATUS_ORDER = ['draft', 'backlog', 'todo', 'in_progress', 'in_review', 'done', 'not_planned', 'duplicate'] as const;
@@ -54,6 +55,7 @@ const issueFilters = (rows: readonly Row[], account: string | null): readonly Fi
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one', defaults: account === null ? [] : startingAssignees(rows, account) },
   { key: 'priority', label: 'Priority', icon: FlameIcon, values: textValues('priority'), name: capitalized, order: PRIORITIES, noneLabel: 'No priority' },
+  { key: 'sync', label: 'Sync', icon: SyncIcon, values: (row) => [syncStatus(row)], name: syncStatusName, order: SYNC_STATUS_ORDER },
 ];
 
 export const ISSUE_FILTERS = issueFilters([], null);

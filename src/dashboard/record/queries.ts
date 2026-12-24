@@ -253,6 +253,12 @@ function narrowed(repo: string | undefined, select: string, inRepo: RepoConditio
   return { sql, params: repo === undefined ? [] : [repo] };
 }
 
+/** An issue's sync status: `local` while only the record holds it, `synced` once the record holds its address on the remote. */
+export const ISSUE_SYNC_STATUSES = ["local", "synced"] as const;
+export type IssueSyncStatus = (typeof ISSUE_SYNC_STATUSES)[number];
+
+const ISSUE_HAS_SYNC_STATUS: Readonly<Record<IssueSyncStatus, string>> = { local: "COALESCE(i.remote_url, '') = ''", synced: "COALESCE(i.remote_url, '') <> ''" };
+
 /** The Issues list's rows: each issue with its tasks, and its sub-issues from the live parent links that name it, in one grouped read. */
 const ISSUE_LIST_SQL = `
 SELECT i.id, i.title, i.state, i.status, i.status_category, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
@@ -1138,8 +1144,9 @@ export class RecordQueries {
     return (this.db.query(read.sql).get(...read.params) as { n: number }).n;
   }
 
-  issues(repo?: string): Row[] {
-    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] })).map(this.withIntents((issue) => ({ issue: issue.id })));
+  /** The Issues list's rows, only those of `sync` when it names a sync status. */
+  issues(repo?: string, sync?: IssueSyncStatus): Row[] {
+    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, sync === undefined ? [] : [ISSUE_HAS_SYNC_STATUS[sync]], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] })).map(this.withIntents((issue) => ({ issue: issue.id })));
   }
 
   /** Gives a list's row its `intents`, those of the work `refOf` reads from it. */

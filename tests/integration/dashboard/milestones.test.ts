@@ -173,7 +173,7 @@ describe("the pages", () => {
     expect(rows[2]).toContain("Donebeta closed 2");
     expect(beta!.found[TONED("neutral")]).toEqual([rows[0]!]);
     expect(beta!.found[TONED("ok")]).toEqual(rows.slice(1));
-    expect(beta!.found["main th"]).toEqual(["Priority", "Status", "Title", "Remote", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
+    expect(beta!.found["main th"]).toEqual(["Priority", "Status", "Title", "Sync", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
     expect(beta!.found['main a[href="#/milestones"]']).toEqual(["Milestones"]);
     expect(beta!.found["main button:not([data-sort-target], .tmb-dock-handle)"]).toEqual([]);
     expect(empty!.text).toContain("Ship **nothing** yet.No issues");
