@@ -1,0 +1,112 @@
+// The changes to mirrored issues that wait for the remote, as the record keeps them, and the schema step that adds their table to a version-65 record.
+import { expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { type NewPendingChange, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { dbPath, downgradePendingChangesToV65, expectRebuildEqual, HUMAN, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+
+setDefaultTimeout(30_000);
+
+let store: Store | undefined;
+useStoreFixture(() => {
+  store?.close();
+  store = undefined;
+});
+
+const SYNCER = { kind: "tmb", source: "syncer" } as const;
+
+function mirroredIssue(current: Store, number = 1, remote = "github.com/o/r"): string {
+  return current.mirror.createMirrored(SYNCER, "issue", { title: `Issue ${number}`, state: "open", remote, remote_id: `I${number}`, remote_url: `https://${remote}/issues/${number}` });
+}
+const change = (issueId: string, fields: Partial<NewPendingChange> = {}): NewPendingChange => ({
+  issueId,
+  field: "title",
+  value: "Mine",
+  base: "Issue 1",
+  baseUpdatedAt: "2026-12-24T09:00:00Z",
+  askedAt: "2026-12-24T10:00:00.000Z",
+  state: "waiting",
+  why: "GitHub could not be reached",
+  theirs: null,
+  ...fields,
+});
+
+test("a v65 record upgraded equals a fresh one, in its rows, its events and its schema, with nothing waiting", () => {
+  const current = openTestStore();
+  mirroredIssue(current);
+  current.close();
+  const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE tbl_name = 'pending_changes' ORDER BY name").all();
+  const read = (db: Database) => ({ rows: snapshot(db), events: db.query("SELECT * FROM events ORDER BY id").all(), schema: schema(db) });
+  const fresh = peek(read);
+  const db = new Database(dbPath);
+  try {
+    downgradePendingChangesToV65(db);
+    expect(schema(db)).toEqual([]);
+    db.run("PRAGMA user_version = 65");
+  } finally {
+    db.close();
+  }
+  const result = openStore(dbPath, { create: false });
+  if (!result.ok) throw result.error;
+  store = result.store;
+  expect(peek(read)).toEqual(fresh);
+  expect(fresh.rows.pending_changes).toEqual([]);
+  expect(peek((now) => now.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
+  expectRebuildEqual(store);
+});
+
+test("a text, a list, none, and a field never read each come back as they were kept, also after a rebuild from the events", () => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  const kept = [
+    change(issue),
+    change(issue, { field: "labels", value: ["bug", "area/ui"], base: [] }),
+    change(issue, { field: "milestone", value: null, base: "M_1" }),
+    change(issue, { field: "type", value: "null", base: undefined, baseUpdatedAt: null, state: "conflict", why: null, theirs: { value: null, changedAt: "2026-12-24T09:30:00Z", changedBy: null, token: "t0" } }),
+  ].map((each) => store!.pendingChanges.keep(HUMAN, each));
+  expectRebuildEqual(store);
+  const live = store.pendingChanges.live(issue);
+  expect(live).toEqual(kept);
+  expect(live.map(({ value, base }) => [value, base])).toEqual([["Mine", "Issue 1"], [["bug", "area/ui"], []], [null, "M_1"], ["null", undefined]]);
+  expect(live[3]!.theirs).toEqual({ value: null, changedAt: "2026-12-24T09:30:00Z", changedBy: null, token: "t0" });
+});
+
+test("a newer edit takes the live row over, and one after it was settled makes a new row beside it", () => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  const first = store.pendingChanges.keep(HUMAN, change(issue, { state: "conflict", theirs: { value: "Theirs", changedAt: "2026-12-24T09:30:00Z", changedBy: "ann", token: "t" } }));
+  store.pendingChanges.update(SYNCER, first.id, { sendingUntil: "2026-12-24T10:01:00.000Z" });
+  const second = store.pendingChanges.keep(HUMAN, change(issue, { value: "Newer", base: "Theirs", askedAt: "2026-12-24T11:00:00.000Z" }));
+  expect(second).toEqual({ ...first, value: "Newer", base: "Theirs", askedAt: "2026-12-24T11:00:00.000Z", state: "waiting", theirs: null, sendingUntil: null });
+  store.pendingChanges.update(SYNCER, second.id, { state: "applied", why: null });
+  const third = store.pendingChanges.keep(HUMAN, change(issue, { value: "Last" }));
+  expect(store.pendingChanges.live(issue).map(({ id }) => id)).toEqual([third.id]);
+  expect(store.pendingChanges.list(issue).map(({ value, state }) => [value, state])).toEqual([["Newer", "applied"], ["Last", "waiting"]]);
+  expectRebuildEqual(store);
+});
+
+test("a settled row never changes, and an update that says nothing new writes no event", () => {
+  store = openTestStore();
+  const { id } = store.pendingChanges.keep(HUMAN, change(mirroredIssue(store)));
+  store.pendingChanges.update(SYNCER, id, { why: "GitHub could not be reached", state: "waiting" });
+  store.pendingChanges.update(SYNCER, id, { state: "discarded" });
+  store.pendingChanges.update(SYNCER, id, { state: "applied" });
+  expect(store.pendingChanges.get(id)!.state).toBe("discarded");
+  expect(store.history(id).map(({ type }) => type)).toEqual(["created", "updated"]);
+});
+
+test("the issues with a waiting change are found by the remote they are on now; one only in conflict, or settled, is not among them", () => {
+  store = openTestStore();
+  const [waiting, conflict, settled, elsewhere] = [mirroredIssue(store, 1), mirroredIssue(store, 2), mirroredIssue(store, 3), mirroredIssue(store, 4, "github.com/o/other")];
+  store.pendingChanges.keep(HUMAN, change(conflict, { state: "conflict" }));
+  store.pendingChanges.update(HUMAN, store.pendingChanges.keep(HUMAN, change(settled)).id, { state: "discarded" });
+  for (const issue of [waiting, elsewhere]) for (const field of ["title", "body"]) store.pendingChanges.keep(HUMAN, change(issue, { field }));
+  expect(store.pendingChanges.issuesWaiting("github.com/o/r")).toEqual([waiting]);
+  store.mirror.updateMirrored(SYNCER, "issue", elsewhere, { remote: "github.com/o/r" });
+  expect(store.pendingChanges.issuesWaiting("github.com/o/r")).toEqual([waiting, elsewhere]);
+});
+
+test("a state that is on no list is refused", () => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  expect(() => store!.pendingChanges.keep(HUMAN, change(issue, { state: "sent" as "waiting" }))).toThrow("state");
+});

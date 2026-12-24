@@ -176,6 +176,11 @@ export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken"
 /** How a run or a session was billed, as the Human answered for its host (trustmybot/tmb#838). One with none is unknown. */
 export const BILLINGS = ["subscription", "api"] as const;
 export type Billing = (typeof BILLINGS)[number];
+/** A pending change whose field is still to be sent or answered: waiting for the remote, or in conflict and waiting for the Human. */
+export const LIVE_PENDING_CHANGE_STATES = ["waiting", "conflict"] as const;
+/** The states of a change to a mirrored issue that the remote did not take at once: the live ones, then how it was settled. */
+export const PENDING_CHANGE_STATES = [...LIVE_PENDING_CHANGE_STATES, "applied", "superseded", "discarded"] as const;
+export type PendingChangeState = (typeof PENDING_CHANGE_STATES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
 export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;
 export type AmountSource = (typeof AMOUNT_SOURCES)[number];

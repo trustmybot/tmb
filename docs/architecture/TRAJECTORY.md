@@ -461,6 +461,10 @@ flowchart LR
 
 - **Not sent.** A note or a decision stays local on every issue. To comment on a mirrored issue, comment on the remote; the syncer brings the comment into the record.
 
+### A change the remote did not take yet is kept
+
+**A change the remote did not take is a [`pending_changes`](#pending_changes) row until it is settled.**
+
 ### Every kind of repo
 
 **The record keeps what happened, a setting keeps the choice, and the remote's own id ties a row to its item on the remote.**
@@ -818,14 +822,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 65` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 66` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -848,7 +852,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `remotes`, `sync_state`) stay empty without one.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `pending_changes`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -889,6 +893,7 @@ erDiagram
     extensions |o--o{ runs : "ran"
     issues ||--o{ issue_links : "from"
     issues ||--o{ issue_links : "to"
+    issues ||--o{ pending_changes : "changed by"
     pull_requests |o--o{ comments : "has"
     pull_requests ||--o{ failed_checks : "failed"
     pull_requests ||--o{ passed_checks : "passed"
@@ -923,7 +928,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1005,6 +1010,26 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 - **Example.** Issue B is blocked by issue A. While A is open, the planner is shown B as blocked.
 - **Edge case.** An issue links to itself, links to an issue the record does not hold, or two issues block each other by live links. The engine refuses the write.
+
+#### `pending_changes`
+
+**One row per field of a mirrored issue that the Human changed and the remote did not take at once.** [When one is kept, and what becomes of it](#a-change-the-remote-did-not-take-yet-is-kept). The issue's own row keeps the remote's value until the remote took the change. A field has one live row at most, `waiting` or `conflict`; a settled row stays and never changes again. Record kind `pending_change`.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `issue_id` | TEXT | NOT NULL | FK → `issues.id` |
+| `field` | TEXT | NOT NULL | `title`, `body`, `state`, `status`, `milestone`, `type`, `labels` or `assignees` |
+| `value` | TEXT | NOT NULL | CHECK `json_valid(value)`. The value asked for, as it is sent: a text, a list or `null`, a milestone by the remote's own id |
+| `base` | TEXT | nullable | CHECK valid JSON when set. What the record held of the field when the value was asked for, never read from the issue's row later. NULL when the record had never read it from the remote; the JSON `null` when it held none |
+| `base_updated_at` | TEXT | nullable | The issue's `remote_updated_at` at that time |
+| `asked_at` | TEXT | NOT NULL | When the value was asked for |
+| `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#pending_changesstate--a-change-that-waits-for-the-remote) |
+| `why` | TEXT | nullable | Why it waits, or how it was settled, in plain words |
+| `theirs`, `theirs_changed_at`, `theirs_changed_by` | TEXT | nullable | The remote's value it is in conflict with or gave way to, as JSON, a milestone by its title, with when it was set and by which login |
+| `token` | TEXT | nullable | Stands for `theirs`, for the Human's answer |
+| `sending_until` | TEXT | nullable | Set right before a send: until then the change may still reach the remote, so no other run sends it |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is the Human who asked for it |
 
 #### `milestones`
 
@@ -1766,6 +1791,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_issues_state` | `issues` | `state, id` | no |
 | `idx_issues_repo` | `issues` | `repo_id, id` | no |
 | `idx_issue_links_target` | `issue_links` | `target_id, id` | no |
+| `idx_pending_changes_live` | `pending_changes` | `issue_id, field` | yes |
+| `idx_pending_changes_issue` | `pending_changes` | `issue_id, id` | no |
 | `idx_comments_issue` | `comments` | `issue_id, kind, id` | no |
 | `idx_comments_pull_request` | `comments` | `pull_request_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |

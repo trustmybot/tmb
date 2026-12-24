@@ -58,6 +58,7 @@ import { type PullRequest, pullRequestById, pullRequestsOfIssue, type UngatedPul
 import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
+import { PendingChangeRepository } from "./pending-changes.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import type { UsualDuration } from "./run-durations.ts";
 import type { HostProcess, HostRunReading } from "./host-report.ts";
@@ -131,6 +132,8 @@ export class Store {
   readonly releases: ReleaseRepository;
   /** The accounts on the remotes, by login: the syncer writes them. */
   readonly accounts: AccountRepository;
+  /** The Human's changes to mirrored issues that the remote did not take yet, and how each was settled. */
+  readonly pendingChanges: PendingChangeRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
@@ -163,6 +166,7 @@ export class Store {
     this.pullRequestTasks = new PullRequestTaskRepository(this.log);
     this.releases = new ReleaseRepository(this.log);
     this.accounts = new AccountRepository(this.log);
+    this.pendingChanges = new PendingChangeRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
