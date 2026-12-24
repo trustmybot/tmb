@@ -7,9 +7,9 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
-import { isMention } from "./mentions.ts";
+import { isMention, teamsMentioned } from "./mentions.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
@@ -21,15 +21,15 @@ import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, Re
  */
 export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean; comments?: number; details?: false };
 
-/** Why an item is asked for by itself, by the filter value it matches: a comment mentions the project's account on it, or the account commented on or reviewed it. */
-export type OwedReason = Extract<SyncFilter, "mentioned" | "commented">;
+/** Why an item is asked for by itself, by the filter value it matches: a comment mentions the project's account or a team it is in on it, or the account commented on or reviewed it. */
+export type OwedReason = Extract<SyncFilter, "mentioned" | "commented" | "team-mentioned">;
 
 /**
  * An issue or pull request the record does not hold that a comment or a review ties to the project's account, by its number on
  * its remote. `member` says a comment that mentions the account is one `mentions_from = "members"` counts, should the setting
- * change before the item is asked for.
+ * change before the item is asked for; `teamMember` says so of one that mentions a team of the account.
  */
-export type OwedItem = { kind: "issue" | "pull_request"; number: number; reasons: OwedReason[]; member?: true };
+export type OwedItem = { kind: "issue" | "pull_request"; number: number; reasons: OwedReason[]; member?: true; teamMember?: true };
 
 /** An issue or pull request one fold made a row for. */
 export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: number; createdAt: string };
@@ -267,7 +267,7 @@ export class Folder {
     private readonly store: Store,
     private readonly repoPath: string,
     private readonly openOnly = false,
-    settings: Settings | null = null,
+    private readonly settings: Settings | null = null,
   ) {
     this.sync = settings === null ? null : syncOf(settings);
     this.logins = loginsOf(settings?.account ?? null);
@@ -287,12 +287,17 @@ export class Folder {
   readonly itemsOwed: OwedItem[] = [];
   /** The items a comment mentions the account on, by remote id: the `mentioned` filter takes them as it takes one whose own text does. */
   private readonly mentionedInComment = new Set<string>();
+  /** The items a comment mentions a team of the account on, by remote id: the `team-mentioned` filter takes them. */
+  private readonly teamMentionedInComment = new Set<string>();
+  /** The account's teams on each remote an item was on, by the remote. */
+  private readonly teams = new Map<string, ReadonlySet<string>>();
   /** The items the account commented on or reviewed, by remote id: the `commented` filter takes them. */
   private readonly commentedOn = new Set<string>();
 
   /** Notes why this item was owed, so the filter value of each reason takes it, a mention only if its comment counts; its state still decides. */
-  takeAsOwed(remoteId: string, { reasons, member }: OwedItem): void {
+  takeAsOwed(remoteId: string, { reasons, member, teamMember }: OwedItem): void {
     if (reasons.includes("mentioned") && (member === true || !this.membersOnly)) this.mentionedInComment.add(remoteId);
+    if (reasons.includes("team-mentioned") && (teamMember === true || !this.membersOnly)) this.teamMentionedInComment.add(remoteId);
     if (reasons.includes("commented")) this.commentedOn.add(remoteId);
   }
 
@@ -311,9 +316,26 @@ export class Folder {
     return postRow(post.author, post.authorAssociation ?? null, this.logins, null) !== 4;
   }
 
-  /** The `mentioned` column of a post whose text mentions the account now; nothing otherwise, so a mark once set stays when an edit removes the mention. */
-  private mentionColumn(post: { body: string; author: string | null }): { mentioned?: true } {
-    return isMention(post, this.logins) ? { mentioned: true } : {};
+  /** The slugs of the teams of a remote's owner that the account is in. */
+  private teamsOn(remote: string): ReadonlySet<string> {
+    const known = this.teams.get(remote) ?? (this.settings === null ? new Set<string>() : accountTeams(this.store, this.settings, remote));
+    this.teams.set(remote, known);
+    return known;
+  }
+
+  /** The account's teams that a post's text mentions. */
+  private teamsIn(post: { remote: string; body: string; author: string | null }): string[] {
+    return teamsMentioned(post, post.remote.split("/")[1] ?? "", this.teamsOn(post.remote), this.logins);
+  }
+
+  /**
+   * The `mentioned` and `mentioned_teams` columns of a post whose text mentions the account, or teams it is in, now; nothing
+   * otherwise, so a mark once set stays when an edit removes the mention. The teams the row `held` stay before the new ones.
+   */
+  private mentionColumns(post: { remote: string; body: string; author: string | null }, held: MirroredRow | null): { mentioned?: true; mentioned_teams?: string[] } {
+    const before = typeof held?.mentioned_teams === "string" ? (JSON.parse(held.mentioned_teams) as string[]) : [];
+    const found = this.teamsIn(post).filter((slug) => !before.includes(slug));
+    return { ...(isMention(post, this.logins) ? { mentioned: true } : {}), ...(found.length > 0 ? { mentioned_teams: [...before, ...found] } : {}) };
   }
 
   /** Takes this item whatever the state and filter. */
@@ -325,7 +347,8 @@ export class Folder {
    * Whether the record takes an item it does not hold yet: never one of a kind that is off, else by
    * `sync`'s state and filter, which a pull request of tmb's own work, or one an older tmb made a row
    * for, is outside of. While only named issues come in, as under `ignore`, no other does. The filter's `mentioned` takes an item whose text mentions the account, or that
-   * a comment read mentions it on, when the mention's writer is one `mentions_from` counts; `commented` one found
+   * a comment read mentions it on, when the mention's writer is one `mentions_from` counts, and `team-mentioned` so for a team the
+   * account is in; `review-requested` one whose review is asked of the account or of such a team; `commented` one found
    * to hold a comment or a review of the account, which no item's own answer says.
    */
   takes(kind: "issue" | "pull_request", item: RemoteIssue | RemotePullRequest): boolean {
@@ -341,13 +364,16 @@ export class Folder {
     if (kind === "issue" && this.sync?.issues.named_only === true) return false;
     const filter = chosen?.filter ?? [];
     const names = (logins: readonly (string | null)[] | null | undefined): boolean => logins?.some((login) => this.isAccount(login)) === true;
-    const mentioned = (): boolean => this.mentionedInComment.has(item.remoteId) || (isMention(item, this.logins) && (!this.membersOnly || this.byMember(item)));
+    const counts = (): boolean => !this.membersOnly || this.byMember(item);
+    const mentioned = (): boolean => this.mentionedInComment.has(item.remoteId) || (isMention(item, this.logins) && counts());
+    const asked = ({ requestedReviewers, requestedTeams }: RemotePullRequest): boolean => names(requestedReviewers) || requestedTeams?.some((slug) => this.teamsOn(item.remote).has(slug.toLowerCase())) === true;
     const matches: Record<SyncFilter, () => boolean> = {
       assigned: () => names(item.assignees),
       authored: () => names([item.author]),
       commented: () => this.commentedOn.has(item.remoteId),
       mentioned,
-      "review-requested": () => names((item as RemotePullRequest).requestedReviewers),
+      "review-requested": () => asked(item as RemotePullRequest),
+      "team-mentioned": () => this.teamMentionedInComment.has(item.remoteId) || (this.teamsIn(item).length > 0 && counts()),
     };
     return filter.length === 0 || filter.some((value) => matches[value]());
   }
@@ -453,7 +479,7 @@ export class Folder {
    * Fills, on rows held from before the record kept them, the columns a list gives, from what a backfill's batched ask
    * read of them: only a column the row holds nothing in, so no held value changes, nor the state, nor the remote's
    * time, and the next poll still takes an item changed since as changed. A pull request's text is stored as a poll
-   * stores it, its attribution line read apart; a mention in it is marked by an event of its own, as old text read again.
+   * stores it, its attribution line read apart; a mention in it, of the account or a team it is in, is marked by an event of its own, as old text read again.
    * No event names an account: a fill is no one's change.
    */
   fillListed(wanted: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>): void {
@@ -485,7 +511,8 @@ export class Folder {
           this.store.mirror.updateMirrored(syncerActor(null), kind, held.id, filled);
           this.count.updated += 1;
         }
-        if (post !== null && "body" in filled && held.mentioned !== 1 && isMention(post, this.logins)) this.store.mirror.updateMirrored(syncerActor(null), kind, held.id, { mentioned: true });
+        const marks = post === null || !("body" in filled) ? {} : differences(held, this.mentionColumns({ ...post, remote: String(held.remote) }, held));
+        if (Object.keys(marks).length > 0) this.store.mirror.updateMirrored(syncerActor(null), kind, held.id, marks);
         this.see(listed.author ?? null, listed.createdAt ?? held.remote_updated_at, { role: listed.authorAssociation ?? null, readAt: String(held.remote_updated_at ?? ""), news: false });
       }
       this.keepSeen();
@@ -798,7 +825,7 @@ export class Folder {
     const written = this.put("issue", issue, {
       title: issue.title.trim() === "" ? UNTITLED : issue.title,
       ...this.attributed(issue),
-      ...this.mentionColumn(issue),
+      ...this.mentionColumns(issue, before),
       state: issue.state,
       state_reason: issue.stateReason,
       status: issue.status,
@@ -863,13 +890,13 @@ export class Folder {
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    const written = this.put("comment", comment, { ...post, ...this.mentionColumn(comment), ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
+    const written = this.put("comment", comment, { ...post, ...this.mentionColumns(comment, held), ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
     this.seeItem(comment, written);
   }
 
   /**
    * Notes the item a comment not held sits on, when the account wrote the comment and the kind's filter takes
-   * `commented`, or the comment mentions the account and it takes `mentioned`: the poll then asks the
+   * `commented`, or the comment mentions the account and it takes `mentioned`, or a team it is in and it takes `team-mentioned`: the poll then asks the
    * remote for that one item. With any other filter, or none, nothing is noted, nor for a mention
    * `mentions_from` does not count.
    */
@@ -878,10 +905,10 @@ export class Folder {
     const chosen = this.sync?.[kind === "issue" ? "issues" : "pull_requests"];
     if (chosen?.enabled !== true) return;
     if (chosen.filter.includes("commented") && this.isAccount(comment.author)) this.itemsOwed.push({ kind, number, reasons: ["commented"] });
-    if (!chosen.filter.includes("mentioned") || !isMention(comment, this.logins)) return;
     const member = this.byMember(comment);
     if (this.membersOnly && !member) return;
-    this.itemsOwed.push({ kind, number, reasons: ["mentioned"], ...(member ? { member } : {}) });
+    if (chosen.filter.includes("mentioned") && isMention(comment, this.logins)) this.itemsOwed.push({ kind, number, reasons: ["mentioned"], ...(member ? { member } : {}) });
+    if (chosen.filter.includes("team-mentioned") && this.teamsIn(comment).length > 0) this.itemsOwed.push({ kind, number, reasons: ["team-mentioned"], ...(member ? { teamMember: true } : {}) });
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
@@ -935,7 +962,7 @@ export class Folder {
         remote_merged_at: pullRequest.mergedAt ?? null,
         merge_commit: pullRequest.mergeCommit ?? null,
         auto_merge: pullRequest.autoMerge ?? null,
-        ...this.mentionColumn(pullRequest),
+        ...this.mentionColumns(pullRequest, held),
         ...lockColumns(pullRequest),
         ...(stale ? { closes_read: false } : {}),
         ...(details === undefined ? {} : detailColumns(details)),

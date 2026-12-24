@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, OUTSIDE_CHANGES_HEADING, plannerRole, takeOutsideChanges, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { type Actor, emptySyncRow, type Store } from "../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -1194,6 +1194,104 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       store.mirror.updateMirrored(SYNCER, "issue", id, { mentioned: true, remote_updated_at: "2026-12-02T00:00:00Z" });
       store.mirror.updateMirrored(SYNCER, "comment", onIssue, { mentioned: true });
       store.mirror.updateMirrored(SYNCER, "pull_request", pr, { mentioned: true });
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+  });
+
+  describe("a mention of a team the project's account is in, and a review asked of one (trustmybot/tmb#1042)", () => {
+    const TEAM = `mentions the account's team "core"`;
+    const ASKED = `review requested from the account's team "core"`;
+    /** The teams as the syncer last read them. */
+    const teams = (slugs: string[], remote = REMOTE) =>
+      store.mirror.putSyncRow({ ...emptySyncRow(remote, "teams"), resume: JSON.stringify({ readAt: "2026-12-01T00:00:00Z", asked: ["carol"], teams: { carol: slugs } }) });
+    beforeEach(() => {
+      writeSetting(store, HUMAN, "sync", { preset: "participating" });
+      teams(["core", "plugin"]);
+      takeOutsideChanges(store);
+    });
+
+    test("an open pull request new to the record whose review is asked of it is told with the team's name, once; another team's, or an ended one's, is not", () => {
+      pull(2, MEMBER, { requested_teams: ["docs", "core"] });
+      pull(3, MEMBER, { requested_teams: ["docs"] });
+      pull(4, MEMBER, { requested_teams: ["core"], mentioned_teams: ["core"], state: "merged" });
+      pull(5, STRANGER, { requested_teams: ["core", "plugin"] });
+      const lines = told();
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toContain(`- pull request #2 ${pullUrl(2)} (no feature branch is open for it): ${ASKED}, opened by "mia" (MEMBER) on the remote, through tmb's syncer at`);
+      expect(lines[1]).toContain(`: review requested from the account's teams "core", "plugin", opened by "eve" (NONE)`);
+      expect(lines.join()).not.toContain("PR TITLE");
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("on a held one the team is named apart from the others asked, and a request moved from the team to a person names the person alone", () => {
+      const pr = pull(2, MEMBER, { requested_teams: [] });
+      takeOutsideChanges(store);
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { requested_reviewers: ["ann"], requested_teams: ["docs", "core"] });
+      expect(told()).toEqual([expect.stringContaining(`: review requested from "ann", "docs", the account's team "core", opened by "mia" (MEMBER)`)]);
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { requested_reviewers: ["ann", "bob"], requested_teams: ["docs"] });
+      const [moved] = told();
+      expect(moved).toContain(`: review requested from "bob", opened by`);
+      expect(moved).not.toContain("team");
+    });
+
+    test("a team of that slug on another owner's remote, or a filter that counts no team, leaves the team named as any other", () => {
+      teams([]);
+      teams(["core"], "github.com/acme/r");
+      const pr = pull(2, MEMBER, { requested_teams: [] });
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { requested_teams: ["core"] });
+      expect(told()).toEqual([expect.stringContaining(`: review requested from "core", opened by`)]);
+      teams(["core"]);
+      writeSetting(store, HUMAN, "sync", { preset: "all-activity" });
+      const next = pull(3, MEMBER, { requested_teams: [] });
+      store.mirror.updateMirrored(SYNCER, "pull_request", next, { requested_teams: ["core"] });
+      expect(told()).toEqual([expect.stringContaining(`: review requested from "core", opened by`)]);
+    });
+
+    test("a new issue, comment and pull request that mention it say so on their own line, once, a stranger's without its text", () => {
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Fine", body: "hey @o/core", mentioned_teams: ["core"], remote: REMOTE, remote_id: "I1", remote_url: issueUrl(1), ...by(MEMBER, "remote_author") });
+      const onIssue = (n: number, who: By, extra: Record<string, unknown>) =>
+        store.mirror.createMirrored(SYNCER, "comment", { issue_id: id, kind: "comment", body: "@o/core look", url: `${issueUrl(1)}#c${n}`, remote: REMOTE, remote_id: `C${n}`, ...by(who, "remote_author"), ...extra });
+      onIssue(1, MEMBER, { mentioned: true, mentioned_teams: ["core", "plugin"] });
+      onIssue(2, STRANGER, { mentioned_teams: ["core"] });
+      pull(2, MEMBER, { mentioned_teams: ["core"] });
+      const lines = told();
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toContain(`- ${id} "Fine": recorded, ${TEAM}, opened by "mia" (MEMBER) on the remote, through tmb's syncer, "${issueUrl(1)}" at`);
+      expect(lines[1]).toContain(`: comment added: "@o/core look", mentions the project's account, mentions the account's teams "core", "plugin", by "mia" (MEMBER)`);
+      expect(lines[2]).toContain(`: comment added, ${TEAM}, by "eve" (NONE) on the remote, through tmb's syncer, "${issueUrl(1)}#c2" at`);
+      expect(lines[3]).toContain(`- pull request #2 ${pullUrl(2)} (no feature branch is open for it): ${TEAM}, opened by "mia" (MEMBER)`);
+      expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("an edit that adds the mention is told on a held issue, comment and pull request; a later one names only the team new in it", () => {
+      const id = issue(1, MEMBER, "Fine");
+      const onIssue = comment({ issue_id: id }, 1, STRANGER);
+      const pr = pull(2, MEMBER);
+      takeOutsideChanges(store);
+      const edit = (kind: "issue" | "comment" | "pull_request", row: string, slugs: string[] | null) => store.mirror.updateMirrored(SYNCER, kind, row, { body: `now ${slugs}`, ...(slugs === null ? {} : { mentioned_teams: slugs }) });
+      edit("issue", id, ["core"]);
+      edit("comment", onIssue, ["core"]);
+      edit("pull_request", pr, ["core"]);
+      const lines = told();
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toContain(`: body changed, ${TEAM}, opened by "mia" (MEMBER)`);
+      expect(lines[1]).toContain(`: comment edited, ${TEAM}, by "eve" (NONE)`);
+      expect(lines[2]).toContain(`: ${TEAM}, opened by "mia" (MEMBER)`);
+      edit("issue", id, ["core", "plugin"]);
+      expect(told()).toEqual([expect.stringContaining(`: body changed, mentions the account's team "plugin", opened by`)]);
+      edit("issue", id, null);
+      edit("pull_request", pr, null);
+      expect(told()).toEqual([expect.stringContaining(": body changed, opened by")]);
+    });
+
+    test("a team marked on a held post whose text did not change, as at the first read of the teams, tells nothing", () => {
+      const id = issue(1, MEMBER);
+      const onIssue = comment({ issue_id: id }, 1, MEMBER);
+      const pr = pull(2, MEMBER, { requested_teams: ["core"] });
+      takeOutsideChanges(store);
+      store.mirror.updateMirrored(SYNCER, "issue", id, { mentioned_teams: ["core"], remote_updated_at: "2026-12-02T00:00:00Z" });
+      store.mirror.updateMirrored(SYNCER, "comment", onIssue, { mentioned_teams: ["core"] });
+      store.mirror.updateMirrored(SYNCER, "pull_request", pr, { mentioned_teams: ["core"] });
       expect(takeOutsideChanges(store)).toBe("");
     });
   });

@@ -1,7 +1,7 @@
 // What a poll owes after its fold, kept on the details row until the remote answered: the items the
 // batched ask missed, the comments of an item taken after they were written, and the open blockers,
 // parents and duplicated issues the `sync` setting's state and filter leave out; and, on rows of their
-// own, the items the record lacks that a comment or a review ties to the project's account, and the
+// own, the items the record lacks that a comment or a review ties to the project's account or a team it is in, and the
 // search for the reviews, which no list gives.
 import { emptySyncRow, type Store, type SyncRow, type SyncState } from "../engine/index.ts";
 import type { DetailsWanted, Folder, OwedItem, OwedReason } from "./fold.ts";
@@ -21,7 +21,7 @@ export const COMMENT_ASKS_MAX = 20;
 export const LINKED_TAKES_MAX = 20;
 
 /**
- * The sync_state row of the items the record lacks that a comment mentions the account on, or that the
+ * The sync_state row of the items the record lacks that a comment mentions the account or its team on, or that the
  * account commented on or reviewed: not a list, but those still to ask the remote for in `resume`, each
  * with why, with the last ask's error and wait.
  */
@@ -222,7 +222,7 @@ function mergeOwed(entries: readonly OwedItem[]): OwedItem[] {
   for (const entry of entries) {
     const key = `${entry.kind} ${entry.number}`;
     const before = merged.get(key);
-    merged.set(key, before === undefined ? entry : { ...before, ...entry, reasons: [...new Set([...before.reasons, ...entry.reasons])], ...(before.member === true ? { member: true } : {}) });
+    merged.set(key, before === undefined ? entry : { ...before, ...entry, reasons: [...new Set([...before.reasons, ...entry.reasons])], ...(before.member === true ? { member: true } : {}), ...(before.teamMember === true ? { teamMember: true } : {}) });
   }
   return [...merged.values()];
 }
@@ -246,7 +246,7 @@ export function oweItems(store: Store, remote: string, folder: Folder): void {
   if (found.length > 0) changeOwed(store, remote, (entries) => mergeOwed([...found, ...entries]));
 }
 
-const WHY: Record<OwedReason, string> = { mentioned: "a comment mentions the account on", commented: "the account commented on or reviewed" };
+const WHY: Record<OwedReason, string> = { mentioned: "a comment mentions the account on", commented: "the account commented on or reviewed", "team-mentioned": "a comment mentions a team of the account on" };
 
 /**
  * Asks the remote for each item kept as owed, one request an item and MENTION_TAKES_MAX items at
@@ -289,8 +289,8 @@ export async function takeOwedItems({ store, remote, repo, ask, folder, clock }:
   if (!failed && (row.lastError !== null || row.waitUntil !== null)) changeOwed(store, remote, (entries) => entries, { lastError: null, waitUntil: null });
 }
 
-/** A login whose reviewed pull requests are still to search for: those changed since `from`, or all when it is null. */
-type SearchOwed = { login: string; from: string | null };
+/** A login whose reviewed pull requests are still to search for: those changed since `from`, or all when it is null. `refused` is why the remote refused the search for good, as for a login it does not know: it is not made again until `oweReviewSearch` drops it. */
+type SearchOwed = { login: string; from: string | null; refused?: string };
 
 /** The searches still to make, from the reviewed row; none when the row is missing or unreadable. */
 function searchesOf(row: SyncRow | undefined): SearchOwed[] {
@@ -310,16 +310,19 @@ const inSeconds = (time: number): string => new Date(time).toISOString().replace
  * Keeps a search for the pull requests each login of `logins` reviewed, when one `came` that the record
  * lacks: those changed since the last search, or all on a `whole` read and the first time. Kept
  * in the fold's transaction, so a poll given up before the search still makes it. `logins` null says
- * the filter does not take `commented`, so what was still to search for goes.
+ * the filter does not take `commented`, so what was still to search for goes. A search refused for good waits
+ * for a `whole` read or an account that `changed`.
  */
-export function oweReviewSearch(store: Store, remote: string, logins: ReadonlySet<string> | null, { came, whole, now }: { came: boolean; whole: boolean; now: Date }): void {
+export function oweReviewSearch(store: Store, remote: string, logins: ReadonlySet<string> | null, { came, whole, changed, now }: { came: boolean; whole: boolean; changed: boolean; now: Date }): void {
   const row = rowOf(store, remote, REVIEWED_ROW);
-  const before = searchesOf(row).filter((entry) => logins?.has(entry.login) === true);
+  const before = searchesOf(row)
+    .filter((entry) => logins?.has(entry.login) === true)
+    .map(({ refused, ...entry }): SearchOwed => ({ ...entry, ...(refused === undefined || whole || changed ? {} : { refused }) }));
   const all = whole || row === undefined || row.since === null;
   const from = all ? null : inSeconds(Date.parse(row.since!) - SEARCH_OVERLAP_MS);
   const searches = !came || logins === null ? before : [...logins].map((login): SearchOwed => {
     const kept = before.find((entry) => entry.login === login);
-    return { login, from: kept === undefined || (from !== null && kept.from !== null && kept.from > from) ? from : from === null ? null : kept.from };
+    return { ...kept, login, from: kept === undefined || (from !== null && kept.from !== null && kept.from > from) ? from : from === null ? null : kept.from };
   });
   const resume = searches.length === 0 ? null : JSON.stringify(searches);
   const since = came && logins !== null ? now.toISOString() : (row?.since ?? null);
@@ -331,26 +334,30 @@ export function oweReviewSearch(store: Store, remote: string, logins: ReadonlySe
 /**
  * Makes the searches kept, one a login, and keeps each pull request found that the record lacks as
  * one the account reviewed, for `takeOwedItems` to ask for. A search cut short or refused goes on
- * from where it stopped at the next poll; one that asks for a wait ends the searching and keeps the wait.
+ * from where it stopped at the next poll; one that asks for a wait ends the searching and keeps the wait; one refused
+ * for good is not made, and its reason stays on the row.
  */
 export async function searchReviewed({ store, remote, repo, ask, clock }: Late, state: SyncState, pageLimit: number | undefined): Promise<void> {
   const row = rowOf(store, remote, REVIEWED_ROW);
   if (row === undefined || isWaiting(row, clock)) return;
   let refused = false;
-  for (const { login, from } of searchesOf(row)) {
-    const { numbers, left, refusal } = await readReviewed({ repo, ask, login, state, since: from, now: clock(), pageLimit });
-    refused ||= refusal !== null;
+  for (const { login, from } of searchesOf(row).filter((entry) => entry.refused === undefined)) {
+    const { numbers, left, refusal, forGood } = await readReviewed({ repo, ask, login, state, since: from, now: clock(), pageLimit });
+    refused ||= refusal !== null && !forGood;
+    const said = refusal === null ? null : `${refusal.cannot}: the pull requests ${login} reviewed: ${refusal.why}`.slice(0, 1000);
     store.transaction(() => {
       const found = numbers.filter((number) => store.mirror.pullRequestIdOn(remote, number) === null).map((number): OwedItem => ({ kind: "pull_request", number, reasons: ["commented"] }));
       // All a login ever reviewed waits behind what is new.
       if (found.length > 0) changeOwed(store, remote, (entries) => mergeOwed(from === null ? [...entries, ...found] : [...found, ...entries]));
       const now = rowOf(store, remote, REVIEWED_ROW) ?? row;
-      const searches = searchesOf(now).flatMap((entry) => (entry.login !== login ? [entry] : left === null ? [] : [{ login, from: left.since }]));
-      const error = refusal === null ? {} : { lastError: `${refusal.cannot}: the pull requests ${login} reviewed: ${refusal.why}`.slice(0, 1000), waitUntil: refusal.waitUntil };
+      const searches = searchesOf(now).flatMap((entry) => (entry.login !== login ? [entry] : left === null ? [] : [{ login, from: left.since, ...(forGood && said !== null ? { refused: said } : {}) }]));
+      const error = refusal === null ? {} : { lastError: said, waitUntil: refusal.waitUntil };
       store.mirror.putSyncRow({ ...now, resume: searches.length === 0 ? null : JSON.stringify(searches), ...error });
     });
     if (refusal !== null && refusal.waitUntil !== null) return;
   }
-  // A good round clears what an earlier one's refusal left on the row.
-  if (!refused && (row.lastError !== null || row.waitUntil !== null)) store.mirror.putSyncRow({ ...(rowOf(store, remote, REVIEWED_ROW) ?? row), lastError: null, waitUntil: null });
+  // A good round clears what an earlier one's refusal left on the row, but for one refused for good.
+  const now = rowOf(store, remote, REVIEWED_ROW) ?? row;
+  const lastError = searchesOf(now).find((entry) => entry.refused !== undefined)?.refused ?? null;
+  if (!refused && (now.lastError !== lastError || now.waitUntil !== null)) store.mirror.putSyncRow({ ...now, lastError, waitUntil: null });
 }

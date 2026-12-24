@@ -211,7 +211,7 @@ describe("writes go through tmb", () => {
     expect(syncPart({ preset: "participating" })).toBe(`\n${PRESET_SETS}sync.preset = "participating" # all-activity | participating | ignore | custom\n`);
     expect(syncPart({ releases: { enabled: true } })).toBe(`\n${PRESET_NEVER}sync.releases.enabled = true # true | false\n`);
     expect(syncPart({ mentions_from: "anyone", issues: { state: "open", filter: ["assigned"], enabled: true }, preset: "custom", enabled: true })).toBe(
-      `\nsync.enabled = true # true | false\n\n${PRESET_SETS}sync.preset = "custom" # all-activity | participating | ignore | custom\nsync.issues.enabled = true # true | false\nsync.issues.filter = ["assigned"] # assigned | authored | commented | mentioned\n` +
+      `\nsync.enabled = true # true | false\n\n${PRESET_SETS}sync.preset = "custom" # all-activity | participating | ignore | custom\nsync.issues.enabled = true # true | false\n# assigned | authored | commented | mentioned | team-mentioned\nsync.issues.filter = ["assigned"]\n` +
         `\n${PRESET_NEVER}sync.mentions_from = "anyone" # anyone | members\nsync.issues.state = "open" # open | closed | all\n`,
     );
   });
@@ -283,7 +283,7 @@ describe("writes go through tmb", () => {
     }
     expect(written[0]).toBe(written[1]!);
     expect(written[0]).not.toContain("[sync");
-    expect(written[0]).toContain('sync.issues.filter = ["authored"] # assigned | authored | commented | mentioned\nsync.labels = {} # its keys: enabled, direction\n');
+    expect(written[0]).toContain('# assigned | authored | commented | mentioned | team-mentioned\nsync.issues.filter = ["authored"]\nsync.labels = {} # its keys: enabled, direction\n');
     const parsed = Bun.TOML.parse(written[0]!) as Record<string, any>;
     expect(parsed.review_mode).toBe("strict");
     expect(parsed.repo_defaults.branching_strategy).toBe("trunk");
@@ -423,7 +423,7 @@ describe("the comment of each key", () => {
     expect(lines).toContain('sync.issues.direction = "bidirectional" # pull | bidirectional');
     expect(lines).toContain('sync.labels.direction = "pull" # pull');
     expect(lines).toContain('sync.issues.push = ["fields"] # fields');
-    expect(lines.join("\n")).toContain("\n# assigned | authored | commented | mentioned | review-requested\nsync.pull_requests.filter = []\n");
+    expect(lines.join("\n")).toContain("\n# assigned | authored | commented | mentioned | review-requested | team-mentioned\nsync.pull_requests.filter = []\n");
     expect(lines.join("\n")).toContain('\n# each host: planner | reviewer\nhost_roles.claude-code = "planner"\nhost_roles.codex = "reviewer"\n');
     expect(lines.join("\n")).toContain("\n[repos.api]\nexempt = true # true\n\n[repos.docs]\ngit = false # false\n");
   });
@@ -582,7 +582,7 @@ describe("a hand edit a write would refuse", () => {
 
   test("a bad dotted sync key is refused at its own line, as a key in a table is", () => {
     handEdit('account = "octo"', 'sync.issues.state = "all"', 'sync.issues.filter = ["nobody"]');
-    expect(refusal().message).toBe(`${file()}:4: sync.issues.filter takes a list of assigned, authored, commented and mentioned, got "nobody"`);
+    expect(refusal().message).toBe(`${file()}:4: sync.issues.filter takes a list of assigned, authored, commented, mentioned and team-mentioned, got "nobody"`);
     handEdit('sync.issues.state = "all"', 'sync.issues.filter = ["assigned"]');
     expect(refusal().message).toStartWith(`${file()}:3: sync.issues.filter needs the account setting`);
     handEdit('sync.preset = "ignore"', "sync.issues.colour = 1");

@@ -12,6 +12,7 @@ export { holdsProjectFiles, linkedWorktreeOf, openProjectStore, projectDbPath, p
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
 export { countedLabels, AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TRIAGE_LABEL, triageMarks, withTriageMark } from "./label-check.ts";
 export { type AreaOfGraph, DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, withGraphAreas } from "./label-list.ts";
+export { accountTeams, keepTeams, markTeamsTold, TEAMS_ROW, teamsReadDue, teamsReadFailed, unreadTeams, usesTeams } from "./account-teams.ts";
 export { followsRemote, keepRemoteLists, type KeptLists, keptListsOf, keptRemoteLists, type ListName, listRepos, listsSource, LISTS_EVERY_MS, listsReadDue, listsReadFailed, markNamesTold, type NewNames, REMOTE_LISTS_ROW, reposWithNoLabels, untoldRemoteNames } from "./kept-lists.ts";
 export { labelsInForce, listsInForce, type ListsInForce, unreadLists } from "./lists-in-force.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./remote-lists.ts";

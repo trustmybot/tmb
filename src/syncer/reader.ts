@@ -386,14 +386,14 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
  * What a search for the pull requests a login reviewed found, by number. `left` is null once all was read, else the
  * time the next search goes on from, whose `since` is null for the start. `refusal` says why it stopped, when the remote did.
  */
-export type ReviewedAnswer = { numbers: number[]; left: { since: string | null } | null; refusal: Refusal | null };
+export type ReviewedAnswer = { numbers: number[]; left: { since: string | null } | null; refusal: Refusal | null; forGood: boolean };
 
 /** Searches for the pull requests of `repo` that `login` reviewed, changed at or after `since`, `pageLimit` pages at most. */
 export async function readReviewed(options: { repo: Repo; ask: Ask; login: string; state: "open" | "closed" | "all"; since: string | null; now: Date; pageLimit?: number }): Promise<ReviewedAnswer> {
   const { repo, ask, now } = options;
   const numbers: number[] = [];
   let since = options.since;
-  const stopped = (refusal: Refusal | null): ReviewedAnswer => ({ numbers, left: { since }, refusal });
+  const stopped = (refusal: Refusal | null, forGood = false): ReviewedAnswer => ({ numbers, left: { since }, refusal, forGood });
   let path: string | null = reviewedPath(repo, options.login, options.state, since);
   for (let pages = 0; path !== null; pages += 1) {
     if (pages >= (options.pageLimit ?? PAGE_LIMIT)) return stopped(null);
@@ -402,7 +402,7 @@ export async function readReviewed(options: { repo: Repo; ask: Ask; login: strin
     try {
       const answer = await ask({ host: repo.host, path });
       const refusal = refusalOf(answer, repo, now);
-      if (refusal !== null) return stopped(refusal);
+      if (refusal !== null) return stopped(refusal, refusal.waitUntil === null && answer.sent && answer.status === 422);
       const sent = answer as Extract<Answer, { sent: true }>;
       body = JSON.parse(sent.body) as Raw | null;
       next = nextPage(sent.headers);
@@ -417,7 +417,7 @@ export async function readReviewed(options: { repo: Repo; ask: Ask; login: strin
     for (const { updated_at: at } of items) if (typeof at === "string" && (since === null || at > since)) since = at;
     path = next;
   }
-  return numbers.length >= SEARCH_RESULTS_MAX ? stopped(null) : { numbers, left: null, refusal: null };
+  return numbers.length >= SEARCH_RESULTS_MAX ? stopped(null) : { numbers, left: null, refusal: null, forGood: false };
 }
 
 /**
