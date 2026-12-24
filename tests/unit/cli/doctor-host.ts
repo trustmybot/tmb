@@ -26,6 +26,7 @@ export function testHost(id = "claude-code", name = "Claude Code", sharedEntry?:
     name,
     command: id,
     restartHost: `restart ${name}`,
+    reloadTools: "A new session",
     limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
     active,
     roleFile,

@@ -89,6 +89,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       onWait: (reason) => waits.push(reason),
       onMoveFailed: () => {},
       restartHost: "restart it",
+      reloadTools: "a new chat",
       program: "tmb",
       input,
       output,

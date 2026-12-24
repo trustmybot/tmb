@@ -31,14 +31,16 @@ afterEach(async () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** A front on build 1.0.0 whose engines load the code-graph in use as they start; `names` false makes them say none. */
-function session(options: { modern?: boolean; names?: boolean; replacement?: FrontReplacement; takeOver?: HandOver } = {}) {
+/** A front on build 1.0.0 whose engines load the code-graph in use as they start and list the `tools` given for it; `names` false makes them say none. */
+function session(options: { modern?: boolean; names?: boolean; replacement?: FrontReplacement; takeOver?: HandOver; tools?: Record<string, unknown[][]> } = {}) {
   const { modern = false } = options;
   const loads = path.join(scratch, "loads");
   let build = "1.0.0";
   let inUse: string | null = null;
   const use = (version: string) => writeFileSync(loads, (inUse = version));
   use("A");
+  const tools = path.join(scratch, "tools.json");
+  writeFileSync(tools, JSON.stringify(options.tools ?? {}));
   const input = new PassThrough();
   const output = new PassThrough();
   const seen: Answer[] = [];
@@ -53,11 +55,12 @@ function session(options: { modern?: boolean; names?: boolean; replacement?: Fro
     installedVersion: () => build,
     codeGraphInUse: () => inUse,
     onCodeGraphs: (loaded, all) => told.push({ engine: loaded, all }),
-    env: { ...process.env, ...(options.names === false ? {} : { STALL_ENGINE_CODE_GRAPH: loads }) },
+    env: { ...process.env, STALL_ENGINE_TOOLS: tools, ...(options.names === false ? {} : { STALL_ENGINE_CODE_GRAPH: loads }) },
     onVersion: () => {},
     onWait: () => {},
     onMoveFailed: (reason) => failures.push(reason),
     restartHost: "restart it",
+    reloadTools: "a new chat",
     program: "tmb",
     replacement: options.replacement,
     takeOver: options.takeOver,
@@ -117,6 +120,17 @@ for (const modern of [false, true]) {
     if (!modern) expect(host.seen.filter((message) => message.method === "notifications/tools/list_changed")).toHaveLength(1);
   });
 }
+
+test("tells how the tools changed when the other code-graph brings others", async () => {
+  const tool = (name: string, properties: Record<string, unknown> = {}) => ({ name, inputSchema: { type: "object", properties } });
+  const host = session({ tools: { A: [[tool("code_graph_find")]], B: [[tool("code_graph_find", { area: { type: "string", description: "Only here." } }), tool("code_graph_path")]] } });
+  await host.open();
+  host.use("B");
+  const [answer, note] = await host.call(2);
+  expect(answer).toBe("1.0.0");
+  expect(note).toStartWith("tmb moved this session from code-graph A to B. The tool definitions changed:\n- code_graph_find:\n  - new input area (string, optional): Only here.\n- New tools: code_graph_path\n");
+  expect(await host.call(3)).toEqual(["1.0.0"]);
+});
 
 test("stays, and says nothing, when the installed build checked none, or when its engine names none", async () => {
   const unchecked = session();

@@ -83,6 +83,7 @@ function session(installedEngine = listening(INSTALLED), ownEngine = listening(O
     onWait: (reason) => (entry.waitReason = reason),
     onMoveFailed: (reason) => failures.push((entry.moveError = reason)),
     restartHost: "restart it",
+    reloadTools: "a new chat",
     program: "tmb",
     input,
     output,

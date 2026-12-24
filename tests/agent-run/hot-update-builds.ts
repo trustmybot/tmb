@@ -1,6 +1,6 @@
 // The two builds the hot-update run moves between: the files TMB_OLD_BIN and TMB_NEW_BIN name, or
 // builds of this checkout. The older one is the checkout as it is. The newer one has a later version,
-// one more schema step and one more tool, put into the compiled sources by a Bun plugin here, so
+// one more schema step, one more tool and one more input of a tool both have, put into the compiled sources by a Bun plugin here, so
 // src/ holds nothing for this test.
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -12,6 +12,9 @@ import { REPO_ROOT } from "../lib/paths.ts";
 /** Any dev release is between the two, so one of them also pairs with a released build. */
 const OLDER_VERSION = `${pkg.version}-dev.0`;
 const NEWER_VERSION = `${pkg.version}-dev.999999`;
+
+/** A tool both builds have, and the optional input only the newer one takes. */
+export const CHANGED_TOOL = { name: "run_list", input: "hot_update_input" } as const;
 
 /** What the newer build has and the checkout has not: in each file, text put in at the one place `at` matches. */
 const ADDITIONS: { file: string; at: RegExp; text: string }[] = [
@@ -33,12 +36,18 @@ const ADDITIONS: { file: string; at: RegExp; text: string }[] = [
   },
 `,
   },
+  {
+    file: path.join(REPO_ROOT, "src/engine/tools/handlers/trail.ts"),
+    at: /(?<=^export const runListSchema: InputSchema = \{\n  type: "object",\n  properties: \{\n)/gm,
+    text: `    ${CHANGED_TOOL.input}: { type: "boolean", description: "Changes nothing. Only the hot-update test's newer build takes it." },
+`,
+  },
 ];
 
 const additionsPlugin: Bun.BunPlugin = {
   name: "tmb-hot-update-additions",
   setup(build) {
-    build.onLoad({ filter: /[\\/](schema|operation-table)\.ts$/ }, (args) => {
+    build.onLoad({ filter: /[\\/](schema|operation-table|trail)\.ts$/ }, (args) => {
       const addition = ADDITIONS.find(({ file }) => file === path.resolve(args.path));
       if (addition === undefined) return undefined;
       return { contents: readFileSync(addition.file, "utf8").replace(addition.at, () => addition.text), loader: "ts" };
