@@ -16,6 +16,8 @@ export const HOST_NAME = "Antigravity";
 export const HOST_COMMAND = "agy";
 /** agy starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit agy and start it again in this folder";
+/** agy's docs have a Restart of one server in `/mcp`, and do not say that its new tool definitions reach a running conversation (docs/cli/mcp, read 2026-12-23). */
+export const RELOAD_TOOLS = "A new agy session";
 
 /** The object of tool servers in agy's tool server config, one entry per server with `command` and `args`. */
 export const SERVERS_KEY = "mcpServers";

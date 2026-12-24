@@ -235,6 +235,8 @@ export interface HostAdapter {
   readonly nothingToSay?: string;
   /** What the Human does in this host to restart the host, which starts tmb's tool server on the installed build, in the host's own words. */
   readonly restartHost: string;
+  /** What loads a tool server's new tool definitions into the work of a running session, in the host's own words: the subject of "loads the full new definitions", at a sentence's start. */
+  readonly reloadTools: string;
   /** The project a session start's input names: the folder that holds its record. Null when the input cannot be read. Never throws. */
   sessionProject?(stdinText: string): string | null;
   /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */

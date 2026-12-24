@@ -107,17 +107,27 @@ export function compareToolInputs(before: ToolInputs, after: ToolInputs): Change
 
 const nameOf = ({ tool, input, what }: Pick<Change, "tool" | "input" | "what">): string => `${tool}${input === null ? "" : `, ${input}`}: ${what}`;
 
-/** What is wrong with `after` as the build that follows `before`, one line each; none when it may ship. */
-export function problemsOf(before: ToolInputs, after: ToolInputs, meant: readonly MeantBreak[]): string[] {
+/**
+ * The variable that, set to 1, has the test fail on a break only. The job that tests the newest code-graph
+ * sets it (.github/workflows/newest-code-graph.yml): that release's own tools may have gained a tool or an
+ * input since tool-inputs.json was written, which breaks nothing.
+ */
+export const BREAKS_ONLY_VARIABLE = "TMB_TOOL_INPUTS_BREAKS_ONLY";
+export const isBreaksOnly = (env: Readonly<Record<string, string | undefined>>): boolean => env[BREAKS_ONLY_VARIABLE] === "1";
+
+/** What is wrong with `after` as the build that follows `before`, one line each; none when it may ship. With `breaksOnly`, only the breaks not listed in `meant`. */
+export function problemsOf(before: ToolInputs, after: ToolInputs, meant: readonly MeantBreak[], breaksOnly = false): string[] {
   const changes = compareToolInputs(before, after);
   const broken = changes.filter((change) => change.breaks).map(nameOf);
   const listed = meant.map(nameOf);
+  const unlisted = broken.filter((name) => !listed.includes(name)).map((name) => `breaks open sessions: ${name}. Keep taking the old form, or list the break in MEANT_BREAKS`);
+  if (breaksOnly) return unlisted;
   const stale = changes.filter((change) => !change.breaks).map(nameOf);
   // A difference that is neither, such as the order of a type's names, still leaves the file out of date.
   if (changes.length === 0 && !isDeepStrictEqual(before, after)) stale.push("the schemas are written in another way");
   const byHand = broken.length > 0 ? ", or by hand while a break is open, as the command also drops the old form it is judged by" : "";
   return [
-    ...broken.filter((name) => !listed.includes(name)).map((name) => `breaks open sessions: ${name}. Keep taking the old form, or list the break in MEANT_BREAKS`),
+    ...unlisted,
     ...listed.filter((name) => !broken.includes(name)).map((name) => `matches no break, so remove it from MEANT_BREAKS: ${name}`),
     ...stale.map((name) => `tool-inputs.json is out of date: ${name}. Update it with \`${TOOL_INPUTS_COMMAND}\`${byHand}`),
   ];

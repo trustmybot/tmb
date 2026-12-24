@@ -3,9 +3,10 @@
 // tools in the old form. tool-inputs.json holds the last release's schemas.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { currentToolInputs, type JsonSchema, TOOL_INPUTS_COMMAND, TOOL_INPUTS_FILE, withoutProse } from "../../../../scripts/tool-inputs.ts";
 import { listTools } from "../../../../src/engine/tools/server.ts";
-import { compareToolInputs, type MeantBreak, problemsOf } from "./tool-input-compatibility.ts";
+import { BREAKS_ONLY_VARIABLE, compareToolInputs, isBreaksOnly, type MeantBreak, problemsOf } from "./tool-input-compatibility.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -24,7 +25,7 @@ const changesOf = (before: JsonSchema, after: JsonSchema) =>
 
 describe("the tools of this build", () => {
   test("take every call the last release took, and tool-inputs.json holds their schemas", () => {
-    expect(problemsOf(JSON.parse(readFileSync(TOOL_INPUTS_FILE, "utf8")), currentToolInputs(), MEANT_BREAKS)).toEqual([]);
+    expect(problemsOf(JSON.parse(readFileSync(TOOL_INPUTS_FILE, "utf8")), currentToolInputs(), MEANT_BREAKS, isBreaksOnly(process.env))).toEqual([]);
   });
 
   test("are all in the schemas compared, without their prose", () => {
@@ -54,7 +55,7 @@ describe("a break names the tool, the input and what broke", () => {
   for (const [name, after, where, what] of cases) {
     test(name, () => {
       expect(compareToolInputs(before, after)).toEqual([{ tool: "t", input: where, what, breaks: true }]);
-      expect(problemsOf(before, after, [])).toEqual([expect.stringContaining(`t${where === null ? "" : `, ${where}`}: ${what}`)]);
+      for (const breaksOnly of [false, true]) expect(problemsOf(before, after, [], breaksOnly)).toEqual([expect.stringContaining(`t${where === null ? "" : `, ${where}`}: ${what}`)]);
     });
   }
 
@@ -79,7 +80,12 @@ describe("a narrowed value is a break", () => {
     ["a keyword the comparison does not know, dropped", { ...text, pattern: "a" }, text, "x", 'its pattern went from "a" to nothing'],
     ["a schema that takes nothing", text, false, "x", 'its schema went from {"type":"string"} to false'],
   ];
-  for (const [name, before, after, where, what] of cases) test(name, () => expect(changesOf(before, after)).toEqual([[where, what, true]]));
+  for (const [name, before, after, where, what] of cases) {
+    test(name, () => {
+      expect(changesOf(before, after)).toEqual([[where, what, true]]);
+      expect(problemsOf({ t: input({ x: before }) }, { t: input({ x: after }) }, [], true)).toEqual([expect.stringContaining(`t, ${where}: ${what}`)]);
+    });
+  }
 
   test("a named input that a map took with any value before", () => {
     const map = { type: "object", additionalProperties: true };
@@ -105,6 +111,7 @@ describe("a compatible change is no break, and asks for the file to be rewritten
     test(name, () => {
       expect(compareToolInputs(before, after).filter((change) => change.breaks)).toEqual([]);
       expect(problemsOf(before, after, [])).toEqual([expect.stringContaining(TOOL_INPUTS_COMMAND)]);
+      expect(problemsOf(before, after, [], true)).toEqual([]);
     });
   }
 
@@ -133,5 +140,27 @@ describe("a listed break", () => {
 
   test("leaves a compatible change beside it to report", () => {
     expect(problemsOf(before, { ...after, u: input({}) }, [gone])).toEqual([expect.stringMatching(/out of date: u: a new tool\..*by hand/)]);
+  });
+});
+
+describe("the switch for a job on another code-graph", () => {
+  test("is on only when its variable is 1", () => {
+    expect(isBreaksOnly({ [BREAKS_ONLY_VARIABLE]: "1" })).toBe(true);
+    for (const env of [{}, { [BREAKS_ONLY_VARIABLE]: "" }, { [BREAKS_ONLY_VARIABLE]: "0" }]) expect(isBreaksOnly(env)).toBe(false);
+  });
+
+  test("reports a break beside a compatible change, and that break alone", () => {
+    expect(problemsOf({ t: input({ x: text }) }, { t: input({ y: text }), u: input({}) }, [], true)).toEqual([expect.stringContaining("breaks open sessions: t, x: the input is gone")]);
+  });
+
+  test("passes a listed break, also one the other code-graph does not have", () => {
+    const gone: MeantBreak = { tool: "t", input: "x", what: "the input is gone", reason: "nothing read it", date: "2026-12-23" };
+    expect(problemsOf({ t: input({ x: text }) }, { t: input({}) }, [gone], true)).toEqual([]);
+    expect(problemsOf({ t: input({ x: text }) }, { t: input({ x: text }) }, [gone], true)).toEqual([]);
+  });
+
+  test("is set by the workflow that tests the newest code-graph", () => {
+    const workflow = readFileSync(path.join(import.meta.dir, "../../../../.github/workflows/newest-code-graph.yml"), "utf8");
+    expect(workflow).toContain(`${BREAKS_ONLY_VARIABLE}: "1"`);
   });
 });

@@ -22,6 +22,7 @@ export function fakeHost(id: string, installed: boolean): HostAdapter {
     name: `Host ${id.toUpperCase()}`,
     command: `host-${id}`,
     restartHost: "restart the host",
+    reloadTools: "A new session",
     limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
     detect: () => ({ installed }),
     setup(projectDir) {
