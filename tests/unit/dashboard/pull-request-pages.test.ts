@@ -15,6 +15,7 @@ setDefaultTimeout(30_000);
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
 const { PULL_REQUEST_COLUMNS, PULL_REQUEST_FILTERS, matchesPullRequest } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
 const { CommitList, PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
+const { Markdown } = await import(path.join(VIEWS, "..", "ui", "index.ts"));
 const { TaskSidebar } = await import(path.join(VIEWS, "tasks", "TaskSidebar.tsx"));
 const { TASK_COLUMNS } = await import(path.join(VIEWS, "tasks", "TasksView.tsx"));
 const { applyFilters } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
@@ -175,6 +176,37 @@ describe("a pull request's page", () => {
     const bare = page(ids.nothing);
     expect(bare).toMatch(/<h2[^>]*>o\/r#14<\/h2>/);
     for (const text of [" → ", "merged <"]) expect(bare).not.toContain(text);
+  });
+
+  test("shows its stored description first, drawn by the shared Markdown component", () => {
+    const body = "## Why\n\n- [x] done\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```\n\n[docs](https://example.com/docs)";
+    const markup = page(pullRequest(25, { body }));
+    expect(markup).toContain(renderToStaticMarkup(createElement(Markdown, null, body)));
+    expect(markup.indexOf(">Description</h3>")).toBeGreaterThan(-1);
+    expect(markup.indexOf(">Description</h3>")).toBeLessThan(markup.indexOf(">Commits</h3>"));
+    expect(markup).not.toContain("No description provided.");
+  });
+
+  test("says a description is not stored and what fills it, and an empty one is not provided", () => {
+    const shown = (id: string) => words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id), commits: READING }));
+    const NOT_STORED = "The description is not stored for this pull request yet. It is filled when the pull request next changes on GitHub, or by |tmb sync backfill github-fields|.";
+    expect(shown(ids.nothing)).toContain(NOT_STORED);
+    for (const [number, body] of [[26, ""], [27, " \n"]] as const) {
+      const markup = shown(pullRequest(number, { body }));
+      expect(markup).toContain("|No description provided.|");
+      expect(markup).not.toContain("not stored for this pull request yet");
+    }
+  });
+
+  test("shows its size in signs and numbers, zeros included, and nothing unless all three are stored", () => {
+    expect(page(pullRequest(28, { additions: 1120, deletions: 34, changed_files: 7 }))).toContain(">+1,120 −34 in 7 files<");
+    expect(page(pullRequest(29, { additions: 0, deletions: 0, changed_files: 1 }))).toContain(">+0 −0 in 1 file<");
+    for (const id of [ids.nothing, pullRequest(30, { additions: 3, deletions: 1 })]) expect(page(id)).not.toMatch(/ in [\d,]+ files?</);
+  });
+
+  test("the list's rows leave the description out", () => {
+    pullRequest(31, { body: "Long text" });
+    for (const row of queries.pullRequests()) expect(row).not.toHaveProperty("body");
   });
 
   const listed = (read: AnyRow) => words(createElement(CommitList, { read: { commits: [], total: 0, stored_count: null, missing: null, ...read } }));

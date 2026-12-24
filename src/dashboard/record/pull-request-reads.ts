@@ -51,9 +51,11 @@ type Mirrored = {
 export type PullRequestRow = Mirrored & { draft: boolean; labels: string[] | null; closes: number[] | null };
 
 type Named = { id: string; title: string; state: string };
+/** What only a pull request's own page reads; the list leaves it out. Each is null while not stored. */
+type DescriptionAndSize = { body: string | null; additions: number | null; deletions: number | null; changed_files: number | null };
 /** GET /api/pull-requests/:id. */
 export type PullRequestDetail = {
-  pull_request: PullRequestRow;
+  pull_request: PullRequestRow & DescriptionAndSize;
   failed_checks: FailedRemoteCheck[];
   /** The issues it closes, each by its number, with the record's own issue when it holds one. */
   issues: Array<{ number: number; url: string; issue: Named | null }>;
@@ -90,7 +92,7 @@ export function pullRequestDetail(db: Database, store: Store, id: string): PullR
   if (found === null) return null;
   const closed = db.query(CLOSED_ISSUES_SQL).all(id) as Array<{ number: number } & (Named | Record<keyof Named, null>)>;
   return {
-    pull_request: shaped(found),
+    pull_request: { ...shaped(found), ...(db.query("SELECT body, additions, deletions, changed_files FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
     failed_checks: failedRemoteChecks(store, { pullRequestIds: [id] }),
     issues: closed.map(({ number, ...issue }) => ({ number, url: found.url.replace(/\/pull\/\d+$/, `/issues/${number}`), issue: issue.id === null ? null : issue })),
     tasks: db.query("SELECT id, title, state FROM tasks WHERE id = ?1 OR feature_id = ?2 ORDER BY id").all(found.task_id, found.feature_id) as Named[],

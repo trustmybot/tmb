@@ -1,8 +1,8 @@
 import { GitBranchIcon } from '@primer/octicons-react';
 import { type PullRequestCommits, type PullRequestDetail, type Row, type TitledState, useApi } from '../../api/index.ts';
 import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, entityLink, exactCount, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, time } from '../../shared/index.ts';
-import { DescriptionList, Label, RelativeTime } from '../../ui/index.ts';
-import { Muted, Section } from '../tasks/index.ts';
+import { DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
+import { InlineCode, Muted, Section } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
 const FAILED_CHECK_COLUMNS: Column[] = [
@@ -148,9 +148,26 @@ function PullRequestSidebar({ pull }: { pull: Row }) {
   );
 }
 
+function Description({ body }: { body: unknown }) {
+  if (typeof body !== 'string') {
+    return (
+      <Muted>
+        The description is not stored for this pull request yet. It is filled when the pull request next changes on GitHub, or by <InlineCode>tmb sync backfill github-fields</InlineCode>.
+      </Muted>
+    );
+  }
+  return body.trim() ? <Markdown>{body}</Markdown> : <Muted>No description provided.</Muted>;
+}
+
+function sizeText({ additions, deletions, changed_files: files }: Row): string | null {
+  if (typeof additions !== 'number' || typeof deletions !== 'number' || typeof files !== 'number') return null;
+  return `+${exactCount(additions)} −${exactCount(deletions)} in ${exactCount(files)} ${files === 1 ? 'file' : 'files'}`;
+}
+
 export function PullRequestPage({ detail, commits }: { detail: PullRequestDetail; commits: { data?: PullRequestCommits; error: Error | null } }) {
   const { pull_request: pull, failed_checks: failed, issues, tasks } = detail;
   const url = String(pull['url']);
+  const size = sizeText(pull);
   return (
     <div className="space-y-6">
       <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
@@ -168,6 +185,7 @@ export function PullRequestPage({ detail, commits }: { detail: PullRequestDetail
             </span>
           ) : null}
           {pull['head_branch'] && pull['base_branch'] ? <span className="font-mono text-xs break-all">{`${String(pull['head_branch'])} → ${String(pull['base_branch'])}`}</span> : null}
+          {size ? <span>{size}</span> : null}
           <span aria-hidden="true">·</span>
           <RemoteLink href={url}>View on GitHub</RemoteLink>
         </div>
@@ -176,6 +194,9 @@ export function PullRequestPage({ detail, commits }: { detail: PullRequestDetail
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_256px]">
         <PullRequestSidebar pull={pull} />
         <div className="min-w-0 space-y-8">
+          <Section title="Description">
+            <Description body={pull['body']} />
+          </Section>
           <Section title="Commits">
             <Loading q={commits}>{(read) => <CommitList read={read} />}</Loading>
           </Section>
