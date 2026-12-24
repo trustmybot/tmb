@@ -5,13 +5,12 @@ import { Group } from '@visx/group';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, groupSeriesIntoOther, type Series, seriesLooks, svgId } from './series.ts';
+import { defaultFormat, groupSeriesIntoOther, type Series, seriesLooks, svgId, Y_TICKS } from './series.ts';
 
 const HEIGHT = 200;
 const MARGIN = { top: 8, right: 8, bottom: 22 };
 const NOTE_LINE = 13;
 const MIN_TICK_SPACING = 56;
-const Y_TICKS = 4;
 const BAND_PADDING = 0.25;
 const TICK_GAP = 8;
 

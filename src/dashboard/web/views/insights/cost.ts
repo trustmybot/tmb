@@ -5,14 +5,13 @@ import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, Usage
 import { hrefFor, moneyFormat } from '../../shared/index.ts';
 import type { BarListItem, BoxPlotRow, ColumnPanel, ScatterPoint } from '../../ui/index.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop } from './format.ts';
+import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop, TASKS, NOT_PRICED } from './format.ts';
 import { type BarListModel, bucketColumn, type CardModel, perWords } from './mappings.ts';
 import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT, restsOn } from './measure.ts';
-import { FIGURE_NAMES, FIGURES, figureCell, modelName, NOT_PRICED } from './models.ts';
+import { FIGURE_NAMES, FIGURES, figureCell, modelName } from './models.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 import { labelName, typeName } from './workMix.ts';
 
-const TASKS = { one: 'task', many: 'tasks', few: TOO_FEW };
 const PULL_REQUESTS = { one: 'pull request', many: 'pull requests', few: TOO_FEW };
 
 interface CostCard extends CardModel {

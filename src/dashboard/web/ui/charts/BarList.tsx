@@ -3,7 +3,7 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, type LoneSeries, loneLook, type OrdinarySeries, seriesLook, svgId } from './series.ts';
+import { defaultFormat, type LoneSeries, loneLook, type OrdinarySeries, seriesLook, svgId, AXIS_HEIGHT } from './series.ts';
 
 const ROW = 34;
 const BASIS_LINE = 14;
@@ -54,7 +54,6 @@ export interface BarListProps {
   reach?: number;
 }
 
-const AXIS_HEIGHT = 18;
 /** The diverging axis ends on a whole multiple of this many percent. */
 const REACH_STEP = 10;
 /** No value can fall by more than this many percent, so the axis marks no lower end. */

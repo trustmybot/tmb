@@ -4,13 +4,15 @@
 // repo with no graph starts its build and shows the graph when the build ends.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { childIndexer, GraphBuilds } from "../../../src/dashboard/graph/index.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -113,4 +115,25 @@ test("all builds every repo", async () => {
   expect(await ended("shop")).toMatchObject({ state: "succeeded" });
   expect(await ended("docs")).toMatchObject({ state: "succeeded" });
   expect(((await (await get("graph/repo-cards")).json()) as { repos: { state: string }[] }).repos.map((c) => c.state)).toEqual(["indexed", "indexed", "indexed"]);
+});
+
+test("the button's child process builds the repo it names and leaves the others untouched", async () => {
+  const fixture = openRecord();
+  try {
+    for (const repo of ["shop", "api"]) gitRepo(path.join(fixture.dir, repo), { "a.ts": "export function pick(): void {}\n" });
+    fixture.set("repos", { shop: { base_branch: "main" }, api: { base_branch: "main" } });
+    fixture.set("graph_resolution", "name-based");
+    const self = [process.execPath, `--config=${path.join(REPO_ROOT, "bunfig.toml")}`, CLI];
+    const builds = new GraphBuilds(fixture.dir, fixture.store, childIndexer(fixture.dir, undefined, () => self));
+    builds.start({ repo: "shop" });
+    while (["queued", "running"].includes(builds.of("shop")!.state)) await Bun.sleep(50);
+    expect(builds.list().map((b) => [b.repo, b.state])).toEqual([
+      ["api", "idle"],
+      ["shop", "succeeded"],
+    ]);
+    expect(existsSync(fixture.graphFile("shop"))).toBe(true);
+    expect(existsSync(fixture.graphFile("api"))).toBe(false);
+  } finally {
+    fixture.close();
+  }
 });

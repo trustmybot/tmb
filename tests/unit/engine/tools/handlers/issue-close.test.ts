@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, history, issueCreate, issueGet, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
+import { history, issueCreate, issueGet, issueUpdate, HandlerError } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { closeIssuesIfDone, issueWorkDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { asyncRefusal } from "../../../../lib/refusal.ts";
 
 setDefaultTimeout(30_000);
 
@@ -33,15 +34,7 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-async function refused(call: Promise<unknown>): Promise<HandlerError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
+const refused = (call: Promise<unknown>): Promise<HandlerError> => asyncRefusal(() => call);
 
 const update = (input: Record<string, unknown>, remoteIssues?: RemoteIssueWriter) => issueUpdate(store, HUMAN, input, { projectDir: project, remoteIssues });
 const task = (issueId: string, state: string) => store.appendTask(PLANNER, { issueId, title: `a task ${state}`, state });
@@ -110,7 +103,7 @@ describe("closing an issue with tasks under way", () => {
 
 describe("an issue closing itself", () => {
   test("an issue whose only task went done with cause base_holds_change closes itself, as tmb", async () => {
-    const issue = issueCreate(store, HUMAN, { title: "x" });
+    const issue = issueCreate(store, HUMAN, { title: "x", body: "## Required outcomes\n- [x] it works" });
     const id = store.appendTask(PLANNER, { issueId: issue.id, title: "a twin of a change on the base", state: "in_review" });
     store.updateTask(PLANNER, id, { reviewMode: "truest" });
     store.updateTask(PLANNER, id, { state: "done", move: { cause: "base_holds_change", causeRef: "0".repeat(40) } });

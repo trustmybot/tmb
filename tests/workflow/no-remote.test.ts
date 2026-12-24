@@ -37,7 +37,7 @@ const ghCalled = (): boolean => existsSync(ghLog) && readFileSync(ghLog, "utf8")
 describe("a project with no remote ends with a local merge by the Human", () => {
   test("the close skips the backup push, a passed branch is ready, and the Human's merge makes it merged", async () => {
     const project = setUpProject("true");
-    const issue = tool(project, "issue_create", { title: "Greet the user" });
+    const issue = tool(project, "issue_create", { title: "Greet the user", body: "## Required outcomes\n- [x] it greets" });
     const client = await connect(project, "claude-code");
     try {
       await callAnswer(client, "feature_start", { name: "feat/greet" });

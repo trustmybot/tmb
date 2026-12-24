@@ -7,12 +7,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { decide, openProjectStore } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Actor, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search } from "../../../../src/engine/tools/handlers/operations.ts";
 import { runList } from "../../../../src/engine/tools/handlers/trail.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual } from "./store-fixtures.ts";
+import { usingStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,13 +27,6 @@ useStoreFixture(() => {
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 const REMOTE = "github.com/acme/web";
 const at = (n: number) => `2026-11-01T00:00:${String(n).padStart(2, "0")}.000Z`;
-
-/** Rebuilds the projections from the events and expects every table, and the search index, as it was. */
-function expectRebuildEqual(s: Store): void {
-  const before = peek(snapshot);
-  s.rebuildProjections();
-  expect(peek(snapshot)).toEqual(before);
-}
 
 /** A store with an issue and a pull request the syncer mirrored. */
 function withPullRequest(): { s: Store; issueId: string; pullRequestId: string } {
@@ -85,7 +79,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null })));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null, amount: null, effort_source: "transcript" })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.
@@ -191,13 +185,7 @@ afterEach(() => {
 });
 
 function withProject<T>(use: (s: Store) => T, create = false): T {
-  const opened = openProjectStore(project, { create });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create }), use);
 }
 
 /** An open task with a ready worktree, for a worker to start on. */

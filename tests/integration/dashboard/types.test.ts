@@ -12,6 +12,7 @@ import type { LabelsAction, LabelsView } from "./labels-render.ts";
 import type { NewIssueAction, NewIssueView } from "./new-issue-render.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
+import { usingStore } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,13 +27,7 @@ let dashboard: RunningDashboard;
 let issueId: string;
 
 function inStore<T>(use: (store: Store) => T): T {
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(dir, { create: true }), use);
 }
 
 beforeEach(async () => {

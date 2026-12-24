@@ -2,10 +2,11 @@
 // parsing, help and usage errors, and the terminal. Other cli folders import this folder only
 // through this file.
 export { isParseArgsError, noArguments, only, parseWithJson, words } from "./arguments.ts";
-export { type Command, GROUP_HEADINGS, HIDDEN, REMOVED, HIDDEN_HEADING, HUMAN, listed, type Output, ParsedCommand, UsageError } from "./command.ts";
+export { type Command, GROUP_HEADINGS, HIDDEN, REMOVED, HIDDEN_HEADING, listed, type Output, ParsedCommand, UsageError } from "./command.ts";
 export type { DoctorEnv } from "./doctor-env.ts";
 export { actionUsage, asksHelp, colourOn, detailHelpText, type HelpGroup, OTHER_NAMES, Paint, shortHelpText, unknownCommandText } from "./help.ts";
 export { isFolderName, projectAt, projectHome } from "./project-home.ts";
 export { type ProcessPorts, Runtime } from "./runtime.ts";
 export type { Ask } from "./terminal.ts";
 export { writeUsageError } from "./usage-error.ts";
+export { HUMAN } from "../../engine/index.ts";

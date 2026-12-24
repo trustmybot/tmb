@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -13,8 +13,6 @@ import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
 
 const NEWER_GRAPH = /was made by a newer/;
-
-const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks" };
 
 export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
   const empty = emptySettings(settings);

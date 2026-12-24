@@ -5,15 +5,12 @@ import { hrefFor } from '../../shared/index.ts';
 import { groupSeriesIntoOther, groupValuesIntoOther, type HeatmapAxisItem, type HeatmapCell, type TreemapTile } from '../../ui/index.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, coverageWords as pricedWords, DEFAULT_MEASURE, grouped, mostFirst, stackedTip, type UsageMeasure, type UsageView, usageView, type Viewed } from './measure.ts';
-import { bucketCell, countWithExact, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, percentWords, plural, sampleWords, TOO_FEW } from './format.ts';
+import { bucketCell, countWithExact, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, percentWords, plural, sampleWords, TOO_FEW, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
 import { type BarListModel, bucketColumn, type CardModel, type ColumnModel, columnRests, notMeasuredNote, perWords, unitsNotMeasuredNote } from './mappings.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
-const NOT_MEASURED = 'not measured';
 const UNMEASURED_SHORT = 'n/m';
-const NOT_PRICED = 'not priced';
 const UNPRICED_SHORT = 'n/p';
-const RUNS: BasisWords = { one: 'run', many: 'runs', few: TOO_FEW };
 const BRANCH_REVIEW = 'branch review';
 const NO_ISSUE = 'no issue';
 const NO_TYPE = 'no type';

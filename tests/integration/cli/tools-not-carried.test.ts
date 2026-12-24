@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { REPO_ROOT } from "../../../lib/paths.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
 
 setDefaultTimeout(30_000);
 

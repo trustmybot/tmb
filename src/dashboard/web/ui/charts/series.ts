@@ -26,6 +26,21 @@ export const BAR_STAGGER_MS = 18;
 /** The skin's chip radius, the one corner a bar's free end takes. */
 export const CHIP_RADIUS = 7;
 
+/** The scale a mark grows in from. */
+export const SMALL = 0.9;
+/** A line of a chart's small text. */
+export const LINE_HEIGHT = 14;
+/** The space between the cells of a grid of cells. */
+export const CELL_GAP = 3;
+/** Half the length of the stroke that ends a whisker or an error bar. */
+export const CAP = 5;
+/** The room under a plot for one row of tick labels. */
+export const AXIS_HEIGHT = 18;
+/** The space between a tick label and its plot. */
+export const AXIS_LABEL_GAP = 8;
+/** About how many ticks a value axis takes. */
+export const Y_TICKS = 4;
+
 export type StatusIcon = ComponentType<{ size?: number; className?: string }>;
 
 interface NamedSeries {

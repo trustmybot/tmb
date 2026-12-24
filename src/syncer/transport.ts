@@ -3,8 +3,8 @@
 // to GraphQL that holds a query, which reads; the one write, a change to a mirrored issue, is sent
 // apart from it.
 import { execFile } from "node:child_process";
+import { GH_TIMEOUT_MS } from "../engine/index.ts";
 
-const GH_TIMEOUT_MS = 30_000;
 
 export type Request = {
   host: string;

@@ -26,6 +26,7 @@ import {
   ISSUE_PAGE_MAX,
   isConsultant,
   issueRefOf,
+  outcomeState,
   othersAssignees,
   type IssueSummary,
   type MirroredRow,
@@ -35,6 +36,7 @@ import {
   type Store,
   type StoredEvent,
   ValueError,
+  ISSUE_STATES,
 } from "../../record/index.ts";
 import {
   AREA_GROUP,
@@ -54,8 +56,8 @@ import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { issueFormAtBase } from "./issue-forms.ts";
+import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 
-const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
@@ -568,6 +570,7 @@ export class IssueService {
           writeLinks();
         }),
       );
+      await this.closeIfSettled(current, request, changes);
       return { issue: this.requireIssue(current.id), changed };
     }
     const localOnly = LOCAL_ONLY_FIELDS.filter((field) => changes[field] !== undefined);
@@ -606,10 +609,22 @@ export class IssueService {
           `${error.message}\nThe change to the ${landed} of issue ${current.id} already landed on ${String(mirrored.remote)} and is recorded; its links were not written.`,
         );
       }
+      await this.closeIfSettled(current, request, changes);
       return { issue: this.requireIssue(current.id), changed };
     }
     recordWrite(() => this.store.transaction(writeLinks));
     return { issue: this.requireIssue(current.id), changed };
+  }
+
+  /**
+   * Closes the issue when this edit settled its required outcomes and its work is merged. Judged
+   * before against after, so an issue someone reopened stays open on an edit that settles nothing; a
+   * call that names a state or a status has the last word.
+   */
+  private async closeIfSettled(before: Issue, request: IssueUpdateRequest, changes: IssueChanges): Promise<void> {
+    if (changes.body === undefined || request.state !== undefined || request.status !== undefined) return;
+    if (outcomeState(before.body).state === "settled" || outcomeState(changes.body).state !== "settled") return;
+    await closeIssuesIfDone(this.store, lifecycleActor(this.actor), [before.id], this.remoteIssues);
   }
 
   /**

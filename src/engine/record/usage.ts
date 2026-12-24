@@ -1,3 +1,6 @@
+
+/** The model name a host writes on an entry no model answered, such as an API error it shows. */
+export const SYNTHETIC_MODEL = "<synthetic>";
 // The tokens a run or session used, per model, and how a stored cost is read back as them.
 
 /**

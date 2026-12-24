@@ -10,6 +10,7 @@ import path from "node:path";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { readSessionId } from "../../../lib/session-meta.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -30,13 +31,6 @@ afterEach(() => {
   for (const session of sessions.splice(0)) session.close();
   rmSync(project, { recursive: true, force: true });
 });
-
-/** Reads `sessionId` from a call's `_meta`, as a host that names its session there would. */
-function readSessionId(meta: unknown): string | null {
-  if (typeof meta !== "object" || meta === null) return null;
-  const id = (meta as Record<string, unknown>).sessionId;
-  return typeof id === "string" ? id : null;
-}
 
 /** A tool session as the command line builds it: the environment's id, and the reader when given. */
 function toolSession(hostSessionId: string | null, reader?: (meta: unknown) => string | null): ToolSession {

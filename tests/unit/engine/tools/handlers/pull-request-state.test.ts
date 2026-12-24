@@ -235,10 +235,12 @@ describe("refreshPullRequestStates with issue sync off (trustmybot/tmb#458)", ()
 });
 
 const TASK_PR = "https://github.com/o/r/pull/7";
+/** A body whose required outcomes are settled, so merged work closes its issue. */
+const SETTLED = "## Required outcomes\n- [x] it works";
 
 /** A truest task in review whose pull request is `prUrl`, with the worktree given. */
 function truestTask(prUrl: string | null, worktree: string | null = null, fields: { commitSha?: string; baseCommit?: string; branch?: string } = {}): string {
-  const issueId = store.createIssue(PLANNER, { title: "truest" });
+  const issueId = store.createIssue(PLANNER, { title: "truest", body: SETTLED });
   const id = store.appendTask(PLANNER, { issueId, title: "own pull request", state: "in_review", worktree, ...fields });
   store.updateTask(PLANNER, id, { reviewMode: "truest" });
   if (prUrl !== null) store.updateTask(PLANNER, id, { prUrl });

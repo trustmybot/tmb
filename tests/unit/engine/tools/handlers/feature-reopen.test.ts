@@ -5,11 +5,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { featureDrop, featureStart, featureWaive, reviewRecord, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureDrop, featureStart, featureWaive, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { refreshLocalMerges, settleFeatureByPullRequest } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { type Actor, featurePrerequisites, issueWorkDone } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { branches, commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { branches, commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER, passFeature } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -53,12 +53,6 @@ async function foldedRound(how: "merged" | "closed"): Promise<string> {
   if (how === "merged") git(project, "merge", "-q", "--no-ff", "-m", "merge the first round", FEATURE);
   store.updateFeature(SYNCER, id, { state: how });
   return id;
-}
-
-/** review_feature's pass at `commit`, from a reviewer run this host started. */
-async function passFeature(commit: string) {
-  store.appendRun(REVIEWER, { role: "reviewer" });
-  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
 }
 
 /** The detail of the feature's newest event. */

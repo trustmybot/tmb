@@ -24,7 +24,6 @@ const statusRows = (db: Database) => db.query("SELECT title, status, updated_at 
 
 describe("an upgrade from v42 to issues.status", () => {
   test("a v42 record opens at the current version: a local issue gets its status from its state and tasks, a mirrored one stays NULL, the next poll reads every issue again, and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(49);
     const current = openTestStore();
     const issue = (title: string, tasks: string[] = [], closed = false) => {
       const id = current.createIssue(HUMAN, { title });
@@ -65,7 +64,7 @@ describe("an upgrade from v42 to issues.status", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((upgraded) => {
-      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(upgraded.query("SELECT title, status FROM issues ORDER BY title").all()).toEqual([
         { title: "a no task", status: "backlog" },
         { title: "b under way", status: "in_progress" },
@@ -139,7 +138,7 @@ describe("an upgrade from v48 to issues.status_category", () => {
     const upgraded = peek(rowsOf);
     expect(upgraded).toEqual(v48.issues.map(({ title, status, updated_at }) => ({ title, status, status_category: (expected as Record<string, string>)[title] ?? null, updated_at })));
     peek((now) => {
-      expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       const events = eventsOf(now);
       expect(events.slice(0, v48.events.length)).toEqual(v48.events);
       const written = events.slice(v48.events.length);

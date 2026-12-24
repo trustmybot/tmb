@@ -7,7 +7,7 @@ import { CLOSED_UNMERGED_TASKS_HEADING, MERGED_DURING_REWORK_HEADING, OLD_TASKS_
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
-import { HUMAN, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+import { HUMAN, setUpEachTest, withStore, linesUnder } from "./session-start-fixtures.ts";
 
 setDefaultTimeout(30_000);
 let project: string;
@@ -26,12 +26,6 @@ const SYNCER: Actor = { kind: "tmb", source: "syncer", remote: "the-merger" };
 /** A planner session start on host-a, as the host session `hostSessionId`. */
 function start(hostSessionId: string): string {
   return handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "host-a", hostSessionId }).context;
-}
-
-/** The lines under `heading`; empty when the start has no such section. */
-function linesUnder(told: string, heading: string): string[] {
-  const after = told.split(heading)[1];
-  return after === undefined ? [] : after.split("\n\n")[1]!.split("\n").filter((line) => line.startsWith("- "));
 }
 
 /** Lets the clock move, so an end and a session start never share a timestamp. */

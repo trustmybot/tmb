@@ -3,13 +3,12 @@
 // these only pick and name.
 import type { InsightFlow } from '../../api/index.ts';
 import type { CalendarHeatmapProps, Choice, HeatmapProps, LineChartProps, LinePoint, StackedSegment } from '../../ui/index.ts';
-import { bucketCell, bucketName, dayLabel, exactCount, GRANULARITY_NAME, measuredWords, plural, sampleWords, TOO_FEW } from './format.ts';
-import { bucketColumn, type CardModel, joined, NOT_MEASURED, statusSeries } from './mappings.ts';
+import { bucketCell, bucketName, dayLabel, exactCount, GRANULARITY_NAME, measuredWords, plural, sampleWords, TOO_FEW, RUNS, NOT_MEASURED } from './format.ts';
+import { bucketColumn, type CardModel, joined, statusSeries } from './mappings.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
 const ISSUES = { one: 'issue', many: 'issues', few: TOO_FEW };
 const CLOSINGS = { one: 'closing', many: 'closings', few: TOO_FEW };
-const RUNS = { one: 'run', many: 'runs', few: TOO_FEW };
 const NO_STATUS = 'no status';
 
 const total = (counts: readonly number[]) => counts.reduce((sum, n) => sum + n, 0);

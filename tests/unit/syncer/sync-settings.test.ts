@@ -5,6 +5,8 @@ import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { type Answer, type Request, startListener, syncProject } from "../../../src/syncer/index.ts";
 import { keepRemoteLists, keptRemoteLists } from "../../../src/syncer/index.ts";
 import { dir, emptySyncRow, failedChecksAnswer, graphqlStandIn, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { syncRowOf } from "../../lib/record.ts";
+import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -66,8 +68,6 @@ const milestone = (id: string, number: number) => ({ node_id: id, number, title:
 type World = { issues: ReturnType<typeof issue>[]; pulls: ReturnType<typeof pull>[]; comments: ReturnType<typeof comment>[]; milestones: ReturnType<typeof milestone>[] };
 const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], milestones: [], ...over });
 
-const ok = (body: unknown): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(body) });
-
 /** A remote holding `held`, and the requests made of it. */
 function remote(held: World) {
   const graphql: Recording = (request: Request) => {
@@ -110,7 +110,7 @@ const issueNumbers = (): number[] => withStore((store) => store.listIssues().map
 const pullNumbers = (): number[] => Array.from({ length: 30 }, (_, n) => n).filter((n) => withStore((store) => store.mirror.findMirrored("pull_request", `P_${n}`)) !== null);
 const heldComment = (number: number) => withStore((store) => store.mirror.findMirrored("comment", `C_${number}`));
 const heldIssue = (number: number) => withStore((store) => store.mirror.findMirrored("issue", `I_${number}`));
-const rowOf = (list: string) => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === list));
+const rowOf = (list: string) => withStore((store) => syncRowOf(store, REMOTE, list));
 const listName = (path: string): string => path.split("?")[0]!.split("/").slice(3).join("/");
 const FULL = 8 * 24 * 60 * 60_000;
 
@@ -261,5 +261,88 @@ describe("state and filter", () => {
     const { outcome } = await poll(world({ comments: [comment(3, "issues/3", 20)] }), ["comments", "review_comments"]);
     expect(outcome).toMatchObject({ count: { skipped: 0 } });
     expect(rowOf("comments")!.since).toBe(at(20));
+  });
+});
+
+describe("a list whose full pass an upgrade of the record forgot", () => {
+  const forget = (list: string): void => withStore((store) => store.mirror.putSyncRow({ ...rowOf(list)!, fullPassAt: null }));
+  // Issue 1 is older than the list's kept time, so only a read from the start shows it again.
+  const items = world({ issues: [issue(1), issue(3)], pulls: [pull(2)], milestones: [milestone("M_1", 1)] });
+  const withStatus = Object.assign(issue(1), { status: { id: 1, name: "In progress", category: "started" } });
+  const filled = world({ ...items, issues: [withStatus, issue(3)] });
+  const category = () => heldIssue(1)!.status_category;
+
+  test("is read whole at the next poll though the others' is recent, once, and an unchanged issue gets its new field", async () => {
+    await poll(items);
+    expect((await poll(filled)).outcome).toMatchObject({ fullPass: false });
+    expect(category()).toBeNull();
+    forget("issues");
+    expect((await poll(filled)).outcome).toMatchObject({ fullPass: true });
+    expect(category()).toBe("started");
+    expect((await poll(filled)).outcome).toMatchObject({ fullPass: false });
+  });
+
+  for (const list of ["pull_requests", "milestones"]) {
+    test(`${list}: makes one full pass due too`, async () => {
+      await poll(items);
+      forget(list);
+      expect((await poll(items)).outcome).toMatchObject({ fullPass: true });
+      expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
+    });
+  }
+
+  test("a comment list, which no full pass reads from the start, makes none due", async () => {
+    await poll(items);
+    forget("comments");
+    expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
+  });
+
+  for (const kind of ["issues", "pull_requests", "milestones"] as const) {
+    test(`${kind} turned off: its list makes none due`, async () => {
+      await poll(items);
+      sync({ [kind]: { enabled: false } } as SyncSettings);
+      forget(kind);
+      expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
+      expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
+    });
+  }
+
+  test("a read the remote refuses is tried again once the floor or the wait it asked for is over, not before", async () => {
+    await poll(items);
+    forget("issues");
+    const refuse = async (answer: Answer) => {
+      const { ask } = remote(filled);
+      return (await syncProject(dir, { askFor: () => async (request) => (request.path.includes("/issues?") ? answer : ask(request)) }))[0];
+    };
+    tick();
+    expect(await refuse({ sent: true, status: 500, headers: {}, body: "{}" })).toMatchObject({ ok: false, cannot: "failed" });
+    tick(60_000);
+    expect(await refuse({ sent: true, status: 500, headers: {}, body: "{}" })).toMatchObject({ ok: false, cannot: "held" });
+    tick();
+    expect(await refuse({ sent: true, status: 429, headers: { "retry-after": "600" }, body: "{}" })).toMatchObject({ ok: false, cannot: "rate_limited" });
+    tick();
+    expect(await refuse({ sent: true, status: 500, headers: {}, body: "{}" })).toMatchObject({ ok: false, cannot: "held" });
+    tick(10 * 60_000);
+    expect((await poll(filled)).outcome).toMatchObject({ fullPass: true });
+    expect(category()).toBe("started");
+    expect((await poll(filled)).outcome).toMatchObject({ fullPass: false });
+  });
+
+  test("milestones first read after the other lists, or turned on again, are not taken for forgotten", async () => {
+    sync({ milestones: { enabled: false } });
+    await poll(items);
+    const lastFullPass = rowOf("issues")!.fullPassAt;
+    // With no settings kept, nothing tells that the kind was turned on: its list is just read for the first time.
+    withStore((store) => store.mirror.putSyncRow({ ...rowOf("settings")!, resume: null }));
+    sync({});
+    for (let each = 0; each < 2; each += 1) expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
+
+    sync({ milestones: { enabled: false } });
+    await poll(items);
+    forget("milestones");
+    sync({});
+    for (let each = 0; each < 2; each += 1) expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
+    // Reading them moved no weekly full pass.
+    expect(rowOf("milestones")!.fullPassAt).toBe(lastFullPass);
   });
 });

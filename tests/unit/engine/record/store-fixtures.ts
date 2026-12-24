@@ -111,11 +111,18 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database back into what version 49 stored: a milestone has no `due_on`, in its row or in the events that wrote it. The caller sets the user_version. */
+export function downgradeMilestoneDueOnToV49(db: Database): void {
+  db.run("ALTER TABLE milestones DROP COLUMN due_on");
+  rewritingEvents(db, () => db.run("UPDATE events SET data = json_remove(data, '$.due_on') WHERE record_kind = 'milestone'"));
+}
+
 /**
- * Turns a current database back into what version 48 stored: an issue has no `status_category`, in its row or in the
- * events that wrote it. The caller sets the user_version.
+ * Turns a current database back into what version 48 stored: no milestone due date, and an issue has no `status_category`,
+ * in its row or in the events that wrote it. The caller sets the user_version.
  */
 export function downgradeIssueStatusCategoryToV48(db: Database): void {
+  downgradeMilestoneDueOnToV49(db);
   db.run("ALTER TABLE issues DROP COLUMN status_category");
   rewritingEvents(db, () => {
     db.run("DELETE FROM events WHERE record_kind = 'issue' AND type = 'updated' AND json_type(data, '$.status_category') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1");
@@ -357,4 +364,15 @@ export function expectOnlyRepoRequiredEvents(db: Database, before: unknown[]): v
     const shape = event.record_kind === "repo" ? ["created", ["path"]] : ["updated", ["repo_id"]];
     expect([event.actor_source, event.type, Object.keys(JSON.parse(event.data))]).toEqual(["upgrade", ...shape]);
   }
+}
+
+/** Rebuilds the store's projections from its events and expects the tables it had. */
+export function expectRebuildEqual(store: Store): void {
+  const before = peek(snapshot);
+  store.rebuildProjections();
+  expect(peek(snapshot)).toEqual(before);
+}
+
+export function eventCount(): number {
+  return peek((db) => (db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n);
 }

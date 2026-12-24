@@ -4,20 +4,17 @@
 import { motion } from 'motion/react';
 import { useId } from 'react';
 import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { BAR_GROW_MS, CHIP_RADIUS, patternId, type SeriesLook, svgId } from './series.ts';
+import { BAR_GROW_MS, CHIP_RADIUS, patternId, type SeriesLook, svgId, CELL_GAP, LINE_HEIGHT, SMALL } from './series.ts';
 
 /** The lightness steps, from the least to the most. */
 export const STEP_FILLS = ['var(--tmb-chart-heat-1)', 'var(--tmb-chart-heat-2)', 'var(--tmb-chart-heat-3)', 'var(--tmb-chart-heat-4)', 'var(--tmb-chart-heat-5)'] as const;
 const FEW_LOOK: SeriesLook = { key: 'few', label: 'few', pattern: 'hatch', colour: 'var(--tmb-chart-label)' };
 const CELL_HEIGHT = 40;
-const GAP = 3;
 const HEAD = 20;
-const LINE = 14;
 const FEW_EDGE = 5;
 /** Under this width a row's name stands over its cells instead of beside them. */
 const WIDE_FROM = 480;
 const NAME_WIDTH = 150;
-const SMALL = 0.9;
 
 export interface HeatmapAxisItem {
   key: string;
@@ -97,10 +94,10 @@ function Plot({ label, rows, columns, cells, stepLabels, fewLabel, width }: Heat
   const wide = width >= WIDE_FROM;
   const left = wide ? NAME_WIDTH : 0;
   const nameLine = wide ? 0 : HEAD;
-  const rowHeight = nameLine + CELL_HEIGHT + GAP;
+  const rowHeight = nameLine + CELL_HEIGHT + CELL_GAP;
   const height = HEAD + rows.length * rowHeight;
-  const cellWidth = (width - left) / Math.max(1, columns.length) - GAP;
-  const xOf = (column: number) => left + column * (cellWidth + GAP);
+  const cellWidth = (width - left) / Math.max(1, columns.length) - CELL_GAP;
+  const xOf = (column: number) => left + column * (cellWidth + CELL_GAP);
   const cellAt = new Map(cells.map((cell) => [JSON.stringify([cell.row, cell.column]), cell]));
 
   return (
@@ -116,7 +113,7 @@ function Plot({ label, rows, columns, cells, stepLabels, fewLabel, width }: Heat
             const cellTop = top + nameLine;
             return (
               <g key={row.key} data-heat-row={row.key}>
-                <FitText text={row.label} width={wide ? NAME_WIDTH - GAP : width} x={0} y={wide ? cellTop + CELL_HEIGHT / 2 + 4 : top + 14} className="fill-(--tmb-chart-marker)" />
+                <FitText text={row.label} width={wide ? NAME_WIDTH - CELL_GAP : width} x={0} y={wide ? cellTop + CELL_HEIGHT / 2 + 4 : top + 14} className="fill-(--tmb-chart-marker)" />
                 {columns.map((column, c) => {
                   const cell = cellAt.get(JSON.stringify([row.key, column.key]));
                   const box = { x: xOf(c), y: cellTop, width: cellWidth, height: CELL_HEIGHT };
@@ -133,7 +130,7 @@ function Plot({ label, rows, columns, cells, stepLabels, fewLabel, width }: Heat
                           {value}
                         </text>
                         {noted && (
-                          <text x={middle} y={cellTop + 15 + LINE} textAnchor="middle" className={`${LABEL_CLASS} pointer-events-none fill-(--tmb-chart-marker)`}>
+                          <text x={middle} y={cellTop + 15 + LINE_HEIGHT} textAnchor="middle" className={`${LABEL_CLASS} pointer-events-none fill-(--tmb-chart-marker)`}>
                             {cell.note}
                           </text>
                         )}

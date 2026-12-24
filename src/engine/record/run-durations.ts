@@ -1,13 +1,12 @@
 // How long a role's runs usually take, learnt from the project's own finished runs. A run past its
 // role's threshold may have stalled; a run under it is running normally.
+import { DAY_MS, MINUTE_MS } from "../platform/index.ts";
 
 /** How far back the finished runs are read, in days. */
 export const DURATION_WINDOW_DAYS = 30;
 /** The fewest finished runs a role's threshold is learnt from; with fewer it is fallbackThresholdMs. */
 export const MIN_FINISHED_RUNS = 20;
 
-const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
 /** The thresholds with too few finished runs that the Human set (trustmybot/tmb#567), and any other role's. */
 const FALLBACK_MINUTES: ReadonlyMap<string, number> = new Map([
   ["worker", 15],

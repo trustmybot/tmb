@@ -1,7 +1,7 @@
 // Calendar days as YYYY-MM-DD and months as YYYY-MM, free of any time zone: their arithmetic, the weeks
 // of a month from Monday, and how a day and a span read in words.
+import { DAY_MS } from './time.ts';
 
-const DAY_MS = 86_400_000;
 const DAYS_IN_WEEK = 7;
 const MONTHS_IN_YEAR = 12;
 const MONTHS_IN_QUARTER = 3;

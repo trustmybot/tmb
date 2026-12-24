@@ -16,6 +16,7 @@ import {
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { commitOne as commit } from "../../../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -30,13 +31,6 @@ let project: string;
 let store: Store;
 let issueId: string;
 const context = () => ({ projectDir: project });
-
-function commit(cwd: string, file: string, text: string): string {
-  writeFileSync(path.join(cwd, file), text);
-  git(cwd, "add", file);
-  git(cwd, "commit", "-q", "-m", `write ${file}`);
-  return git(cwd, "rev-parse", "HEAD");
-}
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-old-")));

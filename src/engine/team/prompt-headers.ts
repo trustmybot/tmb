@@ -17,7 +17,8 @@ export const mainFileOf = (folder: PromptFolder, name: string) => `${folderOf(fo
 const DESCRIPTION_MAX = 1_024;
 const NAME = /^[a-z][a-z0-9-]*$/;
 /** A skill's name, by the Agent Skills spec: lowercase letters and digits in runs joined by single hyphens, at most 64 characters. */
-const SKILL_NAME = { pattern: /^[a-z0-9]+(?:-[a-z0-9]+)*$/, max: 64, rule: "1-64 lowercase letters, digits and single hyphens, with no hyphen first or last" };
+export const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const SKILL_NAMING = { pattern: SKILL_NAME, max: 64, rule: "1-64 lowercase letters, digits and single hyphens, with no hyphen first or last" };
 /** The longest `compatibility` a skill's header may hold, by the Agent Skills spec. */
 const COMPATIBILITY_MAX = 500;
 const HEADER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n(?:\r?\n)?/;
@@ -181,7 +182,7 @@ export function referencesOf(folder: PromptFolder, name: string, references: Rea
  */
 export function parseSkillFolder(name: string, main: string, references: Readonly<Record<string, string>> = {}): SkillFile {
   const { fields, maps, body, fail } = readHeader(mainFileOf("skills", name), main, SKILL_FIELDS, SKILL_MAP_FIELDS);
-  const naming = namingOf(fields, body, fail, { name, description: true }, SKILL_NAME);
+  const naming = namingOf(fields, body, fail, { name, description: true }, SKILL_NAMING);
   const compatibility = fields.get("compatibility");
   if (compatibility !== undefined && compatibility.length > COMPATIBILITY_MAX) return fail(`compatibility is over ${COMPATIBILITY_MAX} characters`);
   const license = fields.get("license");

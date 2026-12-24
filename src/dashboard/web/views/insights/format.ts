@@ -3,12 +3,9 @@
 // percents, and what a figure rests on.
 import type { BasisWords, Granularity, Interval, TimeBucket } from '../../api/index.ts';
 import { exactCount, shortCount } from '../../shared/index.ts';
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 
 export { exactCount, shortCount };
-
-const SECOND_MS = 1000;
-const MINUTE_MS = 60 * SECOND_MS;
-const HOUR_MS = 60 * MINUTE_MS;
 
 /** Round times on a clock, for the axis of a duration. */
 export const ROUND_DURATIONS = [1, 5, 15, 30].map((n) => n * SECOND_MS).concat([1, 2, 5, 10, 15, 30].map((n) => n * MINUTE_MS), [1, 2, 5, 10, 24, 100, 1000].map((n) => n * HOUR_MS));
@@ -97,3 +94,12 @@ export const GRANULARITY_NAME: Record<Granularity, string> = { week: 'Week', day
 
 /** A title as the start of a tooltip, which puts a colon after it. */
 export const withoutFullStop = (title: string) => title.replace(/[.:]+$/, '');
+
+/** The units a figure's sample is counted in. */
+export const RUNS: BasisWords = { one: 'run', many: 'runs', few: TOO_FEW };
+export const TASKS: BasisWords = { one: 'task', many: 'tasks', few: TOO_FEW };
+export const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks with a check run', few: TOO_FEW };
+
+/** What a figure's place says when it has no value. */
+export const NOT_MEASURED = 'not measured';
+export const NOT_PRICED = 'not priced';

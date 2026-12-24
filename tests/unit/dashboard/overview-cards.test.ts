@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { EXCEPTION_CAUSES } from "./engine-values.ts";
 import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -36,10 +37,7 @@ const entry = (work_kind: string, cause: string, work_id: string): Entry => ({ w
 
 describe("Needs attention", () => {
   test("gives every cause the engine defines a status with its own word, in a tone that is not the running one", () => {
-    const causes = readFileSync(path.join(import.meta.dir, "..", "..", "..", "src", "engine", "session", "needs-attention.ts"), "utf8");
-    const defined = /EXCEPTION_CAUSES = \[([^\]]+)\]/.exec(causes)![1]!.match(/"([a-z_]+)"/g)!.map((c) => c.slice(1, -1));
-    expect(defined.length).toBeGreaterThan(0);
-    for (const cause of defined) {
+    for (const cause of EXCEPTION_CAUSES) {
       expect(status.STATUS[cause]).toBeDefined();
       expect(status.STATUS[cause]!.word).toBe(cause.replace(/_/g, " "));
       expect(["bad", "warn"]).toContain(status.STATUS[cause]!.tone);
@@ -48,14 +46,16 @@ describe("Needs attention", () => {
 
   test("each row is a badge with its icon and word and a link to its task, feature branch or issue page", () => {
     const html = renderToStaticMarkup(
-      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), entry("feature", "review_stale", "F1"), entry("issue", "outcomes_unmet", "I1")], error: null } }),
+      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), entry("feature", "review_stale", "F1"), entry("issue", "outcomes_unmet", "I1"), entry("issue", "outcomes_missing", "I2"), entry("issue", "close_missed", "I3")], error: null } }),
     );
     expect(html).toContain('href="#/tasks/T1"');
+    expect(html).toContain("outcomes missing");
+    expect(html).toContain("close missed");
     expect(html).toContain('href="#/tasks?feature=F1"');
     expect(html).toContain('href="#/issues/I1"');
     for (const word of ["task failed", "review stale", "outcomes unmet", "resolve with the tool"]) expect(textOf(html)).toContain(word);
-    expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(3);
-    expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(4);
+    expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(5);
+    expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(5);
     expect(html).toContain("<time");
   });
 

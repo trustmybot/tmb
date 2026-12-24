@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ISSUE_STATUSES } from "./engine-values.ts";
 import { escapeRegExp, textOf } from "./html-text.ts";
 import type { CalmReport, HoverHighlightReport, LitReport, SkinMotionReport } from "./skin-motion-render.ts";
 
@@ -53,8 +54,7 @@ describe("the status map", () => {
   });
 
   test("gives every issue status its own look", async () => {
-    const { ISSUE_STATUSES } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
-    for (const value of ISSUE_STATUSES as readonly string[]) expect(status.STATUS[value], value).toBeDefined();
+    for (const value of ISSUE_STATUSES) expect(status.STATUS[value], value).toBeDefined();
   });
 
   test("never gives two statuses both the same tone and the same icon", () => {

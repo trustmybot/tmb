@@ -1,6 +1,7 @@
 // An issue closes itself once its work is on the base branch (trustmybot/tmb#438): it has a task,
 // none is open, in review, ready or failed, and every closed task's work is merged. Abandoned tasks
-// are ignored; an issue with no task, or only abandoned ones, stays open.
+// are ignored; an issue with no task, or only abandoned ones, stays open, and so does one whose
+// body lists no required outcome or an unmet one.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import path from "node:path";
 import { settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../../src/engine/index.ts";
 import type { RemoteIssueEdit, RemoteIssueTarget, RemoteIssueWriter } from "../../../../../src/engine/index.ts";
 import { closeIssuesIfDone, issueWorkDone, lifecycleActor } from "../../../../../src/engine/tools/handlers/issue-close.ts";
+import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { taskDrop } from "../../../../../src/engine/tools/handlers/tasks.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -20,6 +22,9 @@ const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
 const PR = "https://github.com/o/r/pull/9";
 let project: string;
 let store: Store;
+
+/** A body whose required outcomes are settled, so merged work closes its issue. */
+const SETTLED = "## Required outcomes\n- [x] it works";
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-issue-close-"));
@@ -85,7 +90,7 @@ describe("when an issue's work is done", () => {
 
 describe("closeIssuesIfDone", () => {
   test("closes a local issue whose work is done, as tmb, and leaves one that is not", async () => {
-    const done = store.createIssue(PLANNER, { title: "done" });
+    const done = store.createIssue(PLANNER, { title: "done", body: SETTLED });
     closeBy(task(done, "in_progress", { reviewMode: "truest" }), "merged");
     const empty = store.createIssue(PLANNER, { title: "no task" });
     const lines = await closeIssuesIfDone(store, LIFECYCLE, [done, empty]);
@@ -120,13 +125,69 @@ describe("closeIssuesIfDone", () => {
       ]);
     });
 
-    test("all met, or unmet but struck out, closes it as without the section", async () => {
+    test("all met, or unmet but struck out, closes it", async () => {
       const met = merged("## Required outcomes\n- [x] a\n- [X] b");
       const struck = merged("## Required outcomes\n- [x] a\n- [ ] ~~b~~");
+      const lines = await closeIssuesIfDone(store, LIFECYCLE, [met, struck]);
+      for (const id of [met, struck]) expect(store.getIssue(id)!.state).toBe("closed");
+      expect(lines).toEqual([met, struck].map((id) => `issue ${id}: its work is all on the base branch, so it is closed`));
+    });
+
+    test("no section, or a section with no item, keeps it open, local or mirrored, with a note", async () => {
       const none = merged("No section here.\n- [ ] not an outcome");
-      const lines = await closeIssuesIfDone(store, LIFECYCLE, [met, struck, none]);
-      for (const id of [met, struck, none]) expect(store.getIssue(id)!.state).toBe("closed");
-      expect(lines).toEqual([met, struck, none].map((id) => `issue ${id}: its work is all on the base branch, so it is closed`));
+      const empty = merged("## Required outcomes\n\nNone yet.");
+      const mirrored = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "", state: "open", remote: "github.com/o/r", remote_id: "I5", remote_url: "https://github.com/o/r/issues/5", remote_updated_at: "2026-01-01T00:00:00Z" });
+      closeBy(task(mirrored, "in_progress", { reviewMode: "truest" }), "merged");
+      let remoteCalls = 0;
+      const writer: RemoteIssueWriter = async () => {
+        remoteCalls += 1;
+        throw new Error("the remote must not be written");
+      };
+      const ids = [none, empty, mirrored];
+      const lines = await closeIssuesIfDone(store, LIFECYCLE, ids, writer);
+      expect(remoteCalls).toBe(0);
+      expect(lines).toEqual(ids.map((id) => `issue ${id}: its work is merged but it lists no required outcomes, so it stays open`));
+      ids.forEach((id, i) => {
+        expect(store.getIssue(id)!.state).toBe("open");
+        expect(store.listComments(id).map((comment) => comment.body)).toEqual([lines[i]!]);
+      });
+    });
+
+    test("issue_update closes it when the edit settles the last outcome, and not on one that settles nothing", async () => {
+      const edit = async (id: string, input: Record<string, unknown>) => OPERATIONS.issue_update.run(store, PLANNER, { id, ...input }, { projectDir: project });
+      const unmet = merged("## Required outcomes\n- [ ] a");
+      const unlisted = merged("");
+      const byHand = merged("## Required outcomes\n- [ ] a");
+      const unmerged = store.createIssue(PLANNER, { title: "unmerged", body: "## Required outcomes\n- [ ] a" });
+      task(unmerged, "in_progress");
+
+      await edit(unmet, { body: "## Required outcomes\n- [ ] a\n- [x] b" });
+      expect(store.getIssue(unmet)!.state).toBe("open");
+      for (const id of [unmet, unlisted, unmerged]) await edit(id, { body: SETTLED });
+      expect(store.getIssue(unmet)!.state).toBe("closed");
+      expect(store.getIssue(unlisted)!.state).toBe("closed");
+      expect(store.history(unlisted).at(-1)).toMatchObject({ actor: LIFECYCLE, data: { state: "closed" } });
+      expect(store.getIssue(unmerged)!.state).toBe("open");
+
+      await edit(unmet, { state: "open" });
+      await edit(unmet, { body: `${SETTLED}\n\nA note.` });
+      expect(store.getIssue(unmet)!.state).toBe("open");
+
+      await edit(byHand, { body: SETTLED, state: "open" });
+      expect(store.getIssue(byHand)!.state).toBe("open");
+    });
+
+    test("the Human's settling edit of a mirrored issue closes it on the remote", async () => {
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "## Required outcomes\n- [ ] a", state: "open", remote: "github.com/o/r", remote_id: "I6", remote_url: "https://github.com/o/r/issues/6", remote_updated_at: "2026-01-01T00:00:00Z" });
+      closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
+      const asked: RemoteIssueEdit[] = [];
+      const writer: RemoteIssueWriter = async (_target, edit) => {
+        asked.push(edit);
+        return { ok: true, issue: { title: "mirrored", body: SETTLED, state: edit.state ?? "open", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: `2026-02-0${asked.length}T00:00:00Z` } };
+      };
+      await OPERATIONS.issue_update.run(store, { kind: "human" }, { id, body: SETTLED }, { projectDir: project, remoteIssues: writer });
+      expect(asked).toEqual([{ body: SETTLED }, { state: "closed" }]);
+      expect(store.getIssue(id)!.state).toBe("closed");
     });
 
     test("an unticked item in a second section keeps it open, on the local and the mirrored path", async () => {
@@ -163,7 +224,7 @@ describe("closeIssuesIfDone", () => {
 
   describe("a mirrored issue", () => {
     function mirrored(): string {
-      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "", state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: "2026-01-01T00:00:00Z" });
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: SETTLED, state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: "2026-01-01T00:00:00Z" });
       closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
       return id;
     }
@@ -184,7 +245,7 @@ describe("closeIssuesIfDone", () => {
     });
 
     test("missing remote freshness prevents a write and records the reason", async () => {
-      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "missing time", body: "", state: "open", remote: "github.com/o/r", remote_id: "I4", remote_url: "https://github.com/o/r/issues/4", remote_updated_at: null });
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "missing time", body: SETTLED, state: "open", remote: "github.com/o/r", remote_id: "I4", remote_url: "https://github.com/o/r/issues/4", remote_updated_at: null });
       closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
       let calls = 0;
       const writer: RemoteIssueWriter = async () => {
@@ -231,7 +292,7 @@ describe("closeIssuesIfDone", () => {
 
 describe("the moves that finish an issue's work close it", () => {
   test("a truest task closing by its pull request's merge closes its issue", () => {
-    const issueId = store.createIssue(PLANNER, { title: "one task" });
+    const issueId = store.createIssue(PLANNER, { title: "one task", body: SETTLED });
     const id = task(issueId, "in_review", { reviewMode: "truest", prUrl: PR });
     expect(settleTaskByPullRequest(store, SYNCER, id, PR, "merged")).toBe(true);
     expect(store.getIssue(issueId)!.state).toBe("closed");
@@ -240,28 +301,28 @@ describe("the moves that finish an issue's work close it", () => {
 
   test("a feature branch moving to merged closes the issues its folded tasks serve", () => {
     const featureId = feature("pr_open");
-    const issueId = store.createIssue(PLANNER, { title: "agile" });
+    const issueId = store.createIssue(PLANNER, { title: "agile", body: SETTLED });
     closeBy(task(issueId, "in_progress", { featureId }), "folded");
     expect(settleFeatureByPullRequest(store, SYNCER, featureId, PR, "merged")).toBe("merged");
     expect(store.getIssue(issueId)!.state).toBe("closed");
   });
 
   test("abandoning the last unfinished task closes the issue when the rest is merged, and abandoning the only task does not", () => {
-    const issueId = store.createIssue(PLANNER, { title: "two tasks" });
+    const issueId = store.createIssue(PLANNER, { title: "two tasks", body: SETTLED });
     closeBy(task(issueId, "in_progress", { reviewMode: "truest" }), "merged");
     const left = task(issueId, "failed");
     taskDrop(store, PLANNER, { id: left, reason: "not needed after all" }, { projectDir: project });
     expect(store.getIssue(issueId)!.state).toBe("closed");
     expect(store.history(issueId).at(-1)).toMatchObject({ actor: LIFECYCLE });
 
-    const lone = store.createIssue(PLANNER, { title: "one task" });
+    const lone = store.createIssue(PLANNER, { title: "one task", body: SETTLED });
     const only = task(lone, "in_progress");
     taskDrop(store, PLANNER, { id: only, reason: "wrong approach" }, { projectDir: project });
     expect(store.getIssue(lone)!.state).toBe("open");
   });
 
   test("a close that throws never fails the move that triggered it", () => {
-    const issueId = store.createIssue(PLANNER, { title: "one task" });
+    const issueId = store.createIssue(PLANNER, { title: "one task", body: SETTLED });
     const id = task(issueId, "in_review", { reviewMode: "truest", prUrl: PR });
     const original = store.updateIssue.bind(store);
     store.updateIssue = () => {

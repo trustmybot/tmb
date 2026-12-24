@@ -6,7 +6,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 
 export const ALL_REPOS = 'All repos';
 
-const ITEM =
+/** A row of a menu that picks one of its choices. */
+export const MENU_ITEM =
   'flex w-full items-center gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] whitespace-nowrap text-fg hover:bg-(--tmb-surface-hover) focus-visible:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]; chosen: string | null; onChoose: (repo: string | null) => void }) {
@@ -81,7 +82,7 @@ export function RepoMenu({ repos, chosen, onChoose }: { repos: readonly string[]
         {entries.map(([key, name, repo]) => {
           const checked = repo === chosen;
           return (
-            <button key={key} type="button" role="menuitemradio" aria-checked={checked} tabIndex={-1} className={`${ITEM} ${checked ? 'font-semibold' : ''}`} onClick={choose(repo)}>
+            <button key={key} type="button" role="menuitemradio" aria-checked={checked} tabIndex={-1} className={`${MENU_ITEM} ${checked ? 'font-semibold' : ''}`} onClick={choose(repo)}>
               <CheckIcon size={14} aria-hidden="true" className={`shrink-0 ${checked ? '' : 'invisible'}`} />
               <span>{name}</span>
             </button>

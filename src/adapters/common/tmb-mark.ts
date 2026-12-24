@@ -56,3 +56,12 @@ export class TmbMark {
     return state === "differs";
   }
 }
+
+/** The comment line that tells tmb an agent or skill file is its own. */
+export const MARKERS = {
+  current: "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.",
+  earlier: [] as readonly string[],
+} as const;
+
+/** Opens the comment line right after the marker that holds the file's own checksum, `sha256:<hex>` of its whole text without that line. */
+export const CHECKSUM_LINE_PREFIX = "# checksum: ";

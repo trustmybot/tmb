@@ -12,7 +12,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun } from "../team/index.ts";
-import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
+import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -178,8 +178,6 @@ function resolvedPath(dir: string): string {
   }
 }
 
-const WORKER: Role = "worker";
-const REVIEWER: Role = "reviewer";
 
 /** The task states in which a reviewer's run on a task still has work: the task is being made or awaits its review. */
 const REVIEWABLE_TASK_STATES: readonly string[] = [IN_PROGRESS, "in_review"];

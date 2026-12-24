@@ -1,9 +1,8 @@
 // A created role's agent: its start and stop are recorded as a run like a worker's, never gated (trustmybot/tmb#437).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Decision, decide } from "../../../../src/engine/index.ts";
-import { ValueError, type Run, type Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, createRecord } from "./decide-fixtures.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { ValueError, type Run } from "../../../../src/engine/record/index.ts";
+import { useDecideProject, event, createRecord, withStore } from "./decide-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -12,16 +11,6 @@ useDecideProject();
 const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 const HUMAN = { kind: "human" } as const;
 const ROLE = "consultant";
-
-function withStore<T>(use: (store: Store) => T): T {
-  const opened = openCopiedProjectStore(project);
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
 
 function start(prompt: string, fields: { role?: string; host?: string; runner?: string } = {}): Decision {
   return decide(event({ type: "before-agent-start", role: fields.role ?? ROLE, host: fields.host ?? "host-a", action: prompt, runner: fields.runner ?? ROLE, requestedModel: "m-1" }));

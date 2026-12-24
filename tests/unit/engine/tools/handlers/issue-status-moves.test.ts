@@ -1,7 +1,7 @@
 // tmb moves an issue's status as its tasks move: starting a task, reopening it and
 // the pull request or the local-merge approval, and abandoning the last live task. Real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureWaive, featureDrop, featureStart, issueCreate, issueGet, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -34,13 +34,6 @@ const categoryOfIssue = () => {
 };
 const spec = () => ({ issue_id: issueId, kind: "code", intent: "Do it", files: ["a.txt"], criteria: ["SC1: it works"] });
 
-function commit(cwd: string, file: string, text: string): string {
-  writeFileSync(path.join(cwd, file), text);
-  git(cwd, "add", file);
-  git(cwd, "commit", "-q", "-m", `write ${file}`);
-  return git(cwd, "rev-parse", "HEAD");
-}
-
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-issue-moves-")));
   gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
@@ -57,6 +50,9 @@ afterEach(() => {
   store.close();
   rmSync(project, { recursive: true, force: true });
 });
+
+/** A body whose required outcomes are settled, so merged work closes its issue. */
+const SETTLED = "## Required outcomes\n- [x] it works";
 
 describe("the issue's status follows its tasks", () => {
   test("abandoning the only live task moves the issue back to backlog; another live task keeps it in_progress", async () => {
@@ -98,7 +94,7 @@ describe("a move on the remote", () => {
   const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
   const BEFORE = "2026-01-01T00:00:00Z";
 
-  const published = () => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: "", state: "open", status: "in_progress", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: BEFORE });
+  const published = () => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: SETTLED, state: "open", status: "in_progress", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: BEFORE });
 
   /**
    * A remote that holds one issue and, as GitHub's writer does, refuses a write made against another update
@@ -106,7 +102,7 @@ describe("a move on the remote", () => {
    * `change` is a change a person makes there.
    */
   function fakeRemote(meanwhile: () => void = () => {}) {
-    let held = { title: "From the remote", body: "", state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string | null, statusCategory: "started" as string | null, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
+    let held = { title: "From the remote", body: SETTLED, state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string | null, statusCategory: "started" as string | null, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
     let writes = 0;
     const change = (fields: Partial<typeof held>) => {
       const status = fields.status === undefined ? held.status : fields.status;
@@ -223,7 +219,7 @@ describe("a feature branch moves its issue", () => {
 
   // An unmet required outcome keeps the issue open, so the status the merge left it at shows; without one it closes as done.
   for (const how of ["by a pull request", "by hand, with no pull request"] as const) {
-    for (const [body, after] of [["## Required outcomes\n- [ ] the export works", { state: "open", status: "in_review" }], ["", { state: "closed", status: "done" }]] as const) {
+    for (const [body, after] of [["## Required outcomes\n- [ ] the export works", { state: "open", status: "in_review" }], [SETTLED, { state: "closed", status: "done" }]] as const) {
       test(`reviewed work merged ${how} leaves its issue ${after.state} and ${after.status}`, async () => {
         fx.store.updateIssue(fx.PLANNER, fx.issueId, { body });
         const id = await reviewedFeature();

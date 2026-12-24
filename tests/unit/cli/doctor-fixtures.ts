@@ -4,12 +4,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { DoctorEnv, Finding } from "../../../src/cli/commands/doctor/types.ts";
-import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import type { Actor } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { type TestRecord } from "../../lib/record.ts";
 import { wireProject } from "../../lib/wired-project.ts";
+import { closeRecords, newRecord, withStore } from "./record-fixtures.ts";
 import { testHost, type TestHost } from "./doctor-host.ts";
 import { git as datedGit } from "./doctor-use-fixtures.ts";
+
+export { newRecord, withStore };
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
@@ -23,22 +26,7 @@ export let binDir: string;
 export let record: TestRecord;
 /** The host the healthy project is set up for; fresh for each test. */
 export let host: TestHost;
-let records: TestRecord[] = [];
 export const savedEnv = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
-
-/** Another record in a folder of its own, closed after the test. */
-export function newRecord(settings: Parameters<typeof openRecord>[0] = {}): TestRecord {
-  const made = openRecord(settings);
-  records.push(made);
-  return made;
-}
-
-/** Uses the open record of the project at `dir`, one `newRecord` or the healthy project made. */
-export function withStore<T>(dir: string, use: (store: Store) => T): T {
-  const found = records.find((candidate) => candidate.dir === dir);
-  if (found === undefined) throw new Error(`no record was made for ${dir}`);
-  return use(found.store);
-}
 
 const SETTINGS = { host_roles: { "claude-code": "planner" }, base_branch: "main", checks: ["bun test"] };
 
@@ -113,8 +101,7 @@ export function setUpEachTest(): void {
   });
 
   afterEach(() => {
-    for (const made of records) made.close();
-    records = [];
+    closeRecords();
     rmSync(root, { recursive: true, force: true });
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];

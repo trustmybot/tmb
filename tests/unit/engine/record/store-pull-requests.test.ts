@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
@@ -82,7 +82,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     const s = (store = result.store);
 
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "features")).not.toContain("pr_url");
       expect(columnsOf(db, "tasks")).not.toContain("pr_url");
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);

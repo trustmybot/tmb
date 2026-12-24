@@ -6,13 +6,12 @@ import { scaleLog } from '@visx/scale';
 import type { CSSProperties } from 'react';
 import { logTicks } from './BoxPlot.tsx';
 import { ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, Mark, textWidth, useArrowKeys, useTip } from './parts.tsx';
-import { defaultFormat } from './series.ts';
+import { defaultFormat, AXIS_LABEL_GAP } from './series.ts';
 
 const PLOT = 260;
 const TOP = 22;
 const BOTTOM = 36;
 const RIGHT = 8;
-const LABEL_GAP = 8;
 const TICK_SPACE = 16;
 const SHAPE = 5;
 const HIT = 8;
@@ -88,7 +87,7 @@ function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, 
   const [xs, ys] = [points.map((p) => Math.max(p.x, 1)), points.map((p) => Math.max(p.y, yLeast))];
   const xTicks = logTicks(Math.min(...xs), Math.max(...xs, 2)).filter(Number.isInteger);
   const yTicks = logTicks(Math.min(...ys), Math.max(...ys));
-  const left = Math.max(...yTicks.map((tick) => textWidth(yFormat(tick)))) + LABEL_GAP;
+  const left = Math.max(...yTicks.map((tick) => textWidth(yFormat(tick)))) + AXIS_LABEL_GAP;
   const floor = TOP + PLOT;
   const y = scaleLog<number>({ domain: [yTicks[0]!, yTicks.at(-1)!], range: [floor - SHAPE, TOP + SHAPE] });
   const inner = width - left - RIGHT;
@@ -106,19 +105,19 @@ function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, 
     <div className="space-y-2">
       <div className="relative">
         <ChartSvg label={label} width={width} height={floor + BOTTOM} focusable={points.length > 0}>
-          <text x={0} y={LABEL_GAP + 3} className={LABEL_CLASS}>
+          <text x={0} y={AXIS_LABEL_GAP + 3} className={LABEL_CLASS}>
             {yLabel}
           </text>
           {spaced(yTicks, y, () => TICK_SPACE).map((tick) => (
             <g key={tick} data-y-tick={tick}>
               <line x1={left} x2={width - RIGHT} y1={y(tick)} y2={y(tick)} className="stroke-(--tmb-chart-grid)" />
-              <text x={left - LABEL_GAP} y={y(tick)} dy="0.32em" textAnchor="end" className={LABEL_CLASS}>
+              <text x={left - AXIS_LABEL_GAP} y={y(tick)} dy="0.32em" textAnchor="end" className={LABEL_CLASS}>
                 {yFormat(tick)}
               </text>
             </g>
           ))}
           <line x1={left} x2={width - RIGHT} y1={floor} y2={floor} className="stroke-(--tmb-chart-axis)" />
-          {spaced(xTicks, x, (tick) => textWidth(xFormat(tick)) + LABEL_GAP).map((tick) => (
+          {spaced(xTicks, x, (tick) => textWidth(xFormat(tick)) + AXIS_LABEL_GAP).map((tick) => (
             <g key={tick} data-x-tick={tick}>
               <line x1={x(tick)} x2={x(tick)} y1={floor} y2={floor + 4} className="stroke-(--tmb-chart-axis)" />
               <text x={x(tick)} y={floor + 16} textAnchor="middle" className={LABEL_CLASS}>

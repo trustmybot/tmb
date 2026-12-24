@@ -8,6 +8,7 @@ import path from "node:path";
 import { LOADED_FILES } from "../../src/engine/index.ts";
 import { REVIEWER_FILE, WORKER_FILE } from "../../src/engine/team/prompt-files.ts";
 import type { SkillCases } from "../prompts/cases.ts";
+import { filesUnder } from "./files-under.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -19,12 +20,6 @@ const MAIN_FILE: Record<string, string> = { "prompts/roles": "ROLE.md", "prompts
 // A skill's evals/ holds its test cases, which are never loaded or shipped (docs/prompt-engineering/SKILLS_EVAL.md).
 const SKILL_EVALS = /^prompts\/skills\/[^/]+\/evals\//;
 const IMPORTS_PROMPT_FILE = /from\s+["'](?:\.\.\/)+prompts\/(?:roles|skills|rules)\//;
-
-function filesUnder(dir: string): string[] {
-  return readdirSync(path.join(ROOT, dir), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(ROOT, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
-}
 
 describe("prompt files have one loader", () => {
   test("every file in prompts/roles/, prompts/skills/ and prompts/rules/ but a skill's evals/ is one the loader loads, and it loads no other", () => {

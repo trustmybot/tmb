@@ -18,3 +18,8 @@ export function makeOlderRecord(dir: string): { path: string; version: number } 
   db.close();
   return { path: file, version };
 }
+
+/** Runs the one schema step that takes a database from the version before `version` to it; the caller sets the user_version. */
+export function runStepTo(db: Database, version: number): void {
+  runStep(db, SCHEMA_STEPS[version - 1]!);
+}

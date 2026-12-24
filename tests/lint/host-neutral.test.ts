@@ -1,7 +1,8 @@
 // The engine never names a host: only a host's adapter folder, the adapter registry and one frozen upgrade step may.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { filesUnder } from "./files-under.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -11,12 +12,6 @@ const SCANNED = ["src", "prompts/roles", "prompts/skills", "prompts/rules"];
 // The upgrade step reads role_models values from before they had a host level, which belonged to one host; a frozen step cannot ask the adapters which.
 const ALLOWED = ["src/adapters/claude-code/", "src/adapters/index.ts", "src/engine/record/upgrade-run-effort-source.ts"];
 const HOST_NAME = /claude[ -]?code|\.claude\b|CLAUDE_/i;
-
-function filesUnder(dir: string): string[] {
-  return readdirSync(path.join(ROOT, dir), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(ROOT, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
-}
 
 /** `file:line: text` for each line that names the host. */
 function hostMentions(file: string): string[] {

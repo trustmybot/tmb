@@ -2,7 +2,7 @@
 // refuse with. code-graph is a must-have, so they stop; issues, notes and other repos keep working.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { HandlerError, notWritableParts, runningName, unwritableOf } from "../platform/index.ts";
+import { HandlerError, notWritableParts, runningName, unwritableOf, DAMAGED } from "../platform/index.ts";
 import { GRAPH_SCHEMA_VERSION, graphDbPath, newerGraphRefusal, openGraphDb } from "../graph/index.ts";
 
 /** The refusal of a repo whose graph cannot be built; `reason` and `fix` are its two parts, the message the whole line. */
@@ -17,7 +17,6 @@ export class GraphUnusable extends HandlerError {
 }
 
 /** What SQLite says of a file that is not the database it was. */
-const DAMAGED = /not a database|malformed|database corruption/i;
 const NEWER_SCHEMA = /was made by a newer/i;
 const NOT_WRITABLE = /readonly|read-only|permission denied|operation not permitted|EACCES|EPERM|EROFS|unable to open database/i;
 const DISK_FULL = /disk is full|disk quota|disk I\/O|ENOSPC|EDQUOT/i;

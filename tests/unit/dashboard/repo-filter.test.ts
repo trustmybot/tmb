@@ -4,6 +4,7 @@
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { MenuView, RepoFilterReport } from "./repo-filter-render.ts";
+import { stepNamed } from "./steps-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -32,11 +33,7 @@ beforeAll(async () => {
   ({ chosenRepo, showsRepoMenu, repoRead, inRepo } = (await import(REPO)) as Rules);
 });
 
-const step = (name: string): MenuView => {
-  const found = report.steps.find((s) => s.step === name);
-  if (!found) throw new Error(`no step "${name}"`);
-  return found;
-};
+const step = (name: string): MenuView => stepNamed(report.steps, name);
 
 const marked = (view: MenuView) => view.items.filter((i) => i.checked === "true" || i.checkShown).map((i) => i.name);
 

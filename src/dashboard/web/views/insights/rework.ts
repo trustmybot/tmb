@@ -4,11 +4,10 @@
 import type { InsightQuality, ReworkRates, TaskOutcome } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
-import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop } from './format.ts';
+import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop, TASKS } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote } from './mappings.ts';
 
-const TASKS = { one: 'task', many: 'tasks', few: TOO_FEW };
 const BRANCHES = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
 
 type RateKey = keyof ReworkRates;

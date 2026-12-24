@@ -4,7 +4,7 @@
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
 import { hrefFor, runModelText, statusLook } from '../../shared/index.ts';
 import { type BarListItem, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
-import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords } from './format.ts';
+import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
@@ -69,16 +69,13 @@ export const unitsNotMeasuredNote = (counts: UnitCounts) => (counts.runs + count
 
 const notMeasuredUnits = (counts: Pick<TokenCounts, 'notMeasured' | 'sessionsNotMeasured'>): UnitCounts => ({ runs: counts.notMeasured, sessions: counts.sessionsNotMeasured });
 
-export const NOT_MEASURED = 'not measured';
 export const NO_TASK = 'no task named';
 const ENDED_RUNS: BasisWords = { one: 'ended run', many: 'ended runs', few: TOO_FEW };
 const TOOL_RUNS: BasisWords = { one: 'run with tool counts', many: 'runs with tool counts', few: TOO_FEW };
 const STOPPED_RUNS: BasisWords = { one: 'stopped run with a cause', many: 'stopped runs with a cause', few: TOO_FEW };
-const RUNS: BasisWords = { one: 'run', many: 'runs', few: TOO_FEW };
 const TIMED_COMMAND_RUNS: BasisWords = { one: 'timed command run', many: 'timed command runs', few: TOO_FEW };
 const CLOSED_TASKS: BasisWords = { one: 'closed task', many: 'closed tasks', few: TOO_FEW };
 const REVIEWS: BasisWords = { one: 'review', many: 'reviews', few: TOO_FEW };
-const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks with a check run', few: TOO_FEW };
 const COMMAND_RUNS: BasisWords = { one: 'command run', many: 'command runs', few: TOO_FEW };
 const MEASURED_TASKS: BasisWords = { one: 'task with measured runs', many: 'tasks with measured runs', few: TOO_FEW };
 const REFUSALS: BasisWords = { one: 'refusal', many: 'refusals', few: TOO_FEW };

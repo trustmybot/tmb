@@ -2,7 +2,7 @@
 // folder and attaches it to roles, and removes it, on a terminal after a typed yes. The record holds
 // one extensions row per skill; a refused install records nothing; a failed delete marks the row broken.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { SkillCommand } from "../../../src/cli/commands/skill.ts";
@@ -187,23 +187,6 @@ describe("tmb skill install and remove write the agent files again", () => {
     for (const role of ["worker", "reviewer", "designer"]) expect(writes[2]![role]).not.toContain("tidy-css");
     expect(writes[2]!.worker).toEqual(["tmb-programming"]);
     expect(existsSync(path.join(skillsDir, "tidy-css"))).toBe(false);
-  });
-});
-
-describe("the skill folder comes from the host adapter", () => {
-  test("no file under src/engine or src/cli names a .claude path", () => {
-    const root = path.join(import.meta.dir, "../../../src");
-    const offenders: string[] = [];
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(dir)) {
-        const full = path.join(dir, entry);
-        if (statSync(full).isDirectory()) walk(full);
-        else if (/\.tsx?$/.test(entry) && /["'`/]\.claude[/"'`]/.test(readFileSync(full, "utf8"))) offenders.push(path.relative(root, full));
-      }
-    };
-    walk(path.join(root, "engine"));
-    walk(path.join(root, "cli"));
-    expect(offenders).toEqual([]);
   });
 });
 

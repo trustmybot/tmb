@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ModelMenuStep } from "./model-menu-render.ts";
+import { stepNamed } from "./steps-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,11 +21,7 @@ beforeAll(async () => {
   steps = JSON.parse(out) as ModelMenuStep[];
 });
 
-const step = (name: string) => {
-  const found = steps.find((s) => s.step === name);
-  if (!found) throw new Error(`no step "${name}"`);
-  return found;
-};
+const step = (name: string) => stepNamed(steps, name);
 
 describe("the Model menu by keyboard", () => {
   test("Enter opens it, and Tab reaches Vendor, then its choices", () => {

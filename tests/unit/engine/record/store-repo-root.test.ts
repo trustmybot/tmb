@@ -1,7 +1,7 @@
 // A repo row keeps its repo's root commit in `root_commit`, taken once, and a rename moves the row's path.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { HUMAN, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, openTestStore, peek, useStoreFixture, expectRebuildEqual } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -13,13 +13,6 @@ useStoreFixture(() => {
 });
 
 const ROOT = "a".repeat(40);
-
-/** Rebuilds the projections from the events and expects every table as it was. */
-function expectRebuildEqual(s: Store): void {
-  const before = peek(snapshot);
-  s.rebuildProjections();
-  expect(peek(snapshot)).toEqual(before);
-}
 
 describe("a repo row's root commit and its rename", () => {
   test("a row takes a root commit once, by an updated event, and keeps it; a rebuild gives the same row", () => {

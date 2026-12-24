@@ -10,6 +10,7 @@ import { OPEN_WORK_HEADING, openProjectStore, type Store } from "../../../src/en
 import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { git } from "../../lib/git.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { usingStore } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -48,13 +49,7 @@ function newProject(name: string): string {
 }
 
 function withStore<T>(use: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create: false }), use);
 }
 
 /** Runs every line both files hold for the event, together, as Codex does. */

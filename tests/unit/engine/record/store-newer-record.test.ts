@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store } from "../../../../src/engine/record/index.ts";
-import { HUMAN, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, dbPath, openTestStore, peek, useStoreFixture, eventCount as events } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,7 +24,6 @@ function reshape(): void {
 }
 
 const issues = (): number => peek((db) => (db.query("SELECT count(*) AS n FROM issues").get() as { n: number }).n);
-const events = (): number => peek((db) => (db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n);
 
 describe("a store open while a newer build reshapes the record", () => {
   test("writes nothing and refuses, naming the newer record and saying only this write was refused", () => {

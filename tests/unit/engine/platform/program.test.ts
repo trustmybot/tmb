@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { channelOf, programName, programOf, programStateDir } from "../../../../src/engine/index.ts";
-import { describeProgram, runningProgramOf, upgradeAdvice } from "../../../../src/engine/platform/program.ts";
+import { runningProgramOf, upgradeAdvice } from "../../../../src/engine/platform/program.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -46,9 +46,8 @@ describe("the local program", () => {
     expect(programStateDir("tmb-local", env, "linux")).not.toBe(programStateDir(programName("stable"), env, "linux"));
   });
 
-  test("it describes itself as built on this machine, and is upgraded with install:local, not an installer", () => {
+  test("it is upgraded with install:local, not an installer", () => {
     const program = { name: "tmb-local", channel: null };
-    expect(describeProgram(program, LOCAL_VERSION)).toBe(`tmb-local ${LOCAL_VERSION}, built on this machine: it never updates itself`);
     expect(upgradeAdvice(program, LOCAL_VERSION)).toContain("bun run install:local");
     expect(upgradeAdvice(program, LOCAL_VERSION)).not.toContain("install.sh");
   });

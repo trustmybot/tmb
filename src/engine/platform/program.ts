@@ -134,12 +134,6 @@ export function upgradeAdvice(program: Program, version: string, platform: strin
   return `install a newer tmb with \`${installer}\``;
 }
 
-/** How a program describes itself: its name, version and what it follows. */
-export function describeProgram(program: Program, version: string): string {
-  if (program.channel !== null) return `${program.name} ${version}, on the ${program.channel} channel`;
-  return `${program.name} ${version}, ${program.name === LOCAL_PROGRAM ? "built on this machine: it never updates itself" : "pinned: it never updates itself"}`;
-}
-
 /**
  * Where a program keeps its machine-wide state: the updater's, and the person's feedback
  * setting. One folder per program, so each channel's program keeps its own. TMB_STATE_DIR

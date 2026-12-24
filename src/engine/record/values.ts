@@ -8,6 +8,7 @@ export const CLOSED = "closed";
 export const MERGED = "merged";
 /** A task being worked on: its worktree is cut and a worker may run on it. */
 export const IN_PROGRESS = "in_progress";
+export const IN_REVIEW = "in_review";
 /** A task whose work is done: folded into its feature branch, or merged. */
 export const DONE = "done";
 /** A task or a feature branch whose review passed in a repo with no remote; the Human merges it locally (trustmybot/tmb#183). */
@@ -15,7 +16,7 @@ export const APPROVED = "approved";
 /** A task or a feature branch ended without its work, with the reason (trustmybot/tmb#170). */
 export const ABANDONED = "abandoned";
 /** The states a task takes. The engine names each where it moves a task (src/engine/tools/handlers/common.ts). */
-export const TASK_STATES = [IN_PROGRESS, "in_review", APPROVED, DONE, "failed", ABANDONED] as const;
+export const TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, DONE, "failed", ABANDONED] as const;
 /** The states a feature branch takes; its closed is GitHub's, closed without a merge. */
 export const FEATURE_STATES = [OPEN, APPROVED, "pr_open", MERGED, CLOSED, ABANDONED] as const;
 /**
@@ -174,6 +175,13 @@ export type EffortSource = (typeof EFFORT_SOURCES)[number];
 export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */
 export const ROLE_STATES = ["active", "deleted"] as const;
+
+/** Whether `text` is a real calendar day written YYYY-MM-DD. */
+export function isDay(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const ms = Date.parse(`${text}T00:00:00.000Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
+}
 
 export class ValueError extends Error {
   override name = "ValueError";

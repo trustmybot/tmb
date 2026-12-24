@@ -8,6 +8,7 @@
 import { rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { type Actor, type Extension, ROLES, type Store, ValueError } from "../record/index.ts";
+import { SKILL_NAME } from "./prompt-headers.ts";
 
 /** What the host knows of its project skills: where each one's skill file is, and which carry tmb's mark. */
 export type ProjectSkillHost = {
@@ -30,7 +31,6 @@ export type ProjectSkill = { id: string; name: string; source: string | null; st
 export type ProjectSkillRemoval = { removed: true; folder: string } | { removed: false; folder: string; error: string };
 
 /** A skill's name in the Agent Skills spec: lowercase letters, digits and single hyphens, as its folder is named. */
-const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** True when `name` is a valid skill name. */
 export function isSkillName(name: string): boolean {

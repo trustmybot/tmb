@@ -10,6 +10,7 @@ import { gitRepo } from "../../lib/project.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import type { ThemeAction, ThemeView } from "./theme-render.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
+import { usingStore } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -22,13 +23,7 @@ let dir: string;
 let running: RunningDashboard[];
 
 function inStore<T>(use: (store: Store) => T): T {
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(dir, { create: true }), use);
 }
 
 async function launch(): Promise<string> {

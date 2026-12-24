@@ -10,6 +10,7 @@ import { isTmbFile, roleFileLimits, roleFileText, tmbToolNames, type ToolServerI
 import { isKeptGap } from "../../../../src/adapters/index.ts";
 import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
+import { withoutChecksum } from "./checksum-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -41,11 +42,6 @@ function deniedIn(agentFileText: string): string[] {
   expect(frontmatter).not.toMatch(/^tools:/m);
   const line = /^disallowedTools: (.*)$/m.exec(frontmatter);
   return line ? (JSON.parse(line[1]!) as string).split(", ") : [];
-}
-
-/** The text with its checksum line taken out, as a build before checksums wrote it. */
-function withoutChecksum(text: string): string {
-  return text.split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
 }
 
 /** A hand edit to a file of tmb's: a line added to its prompt. */

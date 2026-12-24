@@ -10,5 +10,3 @@ export const TOKEN_HEADER = "x-tmb-token";
 /** The token's size in random bytes. */
 export const TOKEN_BYTES = 32;
 export const MAX_BODY_BYTES = 1024 * 1024;
-/** How long the read-only connection waits on a writer's lock before it gives up. */
-export const BUSY_TIMEOUT_MS = 5000;

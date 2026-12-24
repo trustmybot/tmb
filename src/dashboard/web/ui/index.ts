@@ -22,8 +22,9 @@ export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './Page
 export { ProgressBar } from './ProgressBar.tsx';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
 export { type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
+export { CHIP_RADIUS } from './charts/series.ts';
 export { RelativeTime } from './RelativeTime.tsx';
-export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
+export { ALL_REPOS, MENU_ITEM, RepoMenu } from './RepoMenu.tsx';
 export { currentSection, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
 export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, useThemeMenuOpen } from './SettingsMenu.tsx';
 export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
@@ -72,3 +73,4 @@ export { Sparkline, type SparklineProps, type SparkPoint } from './charts/Sparkl
 export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
 export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';
+export { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS, TICK_MS } from './time.ts';
