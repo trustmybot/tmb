@@ -65,7 +65,7 @@ flowchart LR
 - **Edge case 1.** A worker only adds new tests to an existing test file. The reviewer has no expected value to judge: new lines change no value the test expected before.
 - **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then guards nothing here, and the review carries it.
 
-Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)). Still open, for the Human: what keeps a worker from changing an acceptance test it did not write. That needs a step the task flow does not have yet.
+Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)). In a deep review, where a test can state the behaviour from the spec, another worker, told not to read the work, writes the acceptance test in a task of its own, and the planner closes that task after the work, so the test first runs against code its author did not write to ([the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md#the-acceptance-test-in-a-deep-review), trustmybot/tmb#968).
 
 ## 3.1 Task
 
