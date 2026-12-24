@@ -232,6 +232,25 @@ describe.skipIf(!POSIX)("a created role and the agent files of the host that sta
   });
 });
 
+test.skipIf(!POSIX)("a worker on Codex whose worktree is outside the project folder runs with no mark of Codex's project root, after a line that says why", () => {
+  const elsewhere = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-role-start-out-")));
+  try {
+    const task = withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree: elsewhere }));
+    settings({ worker: "codex" });
+    const { status, stderr, seen } = onHost(HOSTS[1]!, ["worker", `task_id=${task}`], { output: `Loading\n${readFileSync(hostRunFile("codex"), "utf8")}` });
+    expect(status).toBe(0);
+    expect(seen.cwd).toBe(elsewhere);
+    expect(seen.args).not.toContain(PROJECT_ROOT);
+    const [first, ...rest] = stderr.trim().split("\n");
+    expect(first).toBe(
+      `tmb role start: Codex will not load the project's own .codex config and hooks in ${elsewhere}: that folder is outside the project folder ${project}, and Codex loads them only from its project root down to the folder it runs in, so tmb's tool server and hooks reach this run only when the user's own Codex folder wires them`,
+    );
+    expect(rest.join("\n")).toContain("Loading");
+  } finally {
+    rmSync(elsewhere, { recursive: true, force: true });
+  }
+});
+
 test.skipIf(!POSIX)("a host that runs no hook of tmb's leaves its answer, and says that nothing was recorded", () => {
   const task = withStore((store) => appendOpenTask(store, project, PLANNER));
   settings({ worker: "codex" });

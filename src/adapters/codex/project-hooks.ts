@@ -2,34 +2,48 @@
 // runs both, so the shared ones then stay silent.
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { linkedWorktreeOf, PROJECT_DIR_NAME, roleStartOf } from "../../engine/index.ts";
+import { linkedWorktreeOf, PROJECT_DIR_NAME, roleStartProjectOf } from "../../engine/index.ts";
 import { HooksJson } from "./hooks-json.ts";
 import { FILES, ROLE_RUN } from "./host.ts";
+import { resolved } from "./user-wide.ts";
 
 const hasCodexFolder = (dir: string): boolean => statSync(path.join(dir, FILES.codexDir), { throwIfNoEntry: false })?.isDirectory() ?? false;
 
 const holdsRecordFolder = (dir: string): boolean => existsSync(path.join(dir, PROJECT_DIR_NAME));
 
-/**
- * The tmb project folder above `folder`, the nearest one that holds tmb's folder, as Codex finds it under
- * `ROLE_RUN.projectRoot`; null when `folder` holds tmb's folder itself or no folder above it does.
- */
-export function projectFolderAbove(folder: string): string | null {
-  const from = path.resolve(folder);
-  if (holdsRecordFolder(from)) return null;
-  for (let dir = path.dirname(from); ; dir = path.dirname(dir)) {
-    if (holdsRecordFolder(dir)) return dir;
-    if (path.dirname(dir) === dir) return null;
-  }
+/** Whether `folder` lies below `above`, each a resolved path. */
+function isBelow(folder: string, above: string): boolean {
+  const relative = path.relative(above, folder);
+  return relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
 /**
- * The config override that makes Codex load the project folder's .codex config and hooks for a role that
- * runs in `folder`, a worktree whose own git root hides them; null when `folder` is the project folder or
- * is in no project, where Codex's own search stands.
+ * Whether Codex, under `ROLE_RUN.projectRoot`, takes `projectDir` as the project root of a session in `folder`:
+ * `folder` lies below `projectDir`, which holds tmb's folder, and neither `folder` nor a folder between the two
+ * holds one, since Codex stops at the nearest marker.
  */
-export function projectRootOverride(folder: string): string | null {
-  return projectFolderAbove(folder) === null ? null : ROLE_RUN.projectRoot;
+export function findsProjectFrom(folder: string, projectDir: string): boolean {
+  const [from, project] = [resolved(folder), resolved(projectDir)];
+  if (!isBelow(from, project) || !holdsRecordFolder(project)) return false;
+  for (let dir = from; dir !== project; dir = path.dirname(dir)) if (holdsRecordFolder(dir)) return false;
+  return true;
+}
+
+/**
+ * The config override that makes Codex load the .codex config and hooks of `projectDir`, the project folder
+ * tmb resolved for the start, for a role that runs in `folder`, a worktree whose own git root hides them; null
+ * when Codex would not find that folder by it (findsProjectFrom) or no project folder is known, where Codex's
+ * own search stands.
+ */
+export function projectRootOverride(folder: string, projectDir: string | undefined): string | null {
+  return projectDir !== undefined && findsProjectFrom(folder, projectDir) ? ROLE_RUN.projectRoot : null;
+}
+
+/** What Codex will not do for a role that runs in `folder`, outside the project folder `projectDir`, and why; null in that folder and below it. */
+export function outsideProjectWarning(folder: string, projectDir: string): string | null {
+  const [from, project] = [resolved(folder), resolved(projectDir)];
+  if (from === project || isBelow(from, project)) return null;
+  return `Codex will not load the project's own ${FILES.codexDir} config and hooks in ${folder}: that folder is outside the project folder ${projectDir}, and Codex loads them only from its project root down to the folder it runs in, so tmb's tool server and hooks reach this run only when the user's own Codex folder wires them`;
 }
 
 /**
@@ -52,9 +66,11 @@ function foldersRead(cwd: string): string[] {
 
 /**
  * Whether a hooks file Codex reads for a session in `cwd` wires tmb hooks that are not the shared ones. A
- * session tmb started, as `env` says, also reads the project folder's above `cwd` (projectRootOverride).
+ * session tmb started, as `env` says, also reads those of the project folder tmb resolved for the start, when
+ * its command carried the override (projectRootOverride).
  */
 export function projectHooksAct(cwd: string, env: NodeJS.ProcessEnv = {}): boolean {
-  const above = roleStartOf(env) === undefined ? null : projectFolderAbove(cwd);
-  return [...(above === null ? [] : [above]), ...foldersRead(cwd)].some((dir) => new HooksJson(path.join(dir, FILES.hooks)).wiresUnshared());
+  const projectDir = roleStartProjectOf(env);
+  const above = projectDir !== undefined && findsProjectFrom(cwd, projectDir) ? [projectDir] : [];
+  return [...above, ...foldersRead(cwd)].some((dir) => new HooksJson(path.join(dir, FILES.hooks)).wiresUnshared());
 }
