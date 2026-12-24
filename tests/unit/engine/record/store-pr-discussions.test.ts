@@ -97,7 +97,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
       ["decision", issueId, null],
     ]);
     expect(s.newestDecision(issueId)).toMatchObject({ body: "use the cache", pullRequestId: null });
-    expect(s.search("cache").map((hit) => hit.issueId)).toEqual([issueId, issueId]);
+    expect(s.search("cache").map((hit) => [hit.issueId, hit.more])).toEqual([[issueId, 1]]);
     expect(s.unendedRuns().map((run) => [run.model, run.runner])).toEqual([[null, null]]);
     expectRebuildEqual(s);
   });
@@ -154,8 +154,15 @@ describe("a pull request's comment (trustmybot/tmb#411)", () => {
     const id = s.mirror.createMirrored(SYNCER, "comment", { pull_request_id: pullRequestId, kind: "comment", body: "please rename it", remote_author: "teammate", remote: REMOTE, remote_id: "C9" });
     s.mirror.updateMirrored(SYNCER, "comment", id, { body: "please rename the flag" });
     expect(s.listPullRequestComments(pullRequestId)).toEqual([expect.objectContaining({ id, kind: "comment", body: "please rename the flag", remoteAuthor: "teammate", issueId: null })]);
-    expect(s.search("flag")).toEqual([{ kind: "comment", id, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "please rename the flag" }]);
+    expect(s.search("flag")).toEqual([{ kind: "comment", id, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "please rename the flag", more: 0 }]);
     expectRebuildEqual(s);
+  });
+
+  test("two comments on one pull request stay two hits, each with more 0", () => {
+    const { s, pullRequestId } = withPullRequest();
+    s.appendComment(PLANNER, { pullRequestId, kind: "note", body: "walrus first" });
+    s.appendComment(HUMAN, { pullRequestId, kind: "decision", body: "walrus second" });
+    expect(s.search("walrus").map((hit) => [hit.issueId, hit.more])).toEqual([[null, 0], [null, 0]]);
   });
 
   test("search finds a pull request's comment with issueId null, and every other hit reads as before", () => {
@@ -164,8 +171,8 @@ describe("a pull request's comment (trustmybot/tmb#411)", () => {
     const onPullRequest = s.appendComment(PLANNER, { pullRequestId, kind: "decision", body: "the widget stays" });
     const hits = s.search("widget");
     expect(hits).toHaveLength(2);
-    expect(hits.find((hit) => hit.id === onIssue)).toEqual({ kind: "comment", id: onIssue, issueId, ref: null, title: "Goal", state: "open", snippet: "the widget cache" });
-    expect(hits.find((hit) => hit.id === onPullRequest)).toEqual({ kind: "comment", id: onPullRequest, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "the widget stays" });
+    expect(hits.find((hit) => hit.id === onIssue)).toEqual({ kind: "comment", id: onIssue, issueId, ref: null, title: "Goal", state: "open", snippet: "the widget cache", more: 0 });
+    expect(hits.find((hit) => hit.id === onPullRequest)).toEqual({ kind: "comment", id: onPullRequest, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "the widget stays", more: 0 });
     // The search tool answers the same.
     expect(search(s, PLANNER, { query: "widget stays", limit: 1 })).toEqual([hits.find((hit) => hit.id === onPullRequest)!]);
   });
