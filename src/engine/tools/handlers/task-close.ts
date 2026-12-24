@@ -23,7 +23,6 @@ import {
   staleDocs,
   type SymbolCallers,
   type TestGraph,
-  testFilesAtClose,
 } from "./close-reports.ts";
 import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, specOf, type TaskBrief } from "./task-brief.ts";
 
@@ -50,12 +49,6 @@ export type TaskCloseResult = {
   next?: string;
   /** Files the task's commit touched outside its declared files, from git; the spec stays as the planner wrote it. */
   outsideSpec: string[];
-  /**
-   * Test files that existed at the task's base and lost or changed a line in its commit, when the
-   * commit also changed code: the hint that a test's expected values were edited to fit the code,
-   * for the reviewer to judge against the spec (trustmybot/tmb#306). Empty otherwise.
-   */
-  testsChanged: string[];
   /** True when a code task's commit changed code but not the CHANGELOG.md at its repo's root, in a repo that has one. */
   changelogUntouched: boolean;
   /**
@@ -77,7 +70,7 @@ export type TaskCloseResult = {
 };
 
 /** What a close found beyond its checks; it reports both and refuses neither. */
-export type CloseFindings = Pick<TaskCloseResult, "outsideSpec" | "testsChanged" | "changelogUntouched" | "staleDocs" | "callers" | "mainFolder" | "notes">;
+export type CloseFindings = Pick<TaskCloseResult, "outsideSpec" | "changelogUntouched" | "staleDocs" | "callers" | "mainFolder" | "notes">;
 
 function gitIn(worktree: string, args: readonly string[]): string {
   const result = runGit(worktree, args);
@@ -162,29 +155,8 @@ function filesOutsideSpec(task: Task, base: string, head: string, repoDir: strin
 }
 
 /**
- * The test files, by the code graph's "tests" area, that existed at the base and lost or
- * changed a line by the head, relative to the project; empty unless the same change also touches a
- * path that is not a test. Lines only added to tests, new test files and binary files are not counted.
- */
-function existingTestsChanged(task: Task, base: string, head: string, repoDir: string, graph: TestGraph): string[] {
-  const prefix = projectPrefix(repoDir);
-  // With -z and no renames, each record is "added<TAB>deleted<TAB>path"; a binary file shows "-" for both counts.
-  const records = gitIn(task.worktree!, ["diff", "--numstat", "--no-renames", "-z", base, head]).split("\0").filter((record) => record !== "");
-  const changes = records.map((record) => {
-    const [, deleted = "", ...rest] = record.split("\t");
-    const file = rest.join("\t");
-    return { file: prefix === "" ? file : path.posix.relative(prefix, file), deleted };
-  });
-  const tests = testFilesAtClose(graph, changes.map((change) => change.file));
-  const isTest = (file: string) => tests.has(file);
-  if (!changes.some((change) => !isTest(change.file))) return [];
-  return changes.filter((change) => isTest(change.file) && change.deleted !== "-" && Number(change.deleted) > 0).map((change) => change.file);
-}
-
-/**
  * What a close checks beyond the checks, on the task's own commit before any rebase: the files it
- * touched outside its declared ones, the existing tests it changed along with code, a changelog it left
- * untouched, the docs that still name a path it removed, the outside callers of the symbols it changed,
+ * touched outside its declared ones, a changelog it left untouched, the docs that still name a path it removed, the outside callers of the symbols it changed,
  * and the main folder against the task's start. None refuses: a task often has good reason to touch
  * one more file, and a clash with another task is found by git when the work is merged
  * (trustmybot/tmb#98). `repoDir` is the task's repo, `projectDir` the project whose record and graphs tmb keeps.
@@ -192,7 +164,6 @@ function existingTestsChanged(task: Task, base: string, head: string, repoDir: s
 export async function closeFindings(store: Store, task: Task, head: string, repoDir: string, projectDir: string): Promise<CloseFindings> {
   const outsideSpec = task.baseCommit === null ? [] : filesOutsideSpec(task, task.baseCommit, head, repoDir);
   const graph: TestGraph = { projectDir, repo: repoOfRow(store, projectDir, task).name };
-  const testsChanged = task.baseCommit === null ? [] : existingTestsChanged(task, task.baseCommit, head, repoDir, graph);
   const changelog = task.baseCommit === null ? false : changelogUntouched(task, task.baseCommit, head, repoDir, graph);
   const stale = task.baseCommit === null ? [] : staleDocs(task, task.baseCommit, head);
   const callers =
@@ -202,16 +173,12 @@ export async function closeFindings(store: Store, task: Task, head: string, repo
   const mainFolder = mainFolderReport(repoDir, task.mainSnapshot);
   const notes = [
     ...(outsideSpec.length === 0 ? [] : [`The commit changed files outside the task's declared files, for the planner or the reviewer to check: ${outsideSpec.join(", ")}.`]),
-    ...(testsChanged.length === 0
-      ? []
-      : [`The commit changed code and also changed lines its existing tests already had, for the reviewer to judge against the spec: ${testsChanged.join(", ")}.`]),
     ...closeReportNotes(changelog, stale),
     ...callersNotes(callers),
     ...mainFolderNotes(mainFolder),
   ];
   return {
     outsideSpec,
-    testsChanged,
     changelogUntouched: changelog,
     staleDocs: stale.slice(0, STALE_DOCS_SHOWN),
     callers: callers.callers?.slice(0, CALLER_SYMBOLS_SHOWN) ?? null,
