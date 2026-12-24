@@ -47,7 +47,7 @@ flowchart LR
 
 - **Example 1.** A check fails at close. It goes back to the author.
 - **Example 2.** The reviewer records a finding. It goes back to the author. A design misfit goes back to the planner's spec.
-- **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it. A leak rate per step as the health metric is Planned (a follow-up of trustmybot/tmb#439): it needs a record of which step caught what, which tmb does not keep yet.
+- **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it.
 
 ### Guarding against special-cased code
 
@@ -150,8 +150,6 @@ The marks are kept in the task's spec beside its criteria. `task_brief`, `tmb ta
 - **Example 3.** The commit changes or removes a symbol that a file outside the commit calls. From the code graph at the task's commit, the close lists each such symbol with its callers' files and their covering tests, capped with a count. The reviewer judges whether a caller breaks; the graph cannot prove it, so the close does not claim it.
 - **Edge case.** The code graph has no index for the repo. The callers line says it could not tell, and why.
 - **Edge case.** Reading the code graph takes longer than 30 seconds, as when its layers must be built first. The callers line says the graph took too long, and the close goes on; the read left behind still closes the graph it opened. The limit is cooperative: a parse already running cannot be interrupted, so a parse without a pause, such as a cold parse of a large repo, can hold the close past the 30 seconds. When it returns, the close checks the time before it opens another layer or accepts the result.
-
-**Planned (a follow-up of trustmybot/tmb#439):** a leak check and a probe for each open finding at close. Both need a record of findings and of the step that caught each, which tmb does not keep yet.
 
 ## Docs task
 

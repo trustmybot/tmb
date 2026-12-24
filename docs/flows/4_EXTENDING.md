@@ -2,7 +2,7 @@
 
 What a project adds to its team: skills, published extensions, created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the tmb skills not shipped yet (trustmybot/tmb#495), and the rest of published extensions (trustmybot/tmb#112): registry search, tool servers, host plugins, and placing a skill for every host in a role.
+tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions (trustmybot/tmb#112): registry search, tool servers, host plugins, and placing a skill for every host in a role.
 
 ```mermaid
 flowchart LR
@@ -59,15 +59,10 @@ The procedures tmb's skills hold:
 | Running parallel sessions | Planner | The Human asks for several independent streams of work ([ROLES.md](../architecture/ROLES.md#parallel-sessions)) |
 | Doc review: checking docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code | Planner, reviewer | The planner: a docs task's close is refused because the doc review finds defects ([3_TASKS.md](3_TASKS.md#31-task)), or the Human asks to check or audit the docs. The reviewer: the range of a feature branch's review changes a doc, prompt or skill page (flow 3.9) |
 | The review procedure: the range to judge, callers and tests from the code graph, read-only probes, the checklist and the verdict | Reviewer | It is started on a feature branch (flow 3.9) |
+| Pull request comment triage | Planner | Review comments reach an open pull request of tmb's work (flow 3.5) |
+| Creating, testing and improving a skill | Planner | A recurring pattern needs encoding (flow 4.2) |
 
-**Planned (trustmybot/tmb#495, or the issue a row names), and the names are not fixed:**
-
-| Procedure | Loaded by | When |
-|---|---|---|
-| Agent search: several word queries, then follow the code graph | Planner | It must find where a thing lives or what depends on it (flow 2.2) |
-| Pull request comment triage | Planner | Review comments reach an open pull request of tmb's work (flow 3.5; depends on trustmybot/tmb#70) |
-| Installing a published extension | Planner | A task needs a capability the project lacks (flow 4.1; depends on trustmybot/tmb#112) |
-| Creating an agent or a skill | Planner | Routing hits a role with no agent, or a recurring pattern needs encoding (flow 4.2) |
+**Planned (trustmybot/tmb#112):** installing a published extension, when a task needs a capability the project lacks (flow 4.1).
 
 ## Skills
 
@@ -96,7 +91,7 @@ flowchart TD
 
 Flow 4.1. A published extension is a published skill, tool server or host plugin. The planner acquires one instead of building the capability by hand.
 
-**What ships:** a standalone skill published in a git repository, vetted and installed by the Human's commands ([A published skill from git](#a-published-skill-from-git)). **Planned (trustmybot/tmb#112):** registry search, tool servers, host plugins, the planner's install skill (trustmybot/tmb#495), and placing a skill for every host in a role. The rest of this section is the whole design; each part says whether it ships.
+**What ships:** a standalone skill published in a git repository, vetted and installed by the Human's commands ([A published skill from git](#a-published-skill-from-git)). **Planned (trustmybot/tmb#112):** registry search, tool servers, host plugins, the planner's install skill, and placing a skill for every host in a role. The rest of this section is the whole design; each part says whether it ships.
 
 Up to the install:
 
