@@ -6,6 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { OPERATIONS, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { HUMAN, PLANNER, REVIEWER, WORKER, FEATURE, project, store, issueId, useTaskProject, context, spec, refusal, commitWork } from "./tasks-fixtures.ts";
+import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -15,7 +16,7 @@ useTaskProject();
 async function featureWithWork(): Promise<string> {
   const started = taskStart(store, PLANNER, spec(), context());
   commitWork(started.worktree);
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   return git(project, "rev-parse", FEATURE);
 }
 
@@ -41,7 +42,7 @@ describe("the freeze at the tools", () => {
     expect(store.getTask(toDrop.id)!.state).toBe("abandoned");
 
     const run = store.appendRun(REVIEWER, { role: "reviewer" });
-    await OPERATIONS.feature_review.run(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
+    await OPERATIONS.feature_review.run(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass", checklist: reviewTicks(store, project, FEATURE, tip) }, context());
     store.endRun(REVIEWER, run);
     await OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
     // With no remote a pass or a waiver approves the branch, but not while frozen.

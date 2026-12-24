@@ -57,12 +57,21 @@ function briefLines(brief: TaskBrief): string[] {
     "Files it may touch:",
     ...list(brief.spec.files),
     "Success criteria:",
-    ...list(brief.spec.criteria),
+    ...criteriaLines(brief.spec),
     "Checks that run at close:",
     ...list(brief.checks),
     "",
     `A worker's start prompt carries: ${brief.startLine}`,
   ];
+}
+
+/** Each criterion under its number, which task_close's checklist names it by, with the mark and note a close gave it. */
+export function criteriaLines({ criteria, checklist = [] }: Pick<TaskBrief["spec"], "criteria" | "checklist">): string[] {
+  if (criteria.length === 0) return ["  (none)"];
+  return criteria.flatMap((criterion, index) => {
+    const mark = checklist.find(({ item }) => item === index + 1);
+    return [`  ${index + 1}. ${criterion}`, ...(mark === undefined ? [] : [`     ${mark.done ? "done" : "not finished"}: ${mark.note}`])];
+  });
 }
 
 function taskLine(task: TaskSummary, withState: boolean): string {

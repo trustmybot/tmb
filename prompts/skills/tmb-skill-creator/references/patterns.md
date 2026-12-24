@@ -87,7 +87,7 @@ Holds: the decision criteria, a fallback, telling the user why.
 ### Step 1: Choose the tool
 Decide from `task_history`'s trail:
 - The task's approach is wrong, or nobody will finish it → Call MCP tool: `task_abandon`, Parameters: id, reason
-- The work is committed and only the close is missing → Call MCP tool: `task_close`, Parameters: id, reason
+- The work is committed and only the close is missing → Call MCP tool: `task_close`, Parameters: id, reason, checklist
 - The worker stalled with work left → start a new worker on the same task id
 
 ### Step 2: Tell the Human which you chose and why

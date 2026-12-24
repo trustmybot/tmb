@@ -1,6 +1,6 @@
 ---
 name: tmb-code-review
-description: Reviews a finished change the reviewer did not write, a whole feature branch, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= and a name, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges only the commits since the last verdict, callers and tests found through the code graph on every review, reporting its wrong answers, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
+description: Reviews a finished change the reviewer did not write, a whole feature branch, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= and a name, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges the commits since the last verdict and what a carried checklist item names, callers and tests found through the code graph on every review, reporting its wrong answers, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -11,22 +11,24 @@ A review answers one question: does this diff break behaviour beyond what it mea
 
 ## Instructions
 
+The brief's `checklist` (Step 1) is yours. Copy it into your working notes, tick each item as you finish it, and pass it back in Step 10. An item the diff does not reach counts as done. One you could not finish is not done, with why.
+
 ### Phase 1: Read what you judge
 
 #### Step 1: Read the brief
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
-Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checks`, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
+Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
 
 #### Step 2: Judge the brief's reviewRange
-The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
+The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, read each task's group of commits with its spec, to know what it meant to change, then judge the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, check that each blocking finding of an earlier fail is fixed, and finish each item the last fail left undone, which the `checklist` carries, over the range it names.
 
-Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish, report the remaining work to the planner without recording a pass.
+Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish and no finding blocks, report what is left to the planner and record no verdict.
 
 #### Step 3: Read each task's spec
 Call MCP tool: `task_brief`
 Parameters: id (each task in the range, from Step 1)
-Wait for: the intent, the files, the success criteria and the kind (`code` or `docs`). A task's brief may name its design `doc`: read it, since the planner judges the design fit and you judge what breaks.
+Wait for: the intent, the files, the kind (`code` or `docs`) and the task's checklist. The checklist is the worker's, and a done task's is fully ticked: do not question it, judge what the change breaks. A task's brief may name its design `doc`: read it, since the planner judges the design fit and you judge what breaks.
 
 ### Phase 2: Find what the change reaches
 
@@ -74,7 +76,7 @@ Wait for: the miss recorded. A graph answer that was wrong is a note about the g
 
 ### Phase 3: Judge
 
-#### Step 7: Walk the checklist
+#### Step 7: Look for what breaks
 Look at each, where the diff reaches it:
 
 | Look at | Ask |
@@ -84,7 +86,6 @@ Look at each, where the diff reaches it:
 | Tests | Would each new or changed test fail if the code it covers broke? |
 | Special-casing | Is a value hardcoded where the spec's rule says it lives elsewhere, or does a branch exist that only a test reaches, such as `if (name === "fixture-a")`? This blocks. |
 | Changed expectations | Run `git diff --numstat <from>..<to>`: for each test file that existed before and lost or changed lines while code changed too, judge each changed expected value against the spec; added lines change none. In every test file that existed before, also name each test skipped, removed or returning before its assertions. In a later round, name fix commits that change only tests while the code they cover stays as it failed. |
-| Acceptance tests | In a deep review, a task whose spec lists only new test files and says to write no implementation is an acceptance test's task: `task_brief` shows its intent. Did a later task change that test? This blocks, unless the spec was wrong and the planner corrected it. |
 | Edge cases | Empty input, a missing file, a second run, a failure halfway. |
 | Files outside the spec | Compare the files each task's commits changed with the files in its spec. Report each one outside by name; judge its content with the rest. |
 | Docs tasks | A docs task changes no program behaviour. A config value or a switch in a data file that does is blocking: name the part to redo as a code task. A prompt, skill or role file is docs even when it changes what an agent does; every tool, parameter, error text and file it names must match the code. |
@@ -109,7 +110,7 @@ Style, naming, placement and design fit are the planner's call, not findings. A 
 #### Step 10: Record the verdict
 CRITICAL: record before you write the report, in the same turn.
 Call MCP tool: `feature_review`
-Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding)
+Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding), checklist (one entry per item of the brief's: item, its number; done, true or false; note, one line: why it is not done). A pass needs every item done; a fail keeps each undone one as a finding that does not block
 Wait for: the review's id. Where the project sets `pr_tests`, a pass also runs the full test suite before it is recorded, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated. A refusal that names failing tests is not a verdict: report it to the planner, who fixes them on the branch
 
 When the change cannot be judged, because the spec is ambiguous or evidence is missing, record nothing and say what you would need.
@@ -122,7 +123,7 @@ The verdict and the review's id first, then each finding with its class, then th
 Example 1: a first review
 User says: "feature=feat/csv-export"
 Actions:
-1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives its criteria.
+1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives what it meant to change.
 2. `code_graph_diff` lists `formatRow` as changed and shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder. A search finds a third caller the graph left out: `code_graph_feedback` records it.
 3. A probe with a note holding a quote shows the cell splits: blocking, with the file, line and input.
 4. `feature_review` with `fail` and that finding, then the report, ending with its Code graph section.

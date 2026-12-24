@@ -11,6 +11,16 @@ Each session runs its own planner with its own tasks, and tmb holds no lock: two
 
 ## Instructions
 
+Copy this list into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
+
+```markdown
+- [ ] Each issue read, with its decisions (Step 1)
+- [ ] Each issue's files scoped, or marked unknown (Step 2)
+- [ ] Each issue in exactly one session, each overlap left named (Step 3)
+- [ ] The Human's yes to the split (Step 4)
+- [ ] The split recorded on every issue (Step 5)
+```
+
 ### Step 1: Read each issue
 For each issue the Human named:
 Call MCP tool: `issue_get`

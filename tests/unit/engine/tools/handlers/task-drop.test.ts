@@ -15,6 +15,7 @@ import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
 import { codeSpec, commitWork } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -115,7 +116,7 @@ describe("task_abandon", () => {
 
     const closing = taskStart(store, PLANNER, spec(), context());
     commitWork(closing.worktree);
-    await taskClose(store, WORKER, { id: closing.id }, context());
+    await taskClose(store, WORKER, allDone(store, closing.id), context());
     expect(refusal(() => taskDrop(store, PLANNER, { id: closing.id, reason: "late" }, context())).message).toContain("is done");
   });
 

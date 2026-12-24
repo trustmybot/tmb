@@ -244,7 +244,7 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 - **What the host reports of the run is kept whole in the run's `host_report`** ([TRAJECTORY.md](TRAJECTORY.md#runs)): the table below. It also fills each of the run's own columns that the host's hooks and transcript left empty, and nothing they filled.
 - **A close removes the folder a worker's session runs in, and Codex runs no hook there after.** So `tmb role start` reads that session's rollout once Codex has ended, and the run gets the model, effort, provider, tokens and tool calls its stop hook would have given.
 - **A host that exits well with the work still open leaves a run that says so**: a worker's whose task is in progress, or a reviewer's with no verdict, has `stuck` as its stop cause and the agent's final answer as the detail, cut to 1,000 characters. A run a newer start took over has none.
-- **A host that exits closes nothing and passes nothing.** A task is done only by `task_close` with its checks passing, and a branch passes only by `feature_review`. A worker that exits without closing leaves its task in progress, for the planner to recover.
+- **A host that exits closes nothing and passes nothing.** A task is done only by `task_close` with its checklist ticked and its checks passing, and a branch passes only by `feature_review`. A worker that exits without closing leaves its task in progress, for the planner to recover.
 
 **What each host's output says of a run**, read from one real run each on 2026-12-23:
 

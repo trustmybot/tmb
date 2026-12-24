@@ -10,6 +10,7 @@ import { writeSetting } from "../../../../src/engine/index.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { closing } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -69,8 +70,8 @@ describe("check_dry_run", () => {
 });
 
 describe("task_close", () => {
-  /** Starts a task through the session and commits a change in its worktree; returns the task's id. */
-  async function committedTask(on: ToolSession): Promise<string> {
+  /** Starts a task through the session and commits a change in its worktree; returns what closes the task. */
+  async function committedTask(on: ToolSession): Promise<ReturnType<typeof closing>> {
     expect((await call(on, "feature_start", { role: "planner", name: FEATURE })).isError).toBe(false);
     const issue = JSON.parse((await call(on, "issue_create", { role: "planner", title: "The goal" })).answer) as { id: string };
     const started = await call(on, "task_start", {
@@ -82,26 +83,26 @@ describe("task_close", () => {
       criteria: ["SC1: it works"],
     });
     expect(started.isError).toBe(false);
-    const task = JSON.parse(started.answer) as { id: string; worktree: string };
+    const task = JSON.parse(started.answer) as { id: string; worktree: string; brief: { spec: { criteria: string[] } } };
     mkdirSync(path.join(task.worktree, "src/a"), { recursive: true });
     writeFileSync(path.join(task.worktree, "src/a/work.ts"), "export const work = 1;\n");
     git(task.worktree, "add", ".");
     git(task.worktree, "commit", "-q", "-m", "work");
-    return task.id;
+    return closing(task);
   }
 
   test("with the host's list, the close's checks do not see a listed variable", async () => {
     const on = session([HOST_VARIABLE]);
-    const id = await committedTask(on);
-    const closed = await call(on, "task_close", { role: "worker", id });
+    const close = await committedTask(on);
+    const closed = await call(on, "task_close", { role: "worker", ...close });
     expect(closed.answer).not.toContain("stays in progress");
     expect(closed.isError).toBe(false);
   });
 
   test("without the list, the close's check sees the variable and the close is refused", async () => {
     const on = session();
-    const id = await committedTask(on);
-    const closed = await call(on, "task_close", { role: "worker", id });
+    const close = await committedTask(on);
+    const closed = await call(on, "task_close", { role: "worker", ...close });
     expect(closed.isError).toBe(true);
     expect(closed.answer).toContain("exited 1");
     expect(closed.answer).toContain("stays in progress");

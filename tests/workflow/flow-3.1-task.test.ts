@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -46,7 +47,7 @@ describe("a simple task: recorded, worked, closed and folded into its feature br
       const brief = await callJson(client, "task_brief", worker);
       expect(brief).toMatchObject({ worktree: started.worktree, spec: { criteria: ["SC1: hello.txt exists"] }, startLine: `task_id=${started.id}` });
       const commit = commitFile(started.worktree, FILE, "hello\n", "add hello");
-      const closed = await callJson(client, "task_close", worker);
+      const closed = await callJson(client, "task_close", { ...closing(started), role: "worker" });
       expect(closed.fold).toEqual({ feature: FEATURE, from: base, to: commit, rebased: false });
       expect(closed.checks).toMatchObject([{ command: CHECK, status: "passed" }]);
 

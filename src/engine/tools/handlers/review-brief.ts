@@ -173,18 +173,21 @@ function mergeOwnFiles(dir: string, merge: string): string[] {
   return shown?.ok ? shown.stdout.split("\n").filter((file) => file !== "") : filesChanged(dir, `${merge}^1`, merge);
 }
 
+/** The newest recorded review, pass or fail, whose commit is an ancestor of the tip and not the tip itself; with one, a review at `tip` is a later round. */
+export function lastReviewBefore(dir: string, reviews: readonly Review[], tip: string): Review | undefined {
+  return reviews.filter((review) => review.commitSha !== "" && review.commitSha !== tip && isAncestor(dir, review.commitSha, tip)).at(-1);
+}
+
 /**
- * What a review of the branch at `tip` judges. A later review reads from the commit of the newest
- * recorded review, pass or fail, that is an ancestor of the tip and not the tip itself; with none,
- * the first review reads from `mergeBase`. A review whose commit left the tip's history, as after a
+ * What a review of the branch at `tip` judges. A later review reads from the commit of
+ * lastReviewBefore; with none, the first review reads from `mergeBase`. A review whose commit left the tip's history, as after a
  * rebase, is ignored. A waiver is no review, so it never moves the start. The branch's own change
  * is what both from..to and mergeBase..to change: `files` holds the paths both change and what each
  * base merge changed itself (mergeOwnFiles), which either diff alone can miss, and
  * `baseMerges` the merges of the base branch (`base`, its tip, or null when unknown) whose commits are left out.
  */
 export function reviewRangeOf(dir: string, reviews: readonly Review[], mergeBase: string, tip: string, base: string | null): FeatureReviewRange {
-  const recorded = reviews.filter((review) => review.commitSha !== "" && review.commitSha !== tip);
-  const last = recorded.filter((review) => isAncestor(dir, review.commitSha, tip)).at(-1);
+  const last = lastReviewBefore(dir, reviews, tip);
   if (last !== undefined) {
     const from = last.commitSha;
     const baseMerges = baseMergesIn(dir, from, tip, base ?? mergeBase);
@@ -198,13 +201,13 @@ export function reviewRangeOf(dir: string, reviews: readonly Review[], mergeBase
       from,
       to: tip,
       round: "later",
-      why: `A ${last.verdict} was recorded at ${from.slice(0, 12)}, an ancestor of the tip, so this later review reads only the commits since that verdict.${merged}`,
+      why: `A ${last.verdict} was recorded at ${from.slice(0, 12)}, an ancestor of the tip, so this later review reads the commits since that verdict, and what a carried checklist item names.${merged}`,
       baseMerges,
       files,
     };
   }
   const why =
-    recorded.length === 0
+    !reviews.some((review) => review.commitSha !== "" && review.commitSha !== tip)
       ? "No earlier review of this branch is recorded, so this first review reads from where the branch leaves its base branch to the tip."
       : "No recorded review's commit is an ancestor of the tip, as after a rebase, so this review reads from where the branch leaves its base branch to the tip, as a first one does.";
   return { from: mergeBase, to: tip, round: "first", why, baseMerges: [], files: filesChanged(dir, mergeBase, tip) };

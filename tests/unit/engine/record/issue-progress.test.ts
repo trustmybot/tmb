@@ -59,7 +59,7 @@ describe("issueProgress", () => {
     const progress = issueProgress(store, id)!;
     expect(progress.delivery.merged).toBe(true);
     expect(progress.acceptance).toBe(NO_OUTCOMES);
-    expect(progress.nextAction).toBe("list its required outcomes and tick each with its evidence, or close the issue by hand");
+    expect(progress.nextAction).toBe("list its required outcomes and tick each, with its evidence, once the task items that serve it are ticked, or close the issue by hand");
   });
 
   test("tasks done and merged but outcomes unmet: not accepted, stated plainly", () => {
@@ -73,7 +73,7 @@ describe("issueProgress", () => {
       { status: "unmet", evidence: "audit logged" },
     ]);
     expect(progress.acceptance).toBe("the work is merged, but 2 required outcomes are unmet, so the issue is not accepted");
-    expect(progress.nextAction).toBe("check the evidence for each of the 2 unmet outcomes, then tick it with that evidence or get the Human's recorded removal; tmb closes the issue once every outcome is ticked or struck out");
+    expect(progress.nextAction).toBe("check the evidence for each of the 2 unmet outcomes, then tick it with that evidence once the task items that serve it are ticked, or get the Human's recorded removal; tmb closes the issue once every outcome is ticked or struck out");
   });
 
   test("all outcomes met and work merged: ready to close", () => {
@@ -107,7 +107,7 @@ describe("issueProgress", () => {
       { status: "blocked", evidence: "waits on the other" },
     ]);
     expect(progress.acceptance).toBe("the work is merged, but 1 required outcome is unmet (1 blocked), so the issue is not accepted");
-    expect(progress.nextAction).toBe("wait for the blocking issues to close, then check the evidence for the 1 blocked outcome, and tick it with that evidence or get the Human's recorded removal");
+    expect(progress.nextAction).toBe("wait for the blocking issues to close, then check the evidence for the 1 blocked outcome, and tick it with that evidence once the task items that serve it are ticked, or get the Human's recorded removal");
   });
 
   test("once the blocking issue closes, the outcome is unmet again", () => {

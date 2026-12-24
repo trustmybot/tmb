@@ -65,3 +65,22 @@ describe("a task's review pick on its page", () => {
     expect(await html({ value: "deep" })).toContain("Other");
   });
 });
+
+describe("a task's criteria on its page", () => {
+  const html = async (body: unknown) => {
+    const { SpecSection } = (await import(SECTIONS)) as { SpecSection: FunctionComponent<{ body: unknown }> };
+    return renderToStaticMarkup(createElement(SpecSection, { body }));
+  };
+  const criteria = ["it filters", "it exports"];
+
+  test("each shows its mark and note once a close gave them", async () => {
+    const shown = await html({ criteria, checklist: [{ item: 1, done: true, note: "a test" }, { item: 2, done: false, note: "no library" }] });
+    expect(shown).toMatch(/it filters<p[^>]*>Done: a test<\/p><\/li>/);
+    expect(shown).toMatch(/it exports<p[^>]*>Not finished: no library<\/p><\/li>/);
+    expect(shown).not.toContain("Other");
+  });
+
+  test("with no marks they show alone", async () => {
+    expect(await html({ criteria })).toContain("<li>it filters</li>");
+  });
+});

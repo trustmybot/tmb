@@ -13,6 +13,17 @@ CRITICAL: no verdict comes from your own reading. Every verdict is the tool's. W
 
 ## Instructions
 
+Copy this list into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
+
+```markdown
+- [ ] The paper, its registry and its data committed (Steps 1-2)
+- [ ] Each claim sentence tagged (Step 3)
+- [ ] The scan and the evaluation run at one commit (Steps 4-5)
+- [ ] Each verdict acted on, none overridden (Step 6)
+- [ ] Each finding fixed or reported (Step 7); the judgment items counted (Step 8)
+- [ ] The report given (Step 9)
+```
+
 ### Phase 1: Before the first run
 
 #### Step 1: Find the paper, its registry and its data

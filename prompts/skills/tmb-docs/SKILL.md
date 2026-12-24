@@ -11,6 +11,16 @@ A docs task changes only docs or prompts and no program behaviour, and you write
 
 ## Instructions
 
+Copy this list into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
+
+```markdown
+- [ ] It is a docs task (Step 1)
+- [ ] The brief read, the work in its worktree (Step 2)
+- [ ] Every page that states the fact found (Step 3)
+- [ ] Each claim checked against the code or a decision, and stated in one place (Step 4)
+- [ ] Committed, then closed with each criterion marked (Steps 5-6)
+```
+
 ### Step 1: Confirm it is a docs task
 Decide from what the change touches, before tmb-planning starts the task:
 
@@ -53,8 +63,8 @@ A pass prints the new commit; "nothing to commit" means no file changed: check y
 
 ### Step 6: Close it
 Call MCP tool: `task_close`
-Parameters: id (from Step 2)
-Wait for: the checks pass and the task lands: fast-forward merged into the feature branch, where the reviewer sees it with the rest. A refusal: tmb-recovery.
+Parameters: id (from Step 2), checklist (one entry per criterion: item, its number in the brief from 1; done, true or false; note, one line: what proves it, or why it could not be finished)
+Wait for: the checks pass and the task lands: fast-forward merged into the feature branch, where the reviewer sees it with the rest. An item marked not done keeps the task in progress. A refusal: tmb-recovery.
 
 ## Examples
 

@@ -7,6 +7,7 @@ import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
+import { closing } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -61,7 +62,7 @@ describe("the push gate of a project below its repo's top", () => {
       expect((await callJson(client, "task_brief", { id: task.id })).projectFolder).toBe(path.join(task.worktree, "pkg"));
       commitFile(task.worktree, "pkg/src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
       commitFile(task.worktree, "README.md", "the monorepo, greeted\n", "touch the repo's top");
-      const closed = await callJson(client, "task_close", { id: task.id, role: "worker" });
+      const closed = await callJson(client, "task_close", { ...closing(task), role: "worker" });
       expect(closed.outsideSpec).toEqual(["../README.md"]);
     } finally {
       await client.close();

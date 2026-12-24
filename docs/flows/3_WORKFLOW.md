@@ -4,7 +4,7 @@ How a done task reaches the base branch: through its feature branch, which is re
 
 ```mermaid
 flowchart TD
-    S["A task closes on its checks"] --> A1["Fast-forward merged into the feature branch, no review of its own"]
+    S["A task closes on its checklist and checks"] --> A1["Fast-forward merged into the feature branch, no review of its own"]
     A1 --> A2["Topic done: one review of the whole branch"]
     A2 --> A3["One pull request per feature branch"]
     A3 --> H["Human merges, or the planner when pr_merger is planner"]
@@ -12,7 +12,7 @@ flowchart TD
 
 ## Feature branch
 
-**Every task goes on a feature branch, and the branch is reviewed once.** A pull request with one task is a feature branch that holds one task. Each task closes on its checks alone and is fast-forward merged into the branch locally. The checks replace the per-task review and CI run.
+**Every task goes on a feature branch, and the branch is reviewed once.** A pull request with one task is a feature branch that holds one task. Each task closes on its checklist and its checks, with no review, and is fast-forward merged into the branch locally. The checks replace the per-task review and CI run.
 
 The planner decides, unless the Human says otherwise, which tasks share a branch and when its pull request opens. A team's own rule, such as one task per pull request, is read from its contributing guide or the Human's words; no code enforces it. A milestone, such as a release, can hold many branches.
 
@@ -27,7 +27,7 @@ flowchart TD
     A["Human names a topic"] --> B["Planner names the feature branch and its scope"]
     B --> C["Engine cuts the feature branch from a fresh base branch"]
     C --> D["Engine cuts each task branch from the feature branch's tip"]
-    D --> E["Task closes on its checks and is fast-forward merged into the feature branch locally"]
+    D --> E["Task closes on its checklist and checks and is fast-forward merged into the feature branch locally"]
     E --> F["Engine pushes the feature branch as a backup, with no pull request"]
     F --> D
     F --> T["The Human tries the feature branch in a separate worktree"]
@@ -52,7 +52,7 @@ flowchart TD
 
 ### Safe close
 
-**A task has no review of its own.** Its close refuses on its checks ([3_TASKS.md](3_TASKS.md#31-task)), and then the task is fast-forward merged.
+**A task has no review of its own.** Its close refuses on its checklist and its checks ([3_TASKS.md](3_TASKS.md#31-task)), and then the task is fast-forward merged.
 
 ```mermaid
 flowchart TD
@@ -81,9 +81,9 @@ flowchart TD
     BH --> B
     B --> D["Planner starts the reviewer on the branch"]
     D --> R{"feature_brief's review range"}
-    R -- "first review" --> E["Reviewer reads each task's group of commits against its spec"]
+    R -- "first review" --> E["Reviewer reads each task's group of commits with its spec"]
     E --> W["Then the whole diff, from where the branch leaves the base to its tip"]
-    R -- "later review" --> L["Reviewer reads only the commits since the last recorded verdict"]
+    R -- "later review" --> L["Reviewer reads the commits since the last recorded verdict, and what a carried checklist item names"]
     W --> F{"Verdict on the exact tip"}
     L --> F
     F -- "the branch moved meanwhile" --> R
@@ -94,11 +94,12 @@ flowchart TD
 ```
 
 - **tmb fixes the range.** `feature_brief` returns `reviewRange`, from..to, with the rule that applied, and the reviewer judges that range and never chooses another. A first review reads from where the branch leaves the base branch. A later review reads from the commit of the newest recorded verdict, pass or fail, on the tip's history; a recorded commit a rebase took off that history is ignored, and a waiver is no verdict. When a merge brought the base branch in after the last verdict, the range names each such merge in `baseMerges` and lists in `files` only the paths the branch itself changed, so the reviewer leaves the base's own commits out and reads only what each merge changed itself, its conflict resolutions and any edit made in it, which `files` lists too.
-- **A group per task.** On a first review, the branch's brief lists each done task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
-- **Whole diff.** A first review then reads what the feature branch adds to the base branch. A later review reads only the commits since the last recorded verdict, and checks that each blocking finding of an earlier fail is fixed.
+- **A group per task.** On a first review, the branch's brief lists each done task's commits in the order they landed. The reviewer reads each group with its spec, to know what it meant to change, before it judges what the tasks break together. It does not go through a task's checklist again ([the chain of checklists](../architecture/PRINCIPLES.md#the-chain-of-checklists)).
+- **Whole diff.** A first review then reads what the feature branch adds to the base branch. A later review reads the commits since the last recorded verdict, checks that each blocking finding of an earlier fail is fixed, and finishes what the last fail left undone, over the range that fail judged ([the chain of checklists](../architecture/PRINCIPLES.md#the-chain-of-checklists)).
 - **Doc findings in the brief.** `feature_brief` also returns `docFindings`: the close's doc review run over the lines the range changed, less those only a merge of the base branch brought in. They are information for the reviewer, never a refusal; when the doc review cannot run, `docReviewProblem` says why.
+- **The review's checklist.** `feature_brief` returns it as `checklist`, and `feature_review` takes it back marked. Who owns it and what an undone item does are in [the chain of checklists](../architecture/PRINCIPLES.md#the-chain-of-checklists).
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).
-- **What refuses a verdict.** `feature_review` records a verdict only on the branch's current tip, and refuses it while a task on the branch is not done or abandoned, when the tip does not hold [the base](3_GIT.md#keeping-the-base-fresh)'s tip as last fetched, when the tip is neither the last one tmb made (the commit the branch was cut at, before any) nor one reached from it by merges of the base branch alone, whoever ran them, and when the reviewer acts in a session that ran one of the branch's tasks. A reviewer whose session is unknown, or one in its planner's session, where subagents share the session and the record cannot tell them apart, is not refused on that last rule.
+- **What refuses a verdict.** `feature_review` records a verdict only on the branch's current tip and with the review's checklist marked, and refuses it while a task on the branch is not done or abandoned, when the tip does not hold [the base](3_GIT.md#keeping-the-base-fresh)'s tip as last fetched, when the tip is neither the last one tmb made (the commit the branch was cut at, before any) nor one reached from it by merges of the base branch alone, whoever ran them, and when the reviewer acts in a session that ran one of the branch's tasks. A reviewer whose session is unknown, or one in its planner's session, where subagents share the session and the record cannot tell them apart, is not refused on that last rule.
 - **The full test suite.** When the project sets `pr_tests` ([CONFIG.md](../architecture/CONFIG.md#pr_tests)), or the feature branch's repo sets its own, which wins ([the `repos` policy](../architecture/CONFIG.md#the-repos-policy)), a pass or a Human waiver is recorded only when no test newly fails. After every other check of the call, the suite runs in throwaway worktrees at the tip and at the base commit the tip holds, and the two JUnit XML reports are compared per test. A test that fails on the tip and passed on the base, or is new or missing, refuses, naming the tests; so does a report that is missing or does not parse. Nothing is recorded, and the planner fixes the tests in a task on the branch. The tip, the base it holds, the open tasks, the clean folder and the reviewer's run are checked again after the suite. A clean result is kept, so a call a host gave up on can be made again without a second run; a refused one is run again, as for a flaky test. A fail verdict runs no suite, and unset, nothing runs.
 - **No remote.** The pass or the waiver itself approves the branch, moves its issues to `in_review` and answers with the local merge command. A frozen project approves nothing; once unfrozen, a pass or a waiver recorded again does.
 - **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close. Each task is judged against the design doc its spec names, which `feature_brief` shows on that task's group; a task that names none is judged against the issue's decisions.

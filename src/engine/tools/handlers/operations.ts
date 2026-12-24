@@ -213,7 +213,7 @@ export const issueCreateSchema: InputSchema = {
   type: "object",
   properties: {
     title: { type: "string", description: "Short.", pattern: NOT_BLANK },
-    body: { type: "string", description: "Goal and context." },
+    body: { type: "string", description: "Goal and context, with the issue's checklist under `## Required outcomes`, as `- [ ]` items." },
     milestone: { type: "string", description: "Milestone title; made in the issue's repo when it has none by that title." },
     priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },
     type: { type: "string", description: "Such as bug or feature.", pattern: NOT_BLANK },
@@ -275,7 +275,7 @@ export const issueUpdateSchema: InputSchema = {
     state: { type: "string", description: "closed once done or abandoned. Local issues only.", enum: ISSUE_STATES },
     status: { type: "string", description: "Agrees with state; duplicate needs a duplicate_of link. Local issues only.", enum: ISSUE_STATUSES },
     title: { type: "string", description: "A new title. Local issues only.", pattern: NOT_BLANK },
-    body: { type: "string", description: "A new body. Local issues only." },
+    body: { type: "string", description: "A new body. Tick an outcome, with its evidence, only once the task items that serve it are ticked. Local issues only." },
     milestone: { type: "string", description: "Milestone title, made in the issue's repo when it has none by that title. \"\" clears it. Local issues only." },
     priority: { type: "string", description: "\"\" clears it. Local issues only.", enum: ["", ...ISSUE_PRIORITIES] },
     type: { type: "string", description: "\"\" clears it. Local issues only." },

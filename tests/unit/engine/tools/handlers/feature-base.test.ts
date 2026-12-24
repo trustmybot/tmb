@@ -13,6 +13,7 @@ import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { mergeInto } from "./feature-branch-fixtures.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -60,7 +61,7 @@ const tip = () => git(project, "rev-parse", FEATURE);
 async function landTask(file: string, text?: string): Promise<{ id: string; commit: string }> {
   const started = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", intent: `Write ${file}`, files: [path.dirname(file)], criteria: ["SC1"] }, context());
   commitFile(started.worktree, file, text);
-  const closed = await taskClose(store, WORKER, { id: started.id }, context());
+  const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
   return { id: started.id, commit: closed.fold!.to };
 }
 

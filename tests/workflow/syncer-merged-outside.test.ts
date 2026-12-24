@@ -7,6 +7,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { openProjectStore } from "../../src/engine/index.ts";
 import { githubStandIn, REMOTE } from "../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -50,7 +51,7 @@ describe("a pull request merged outside tmb", () => {
       await callJson(client, "feature_start", { name: "feat/greet" });
       const task = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add greet", files: ["src"], criteria: ["SC1: it greets"] });
       commitFile(task.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
-      await callJson(client, "task_close", { id: task.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(task), role: "worker" });
       human(["feature", "waive", "feat/greet", "--reason", "The Human read it"], project);
       git(project, "push", "-q", "origin", "feat/greet");
     } finally {

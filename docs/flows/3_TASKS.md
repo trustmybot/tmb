@@ -25,7 +25,7 @@ tmb checks the outcome at these three gates and watches no step in between ([PRI
 | Unit | What it is |
 |---|---|
 | **Issue** | One goal of the Human's, with the notes and decisions that shaped it |
-| **Task** | One change, with a spec: the intent, the files it may touch, the checks that must pass and the success criteria |
+| **Task** | One change, with a spec: the intent, the files it may touch, the checks that must pass and the success criteria, which are its checklist |
 | **Milestone** | A group of issues the Human wants to ship together, such as a first usable build. It can hold several topics |
 | **Topic** | A body of related work one planner session carries from start to end |
 
@@ -39,7 +39,7 @@ tmb checks the outcome at these three gates and watches no step in between ([PRI
 ```mermaid
 flowchart LR
     H["Human: intent"] --> P["Planner: spec and design fit"]
-    P --> W["Author: functionality<br/>gate: checks at close"]
+    P --> W["Author: functionality<br/>gate: checklist and checks at close"]
     W --> R["Reviewer: the diff<br/>gate: the review"]
     R --> G["Planner or Human: the pull request<br/>gate: the merge"]
     G --> CI["CI confirms, it does not discover"]
@@ -47,7 +47,7 @@ flowchart LR
 
 - **Example 1.** A check fails at close. It goes back to the author.
 - **Example 2.** The reviewer records a finding. It goes back to the author. A design misfit goes back to the planner's spec.
-- **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it. A leak rate per step as the health metric is Planned (a follow-up of trustmybot/tmb#439): it needs a record of which step caught what, which tmb does not keep yet.
+- **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it.
 
 ### Guarding against special-cased code
 
@@ -65,7 +65,7 @@ flowchart LR
 - **Edge case 1.** A worker only adds new tests to an existing test file. The reviewer has no expected value to judge: new lines change no value the test expected before.
 - **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then guards nothing here, and the review carries it.
 
-Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)). In a deep review, where a test can state the behaviour from the spec, another worker, told not to read the work, writes the acceptance test in a task of its own, and the planner closes that task after the work, so the test first runs against code its author did not write to ([the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md#the-acceptance-test-in-a-deep-review), trustmybot/tmb#968).
+Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts, and before the pull request ticks an outcome once the task items that serve it are ticked, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)).
 
 ## 3.1 Task
 
@@ -75,26 +75,44 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 |---|---|---|---|
 | Ask | Human | judgment | Intent. When it is vague, the Human and the planner pin it down |
 | Record the goal | planner | judgment | An issue whose text the Human agreed in chat, in clean prose with no quoted chat, posted before any planning. The planner's assumptions and open questions are marked as its own. When no one can answer, it is posted at once, marked as the planner's reading |
-| Spec | planner | judgment | Scoped from the code graph, not by reading files: what to change and why, the files, the checks, and success criteria a check can prove. The planner names the task's kind, and the design doc the task implements, from the docs the record holds. The worker reads that doc in `task_brief`, the reviewer in `task_brief` or `feature_brief`'s groups, and the planner judges design fit against it |
+| Spec | planner | judgment | Scoped from the code graph, not by reading files: what to change and why, the files, the checks, and the task's checklist: success criteria a check can prove, each naming the issue's item it serves. The planner names the task's kind, and the design doc the task implements, from the docs the record holds. The worker reads that doc in `task_brief`, the reviewer in `task_brief` or `feature_brief`'s groups, and the planner judges design fit against it |
 | Start the task | engine | deterministic | The task's branch and worktree ([3_GIT.md](3_GIT.md#starting-a-task)) and its brief. Refused until the repo has a base branch. The engine names the tasks in progress that share a file, as information |
 | Start the worker | host, checked by the gate | deterministic | A worker starts only on a task in progress whose worktree is ready. The start is recorded as a run |
-| Implement | worker | judgment | The spec exactly, in the task's worktree. No edit or command is checked on the way |
-| Close | engine | deterministic | The task's and the repo's checks pass on the committed work, or the close is refused and names what failed |
+| Implement | worker | judgment | The spec exactly, in the task's worktree. No edit or command is checked on the way. The worker ticks each criterion as it is met |
+| Close | engine | deterministic | Each criterion is marked done, and the task's and the repo's checks pass on the committed work, or the close is refused and names what failed |
 | Fast-forward merge, review, design fit, pull request, merge | engine, reviewer, planner and Human | | [3_WORKFLOW.md](3_WORKFLOW.md) |
 
-**A close refuses only on its checks, its commit, a clash and a defect on a doc line it wrote.**
+**A close refuses only on its [checklist](#the-checklist-at-the-close), its checks, its commit, a clash and a defect on a doc line it wrote.**
 
 - **Example 1.** A check fails. The close is refused and names the check.
 - **Example 2.** The worktree holds uncommitted work, or the task has no commit past where it was cut. The close is refused.
 - **Example 3.** The fast-forward merge conflicts ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)), or a docs task's commit holds a file that is not a docs type ([Docs task](#docs-task)). The close is refused.
 - **Example 4.** The commit adds or changes a line of a doc or prompt page, and the rules scan's mechanical checks find a defect on that line: a retired name, a missing path, an unknown tool name, a Planned mark on a closed issue, or a count its list misses. The close is refused, for a task of any kind, and names each finding's type, subject, page and line and detail. The worker fixes the line, or, when the line is right as written, adds `<!-- doc-review-ignore: retired_name -->` to it, naming the finding's type (several comma-separated). The review reads the commit through git, with the vocabulary committed at docs/models/vocabulary.md, or none when that file is absent or its table does not parse, so a malformed vocabulary never refuses the close. An unknown tool name is raised only on prompt and skill pages (`prompts/**`, `**/SKILL.md`, `**/ROLE.md`, `**/references/**`), since a project's own names elsewhere share tmb's generic tool prefixes; a requested `rules_scan` still checks every page. It is one in-process call of the scan's code, starting no agent and calling no model, and a change that touches no doc or prompt page is not scanned. A defect on a line the commit did not add or change does not refuse the close.
-- **Edge case.** A refused close changes nothing. The task stays in progress, and the feature branch and the worktree stay as they were.
+- **Edge case.** A refused close merges nothing. The task stays in progress, and the feature branch and the worktree stay as they were.
+
+### The checklist at the close
+
+**Whoever closes a task marks each of its success criteria: done, with one line of proof, or not finished, with why. A task closes only when every one is done.** The marks are `task_close`'s `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done` and `note`. It holds for a worker, for the planner's docs task and for the planner closing a worker's task with a reason. How the list fits between the issue's and the review is in [PRINCIPLES.md](../architecture/PRINCIPLES.md#the-chain-of-checklists).
+
+| The checklist | What the close does |
+|---|---|
+| Every criterion marked once, all done | Goes on to the checks. The marks are kept with the close |
+| A criterion unmarked or marked twice, or a number the list lacks | Refused before any check runs, naming each. Nothing is written |
+| An item not finished | No check runs and nothing is merged. The marks are kept, the task stays in progress, and the answer names each unfinished item with its reason |
+
+The marks are kept in the task's spec beside its criteria. `task_brief`, `tmb task brief` and the dashboard's task page show each criterion with its mark and note.
+
+- **Example 1.** A worker marks both criteria done, each with the test that proves it. The checks run, and the task closes.
+- **Example 2.** A worker cannot finish the second criterion: the library does not write that format. It marks the item not finished with that reason and reports to the planner, who [reopens the task](#reopening-a-task) with new criteria. The task then closes on the new list.
+- **Edge case 1.** A reopen drops the marks, with new criteria or without: the list or the work changes. So a close is also refused when the task was reopened with another spec while its checks ran.
+- **Edge case 2.** Marking a task failed needs no checklist, and neither does an old task whose spec has no criteria.
+- **Known limit.** tmb does not judge whether a note is true.
 
 ### Who closes a task
 
 **A code task's worker closes it, and the planner closes its own docs task. The planner may also close any task, with a reason, and the record names who closed each one.** The reason is kept as a note on the task's issue, so no recovery is silent. Who may close is in [PERMISSIONS.md](../architecture/PERMISSIONS.md#6-every-close-is-signed).
 
-- **Example 1.** A worker closes its task. Nothing more is asked, and the record names the worker.
+- **Example 1.** A worker closes its task. No reason is asked, and the record names the worker.
 - **Example 2.** A worker's run ended with its work committed but the task in progress. The planner closes it with the reason "its worker ended before closing", and the issue shows that note.
 - **Edge case 1.** The planner closes a worker's task with no reason. The close is refused and says to pass one; the task stays in progress.
 
@@ -132,8 +150,6 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 - **Example 3.** The commit changes or removes a symbol that a file outside the commit calls. From the code graph at the task's commit, the close lists each such symbol with its callers' files and their covering tests, capped with a count. The reviewer judges whether a caller breaks; the graph cannot prove it, so the close does not claim it.
 - **Edge case.** The code graph has no index for the repo. The callers line says it could not tell, and why.
 - **Edge case.** Reading the code graph takes longer than 30 seconds, as when its layers must be built first. The callers line says the graph took too long, and the close goes on; the read left behind still closes the graph it opened. The limit is cooperative: a parse already running cannot be interrupted, so a parse without a pause, such as a cold parse of a large repo, can hold the close past the 30 seconds. When it returns, the close checks the time before it opens another layer or accepts the result.
-
-**Planned (a follow-up of trustmybot/tmb#439):** a leak check and a probe for each open finding at close. Both need a record of findings and of the step that caught each, which tmb does not keep yet.
 
 ## Docs task
 
@@ -186,11 +202,13 @@ Every failure and its path, in the order a task meets them:
 | The host fails to make the worker | The run ends as stopped, in the record |
 | Worker runs out of turns | The brief lists the commits since the base, so the next run resumes. **Planned (trustmybot/tmb#438):** it commits its work so far in its worktree and hands back, and its run ends `max_turns`. This waits on a Claude Code signal: a subagent that hits its turn limit gets no SubagentStop and no stop reason; until then the next start on the task, or its close, ends the run |
 | Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner abandons it with `task_abandon`, or reopens it, with a new spec when the spec was wrong ([Reopening a task](#reopening-a-task)) |
+| A criterion that is not actionable, or that the worker cannot finish | The worker marks it not done with `task_close`, before any code when it is not actionable. The task stays in progress with the marks, and the refusal names the item and its reason. The planner changes or removes the criterion, or writes how to do it into the spec, by reopening the task ([The checklist at the close](#the-checklist-at-the-close)) |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays in progress; the worker fixes and closes again |
 | Uncommitted work at close | The close is refused and names the files; then as for a failed check |
 | A doc line the commit wrote has a mechanical defect | The close is refused and names each finding by type, subject, page:line and detail, before any check runs. The worker fixes the line, or adds the doc-review-ignore comment when the line is right ([3.1 Task](#31-task)) |
 | Merge or rebase conflict | The step is undone and names the files; the task stays in progress until settled |
 | Review fail | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
+| A reviewer ends with no verdict: an item of the review's checklist could not be done, and nothing blocks | The planner removes what stopped it and starts the reviewer again, naming the item, or asks the Human for a waiver |
 | Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, and with `pr_tests` set a waiver too. A conflict is settled in a task |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
 | A check or a comment fails an open pull request | The planner starts fix tasks on the branch, each naming [its cause](#why-a-task-is-rework). The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort, after the Human's yes unless the project's account wrote it ([3.5](#35-pull-request-comment-triage)) |

@@ -11,6 +11,16 @@ The base branch, the checks and the shared folders are yours to recommend and ap
 
 ## Instructions
 
+Copy this list into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
+
+```markdown
+- [ ] The questions read (Step 1)
+- [ ] The base branch, checks and shared folders worked out for every repo (Step 2) and stored (Step 3)
+- [ ] The dependencies installed in the main folder (Step 3)
+- [ ] Every card answered by the Human, or left at its default in an unattended run (Step 4)
+- [ ] The Human told what was applied (Step 5)
+```
+
 ### Step 1: Read the questions
 Call MCP tool: `settings_questions`
 Parameters: none
