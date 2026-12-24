@@ -8,6 +8,8 @@ interface ResetToDefaultsProps {
   /** The names in the project's own list, or null when it breaks a rule and so cannot be read. */
   names: readonly string[] | null;
   isDefault: boolean;
+  /** Whether tmb has a default list of this kind. */
+  hasDefaults: boolean;
   /** What is in force once the project's own list is gone. */
   after: string;
   unsaved: boolean;
@@ -18,10 +20,11 @@ interface ResetToDefaultsProps {
 
 type Step = { at: 'idle' | 'asking' | 'done' } | { at: 'refused'; message: string };
 
-export function ResetToDefaults({ noun, names, isDefault, after, unsaved, busy, reset, onReset }: ResetToDefaultsProps) {
+export function ResetToDefaults({ noun, names, isDefault, hasDefaults, after, unsaved, busy, reset, onReset }: ResetToDefaultsProps) {
   const [step, setStep] = useState<Step>({ at: 'idle' });
   const reasonId = useId();
-  const reason = isDefault ? `The project already uses tmb's defaults for its ${noun}s.` : unsaved ? 'Save or discard your changes first.' : null;
+  const unset = hasDefaults ? `The project already uses tmb's defaults for its ${noun}s.` : 'The project has no list of its own.';
+  const reason = isDefault ? unset : unsaved ? 'Save or discard your changes first.' : null;
   const remove = () =>
     reset({
       onSuccess: () => {

@@ -27,6 +27,8 @@ interface ListDraftOptions {
   /** What the list is of, such as label. */
   noun: string;
   list: LabelList;
+  /** What an edit starts from, where that is not the list. */
+  start?: LabelList;
   data: Pick<ProjectLabels, 'graph_areas' | 'open_issues'>;
   editing: Editing;
   setEditing: (next: Editing) => void;
@@ -42,8 +44,8 @@ interface ListDraft {
   saveBar: SaveBarProps;
 }
 
-export function useListDraft({ noun, list, data, editing, setEditing, busy, send }: ListDraftOptions): ListDraft {
-  const draft = editing.draft ?? startDraft(list);
+export function useListDraft({ noun, list, start, data, editing, setEditing, busy, send }: ListDraftOptions): ListDraft {
+  const draft = editing.draft ?? startDraft(list, start);
   const { open, refusal } = editing;
   const edit = (next: Draft, nextOpen: readonly string[] = open) =>
     setEditing({ ...IDLE, draft: isChanged(next) || nextOpen.length > 0 ? next : null, open: nextOpen });

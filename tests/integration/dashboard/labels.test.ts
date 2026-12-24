@@ -139,6 +139,30 @@ describe("the page", () => {
     expect(view!.selects).toBe(0);
   });
 
+  test("while the project has no list of its own, shows the labels in use that tmb's default list lacks", async () => {
+    inStore((store) => store.createIssue(HUMAN, { title: "five", labels: ["good first issue", "theme/tech-debt"], repoId: store.registerRepo(HUMAN, null) }));
+    const [view] = await page([{ wait: "good first issue" }]);
+    expect(view!.text).toContain("In useThese come from the issues in the record, most of them mirrored from GitHub. They are not in tmb's default list, so they are not edited here.");
+    expect(view!.rows["good first issue"]).toBe("good first issue1 open issue");
+    expect(view!.links["1 open issue"]).toBe("#/issues?label=good+first+issue");
+    expect(view!.rows["theme/tech-debt"]).toContain("3 open issues · 1 closed");
+    expect(view!.buttons).not.toContain("Edit good first issue");
+    inStore((store) => writeSetting(store, HUMAN, "labels", OWN));
+    const [own] = await page([{ wait: "kind/chore" }]);
+    expect(own!.rows["good first issue"]).toBeUndefined();
+  });
+
+  test("counts only the chosen repo's issues", async () => {
+    for (const name of ["api", "web"]) gitRepo(path.join(dir, name), { "README.md": "one\n" });
+    inStore((store) => {
+      writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
+      store.createIssue(HUMAN, { title: "in api", labels: ["theme/tech-debt"], repoId: store.registerRepo(HUMAN, "api") });
+    });
+    const labels = (await (await request("labels?repo=api")).json()) as ProjectLabels;
+    expect(labels.issues).toEqual({ "theme/tech-debt": { open: 1, closed: 0 } });
+    expect(labels.open_issues["theme/tech-debt"]).toBe(3);
+  });
+
   test("shows a hand-edited list's problem at the top, with the default in force", async () => {
     writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\n[repo_defaults]\nlabels.groups.theme.labels."theme/x" = ""\n`);
     const { problem } = await read();

@@ -44,8 +44,9 @@ export const isEdited = (entry: Entry) => entry.was === null || entry.removed ||
 
 export const isChanged = (draft: Draft) => draft.entries.some(isEdited);
 
-export function startDraft(read: LabelList): Draft {
-  const entries = Object.entries(read.groups).flatMap(([group, { labels }]) =>
+/** A draft of the list as read, or, where the project has none, of the names `start` holds, none of them an edit yet. */
+export function startDraft(read: LabelList, start: LabelList = read): Draft {
+  const entries = Object.entries(start.groups).flatMap(([group, { labels }]) =>
     Object.entries(labels).map(([name, description]) => ({ id: name, group, value: name.slice(prefixOf(group).length), description, was: { name, description }, removed: false })),
   );
   return { read, entries };

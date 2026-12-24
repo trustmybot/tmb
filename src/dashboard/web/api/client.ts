@@ -1374,6 +1374,12 @@ export interface LabelList {
   mapping?: Record<string, string>;
 }
 
+/** How many issues are open and how many closed. */
+export interface IssueCount {
+  open: number;
+  closed: number;
+}
+
 /** Whose list a page shows, for the labels and the types alike. */
 export interface ListSource {
   /** Set where the list follows the issue remote, which the page shows read only; `unread` while nothing was read, `each` where each repo follows its own. */
@@ -1389,8 +1395,12 @@ export interface ProjectTypes extends ListSource {
   list: Record<string, string>;
   /** Whether there is no list, so an issue takes any type. */
   unset: boolean;
-  /** How many open issues have each type; one none has is left out. */
+  /** How many open issues have each type, over every repo, as a save touches them all; one none has is left out. */
   open_issues: Record<string, number>;
+  /** The chosen repo's issues that have each type, or every repo's with none chosen; one none has is left out. */
+  issues: Record<string, IssueCount>;
+  /** Every type an issue of any repo has: the project's own list starts from them. */
+  in_use: string[];
 }
 
 /** GET /api/labels: the label list in force, and what the page says beside it. */
@@ -1402,8 +1412,10 @@ export interface ProjectLabels extends ListSource {
   problem: string | null;
   /** The code graph's areas as labels, in force while the list names no area label; `repos` is empty in a project of one repo. */
   graph_areas: { name: string; description: string; repos: string[] }[];
-  /** How many open issues carry each label; one none carries is left out. */
+  /** How many open issues carry each label, over every repo, as a save touches them all; one none carries is left out. */
   open_issues: Record<string, number>;
+  /** The chosen repo's issues that carry each label, or every repo's with none chosen; one none carries is left out. */
+  issues: Record<string, IssueCount>;
 }
 
 /** Saves the whole label list, or with a null `list` removes the project's own; `read` is the list the page read, so a list changed since is refused, never overwritten. */

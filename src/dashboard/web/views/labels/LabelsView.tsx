@@ -3,7 +3,7 @@ import { type ProjectLabels, useLabelsSave } from '../../api/index.ts';
 import { BackToIssues, Loading, useRepoRead } from '../../shared/index.ts';
 import { Flash } from '../../ui/index.ts';
 import { groupNames, labelNames, listOf } from './draft.ts';
-import { FollowedList, LabelGroup, UngroupedLabels } from './LabelGroup.tsx';
+import { FollowedList, LabelGroup, LabelsInUse, UngroupedLabels } from './LabelGroup.tsx';
 import { ownListsText, readOnlyReason } from './listSource.ts';
 import { ResetToDefaults } from './ResetToDefaults.tsx';
 import { SaveBar } from './SaveBar.tsx';
@@ -52,6 +52,7 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
         </p>
         {data.problem !== null && <Flash variant="warning">The list breaks a rule, so tmb's default list is in force: {data.problem}</Flash>}
         <FollowedList data={data} />
+        <LabelsInUse data={data} />
       </>
     );
   }
@@ -69,12 +70,14 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
       {groupNames(draft.read).map((group) => (
         <LabelGroup key={group} group={group} draft={draft} data={data} open={open} refusal={refusal} busy={save.isPending} actions={actions} />
       ))}
-      <UngroupedLabels labels={draft.read.other ?? {}} openIssuesBy={data.open_issues} />
+      <UngroupedLabels labels={draft.read.other ?? {}} data={data} />
+      <LabelsInUse data={data} />
       <SaveBar {...saveBar} />
       <ResetToDefaults
         noun="label"
         names={data.problem === null ? labelNames(data.list) : null}
         isDefault={data.default && data.problem === null}
+        hasDefaults
         after="tmb's default labels are in force again. If the remote has issue lists of its own, the next session start asks again which to use, the remote's or tmb's."
         unsaved={saveBar.changed}
         busy={save.isPending}

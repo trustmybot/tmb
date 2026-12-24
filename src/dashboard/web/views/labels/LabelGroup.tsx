@@ -1,9 +1,9 @@
 import { PlusIcon } from '@primer/octicons-react';
 import { type ReactNode, useEffect, useRef } from 'react';
-import type { ProjectLabels } from '../../api/index.ts';
-import { FIELD } from '../../shared/index.ts';
+import type { IssueCount, ProjectLabels } from '../../api/index.ts';
+import { FIELD, pageHref } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Button, Flash, Label } from '../../ui/index.ts';
-import { AREA_GROUP, type Draft, type Entry, isRedescribed, isRenamed, nameOf, openIssues, prefixOf, takesGraphAreas } from './draft.ts';
+import { AREA_GROUP, type Draft, type Entry, isRedescribed, isRenamed, labelNames, nameOf, openIssues, prefixOf, takesGraphAreas } from './draft.ts';
 
 export interface RowActions {
   change: (id: string, change: { value?: string; description?: string }) => void;
@@ -14,10 +14,18 @@ export interface RowActions {
   add: (group: string) => void;
 }
 
+/** The issues that have each name, and the Issues list's filter that shows them. */
+interface IssueCounts {
+  by: Record<string, IssueCount>;
+  filter: 'label' | 'type';
+}
+
+const labelCounts = (data: ProjectLabels): IssueCounts => ({ by: data.issues, filter: 'label' });
+
 interface RowsProps {
   group: string;
   draft: Draft;
-  openIssuesBy: Record<string, number>;
+  counts: IssueCounts;
   /** What an entry is called, such as theme label. */
   noun: string;
   /** The entries shown as fields. */
@@ -30,20 +38,20 @@ interface RowsProps {
 const entriesOf = (draft: Draft, group: string) => draft.entries.filter((entry) => entry.group === group);
 
 /** The rows of one group of the draft, each as text with its buttons, or as fields while it is edited. */
-export function EntryRows({ group, draft, openIssuesBy, noun, open, refusal, busy, actions }: RowsProps) {
+export function EntryRows({ group, draft, counts, noun, open, refusal, busy, actions }: RowsProps) {
   return entriesOf(draft, group).map((entry) => (
     <BoxRow key={entry.id} data-label-row={entry.id} className="space-y-2">
       {open.includes(entry.id) ? (
         <EntryFields entry={entry} noun={noun} busy={busy} actions={actions} />
       ) : (
-        <EntryRow entry={entry} issues={openIssuesBy[entry.was?.name ?? nameOf(entry)] ?? 0} busy={busy} actions={actions} />
+        <EntryRow entry={entry} counts={counts} busy={busy} actions={actions} />
       )}
       {refusal?.entry === entry.id && <EntryRefusal message={refusal.message} />}
     </BoxRow>
   ));
 }
 
-export function LabelGroup({ data, ...rows }: Omit<RowsProps, 'openIssuesBy' | 'noun'> & { data: ProjectLabels }) {
+export function LabelGroup({ data, ...rows }: Omit<RowsProps, 'counts' | 'noun'> & { data: ProjectLabels }) {
   const { group, draft, busy, actions } = rows;
   const areas = group === AREA_GROUP && takesGraphAreas(draft) ? data.graph_areas : [];
   const limit = draft.read.groups[group]?.at_most;
@@ -58,7 +66,7 @@ export function LabelGroup({ data, ...rows }: Omit<RowsProps, 'openIssuesBy' | '
           Add a label
         </Button>
       </BoxHeader>
-      <EntryRows {...rows} openIssuesBy={data.open_issues} noun={`${group} label`} />
+      <EntryRows {...rows} counts={labelCounts(data)} noun={`${group} label`} />
       {areas.length > 0 && (
         <BoxRow>
           <p className="max-w-prose text-sm text-fg-muted">The labels below are the code graph's areas, so they are not edited here. An area label you add takes the place of all of them.</p>
@@ -70,7 +78,7 @@ export function LabelGroup({ data, ...rows }: Omit<RowsProps, 'openIssuesBy' | '
             name={area.name}
             chips={<Label data-tour="graph-label">From the code graph</Label>}
             description={area.description}
-            count={openIssues(data.open_issues[area.name] ?? 0)}
+            count={<IssueLinks name={area.name} counts={labelCounts(data)} />}
             note={area.repos.length > 0 ? `In ${area.repos.join(', ')}` : undefined}
           />
         </BoxRow>
@@ -85,16 +93,16 @@ export function LabelGroup({ data, ...rows }: Omit<RowsProps, 'openIssuesBy' | '
 }
 
 /** Names with their descriptions and counts, and no button. */
-export function ReadOnlyRows({ entries, openIssuesBy }: { entries: Record<string, string>; openIssuesBy: Record<string, number> }) {
+export function ReadOnlyRows({ entries, counts }: { entries: Record<string, string>; counts: IssueCounts }) {
   return Object.entries(entries).map(([name, description]) => (
     <BoxRow key={name} data-label-row={name}>
-      <LabelText name={name} description={description} count={openIssues(openIssuesBy[name] ?? 0)} />
+      <LabelText name={name} description={description} count={<IssueLinks name={name} counts={counts} />} />
     </BoxRow>
   ));
 }
 
 /** The project's own labels that are in no group: shown, and kept by a save as they are, but not edited here. */
-export function UngroupedLabels({ labels, openIssuesBy }: { labels: Record<string, string>; openIssuesBy: ProjectLabels['open_issues'] }) {
+export function UngroupedLabels({ labels, data }: { labels: Record<string, string>; data: ProjectLabels }) {
   if (Object.keys(labels).length === 0) return null;
   return (
     <Box data-label-ungrouped="">
@@ -102,7 +110,32 @@ export function UngroupedLabels({ labels, openIssuesBy }: { labels: Record<strin
         <h3 className="text-base font-semibold text-fg">Labels with no group</h3>
         <p className="text-xs text-fg-muted">The project's own labels. An issue carries any number of these; they are not edited here.</p>
       </BoxHeader>
-      <ReadOnlyRows entries={labels} openIssuesBy={openIssuesBy} />
+      <ReadOnlyRows entries={labels} counts={labelCounts(data)} />
+    </Box>
+  );
+}
+
+export const IN_USE_SOURCE = 'These come from the issues in the record, most of them mirrored from GitHub.';
+
+export const InUseHeader = ({ text }: { text: string }) => (
+  <div>
+    <h3 className="text-base font-semibold text-fg">In use</h3>
+    <p className="text-xs text-fg-muted">{text}</p>
+  </div>
+);
+
+/** While the project has no list of its own, the labels its issues carry that tmb's default list lacks. */
+export function LabelsInUse({ data }: { data: ProjectLabels }) {
+  if (!data.default || data.problem !== null) return null;
+  const shown = new Set([...labelNames(data.list), ...data.graph_areas.map((area) => area.name)]);
+  const names = Object.keys(data.issues).filter((name) => !shown.has(name));
+  if (names.length === 0) return null;
+  return (
+    <Box data-labels-in-use="">
+      <BoxHeader>
+        <InUseHeader text={`${IN_USE_SOURCE} They are not in tmb's default list, so they are not edited here.`} />
+      </BoxHeader>
+      <ReadOnlyRows entries={Object.fromEntries(names.map((name) => [name, name]))} counts={labelCounts(data)} />
     </Box>
   );
 }
@@ -117,10 +150,10 @@ export function FollowedList({ data }: { data: ProjectLabels }) {
           <BoxHeader>
             <h3 className="text-base font-semibold text-fg">{group}</h3>
           </BoxHeader>
-          <ReadOnlyRows entries={labels} openIssuesBy={data.open_issues} />
+          <ReadOnlyRows entries={labels} counts={labelCounts(data)} />
         </Box>
       ))}
-      <UngroupedLabels labels={other} openIssuesBy={data.open_issues} />
+      <UngroupedLabels labels={other} data={data} />
     </>
   );
 }
@@ -136,20 +169,39 @@ function EntryRefusal({ message }: { message: string }) {
   );
 }
 
-function LabelText({ name, chips, description, count, note, struck = false }: { name: string; chips?: ReactNode; description: string; count: string; note?: string; struck?: boolean }) {
+/** A name's open and closed issues, each count a link to the Issues list that shows them. */
+function IssueLinks({ name, counts: { by, filter } }: { name: string; counts: IssueCounts }) {
+  const { open, closed } = by[name] ?? { open: 0, closed: 0 };
+  const link = (text: string, params: Record<string, string>) => (
+    <a href={pageHref('issues', { [filter]: name, ...params })} aria-label={`${text}: ${name}`} className="tmb-link">
+      {text}
+    </a>
+  );
+  return (
+    <>
+      {open === 0 ? openIssues(0) : link(openIssues(open), {})}
+      {closed > 0 && <> · {link(`${closed} closed`, { state: 'closed' })}</>}
+    </>
+  );
+}
+
+function LabelText({ name, chips, description, count, note, struck = false }: { name: string; chips?: ReactNode; description: string; count: ReactNode; note?: string; struck?: boolean }) {
   return (
     <div className="min-w-0 space-y-1">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className={`text-sm font-semibold wrap-anywhere text-fg ${struck ? 'line-through' : ''}`}>{name}</span>
         {chips}
       </p>
-      <p className="max-w-prose text-sm wrap-anywhere whitespace-pre-line text-fg-muted">{description}</p>
-      <p className="text-xs text-fg-muted tabular-nums">{note === undefined ? count : `${count} · ${note}`}</p>
+      {description !== name && <p className="max-w-prose text-sm wrap-anywhere whitespace-pre-line text-fg-muted">{description}</p>}
+      <p className="text-xs text-fg-muted tabular-nums">
+        {count}
+        {note !== undefined && ` · ${note}`}
+      </p>
     </div>
   );
 }
 
-function EntryRow({ entry, issues, busy, actions }: { entry: Entry; issues: number; busy: boolean; actions: RowActions }) {
+function EntryRow({ entry, counts, busy, actions }: { entry: Entry; counts: IssueCounts; busy: boolean; actions: RowActions }) {
   const name = entry.removed ? entry.was!.name : nameOf(entry);
   const changed = entry.removed || isRenamed(entry) || isRedescribed(entry);
   const chips = (
@@ -162,7 +214,7 @@ function EntryRow({ entry, issues, busy, actions }: { entry: Entry; issues: numb
   );
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-      <LabelText name={name} chips={chips} description={entry.description} count={openIssues(issues)} note={isRenamed(entry) ? `Was ${entry.was!.name}` : undefined} struck={entry.removed} />
+      <LabelText name={name} chips={chips} description={entry.description} count={<IssueLinks name={entry.was?.name ?? nameOf(entry)} counts={counts} />} note={isRenamed(entry) ? `Was ${entry.was!.name}` : undefined} struck={entry.removed} />
       <div data-tour="entry-buttons" className="flex shrink-0 flex-wrap gap-2">
         {changed && (
           <Button size="small" disabled={busy} aria-label={`Undo the change to ${entry.was!.name}`} onClick={() => actions.restore(entry)}>

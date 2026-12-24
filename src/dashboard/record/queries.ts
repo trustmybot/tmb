@@ -1058,6 +1058,13 @@ export type PinnedRow = { kind: PagePinKind; id: string; repo: string | null; at
 /** GET /api/pins/:list: the list's pinned rows, newest pin first, and how many one repo keeps. */
 export type ListPins = { cap: number; pins: PinnedRow[] };
 
+/** How many issues are open and how many closed. */
+export type IssueCount = { open: number; closed: number };
+
+const ISSUE_COUNT_COLUMNS = "count(DISTINCT i.id) FILTER (WHERE i.state = 'open') AS open, count(DISTINCT i.id) FILTER (WHERE i.state <> 'open') AS closed";
+
+const issueCounts = (rows: Row[]): Record<string, IssueCount> => Object.fromEntries(rows.map((r) => [String(r.name), { open: Number(r.open), closed: Number(r.closed) }]));
+
 /** The dashboard's reads of the record, on the read-only connection it is given. */
 export class RecordQueries {
   /** The engine's reads over the same read-only connection, for the derivations the dashboard shows as the engine computes them. */
@@ -1126,6 +1133,16 @@ export class RecordQueries {
   openIssuesByType(): Record<string, number> {
     const rows = this.all("SELECT i.type, count(*) AS n FROM issues i WHERE i.state = 'open' AND i.type <> '' GROUP BY i.type");
     return Object.fromEntries(rows.map((r) => [String(r.type), Number(r.n)]));
+  }
+
+  /** The issues of `repo`, or of every repo, that carry each label, by name; a label none carries is left out. */
+  issuesByLabel(repo?: string): Record<string, IssueCount> {
+    return issueCounts(this.allIn(repo, `SELECT l.value AS name, ${ISSUE_COUNT_COLUMNS} FROM issues i, json_each(i.labels) l`, ISSUE_IN_REPO, [], "GROUP BY l.value ORDER BY lower(l.value), l.value"));
+  }
+
+  /** The issues of `repo`, or of every repo, that have each type, by name; a type none has is left out. */
+  issuesByType(repo?: string): Record<string, IssueCount> {
+    return issueCounts(this.allIn(repo, `SELECT i.type AS name, ${ISSUE_COUNT_COLUMNS} FROM issues i`, ISSUE_IN_REPO, ["i.type <> ''"], "GROUP BY i.type ORDER BY lower(i.type), i.type"));
   }
 
   /** Asks the engine what it would answer to a change, over the connection that can write nothing. */

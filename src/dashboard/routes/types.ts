@@ -18,6 +18,8 @@ export function typesInForce(store: Store, queries: RecordQueries, repo?: string
       return { ...listOf(store, null), own_repos };
     }),
     open_issues: queries.openIssuesByType(),
+    issues: queries.issuesByType(repo),
+    in_use: queries.issueChoices().types,
   };
 }
 

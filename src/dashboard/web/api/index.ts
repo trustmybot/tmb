@@ -4,7 +4,7 @@ export { type ActiveBuild, ApiError, buildActive, endedBuilds, retryRead, type G
 export { type ListPins, type PinList, type PinRef, usePinWrite } from './client.ts';
 export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOptions, type IssuePullRequest, type PullRequestCommits, type PullRequestDetail, type TaskPullRequest, type TitledState, type LinkedIssue, useIssueCreate, useIssueLinkWrite } from './client.ts';
 export { isStale, type Milestone, type MilestoneChange, type MilestoneDetail, useMilestoneCreate, useMilestoneWrite } from './client.ts';
-export { type LabelList, type ListSource, type ProjectLabels, type ProjectTypes, useLabelsSave, useTypesSave } from './client.ts';
+export { type IssueCount, type LabelList, type ListSource, type ProjectLabels, type ProjectTypes, useLabelsSave, useTypesSave } from './client.ts';
 export { readTheme, saveTheme } from './client.ts';
 export { useIdentity } from './client.ts';
 export { type InsightChangeImpact, type InsightExplore, type Pivot, type PivotAggregate, type PivotCell, type PivotDimension, type PivotMeasure } from './client.ts';
