@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { type ProjectLabels, useLabelsSave } from '../../api/index.ts';
 import { BackButton, Loading, useRepoRead } from '../../shared/index.ts';
 import { Flash } from '../../ui/index.ts';
-import { groupNames, labelNames, listOf } from './draft.ts';
-import { FollowedList, LabelGroup, LabelsInUse, UngroupedLabels } from './LabelGroup.tsx';
+import { draftGroups, labelNames, listOf } from './draft.ts';
+import { FollowedList, LabelGroup, LabelsInUse, UngroupedEntries } from './LabelGroup.tsx';
+import { NewLabel } from './NewLabel.tsx';
 import { ownListsText, readOnlyReason } from './listSource.ts';
 import { ResetToDefaults } from './ResetToDefaults.tsx';
 import { SaveBar } from './SaveBar.tsx';
@@ -67,10 +68,11 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
           The project's own list breaks a rule, so tmb's default list is in force, and saving here replaces the project's own: {data.problem}
         </Flash>
       )}
-      {groupNames(draft.read).map((group) => (
+      <NewLabel busy={save.isPending} add={actions.addNamed} />
+      {draftGroups(draft).map((group) => (
         <LabelGroup key={group} group={group} draft={draft} data={data} open={open} refusal={refusal} busy={save.isPending} actions={actions} />
       ))}
-      <UngroupedLabels labels={draft.read.other ?? {}} data={data} />
+      <UngroupedEntries draft={draft} data={data} open={open} refusal={refusal} busy={save.isPending} actions={actions} />
       <LabelsInUse data={data} />
       <SaveBar {...saveBar} />
       <ResetToDefaults

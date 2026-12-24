@@ -8,7 +8,7 @@ setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { helpKey, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
-const { carriedChanges, changeText, duplicateOf, isChanged, listOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withoutEntry } = await import(path.join(WEB, "views", "labels", "draft.ts"));
+const { carriedChanges, changeText, draftGroups, duplicateOf, isChanged, listOf, newLabelProblem, refusedEntry, restored, startDraft, withEntry, withNewEntry, withNewLabel, withoutEntry } = await import(path.join(WEB, "views", "labels", "draft.ts"));
 const { ownListsText, readOnlyReason } = await import(path.join(WEB, "views", "labels", "listSource.ts"));
 
 const LIST = {
@@ -50,6 +50,51 @@ test("the labels with no group are sent as they were read, with a mapping onto o
   const list = { ...LIST, other: { "needs design": "Waits for a design." }, mapping: { "Old A": "theme/a", design: "needs design" } };
   expect(listOf(startDraft(list))).toEqual(list);
   expect(listOf(withEntry(startDraft(list), "theme/a", { value: "first" }))).toMatchObject({ other: list.other, mapping: { "Old A": "theme/first", design: "needs design" } });
+});
+
+test("a new label without a slash is a label with no group, in a list that had none and in one that has some", () => {
+  const added = withNewLabel(startDraft(LIST), "n", "needs design", "Waits for a design.");
+  expect(isChanged(added)).toBe(true);
+  expect(listOf(added)).toEqual({ ...LIST, other: { "needs design": "Waits for a design." } });
+  const list = { ...LIST, other: { blocked: "Waits." } };
+  expect(listOf(withNewLabel(startDraft(list), "n", "needs design", "Waits for a design.")).other).toEqual({ blocked: "Waits.", "needs design": "Waits for a design." });
+});
+
+test("a new label with a slash joins the group before it, which the list gains when it is new", () => {
+  const known = withNewLabel(startDraft(LIST), "n", "status/blocked", "Waits.");
+  expect(listOf(known).groups.status).toEqual({ at_most: 1, labels: { "status/triage": "Not triaged.", "status/blocked": "Waits." } });
+  expect(draftGroups(known)).toEqual(["theme", "status", "area"]);
+  const fresh = withNewLabel(startDraft(LIST), "n", "size/small", "A day or less.");
+  expect(draftGroups(fresh)).toEqual(["theme", "status", "area", "size"]);
+  expect(listOf(fresh)).toEqual({ ...LIST, groups: { ...LIST.groups, size: { labels: { "size/small": "A day or less." } } } });
+  expect(listOf(withoutEntry(fresh, "n"))).toEqual(LIST);
+  expect(draftGroups(withoutEntry(fresh, "n"))).toEqual(["theme", "status", "area"]);
+});
+
+test("a label with no group is renamed, described, removed and restored as a grouped one is, a mapping following it", () => {
+  const list = { ...LIST, other: { "needs design": "Waits for a design.", blocked: "Waits." }, mapping: { design: "needs design" } };
+  const start = startDraft(list);
+  const edited = withoutEntry(withEntry(start, "needs design", { value: "design needed", description: "No design yet." }), "blocked");
+  expect(listOf(edited)).toEqual({ ...list, other: { "design needed": "No design yet." }, mapping: { design: "design needed" } });
+  expect(carriedChanges(edited, { graph_areas: [], open_issues: { "needs design": 1, blocked: 2 } }).map(changeText)).toEqual([
+    "1 open issue carries needs design, which this change renames to design needed.",
+    "2 open issues carry blocked, which this change takes out of the list.",
+  ]);
+  expect(listOf(withoutEntry(withoutEntry(start, "needs design"), "blocked")).other).toEqual({});
+  expect(isChanged(restored(restored(edited, edited.entries.find((entry: { id: string }) => entry.id === "needs design")), edited.entries.find((entry: { id: string }) => entry.id === "blocked")))).toBe(false);
+  expect(duplicateOf(withEntry(start, "blocked", { value: "needs design" }))?.id).toBe("blocked");
+  expect(duplicateOf(withNewLabel(start, "n", "theme/a", "Again."))?.id).toBe("n");
+  expect(refusedEntry(withEntry(start, "blocked", { description: "" }), 'the label "blocked" has no description: every label has a description of what it means, got ""')?.id).toBe("blocked");
+  expect(refusedEntry(withEntry(start, "blocked", { value: " " }), 'a label with no group must be a non-empty text, got ""')?.id).toBe("blocked");
+});
+
+test("the New label control says in words what a name or a description lacks", () => {
+  expect(newLabelProblem("needs design", "Waits.")).toBeNull();
+  expect(newLabelProblem("size/small", "A day.")).toBeNull();
+  expect(newLabelProblem(" ", "x")).toBe("Give the label a name.");
+  expect(newLabelProblem("size/", "x")).toContain("both sides of the slash");
+  expect(newLabelProblem("/small", "x")).toContain("both sides of the slash");
+  expect(newLabelProblem("size/small", " ")).toContain("Give the label a description");
 });
 
 test("undoing every edit leaves the draft unchanged", () => {

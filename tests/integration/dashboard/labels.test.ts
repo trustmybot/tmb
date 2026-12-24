@@ -83,12 +83,12 @@ describe("the route", () => {
     expect(JSON.parse(change!.newValue!)).toEqual(OWN);
   });
 
-  test("keeps the labels with no group through a save, and the page shows them with no edit", async () => {
+  test("keeps the labels with no group through a save, and the page shows them", async () => {
     const list: LabelList = { ...OWN, other: { "needs design": "Waits for a design." } };
     inStore((store) => writeSetting(store, HUMAN, "labels", list));
     const [view] = await page([{ wait: "needs design" }]);
     expect(view!.rows["needs design"]).toContain("Waits for a design.0 open issues");
-    expect(view!.buttons).not.toContain("Edit needs design");
+    expect(view!.buttons).toContain("Edit needs design");
     const edited = { ...list, groups: { kind: { at_most: 1, labels: { "kind/chore": "Changed." } } } };
     expect((await post({ list: edited, read: list })).status).toBe(200);
     expect((await read()).list).toEqual(edited);
@@ -211,6 +211,52 @@ describe("the page", () => {
     expect(open_issues).toEqual({ "theme/tech-debt": 2, "theme/regression": 1, "area/tests": 1 });
   });
 
+  test("adds a label with no group and one in a new group from the New label control, and saves both", async () => {
+    const views = await page([
+      { click: "New label" },
+      { click: "Add" },
+      { type: "Name of the new label", text: "needs design" },
+      { type: "Description of the new label", text: "Waits for a design." },
+      { click: "Add" },
+      { click: "New label" },
+      { type: "Name of the new label", text: "size/small" },
+      { type: "Description of the new label", text: "A day or less." },
+      { click: "Add" },
+      { click: "Save" },
+      { wait: "Saved to the project's labels setting." },
+    ]);
+    expect(views[1]!.alerts).toEqual([{ row: null, text: "Give the label a name." }]);
+    const added = (view: LabelsView, name: string) => Object.values(view.rows).some((row) => row.startsWith(name) && row.includes("Added"));
+    expect(added(views[4]!, "needs design")).toBe(true);
+    expect(added(views[8]!, "size/small")).toBe(true);
+    const { list } = await read();
+    expect(list.other).toEqual({ "needs design": "Waits for a design." });
+    expect(list.groups.size).toEqual({ labels: { "size/small": "A day or less." } });
+    expect(list.groups.theme).toEqual(DEFAULT_LABEL_LIST.groups.theme!);
+    expect(views.at(-1)!.buttons).toContain("Edit needs design");
+  });
+
+  test("renames, describes and removes labels with no group in the same draft, and saves after a yes", async () => {
+    const list: LabelList = { ...OWN, other: { "needs design": "Waits for a design.", blocked: "Waits." }, mapping: { Chore: "kind/chore", design: "needs design" } };
+    inStore((store) => {
+      writeSetting(store, HUMAN, "labels", list);
+      store.createIssue(HUMAN, { title: "five", labels: ["blocked"], repoId: store.registerRepo(HUMAN, null) });
+    });
+    const views = await page([
+      { click: "Edit needs design" },
+      { type: "Name of needs design", text: "design needed" },
+      { type: "Description of needs design", text: "No design yet." },
+      { click: "Done" },
+      { click: "Remove blocked" },
+      { click: "Save" },
+      { click: "Save anyway" },
+      { wait: "Saved to the project's labels setting." },
+    ]);
+    expect(views[4]!.rows["blocked"]).toContain("Removed");
+    expect(views[5]!.text).toContain("1 open issue carries blocked, which this change takes out of the list.");
+    expect((await read()).list).toEqual({ ...OWN, other: { "design needed": "No design yet." }, mapping: { Chore: "kind/chore", design: "design needed" } });
+  });
+
   test("shows a refusal in the engine's words at the entry it names and keeps the draft; Discard drops it", async () => {
     const views = await page([
       { click: "Edit theme/docs-drift" },
@@ -313,6 +359,7 @@ test("a list that follows the remote is answered as such, and a save leaves the 
   const [view] = await page([{ wait: "follows the remote" }]);
   expect(view!.text).toContain("follows the remote");
   expect(view!.buttons).not.toContain("Save");
+  expect(view!.buttons.filter((name) => /^(Edit|Add|Remove|New label)/.test(name))).toEqual([]);
 });
 
 test("a workspace default that follows the remote says each repo has its own, and shows the chosen repo's", async () => {

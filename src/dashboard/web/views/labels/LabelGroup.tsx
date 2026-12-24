@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import type { IssueCount, ProjectLabels } from '../../api/index.ts';
 import { FIELD, pageHref } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Button, Flash, Label } from '../../ui/index.ts';
-import { AREA_GROUP, type Draft, type Entry, isRedescribed, isRenamed, labelNames, nameOf, openIssues, prefixOf, takesGraphAreas } from './draft.ts';
+import { AREA_GROUP, type Draft, type Entry, isRedescribed, isRenamed, labelNames, nameOf, NO_GROUP, openIssues, prefixOf, takesGraphAreas } from './draft.ts';
 
 export interface RowActions {
   change: (id: string, change: { value?: string; description?: string }) => void;
@@ -12,6 +12,8 @@ export interface RowActions {
   remove: (id: string) => void;
   restore: (entry: Entry) => void;
   add: (group: string) => void;
+  /** Adds a label by its whole name, its group being what stands before the first slash. */
+  addNamed: (name: string, description: string) => void;
 }
 
 /** The issues that have each name, and the Issues list's filter that shows them. */
@@ -101,17 +103,37 @@ export function ReadOnlyRows({ entries, counts }: { entries: Record<string, stri
   ));
 }
 
-/** The project's own labels that are in no group: shown, and kept by a save as they are, but not edited here. */
-export function UngroupedLabels({ labels, data }: { labels: Record<string, string>; data: ProjectLabels }) {
-  if (Object.keys(labels).length === 0) return null;
+const UNGROUPED_NOTE = "The project's own labels. An issue carries any number of these";
+
+function UngroupedBox({ note, children }: { note: string; children: ReactNode }) {
   return (
     <Box data-label-ungrouped="">
       <BoxHeader>
         <h3 className="text-base font-semibold text-fg">Labels with no group</h3>
-        <p className="text-xs text-fg-muted">The project's own labels. An issue carries any number of these; they are not edited here.</p>
+        <p className="text-xs text-fg-muted">{note}</p>
       </BoxHeader>
-      <ReadOnlyRows entries={labels} counts={labelCounts(data)} />
+      {children}
     </Box>
+  );
+}
+
+/** The project's own labels that are in no group, in a list the page does not edit. */
+function UngroupedLabels({ labels, data }: { labels: Record<string, string>; data: ProjectLabels }) {
+  if (Object.keys(labels).length === 0) return null;
+  return (
+    <UngroupedBox note={`${UNGROUPED_NOTE}; they are not edited here.`}>
+      <ReadOnlyRows entries={labels} counts={labelCounts(data)} />
+    </UngroupedBox>
+  );
+}
+
+/** The draft's labels that are in no group, edited as a group's are. */
+export function UngroupedEntries({ data, ...rows }: Omit<RowsProps, 'group' | 'counts' | 'noun'> & { data: ProjectLabels }) {
+  if (entriesOf(rows.draft, NO_GROUP).length === 0) return null;
+  return (
+    <UngroupedBox note={`${UNGROUPED_NOTE}.`}>
+      <EntryRows {...rows} group={NO_GROUP} counts={labelCounts(data)} noun="label" />
+    </UngroupedBox>
   );
 }
 

@@ -1,7 +1,7 @@
 // The state of an edit of a list saved whole, the labels or the types: the draft, the rows open as
 // fields, and a save that is refused, waits for the Human's yes, or was made.
 import type { LabelList, ProjectLabels } from '../../api/index.ts';
-import { type CarriedChange, carriedChanges, type Draft, duplicateOf, isChanged, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withoutEntry } from './draft.ts';
+import { type CarriedChange, carriedChanges, type Draft, duplicateOf, isChanged, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withNewLabel, withoutEntry } from './draft.ts';
 import type { RowActions } from './LabelGroup.tsx';
 import type { SaveBarProps } from './SaveBar.tsx';
 
@@ -44,6 +44,8 @@ interface ListDraft {
   saveBar: SaveBarProps;
 }
 
+const newId = () => `new ${crypto.randomUUID()}`;
+
 export function useListDraft({ noun, list, start, data, editing, setEditing, busy, send }: ListDraftOptions): ListDraft {
   const draft = editing.draft ?? startDraft(list, start);
   const { open, refusal } = editing;
@@ -73,9 +75,10 @@ export function useListDraft({ noun, list, start, data, editing, setEditing, bus
     remove: (id) => edit(withoutEntry(draft, id), closing(id)),
     restore: (entry) => edit(restored(draft, entry), closing(entry.id)),
     add: (group) => {
-      const id = `new ${crypto.randomUUID()}`;
+      const id = newId();
       edit(withNewEntry(draft, id, group), [...open, id]);
     },
+    addNamed: (name, description) => edit(withNewLabel(draft, newId(), name, description)),
   };
 
   return {
