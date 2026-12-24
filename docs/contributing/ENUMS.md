@@ -426,6 +426,15 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it, and ref
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a run that ended with no stop, or from before version 25 (trustmybot/tmb#256).
 
+### `runs.billing` and `sessions.billing` — how the host was billed
+
+| Value | Meaning |
+|---|---|
+| `subscription` | The host is signed in with a plan |
+| `api` | The host is billed by use, through an API key |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: the Human gave no answer, or answered `unknown` in the setting [`host_billing`](../architecture/CONFIG.md#host_billing); so is a row from before version 65 (trustmybot/tmb#838).
+
 ### `runs.effort_source` — where a run's effort came from
 
 | Value | Meaning |

@@ -40,6 +40,8 @@ export type HostRunReading = {
   answer: string | null;
   /** The model that did the work; null when the host names none. */
   model: string | null;
+  /** The provider that served `model`, in the host's own word (trustmybot/tmb#838); null when its output names none. */
+  provider: string | null;
   /** The tokens in the record's four classes, each entry's model null when the host names none. */
   usage: (Omit<ModelUsage, "model"> & { model: string | null })[] | null;
   tools: HostToolCounts | null;

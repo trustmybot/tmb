@@ -376,6 +376,7 @@ describe("the comment of each key", () => {
       },
       tmb_files: "shared",
       host_roles: { "claude-code": "planner", codex: "reviewer" },
+      host_billing: { "claude-code": "subscription", codex: "api" },
       role_hosts: { worker: "codex", reviewer: "claude-code" },
       role_models: { "claude-code": { worker: { model: "m # 1", effort: "high" } }, codex: { worker: { model: "m2" } } },
       dashboard: { color_mode: "dark", background: "rain", font: "geist", docks: "shown" },
@@ -775,6 +776,7 @@ describe("TOML", () => {
   test("every shape tmb's settings take round-trips through the emitter and Bun's parser", () => {
     const settings: Settings = {
       host_roles: { "claude-code": "planner", "other host": "reviewer" },
+      host_billing: { "claude-code": "unknown" },
       role_hosts: { worker: "other host" },
       base_branch: "release/1.0",
       checks: ["bun run lint", 'echo "quoted" \\ back', "tab\there", "line\nbreak", "ünïcode", "del\x7f", ""],

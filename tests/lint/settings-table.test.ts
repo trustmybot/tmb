@@ -2,7 +2,7 @@
 // checked against the code, in both directions, so neither can drift unseen. It checks that each
 // name in SETTING_NAMES has exactly one `### `name`` heading, in the order the config file writes the
 // keys, the repos policy table's fields against REPO_POLICY_FIELDS, the choices each key's Type
-// bullet lists for graph_resolution, pr_merger, host_roles and dashboard against their constants,
+// bullet lists for graph_resolution, pr_merger, host_roles, host_billing and dashboard against their constants,
 // the sync key table's keys, values and defaults, each key's comment in the file against its Type bullet,
 // each TOML sample in the docs against the file tmb writes for its values, and the defaults of graph_resolution and pr_merger. It reads only a
 // key's own section, so prose elsewhere in the file cannot match. A check, not a generator: the Set by
@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../../src/engine/graph/index.ts";
 import { CONFIG_FILE_SETTING_ORDER, configFileContents, PR_TESTS_COMMENTS, VALUE_COMMENTS } from "../../src/engine/workspace/config-layout.ts";
-import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, SETTING_NAMES, type Settings, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
+import { DEFAULT_PR_MERGER, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, SETTING_NAMES, type Settings, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
 import { syncPresetOf } from "../../src/engine/workspace/sync-preset.ts";
 import { THEME_SETTINGS } from "../../src/theme-settings.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
@@ -108,6 +108,7 @@ function settingsDrifts(markdown: string) {
       ...drifts("sync key, values and default", syncRows(markdown), SYNC_ROWS, "SYNC_VALUES and SYNC_DEFAULTS"),
       ...drifts("pr_merger choice", backticked(type("pr_merger")), PR_MERGERS, "PR_MERGERS"),
       ...drifts("host_roles role", quotedValues(type("host_roles")), HOST_ROLES, "HOST_ROLES"),
+      ...drifts("host_billing answer", quotedValues(type("host_billing")), HOST_BILLINGS, "HOST_BILLINGS"),
       ...drifts("dashboard key or value", quotedValues(type("dashboard")), Object.entries(THEME_SETTINGS).flatMap(([name, { values }]) => [name, ...values]), "THEME_SETTINGS"),
       ...drifts("repos policy graph_resolution choice", backticked(repos.get("graph_resolution")?.Type ?? ""), RESOLUTION_STRATEGIES, "RESOLUTION_STRATEGIES"),
     ],

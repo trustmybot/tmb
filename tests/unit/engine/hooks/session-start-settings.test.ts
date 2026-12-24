@@ -207,3 +207,28 @@ describe("issue sync unanswered with the other settings set", () => {
     expect(text).toContain("Issue sync is not answered yet (all-activity, participating or ignore); until it is, custom is in force.");
   });
 });
+
+describe("how a host is billed, while not answered (trustmybot/tmb#838)", () => {
+  const told = (unattended = false) => handleEvent({ type: "session-start", projectDir: project, unattended }).context;
+  const line = "How host-a is billed is not answered yet; until it is, new runs there say unknown.";
+
+  test("a project set up before the setting is told once per start, until the Human answers, Not sure included", () => {
+    withStore((store) => {
+      onboarded(store);
+      writeSetting(store, HUMAN, "host_roles", { "host-a": "planner" });
+    });
+    expect(told().split(line)).toHaveLength(2);
+    expect(told(true)).toBe(`${UNATTENDED_SECTION}\n\n${told()}`);
+    withStore((store) => writeSetting(store, HUMAN, "host_billing", { "host-a": "unknown" }));
+    expect(told()).not.toContain("billed");
+  });
+
+  test("names every host with no answer in one line", () => {
+    withStore((store) => {
+      onboarded(store);
+      writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", "host-b": "planner", "host-c": "planner" });
+      writeSetting(store, HUMAN, "host_billing", { "host-b": "api" });
+    });
+    expect(told()).toContain("How host-a, host-c are billed is not answered yet; until it is, new runs there say unknown.");
+  });
+});

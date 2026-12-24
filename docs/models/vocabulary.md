@@ -192,6 +192,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:permission_set | role_changes.permission |  |
 | term:role_changes.change | grant or a revoke, role grant, role revoke, tmb role grant, tmb role revoke |  |
 | setting:host_roles | host_roles |  |
+| setting:host_billing | host_billing |  |
 | setting:role_hosts | role_hosts |  |
 | setting:base_branch | base branch, base_branch |  |
 | setting:checks | the repo's checks, project's checks |  |

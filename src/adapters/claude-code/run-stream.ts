@@ -94,6 +94,7 @@ export class ClaudeRunReader {
       );
     });
     const cost = streamNumber(result.total_cost_usd);
+    const model = mainModelOf(usage) ?? [...this.models][0] ?? null;
     const calls = this.calls.all();
     return {
       report: {
@@ -112,7 +113,9 @@ export class ClaudeRunReader {
         events: this.events.report(),
       },
       answer: streamText(result.result) ?? this.answer,
-      model: mainModelOf(usage) ?? [...this.models][0] ?? null,
+      model,
+      // The result names a provider beside each model's tokens; the key source, the tier and the region it also names are none.
+      provider: streamText(perModel.find(([name]) => name === model)?.[1].provider),
       usage: usage.length === 0 ? null : usage,
       tools: this.first === null ? null : toolCountsOf(calls),
       nestedTools: null,

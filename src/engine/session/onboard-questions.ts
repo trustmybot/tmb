@@ -9,6 +9,7 @@ import type { ModelAdvice } from "../team/index.ts";
 import type { FromRemote, IssueFields, IssueTypes, LabelList, RepoPolicies, Settings } from "../workspace/index.ts";
 import { ONBOARD, type OnboardKind, onboardQuestionId } from "./onboard-question-ids.ts";
 import { listsQuestion, type ListsRead } from "./onboard-lists.ts";
+import { hostBillingQuestions } from "./onboard-billing-questions.ts";
 import { issueSyncQuestion, mentionsQuestion } from "./onboard-mode-questions.ts";
 import { roleModelQuestions } from "./onboard-model-questions.ts";
 import { baseBranchQuestion, checksQuestion, pushGateQuestion, sharedFoldersQuestion } from "./onboard-repo-questions.ts";
@@ -49,7 +50,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
   }
   const lists = listsQuestion(inputs.lists ?? []);
   const mentions = mentionsQuestion(settings.sync, inputs.accountBelongs ?? null);
-  questions.push(issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)));
+  questions.push(issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)), ...hostBillingQuestions(settings));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };

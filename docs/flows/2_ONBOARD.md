@@ -15,7 +15,7 @@ flowchart TD
     D --> E[First session: the engine tells the planner what is empty and what it found]
     E --> F[Planner works out the base branch, the checks and the shared folders, applies them and shows them]
     F --> I{Someone can answer?}
-    I -- yes --> Q["Planner asks issue sync, whose mentions count, the issue lists and each role's model on cards"]
+    I -- yes --> Q["Planner asks issue sync, whose mentions count, the issue lists, each role's model and how each host is billed on cards"]
     I -- "no, unattended run" --> J
     Q --> J[Planner names the project's areas]
     J --> K[Session starts say nothing more about settings]
@@ -42,6 +42,7 @@ Each step, who takes it and what it leaves in the record.
 | Whose mentions count | [Asked only under participating](#whose-mentions-count-is-a-second-question): anyone's or members'. Anyone's while unset. | the planner's card | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
 | The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, or on the host's counterpart of it, and an unattended run leaves it unset. | the planner's card | each role's model and effort |
+| The billing | [How each host is billed](#how-each-host-is-billed-is-asked-once): subscription, API key or not sure. Unknown while unset. | the planner's card | [`host_billing`](../architecture/CONFIG.md#host_billing) |
 
 Any of these values the Human can also set by editing `.tmb/config.toml`, or by asking the planner.
 
@@ -86,8 +87,8 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them, then names the project's areas and writes them. It asks nothing.
 - **Example 2.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
-- **Example 3.** The base branch, the checks and issue sync are stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so issue sync, the issue lists and the models stay unset: issue sync reads as all activity, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with its presets, until the Human answers.
+- **Example 3.** The base branch, the checks, issue sync and how each host is billed are stored. Later session starts say nothing more about settings.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so issue sync, the issue lists, the models and the billing stay unset: issue sync reads as all activity, the billing as unknown, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with its presets, until the Human answers.
 
 ## Issue sync is the Human's choice
 
@@ -144,6 +145,16 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 - **A slow remote.** The reads share one short time limit, so the tool never hangs on them.
 - **Unset.** Once lists were read and none is picked, each session start says so in one line. It reads the record only.
 - **Edge case.** An unattended run reads nothing for a card and stores no lists.
+
+## How each host is billed is asked once
+
+**For each host set up in the project with no answer, one card asks "How is <host> billed?": Subscription, API key or Not sure.** tmb recommends none, as only the Human knows. The answer goes on each run and session that host starts from then on ([TRAJECTORY.md](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)).
+
+- **No key is asked for.** The card asks how the host is billed, not for a key, and tmb stores none ([CONFIG.md](../architecture/CONFIG.md#host_billing)).
+- **Not sure is an answer.** It is stored as `unknown` and is not asked again. The Human changes any answer by asking the planner.
+- **Example 1.** A project set up before this question has two hosts. The next session start says how they are billed is not answered yet, the planner shows both cards, and later session starts say nothing of it.
+- **Example 2.** The Human adds a third host with init. Only that one is asked about.
+- **Edge case.** An unattended run asks nothing and stores nothing, and its runs say unknown. Each session start names the hosts in one line until the Human answers.
 
 ## The repo's checks
 

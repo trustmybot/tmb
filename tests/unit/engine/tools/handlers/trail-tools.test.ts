@@ -160,6 +160,14 @@ describe("run_list", () => {
     expect([unknown, asked, shown, filled].map((id) => efforts.get(id))).toEqual([[null, null], ["low", "asked"], ["high", "transcript"], ["medium", "backfilled"]]);
   });
 
+  test("gives how each run was billed and by which provider, unknown said as unknown (trustmybot/tmb#838)", () => {
+    const known = store.appendRun(WORKER, { role: "worker", billing: "api" });
+    store.setRunProvider(WORKER, known, "my-gateway");
+    const unknown = store.appendRun(WORKER, { role: "worker" });
+    const runs = new Map(runList(store, PLANNER, {}).runs.map((run) => [run.id, { billing: run.billing, provider: run.provider }]));
+    expect([known, unknown].map((id) => runs.get(id))).toEqual([{ billing: "api", provider: "my-gateway" }, { billing: "unknown", provider: "unknown" }]);
+  });
+
   test("gives each model's totals and times, without the parts the record holds", () => {
     const totals = { model: "model-x", inputTokens: 5, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-12-21T10:00:00.000Z", lastUsedAt: "2026-12-21T11:00:00.000Z" };
     const parts = [{ firstUsedAt: totals.firstUsedAt, tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 5, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }];

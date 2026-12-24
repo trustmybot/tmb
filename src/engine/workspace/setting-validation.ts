@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -92,6 +92,29 @@ function hostRoles(value: unknown): HostRoles {
     });
   }
   return roles;
+}
+
+/**
+ * Checks how each host is billed. No refusal repeats what was given: it may be an API key pasted here by
+ * mistake, which must reach no log, report or chat (trustmybot/tmb#838). Throws SettingError.
+ */
+function hostBillings(value: unknown): HostBillings {
+  const choices = `${HOST_BILLINGS.slice(0, -1).join(", ")} or ${HOST_BILLINGS.at(-1)}`;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`host billing must map each host to ${choices}; tmb takes no API key`);
+  const billings: HostBillings = {};
+  for (const host of Object.keys(value).sort()) {
+    if (!HOST_ID.test(host)) throw new SettingError(`host billing names each host by its id, in lowercase letters, digits and -, with ${choices}; tmb takes no API key`);
+    const billing = (value as Record<string, unknown>)[host];
+    if (!HOST_BILLINGS.includes(billing as HostBilling)) throw new SettingError(`how a host is billed must be ${choices}; tmb takes no API key`);
+    billings[host] = billing as HostBilling;
+  }
+  return billings;
+}
+
+/** Why `billings` cannot be stored over `before`, or null when it can: each host it adds is set up in the project. It names no host given, as hostBillings does not. */
+export function hostBillingsRefusal(billings: HostBillings, before: HostBillings | null, setUp: readonly string[]): string | null {
+  if (Object.keys(billings).every((host) => setUp.includes(host) || before?.[host] !== undefined)) return null;
+  return `host billing is set for a host set up in the project${setUp.length === 0 ? ", and none is" : `: ${setUp.join(" or ")}`}`;
 }
 
 /** Checks the host of each role: a role's name and a host's id. Throws SettingError. */
@@ -580,6 +603,8 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return requiredMetadata(value) as SettingValues[N];
     case "dashboard":
       return dashboardSettings(value) as SettingValues[N];
+    case "host_billing":
+      return hostBillings(value) as SettingValues[N];
   }
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);
 }

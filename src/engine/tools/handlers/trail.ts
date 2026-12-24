@@ -9,7 +9,7 @@ import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireTask } from "./task-brief.ts";
 import { TextWithholder } from "./withhold.ts";
-import { loginsOf, readSettings } from "../../workspace/index.ts";
+import { type HostBilling, loginsOf, readSettings } from "../../workspace/index.ts";
 
 // --- run_list -----------------------------------------------------------------------------
 
@@ -65,6 +65,10 @@ export type RunView = {
   requestedModel: string | null;
   /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
   runner: string | null;
+  /** How its host was billed when it started, by the Human's own answer; `unknown` with none (trustmybot/tmb#838). */
+  billing: HostBilling;
+  /** Who served its model, in the host's own word; `unknown` when the host names none. */
+  provider: string;
   /** Only in the stale list, on a run past its role's threshold: whether it still shows signs of life. */
   stall?: StallView;
 };
@@ -111,6 +115,8 @@ function runView(run: Run): RunView {
     model: run.model,
     requestedModel: run.requestedModel,
     runner: run.runner,
+    billing: run.billing ?? "unknown",
+    provider: run.provider ?? "unknown",
   };
 }
 

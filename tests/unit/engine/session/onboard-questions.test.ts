@@ -44,9 +44,9 @@ const workspace = (): Settings => ({ ...readSettings(store), repos: { api: { bas
 /** The project's settings with `sync` as given, and an account, which `participating` needs. */
 const synced = (sync: Settings["sync"]): Settings => ({ ...readSettings(store), account: ["octo"], sync });
 
-/** Every card a session shows: issue sync, whose mentions count and each role's model, in a project of one repo and in a workspace, under each preset. */
+/** Every card a session shows: issue sync, whose mentions count, each role's model and how each host is billed, in a project of one repo and in a workspace, under each preset. */
 function sessionCards(): Question[] {
-  const states = [readSettings(store), workspace(), ...SYNC_PRESETS.map((preset) => synced({ preset })), synced({ issues: { state: "all" } }), synced({ issues: { state: "closed" } })];
+  const states = [readSettings(store), workspace(), ...SYNC_PRESETS.map((preset) => synced({ preset })), synced({ issues: { state: "all" } }), synced({ issues: { state: "closed" } }), { ...readSettings(store), host_roles: { "claude-code": "planner", antigravity: "planner" } } as Settings];
   const belongs = [true, false, null].map((accountBelongs) => onboardQuestionnaire(project, synced({ preset: "participating" }), { accountBelongs }));
   return [...states.map((settings) => cards(settings)), ...belongs].flatMap((whole) => sessionQuestions(whole).questions);
 }

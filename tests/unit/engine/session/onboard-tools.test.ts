@@ -297,3 +297,52 @@ describe("in a workspace", () => {
     expect(result.no_question).toBeUndefined();
   });
 });
+
+describe("how each host is billed (trustmybot/tmb#838)", () => {
+  const setUp = (...hosts: string[]) => writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
+  const asked = async () => ((await onboardQuestions(store, PLANNER, {}, context({ ui: false }))).ask as Question[]).filter((question) => question.topic === "Billing");
+  const answer = (answers: Record<string, string>, more: { unattended?: boolean } = {}) => onboardAnswer(store, PLANNER, { answers }, context({ ui: false, ...more }));
+
+  test("asks once for each host set up, with Subscription, API key and Not sure and none recommended", async () => {
+    expect(await asked()).toEqual([]);
+    setUp("host-a", "host-b");
+    const cards = await asked();
+    expect(cards.map((question) => [question.id, question.question])).toEqual([
+      ["host_billing:host-a", "How is host-a billed?"],
+      ["host_billing:host-b", "How is host-b billed?"],
+    ]);
+    for (const question of cards) {
+      expect(question.options.map((option) => [option.value, option.label])).toEqual([["subscription", "Subscription"], ["api", "API key"], ["unknown", "Not sure"]]);
+      expect(question.options.some((option) => option.recommended)).toBe(false);
+    }
+  });
+
+  test("Not sure is an answer, so only a host set up later is asked about", async () => {
+    setUp("host-a", "host-b");
+    expect(answer({ "host_billing:host-a": "unknown" }).stored).toEqual(["Billing"]);
+    expect(readSettings(store).host_billing).toEqual({ "host-a": "unknown" });
+    expect((await asked()).map((question) => question.id)).toEqual(["host_billing:host-b"]);
+    answer({ "host_billing:host-b": "api" });
+    expect(await asked()).toEqual([]);
+    setUp("host-a", "host-b", "host-c");
+    expect((await asked()).map((question) => question.id)).toEqual(["host_billing:host-c"]);
+    answer({ "host_billing:host-c": "subscription" });
+    expect(readSettings(store).host_billing).toEqual({ "host-a": "unknown", "host-b": "api", "host-c": "subscription" });
+  });
+
+  test("an unattended run asks nothing and stores no answer", async () => {
+    setUp("host-a");
+    expect((await onboardQuestions(store, PLANNER, {}, context({ unattended: true }))).ask).toEqual([]);
+    expect(refusal(() => answer({ "host_billing:host-a": "api", issue_sync: "ignore" }, { unattended: true })).code).toBe("refused");
+    expect(readSettings(store)).toMatchObject({ host_billing: null, sync: null });
+  });
+
+  test("a key pasted in place of an answer is refused, not repeated and not stored", () => {
+    setUp("host-a");
+    const error = refusal(() => answer({ "host_billing:host-a": "sk-pasted-0123456789" }));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("tmb takes no API key");
+    expect(error.message).not.toContain("sk-pasted");
+    expect(readSettings(store).host_billing).toBeNull();
+  });
+});

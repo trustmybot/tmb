@@ -280,6 +280,9 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
     if (error instanceof AnswerError) throw new HandlerError("invalid_input", `${error.message} Nothing was stored.`);
     throw error;
   }
+  if (context.unattended === true && Object.keys(answers.host_billing).length > 0) {
+    throw new HandlerError("refused", "only the Human says how a host is billed, and no one can answer in this run. Nothing was stored.");
+  }
   const stored: string[] = [];
   const unchanged: string[] = [];
   try {
@@ -291,6 +294,8 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       const host = context.host ?? "";
       if (roles.length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, host, answers.role_models));
       const after = readSettings(store).role_models;
+      // Only a host with no answer is asked about, so each answer here is a new one.
+      if (Object.keys(answers.host_billing).length > 0) writeSetting(store, actor, "host_billing", { ...readSettings(store).host_billing, ...answers.host_billing });
       const listsChanged = answers.lists === undefined ? false : writeLists(store, actor, listsGiven(settings, reads, answers.lists));
       const roleChanged = (role: string) => {
         const was = before?.[host]?.[role];
@@ -300,7 +305,7 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       for (const id of Object.keys(checked)) {
         const question = onboardQuestionOf(id)!;
         const wrote =
-          id === "issue_sync" ? writePreset(store, actor, answers.issue_sync!) : id === "mentions_from" ? writeSetting(store, actor, "sync", changedSync(readSettings(store).sync, { mentions_from: answers.mentions_from! })) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : false;
+          id === "issue_sync" ? writePreset(store, actor, answers.issue_sync!) : id === "mentions_from" ? writeSetting(store, actor, "sync", changedSync(readSettings(store).sync, { mentions_from: answers.mentions_from! })) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : question.kind === "host_billing";
         (wrote ? stored : unchanged).push(byId.get(id)!.topic);
       }
     });

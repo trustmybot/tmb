@@ -24,6 +24,7 @@ const reading = (usage: ModelUsage[]): HostRunReading => ({
   report: { hostSessionId: "s-1", models: ["model-a"], tokens: [], vendorReportedCost: null, turns: 1, durationMs: 1, timeToFirstTokenMs: 1, stopReason: "end_turn", status: "success", isError: false, error: null, serviceTier: null, events: {} },
   answer: "done",
   model: "model-a",
+  provider: null,
   usage,
   tools: null,
   nestedTools: null,
