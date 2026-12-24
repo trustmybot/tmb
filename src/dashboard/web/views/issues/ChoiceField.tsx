@@ -55,23 +55,26 @@ export function ChoiceField({ title, field, issue, mirrored, write, choices, mul
   }
   return (
     <Section title={title} aside={saving && <span className="font-normal">Saving…</span>}>
-      <div className="space-y-2">
-        {children && value}
-        <ChoiceMenu label={title} none="None" prompt={children && `Choose ${title.toLowerCase()}`} multi={multi} busy={write.isPending} options={children ? options.map((choice) => ({ ...choice, look: children([choice.value]) })) : options} chosen={chosen} onChange={choose} />
-        <div role="status">
-          {sent !== null && stale && (
-            <Flash variant="warning">
-              This issue changed elsewhere, so your choice was not saved: {named(sent)}. This page now shows the issue as it is.
-            </Flash>
-          )}
-          {sent !== null && write.isSuccess && <span className="sr-only">{title} saved</span>}
-        </div>
-        {refused && (
-          <Flash variant="danger">
-            Not saved: {named(sent!)}. {refused.message}
-          </Flash>
+      {children && <div className="mb-2">{value}</div>}
+      <div role="status">
+        {sent !== null && stale && (
+          <div className="mb-2">
+            <Flash variant="warning">This issue changed elsewhere, so your choice was not saved: {named(sent)}. This page now shows the issue as it is.</Flash>
+          </div>
         )}
+        {sent !== null && write.isSuccess && <span className="sr-only">{title} saved</span>}
       </div>
+      {refused && (
+        <div className="mb-2">
+          <Flash variant="danger">
+            <div className="max-h-40 overflow-y-auto wrap-anywhere whitespace-pre-line">
+              Not saved: {named(sent!)}. {refused.message}
+            </div>
+          </Flash>
+        </div>
+      )}
+      {/* Under the messages: an open menu would cover them. */}
+      <ChoiceMenu label={title} none="None" prompt={children && `Choose ${title.toLowerCase()}`} multi={multi} busy={write.isPending} options={children ? options.map((choice) => ({ ...choice, look: children([choice.value]) })) : options} chosen={chosen} onChange={choose} />
     </Section>
   );
 }

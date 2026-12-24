@@ -202,9 +202,9 @@ describe("what the Human changes there", () => {
     const last = views.at(-1)!;
     expect(last.alerts).toEqual([]);
     expect(last.sections["Labels"]).toStartWith("Labelsarea/tests");
-    expect(last.sections["Type"]).toStartWith("TypeType: feature");
-    expect(last.sections["Priority"]).toStartWith("PriorityPriority: Urgent");
-    expect(last.sections["Milestone"]).toStartWith(`MilestoneMilestone: ${SEED.milestone}`);
+    expect(last.sections["Type"]).toContain("Type: feature");
+    expect(last.sections["Priority"]).toContain("Priority: Urgent");
+    expect(last.sections["Milestone"]).toContain(`Milestone: ${SEED.milestone}`);
     expect((await detail(id)).issue).toMatchObject({ labels: ["area/tests"], type: "feature", priority: "urgent", milestone: SEED.milestone });
     expect(lastActor(id)).toEqual(HUMAN);
 
@@ -230,7 +230,7 @@ describe("what the Human changes there", () => {
       ])
     ).at(-1)!;
     expect(view.statuses.join()).toContain("This issue changed elsewhere, so your choice was not saved: High.");
-    expect(view.sections["Priority"]).toStartWith("PriorityPriority: Low");
+    expect(view.sections["Priority"]).toContain("Priority: Low");
     expect(view.alerts).toEqual([]);
     expect((await detail(id)).issue["priority"]).toBe("low");
   });
