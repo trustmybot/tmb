@@ -3,6 +3,7 @@
 // kind, scope, parent claims and evidence, and optionally its argument, context and defeaters.
 // Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
 // holds the norm layer's settings.
+import { isObject } from "../platform/index.ts";
 import { Defects, type Defect } from "./findings.ts";
 import { emptyNormSettings, type NormSettings, readNormSettings } from "./settings.ts";
 
@@ -41,10 +42,6 @@ const REFERENCE_FIELDS = [
   { field: "context", kind: "context", noun: "context", list: true },
   { field: "defeaters", kind: "defeaters", noun: "defeater", list: true },
 ] as const;
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isIdList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((id) => typeof id === "string" && id !== "");

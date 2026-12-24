@@ -74,13 +74,6 @@ export type QuestionUi = {
   readAnswers(questionnaire: Questionnaire, given: Record<string, unknown>): Answers;
 };
 
-/** How an option is marked beside its label: recommended, stored now, both or neither. */
-export function optionMark(option: QuestionOption): string | null {
-  if (option.stored && option.recommended) return "stored now, recommended";
-  if (option.stored) return "stored now";
-  return option.recommended ? "recommended" : null;
-}
-
 /** The actual values a question is about, as one sentence; empty when it found none. */
 export function foundSentence(question: Question): string {
   return question.found.length === 0 ? "" : `tmb found: ${question.found.join("; ")}.`;

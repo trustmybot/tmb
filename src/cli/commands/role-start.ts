@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { HandlerError, type HostProcess, type HostStartPlan, hostStartPlan, openProjectStore, projectRootOf, recordHostRun, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
+import { HandlerError, type HostProcess, type HostStartPlan, hostStartPlan, messageOf, openProjectStore, projectRootOf, recordHostRun, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -24,8 +24,6 @@ const FORWARDED = ["SIGINT", "SIGTERM"] as const;
 /** How long the host's output may still arrive after its process ended: a process it left running may hold the pipe open. */
 const DRAIN_MS = 2_000;
 const NOT_STARTED = 1;
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export class RoleStarter {
   constructor(

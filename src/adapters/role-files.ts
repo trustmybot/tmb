@@ -1,13 +1,11 @@
 // Brings the agent files of every host the project is set up for to the project's roles, each host's
 // with its own models: after a role is created, changed or deleted, and after role_models or role_hosts
 // changes, so a role starts on any of those hosts, whichever host's session made the change.
-import { hostsSetUp, readSettings, runningName, type Store, type SubagentRole, subagentRolesOf } from "../engine/index.ts";
+import { hostsSetUp, messageOf, readSettings, runningName, type Store, type SubagentRole, subagentRolesOf } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 
 /** What the rewrite did on one host: what changed, one line each, or why its files were not written. */
 export type RoleFilesWrite = { readonly host: HostAdapter } & ({ readonly lines: string[] } | { readonly error: string });
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * Rewrites the agent files of each of `adapters` the project is set up for, through its writeRoles. A host

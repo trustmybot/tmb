@@ -3,6 +3,7 @@
 // of a tool a conversation already loaded, also once the session has moved, so the line that
 // tells of a move names what is new (docs/flows/1_INSTALL.md, "Hot update").
 import { isDeepStrictEqual } from "node:util";
+import { isObject } from "../../engine/index.ts";
 
 /** The most characters the text may take: a session many builds behind must still get an answer it can afford. */
 export const MAX_TOOL_CHANGES_LENGTH = 4_000;
@@ -22,8 +23,6 @@ type ChangedTool = {
   redescribed: boolean;
 };
 type Changes = { inputs: ChangedTool[]; described: string[]; added: string[]; gone: string[] };
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The tools of a `tools/list` answer by name, or null when one cannot be read. */
 function readTools(list: readonly unknown[]): Map<string, Tool> | null {
