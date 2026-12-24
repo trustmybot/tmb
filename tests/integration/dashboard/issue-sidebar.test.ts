@@ -113,7 +113,7 @@ const lastActor = (id: string) => withStore((store) => store.history(id).at(-1)!
 
 describe("what the sidebar shows", () => {
   test("its sections stand in GitHub's order, then the record's own, and an empty one says None", async () => {
-    const [view] = await page(made["Plain"]!, [{ wait: "Participants" }]);
+    const [view] = await page(made["Plain"]!, [{ wait: "Choose labels" }]);
     expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Recorded By", "Id"]);
     expect(view!.sections).toMatchObject({ Assignees: "AssigneesEditNone", Relationships: "RelationshipsAddNone" });
     expect(view!.sections["Development"]).toBe("DevelopmentFeature BranchesNoneTasksNonePull RequestsNone");
