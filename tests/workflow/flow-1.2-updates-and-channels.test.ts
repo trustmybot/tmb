@@ -291,7 +291,7 @@ describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
 
     publish(SECOND);
     const checked = await runUpdate(scenario, "--check");
-    expect(checked.output).toContain(`code-graph ${SECOND} is there; tmb uses ${FIRST}.`);
+    expect(checked.output).toContain(`tmb uses code-graph ${FIRST}.\ncode-graph ${SECOND} is there; \`tmb update\` installs it.`);
     expect(copies(scenario)).toEqual([FIRST]);
     const updated = await runUpdate(scenario);
     expect(updated.output).toContain(`tmb ${CHANNELS.dev.next} is the newest on the dev channel.`);
@@ -451,6 +451,8 @@ describe("tmb update", () => {
     const updated = await runUpdate(scenario);
     expect(updated).toMatchObject({ status: 0 });
     expect(updated.output).toContain(`Updated tmb from ${CHANNELS.stable.old} to ${CHANNELS.stable.next}`);
+    // The program just installed says it.
+    expect(updated.output).toContain(`tmb uses code-graph ${installedCodeGraphVersion()}.`);
     expect(installedVersion(scenario)).toBe(CHANNELS.stable.next);
   }, 60_000);
 
@@ -467,6 +469,14 @@ describe("tmb update", () => {
     expect(updated).toMatchObject({ status: 0 });
     expect(updated.output).toContain(`Updated tmb from ${CHANNELS.dev.old} to ${CHANNELS.dev.next}`);
     expect(installedVersion(scenario)).toBe(CHANNELS.dev.next);
+  }, 60_000);
+
+  test("with tmb's channel unreachable, still brings code-graph, and exits 1 for the channel", async () => {
+    const scenario = install(CHANNELS.dev.old, { ...codeGraph.env(), TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9" });
+    const updated = await runUpdate(scenario);
+    expect(updated.status).toBe(1);
+    expect(updated.output).toContain("could not reach the dev channel");
+    expect(updated.output).toContain(`tmb uses code-graph ${installedCodeGraphVersion()}.`);
   }, 60_000);
 
   test("with no network, keeps the version it has", async () => {

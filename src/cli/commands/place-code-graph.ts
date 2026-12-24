@@ -3,7 +3,7 @@
 // update just installed. With --check, the process of its own that a download is checked in.
 import { parseArgs } from "node:util";
 import { checkCodeGraph } from "../../engine/index.ts";
-import { CHECK_FLAG, type CodeGraphPorts, isMachineError, NOT_CHECKED_EXIT, placeCodeGraph } from "../code-graph-command/index.ts";
+import { CHECK_FLAG, type CodeGraphPorts, codeGraphStanding, isMachineError, NOT_CHECKED_EXIT, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { PLACE_CODE_GRAPH } from "../updates/index.ts";
 
@@ -45,8 +45,13 @@ export class PlaceCodeGraphCommand extends ParsedCommand<PlaceOptions> {
         await checkCodeGraph(options.copy, options.sample);
         return 0;
       }
-      const { done, problem } = await placeCodeGraph(runtime.updaterOptions(), { ...runtime.codeGraphPorts(), ...this.ports }, options);
+      const install = runtime.updaterOptions();
+      const ports = { ...runtime.codeGraphPorts(), ...this.ports };
+      const { done, problem } = await placeCodeGraph(install, ports, options);
       if (done !== null) runtime.out(done);
+      // The update that installed this program prints these; an install hears only why it did not get a newer one.
+      const standing = options.newest ? standingLines(install, ports) : done === null ? [] : codeGraphStanding(install, ports).refused;
+      for (const line of standing) runtime.out(line);
       if (problem !== null) runtime.err(problem);
       return 0;
     } catch (error) {

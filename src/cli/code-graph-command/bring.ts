@@ -74,9 +74,27 @@ function refuse(install: Install, version: string, reason: string): void {
   writeJson(refusedFile(install), [...refusals(install).filter((refusal) => refusal.version !== version), { version, reason, tmb: install.version }]);
 }
 
-/** The versions newer than `inUse` that this very tmb refused, newest first. */
-export function refusedNewer(install: Install, inUse: string): { version: string; reason: string }[] {
-  return refusals(install).filter(({ version }) => compareVersions(version, inUse) > 0).sort((a, b) => compareVersions(b.version, a.version));
+/** `inUse` is the version in use, null when there is none, and `flaw` what is wrong with it; `refused` has one line, with the reason, for each newer one this very tmb refused, newest first. */
+export type CodeGraphStanding = { readonly inUse: string | null; readonly flaw: string | null; readonly refused: readonly string[] };
+
+/** Which code-graph is in use, and which newer ones were refused and why, whichever process refused them. Reads small files and file sizes alone. */
+export function codeGraphStanding(install: Install, ports: CodeGraphPorts = {}): CodeGraphStanding {
+  const copy = codeGraphInUse(install.stateDir);
+  const newer = refusals(install).filter(({ version }) => copy === null || compareVersions(version, copy.version) > 0).sort((a, b) => compareVersions(b.version, a.version));
+  return {
+    inUse: copy?.version ?? null,
+    flaw: flawOf(install, copy, ports.platform ?? process.platform)?.detail ?? null,
+    refused: newer.map(({ version, reason }) => `code-graph ${version}${copy === null ? "" : " is newer, but"} does not work with ${programNameOf(install)} ${install.version}: ${reason}`),
+  };
+}
+
+/** `codeGraphStanding` as the lines an update prints; none for a run from source, which uses the package of its checkout. */
+export function standingLines(install: Install, ports: CodeGraphPorts = {}): string[] {
+  if (install.target === null) return [];
+  const { inUse, flaw, refused } = codeGraphStanding(install, ports);
+  const name = programNameOf(install);
+  const first = inUse === null ? `${name} has no code-graph yet.` : flaw === null ? `${name} uses code-graph ${inUse}.` : `${name} cannot use its code-graph ${inUse}: ${flaw}`;
+  return [first, ...refused];
 }
 
 /** The last try that left this tmb with no usable code-graph. */
@@ -167,8 +185,8 @@ async function candidatesOf(install: Install, url: string, above: string | null)
   return (await taggedVersions(url)).filter((version) => takes(install, version) && (above === null || compareVersions(version, above) > 0));
 }
 
-/** The newer code-graph `placeCodeGraph` would download with `newest`, and the usable one in use; null when there is none. Changes nothing. */
-export async function newerCodeGraph(install: Install, ports: CodeGraphPorts): Promise<{ version: string; inUse: string | null } | null> {
+/** The version of the newer code-graph `placeCodeGraph` would download with `newest`; null when there is none. Changes nothing. */
+export async function newerCodeGraph(install: Install, ports: CodeGraphPorts): Promise<string | null> {
   if (!looksForNewer(install)) return null;
   const platform = ports.platform ?? process.platform;
   const url = codeGraphUrl(ports.env ?? process.env);
@@ -176,14 +194,15 @@ export async function newerCodeGraph(install: Install, ports: CodeGraphPorts): P
   const inUse = current !== null && flawOf(install, current, platform) === null ? current.version : null;
   const refused = refusals(install).map(({ version }) => version);
   for (const version of await candidatesOf(install, url, inUse)) {
-    if (!refused.includes(version) && (await releaseOf(url, version, platform)) !== null) return { version, inUse };
+    if (!refused.includes(version) && (await releaseOf(url, version, platform)) !== null) return version;
   }
   return null;
 }
 
 /**
  * Makes sure a usable code-graph is in use, and with `newest` that it is the newest usable one, when this program looks for one. Call it
- * in `whileAlone`. Its `problem` says what failed while the one in use stays; throws when none is usable.
+ * in `whileAlone`. Its `problem` says what failed while the one in use stays; throws when none is usable. A newer
+ * one that was refused is no failure: `codeGraphStanding` names it.
  */
 export async function bringCopy(install: Install, ports: CodeGraphPorts, newest: boolean): Promise<PlacedCodeGraph> {
   const platform = ports.platform ?? process.platform;
@@ -211,7 +230,7 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, newest:
     for (const version of candidates) {
       const before = known.find((refusal) => refusal.version === version);
       if (before !== undefined) {
-        // Told when it was refused; again only when it leaves no code-graph to use.
+        // Part of the error when none is left to use.
         if (stays === null) refused.push(`${version}: ${before.reason}`);
         continue;
       }
@@ -239,8 +258,7 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, newest:
     if (stays === null) throw error;
     return { done, problem: `could not bring a newer code-graph, so ${stays} stays in use: ${(error as Error).message}` };
   }
-  const inUse = codeGraphInUse(install.stateDir)!.version;
-  return { done, problem: refused.length === 0 ? null : `a newer code-graph does not work with ${programNameOf(install)} ${install.version}, so ${inUse} is in use (${refused.join("; ")})` };
+  return { done, problem: null };
 }
 
 /** Downloads `version` beside the others and renames it into place whole, over one that is `damaged`; null when its release has no files for this machine. */

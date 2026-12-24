@@ -2,22 +2,32 @@
 // the one there is, which one the PATH finds first, what this program refused and which sessions could
 // not move to the one in use. Only a missing, damaged or unusable one of
 // tmb's own is put back; another program's or the user's is named and left alone.
-import { codeGraphInUse } from "../../../engine/index.ts";
-import { codeGraphState, type CodeGraphState, placeCodeGraph, refusedNewer, whereItLeads } from "../../code-graph-command/index.ts";
+import { type CodeGraphStanding, codeGraphStanding, codeGraphState, type CodeGraphState, placeCodeGraph, whereItLeads } from "../../code-graph-command/index.ts";
 import { sessionEntries } from "../../updates/index.ts";
 import { finding, real, whichOn } from "./program-checks.ts";
 import { CODE_GRAPH_COMMAND_CHECK, type DoctorEnv, type Finding } from "./types.ts";
 
 type Installed = Exclude<CodeGraphState, { state: "not-installed-by-this-tmb" }>;
 
+const installOf = (env: DoctorEnv) => ({ version: env.version, target: env.installed, stateDir: env.stateDir, program: env.program });
+
+/** The line for the newest code-graph this tmb refused that is newer than the one in use; null when there is none. */
+export function refusedCodeGraphLine(env: DoctorEnv): string | null {
+  return codeGraphStanding(installOf(env), env.codeGraph).refused[0] ?? null;
+}
+
 export function codeGraphCommandCheck(env: DoctorEnv): Finding {
-  const install = { version: env.version, target: env.installed, stateDir: env.stateDir, program: env.program };
+  const install = installOf(env);
   const found = codeGraphState(install, env.codeGraph);
-  const lines = inUseLines(env, install);
+  const standing = codeGraphStanding(install, env.codeGraph);
+  const lines = [...standing.refused, ...stuckSessions(env, standing)];
   if (found.state !== "not-installed-by-this-tmb") lines.unshift(...otherOnPath(env, found));
   const details = lines.length === 0 ? {} : { details: lines };
-  if (found.state === "not-installed-by-this-tmb") return finding(CODE_GRAPH_COMMAND_CHECK, { status: "ok", summary: found.reason, ...details });
-  if (found.state === "whole" || found.state === "another-tmbs" || found.state === "users") return finding(CODE_GRAPH_COMMAND_CHECK, { status: "ok", summary: inPlace(found), ...details });
+  if (found.state === "not-installed-by-this-tmb" || found.state === "whole" || found.state === "another-tmbs" || found.state === "users") {
+    const summary = found.state === "not-installed-by-this-tmb" ? found.reason : inPlace(found);
+    if (standing.refused.length === 0) return finding(CODE_GRAPH_COMMAND_CHECK, { status: "ok", summary, ...details });
+    return finding(CODE_GRAPH_COMMAND_CHECK, { status: "warn", summary, ...details, fix: { say: `a newer tmb or code-graph; \`${env.program.name} update\` brings both` } });
+  }
   return finding(CODE_GRAPH_COMMAND_CHECK, {
     status: "warn",
     summary: `${found.version === null ? "code-graph" : `code-graph ${found.version}`}, which comes with ${env.program.name}, is ${found.state}: ${found.detail}`,
@@ -37,15 +47,11 @@ export function codeGraphCommandCheck(env: DoctorEnv): Finding {
   });
 }
 
-/** A line for each newer code-graph this tmb refused, and for each running session of this build that could not move to the one in use. */
-function inUseLines(env: DoctorEnv, install: Parameters<typeof refusedNewer>[0]): string[] {
-  const inUse = codeGraphInUse(env.stateDir);
+/** A line for each running session of this build that could not move to the code-graph in use. */
+function stuckSessions(env: DoctorEnv, { inUse }: CodeGraphStanding): string[] {
   if (inUse === null) return [];
-  const stuck = sessionEntries(env.stateDir).filter((entry) => entry.build === env.version && entry.moveError !== null && entry.codeGraph !== null && entry.codeGraph !== inUse.version && env.isRunning(entry.pid));
-  return [
-    ...refusedNewer(install, inUse.version).map(({ version, reason }) => `code-graph ${version} is newer, but does not work with ${env.program.name} ${env.version}: ${reason}`),
-    ...stuck.map((entry) => `the session in ${entry.project} (process ${entry.pid}) stays on code-graph ${entry.codeGraph}: it could not move to ${inUse.version}: ${entry.moveError}`),
-  ];
+  const stuck = sessionEntries(env.stateDir).filter((entry) => entry.build === env.version && entry.moveError !== null && entry.codeGraph !== null && entry.codeGraph !== inUse && env.isRunning(entry.pid));
+  return stuck.map((entry) => `the session in ${entry.project} (process ${entry.pid}) stays on code-graph ${entry.codeGraph}: it could not move to ${inUse}: ${entry.moveError}`);
 }
 
 function inPlace(found: Exclude<Installed, { state: "missing" | "damaged" | "unusable" }>): string {

@@ -130,15 +130,27 @@ describe.skipIf(process.platform === "win32")("the code-graph command", () => {
     entry(2, { codeGraph: "0.1.2" });
     entry(3, { codeGraph: "0.1.1", moveError: null });
     entry(4, { codeGraph: "0.1.1", build: "0.0.1" });
-    const { status, details } = check({ ...doctor, isRunning: () => true });
-    expect({ status, details }).toEqual({
-      status: "ok",
+    const { status, details, fix } = check({ ...doctor, isRunning: () => true });
+    expect({ status, details, fix }).toEqual({
+      status: "warn",
+      fix: { say: "a newer tmb or code-graph; `tmb update` brings both" },
       details: [
         `code-graph 0.1.3 is newer, but does not work with tmb ${VERSION}: it lacks lookupSymbol`,
         "the session in /p/1 (process 1) stays on code-graph 0.1.1: it could not move to 0.1.2: it exited (1); to move it, restart the host",
       ],
     });
     expect(check({ ...doctor, isRunning: () => false }).details).toHaveLength(1);
+  });
+
+  test("a session start's line names a refused newer one with the reason and counts it", async () => {
+    const doctor = installed();
+    await place(doctor);
+    expect(sessionStartLine(doctor)).toBeNull();
+    releases.versions.push("0.1.3");
+    await placeCodeGraph({ version: VERSION, target: doctor.installed, stateDir, program: doctor.program }, { ...doctor.codeGraph, check: async () => "it lacks lookupSymbol" }, { newest: true });
+    expect(sessionStartLine(doctor)).toBe(`code-graph 0.1.3 is newer, but does not work with tmb ${VERSION}: it lacks lookupSymbol; 1 thing needs a look: \`tmb doctor\``);
+    // Another tmb version checks it anew, so the refusal is not its own.
+    expect(sessionStartLine({ ...doctor, version: "1.3.0" }) ?? "").not.toContain("0.1.3");
   });
 
   test("a session start does not count it: that start puts it in place", () => {

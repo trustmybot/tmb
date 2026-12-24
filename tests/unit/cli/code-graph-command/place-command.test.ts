@@ -54,7 +54,7 @@ test("with --newest it brings a newer one; when that look fails, it says so on s
   expect((await place("tmb")).stdout).toBe("");
   expect((await place("tmb", { args: ["--newest"] })).stdout).toContain(`${link()} now runs code-graph 0.1.3`);
   const failed = await place("tmb", { args: ["--newest"], env: { TMB_CODE_GRAPH_RELEASES_URL: NO_CODE_GRAPH_RELEASES } });
-  expect(failed).toMatchObject({ status: 0, stdout: "" });
+  expect(failed).toMatchObject({ status: 0, stdout: "tmb uses code-graph 0.1.3.\n" });
   expect(failed.stderr).toStartWith("could not bring a newer code-graph, so 0.1.3 stays in use: ");
 });
 

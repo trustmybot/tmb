@@ -49,7 +49,7 @@ The examples on this page say `tmb`; use the name of the program you installed.
 
 | Command | Does |
 |---|---|
-| `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. It also brings the newest code-graph this program takes, and puts the `code-graph` command back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
+| `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. It also brings the newest code-graph this program takes, names the one in use and each newer one it refused, with the reason, and puts the `code-graph` command back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it. It also says when a newer code-graph is there |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
@@ -239,7 +239,7 @@ For more information, try 'tmb --help'.
 | Entries of sessions whose process ended | Removes them, on your yes |
 | Files an update left when it stopped half-way | Removes them, on your yes |
 | Other channels' programs installed side by side, each with its version | Shown only |
-| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) tmb brings: in place, missing or damaged, or another tmb program's or your own; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
+| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) tmb brings: in place, missing or damaged, or another tmb program's or your own; a newer one this tmb refused, with the reason; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
 | The state folder can be read and written | The step that gives you access |
 
 | In this project | Fix |
@@ -268,7 +268,7 @@ For more information, try 'tmb --help'.
 - **It never deletes without your yes**, and never touches a file tmb did not write.
 - **It runs with a broken record.** Every check that does not need the record still runs, and the ones that do say why they were skipped. A record an older tmb wrote is upgraded by the next tmb command, not by doctor.
 - **A check that fails by itself looks like tmb's own bug.** Its line says so and names `tmb feedback`, which can put that error in a report.
-- **The planner's session start names what doctor finds**, in one line: "N things need a look: `tmb doctor`". When the record names none of the repos in a folder of repos, the line says first that the push gate is off. It runs only the quick checks, asks git and not GitHub, and says nothing when there is nothing to say.
+- **The planner's session start names what doctor finds**, in one line: "N things need a look: `tmb doctor`". When the record names none of the repos in a folder of repos, the line says first that the push gate is off. It also names a newer code-graph this tmb refused, with the reason. It runs only the quick checks, asks git and not GitHub, and says nothing when there is nothing to say.
 
 ## Report a bug in tmb
 

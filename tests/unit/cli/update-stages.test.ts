@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { applyAtSessionEnd, checkAtSessionStart } from "../../../src/cli/commands/mcp.ts";
+import { PlaceCodeGraphCommand } from "../../../src/cli/commands/place-code-graph.ts";
 import { UpdateCommand } from "../../../src/cli/commands/update.ts";
 import type { CodeGraphPorts } from "../../../src/cli/code-graph-command/index.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
@@ -159,7 +160,7 @@ describe("tmb update prints each stage to stderr", () => {
     const run = await runUpdate("tmb-dev", ["--check"], { tty: false, seen });
     expect(run.stderr).not.toContain("Installing…");
     expect(run.stderr).toContain("Verifying…");
-    expect(run.stdout).toBe(`tmb-dev ${NEXT.dev} is ready on the dev channel; this is ${version}.\ncode-graph 0.1.2 is there; tmb-dev uses none yet. \`tmb-dev update\` installs it.\n`);
+    expect(run.stdout).toBe(`tmb-dev ${NEXT.dev} is ready on the dev channel; this is ${version}.\ntmb-dev has no code-graph yet.\ncode-graph 0.1.2 is there; \`tmb-dev update\` installs it.\n`);
   });
 
   test("a build already kept and matching its checksum is not downloaded again", async () => {
@@ -272,28 +273,81 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     const seen = serveRelease({ version, build: buildBytes(16) });
     const inState = () => (existsSync(path.join(scratch, "state", "code-graph")) ? readdirSync(path.join(scratch, "state", "code-graph")) : []).sort();
     const unused = await runUpdate("tmb", ["--check"], { tty: false, seen });
-    expect(unused.stdout).toBe(`tmb ${version} is the newest on the stable channel.\ncode-graph 0.1.2 is there; tmb uses none yet. \`tmb update\` installs it.\n`);
+    expect(unused.stdout).toBe(`tmb ${version} is the newest on the stable channel.\ntmb has no code-graph yet.\ncode-graph 0.1.2 is there; \`tmb update\` installs it.\n`);
     expect(inState()).toEqual([]);
     const run = await runUpdate("tmb", [], { tty: false, seen });
     expect(run.status).toBe(0);
     expect(run.stdout).toContain(`${link()} now runs code-graph 0.1.2`);
     const again = await runUpdate("tmb", [], { tty: false, seen });
-    expect(again.stdout).toBe(`tmb ${version} is the newest on the stable channel.\n`);
+    expect(again.stdout).toBe(`tmb ${version} is the newest on the stable channel.\ntmb uses code-graph 0.1.2.\n`);
     codeGraphs.versions.push("0.1.3", "0.1.9");
     codeGraphs.bare.add("0.1.9");
     const before = inState();
-    expect((await runUpdate("tmb", ["--check"], { tty: false, seen })).stdout).toContain("code-graph 0.1.3 is there; tmb uses 0.1.2.");
+    expect((await runUpdate("tmb", ["--check"], { tty: false, seen })).stdout).toContain("tmb uses code-graph 0.1.2.\ncode-graph 0.1.3 is there; `tmb update` installs it.\n");
     expect(inState()).toEqual(before);
     expect(codeGraphs.downloaded).not.toContain("0.1.3");
     expect((await runUpdate("tmb", [], { tty: false, seen })).stdout).toContain(`${link()} now runs code-graph 0.1.3`);
-    codeGraphs.versions.push("0.1.4");
-    const refused = await runUpdate("tmb", [], { tty: false, seen, check: async () => "it is broken" });
-    expect(refused.status).toBe(0);
-    expect(refused.stderr).toContain("tmb update: a newer code-graph does not work with tmb");
-    // One it refused is none it would install.
-    expect((await runUpdate("tmb", ["--check"], { tty: false, seen })).stdout).toBe(`tmb ${version} is the newest on the stable channel.\n`);
     const away = await runUpdate("tmb", ["--check"], { tty: false, seen, env: { TMB_CODE_GRAPH_RELEASES_URL: "http://127.0.0.1:9" } });
     expect(away).toMatchObject({ status: 0, stderr: expect.stringContaining("tmb update: could not look for a newer code-graph: could not read the versions") });
+  });
+
+  test("a newer code-graph a session start's look refused is named with the reason at each update and --check, and not downloaded again", async () => {
+    const seen = serveRelease({ version, build: buildBytes(16) });
+    const { file } = await runUpdate("tmb", [], { tty: false, seen });
+    codeGraphs.versions.push("0.1.3");
+    // What a session start runs in the background, its output ignored.
+    const env = { TMB_UPDATE_FILE: file, TMB_STATE_DIR: path.join(scratch, "state"), ...codeGraphs.env() };
+    const silent = { write: () => true, isTTY: false };
+    const background = new Runtime({ env, stdout: silent, stderr: silent, main: "/src/main.ts", platform: process.platform } as unknown as ProcessPorts);
+    expect(await new PlaceCodeGraphCommand(background, { check: async () => "it lacks lookupSymbol" }).run(["--newest"])).toBe(0);
+    for (const args of [[], ["--check"], [], ["--check"]]) {
+      const run = await runUpdate("tmb", args, { tty: false, seen });
+      expect(run).toMatchObject({ status: 0, stderr: "Checking the stable channel…\n" });
+      expect(run.stdout).toBe(`tmb ${version} is the newest on the stable channel.\ntmb uses code-graph 0.1.2.\ncode-graph 0.1.3 is newer, but does not work with tmb ${version}: it lacks lookupSymbol\n`);
+    }
+    expect(codeGraphs.downloaded).toEqual(["0.1.2", "0.1.3"]);
+  });
+
+  test("one that update itself refuses is told once in that run", async () => {
+    const seen = serveRelease({ version, build: buildBytes(16) });
+    await runUpdate("tmb", [], { tty: false, seen });
+    codeGraphs.versions.push("0.1.3");
+    const run = await runUpdate("tmb", [], { tty: false, seen, check: async () => "it is broken" });
+    expect(`${run.stdout}${run.stderr}`.match(/it is broken/g)).toHaveLength(1);
+  });
+
+  test("a code-graph in use that is damaged is named with what is wrong by --check", async () => {
+    const seen = serveRelease({ version, build: buildBytes(16) });
+    await runUpdate("tmb", [], { tty: false, seen });
+    rmSync(path.join(scratch, "state", "code-graph", "0.1.2", "dist"), { recursive: true });
+    const run = await runUpdate("tmb", ["--check"], { tty: false, seen });
+    expect(run.stdout).toMatch(/\ntmb cannot use its code-graph 0\.1\.2: in .+ is missing or damaged\n/);
+  });
+
+  test("an update that waits for another tmb still names the code-graph in use", async () => {
+    const current = serveRelease({ version, build: buildBytes(16) });
+    await runUpdate("tmb-dev", [], { tty: false, seen: current });
+    server!.stop(true);
+    const seen = serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    await runUpdate("tmb-dev", ["--check"], { tty: false, seen });
+    // Held by a running process, as another tmb that updates.
+    writeFileSync(path.join(scratch, "state", "update.lock"), String(process.ppid));
+    const run = await runUpdate("tmb-dev", [], { tty: false, seen });
+    expect(run.stdout).toContain("is ready but not installed yet");
+    expect(run.stdout).toEndWith("tmb-dev uses code-graph 0.1.2.\n");
+  });
+
+  test("with tmb's channel unreachable, update still brings code-graph, reports the channel and exits 1", async () => {
+    const seen = serveRelease({ version, build: buildBytes(16) });
+    const env = { TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9" };
+    const checked = await runUpdate("tmb", ["--check"], { tty: false, seen, env });
+    expect(checked).toMatchObject({ status: 1, stdout: "tmb has no code-graph yet.\ncode-graph 0.1.2 is there; `tmb update` installs it.\n" });
+    expect(codeGraphs.downloaded).toEqual([]);
+    const run = await runUpdate("tmb", [], { tty: false, seen, env });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("tmb update: could not reach the stable channel: ");
+    expect(run.stdout).toContain(`${link()} now runs code-graph 0.1.2`);
+    expect(run.stdout).toEndWith("tmb uses code-graph 0.1.2.\n");
   });
 
   test.each<[string, string, Record<string, string>]>([

@@ -1,6 +1,6 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
-import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph } from "../code-graph-command/index.ts";
+import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
 import { applyUpdate, formatBytes, type OnUpdateProgress, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 
@@ -50,6 +50,8 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     stages.end();
     if (checked.outcome === "failed") {
       err(`${name} update: could not reach the ${updater.channel} channel: ${checked.error}`);
+      // Its releases are elsewhere, so they may be reached all the same.
+      await this.updateCodeGraph(updater, checkOnly);
       return 1;
     }
     const staged = checked.outcome === "current" ? null : updater.staged();
@@ -76,16 +78,21 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     }
     if (applied.outcome === "waiting") {
       out(`${name} ${applied.version} is ready but not installed yet: ${applied.reason}. Run \`${name} update\` again.`);
+      this.sayStanding(updater);
       return 0;
     }
     err(`${name} update: could not apply ${applied.version}: ${applied.reason}`);
+    this.sayStanding(updater);
     return 1;
   }
 
-  /** Brings the newest code-graph this program takes and puts its command back when it is not in place; with `checkOnly`, says whether there is a newer one and changes nothing. */
+  /** Brings the newest code-graph this program takes and puts its command back when it is not in place, then says which one is in use; with `checkOnly`, says that and whether there is a newer one, and changes nothing. */
   private async updateCodeGraph(updater: Updater, checkOnly: boolean): Promise<void> {
-    const ports = { ...this.runtime.codeGraphPorts(), ...this.codeGraph };
-    if (checkOnly) return this.sayNewerCodeGraph(updater, ports);
+    const ports = this.ports();
+    if (checkOnly) {
+      this.sayStanding(updater);
+      return this.sayNewerCodeGraph(updater, ports);
+    }
     try {
       const { done, problem } = await placeCodeGraph(updater.options, ports, { newest: true });
       if (done !== null) this.runtime.out(done);
@@ -93,12 +100,22 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     } catch (error) {
       this.sayCodeGraphFailed(updater.program.name, error instanceof Error ? error.message : String(error));
     }
+    this.sayStanding(updater);
+  }
+
+  private ports(): CodeGraphPorts {
+    return { ...this.runtime.codeGraphPorts(), ...this.codeGraph };
+  }
+
+  /** Says which code-graph is in use, and each newer one that was refused, with the reason. */
+  private sayStanding({ options }: Updater): void {
+    for (const line of standingLines(options, this.ports())) this.runtime.out(line);
   }
 
   private async sayNewerCodeGraph({ options, program: { name } }: Updater, ports: CodeGraphPorts): Promise<void> {
     try {
       const newer = await newerCodeGraph(options, ports);
-      if (newer !== null) this.runtime.out(`code-graph ${newer.version} is there; ${name} uses ${newer.inUse ?? "none yet"}. \`${name} update\` installs it.`);
+      if (newer !== null) this.runtime.out(`code-graph ${newer} is there; \`${name} update\` installs it.`);
     } catch (error) {
       this.runtime.err(`${name} update: could not look for a newer code-graph: ${error instanceof Error ? error.message : String(error)}`);
     }

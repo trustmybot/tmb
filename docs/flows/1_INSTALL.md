@@ -61,16 +61,18 @@ An unattended first contact stores the base branch, the checks and the shared fo
 | When | What happens |
 |---|---|
 | Install, a downgrade by a reinstall included | The program just installed brings its code-graph. |
-| `tmb update` | The installed program brings the newest code-graph it takes, also when tmb itself has nothing newer. `--check` says when a newer one is there and changes nothing. |
+| `tmb update` | The installed program brings the newest code-graph it takes, also when tmb itself has nothing newer or its channel cannot be reached, which still exits 1. It then names the version in use and each newer one it refused, with the reason. `--check` says the same, and when a newer one is there, and changes nothing. |
 | An update at a session's end | The same, in the background: the session's end never waits for a download. |
-| Session start | A missing or damaged command is put back in a process of its own, so the host's answers never wait for it. Else, an hour after the last look, the program looks for a newer code-graph the same way. |
+| Session start | A missing or damaged command is put back in a process of its own, so the host's answers never wait for it. Else, an hour after the last look, the program looks for a newer code-graph the same way. The planner's session start names a newer one that was refused, with the reason. |
 | A command that needs code-graph finds none it can use | It brings one first, then runs. While another process brings a newer one, it waits only until the copy in use is checked. This covers the first start after an update from a build that held code-graph inside its program. |
-| `tmb doctor` | It names the version in use, a newer one this program refused with the reason, and each session that could not move to the one in use. It names a missing or damaged command, and `--fix` puts it back. |
+| `tmb doctor` | It names the version in use, a newer one this program refused with the reason, which is a warning, and each session that could not move to the one in use. It names a missing or damaged command, and `--fix` puts it back. |
 | Uninstall | See [Uninstall](#uninstall). |
 
 - **Whose command wins.** The programs share the one link, and one graph file per repo, so the newest code-graph has the link. A program takes the link when there is none, when it is broken, when it is its own, or when it leads to another tmb program's older copy.
 - **Which version.** `tmb-dev` takes the newest code-graph. `tmb-rc`, `tmb` and a `tmb-<version>` take the newest inside [a range each carries](../contributing/RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release).
 - **Which programs look for a newer one.** All but a `tmb-<version>`, unless `TMB_NO_UPDATE=1` is set. Those bring one only when they have none they can use.
+- **When a program looks for a newer one.** At `tmb update`, and at a session start at most once an hour. A session left open never looks by itself.
+- **A newer one that fails the check** is refused: the program keeps the copy that worked and says so. The same tmb version never downloads or tries the refused one again; another tmb version checks it anew.
 - **One copy is left.** An older copy is deleted when no running session has it loaded and another took its place over an hour ago, which leaves time to a command still running on it. This happens whenever the program looks for a newer one. A copy that cannot be deleted, as one Windows holds open, stays until the next time.
 - **Example.** `tmb` and `tmb-dev` are both installed, and `tmb-dev` uses the newer code-graph. The link leads to `tmb-dev`'s copy, and an update of `tmb` leaves it there until `tmb` uses a newer one.
 - **Edge case 1.** A `code-graph` you installed yourself is never replaced or removed. `tmb doctor` names it, also when it only comes earlier on the PATH, with its version when its path names one.
@@ -145,7 +147,7 @@ What else a session start does:
 |---|---|
 | Which record | The nearest record in the session's folder or a folder above it. |
 | The remote first | Before the state is read, tmb reads what changed on the remote, so the open work is fresh ([TRAJECTORY.md](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It waits a few seconds at most: a slow or unreachable remote leaves the record as it is, and the start goes on. The role's text never waits for it. |
-| One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look"), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the Human in one line, or to name it in its answer in an unattended run. |
+| One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look", after a newer code-graph this tmb refused and why), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the Human in one line, or to name it in its answer in an unattended run. |
 | Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
 | Runs that may have stalled | The open work names each run past its role's usual time that is quiet or unknown, at most 5 (fewer when the text must shrink to fit the host's budget) and then a count ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)). |
 | It tidies | With no task in progress, tmb tries again to remove the worktrees that done and abandoned tasks kept. |
@@ -181,7 +183,7 @@ In the chart, `<channel>` is the program's own channel (stable, rc or dev), `<ve
 ```mermaid
 flowchart TD
     A["Checking the &lt;channel&gt; channel…"] --> B{"Newer build on the channel?"}
-    B -- no --> X1["Already the newest, or channel unreachable"]
+    B -- no --> X1["Already the newest, or channel unreachable, which exits 1; either way it brings the newest code-graph it takes"]
     B -- yes --> C["Downloading &lt;version&gt;: compressed, with a fallback to the raw build; byte bar, streamed to disk"]
     C --> D{"Verifying…"}
     D -- bad --> X2["Checksum mismatch: dropped, exits 1"]
