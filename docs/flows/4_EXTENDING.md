@@ -57,17 +57,17 @@ The procedures tmb's skills hold:
 | Onboarding the project: apply the settings it recommends, ask the Human for theirs | Planner | The session start says the project's settings are not set, or the Human asks to change one (flow 2.1) |
 | Reporting a tmb bug, and the feedback program's notice or question | Planner | tmb itself breaks and the feedback program is on (flow 5.1), or the session start shows the feedback program: a notice once per program on dev and rc, a question at each session start on stable until the person answers ([Bug reports](1_INSTALL.md#bug-reports)) |
 | Running parallel sessions | Planner | The Human asks for several independent streams of work ([ROLES.md](../architecture/ROLES.md#parallel-sessions)) |
+| Doc review: checking docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code | Planner, reviewer | The planner: a docs task's close is refused because the doc review finds defects ([3_TASKS.md](3_TASKS.md#31-task)), or the Human asks to check or audit the docs. The reviewer: the range of a feature branch's review changes a doc, prompt or skill page (flow 3.9) |
+| The review procedure: the range to judge, callers and tests from the code graph, read-only probes, the checklist and the verdict | Reviewer | It is started on a feature branch (flow 3.9) |
 
 **Planned (trustmybot/tmb#495, or the issue a row names), and the names are not fixed:**
 
 | Procedure | Loaded by | When |
 |---|---|---|
 | Agent search: several word queries, then follow the code graph | Planner | It must find where a thing lives or what depends on it (flow 2.2) |
-| Doc review | Planner, reviewer | Grading a docs or prompts change ([3_TASKS.md](3_TASKS.md#docs-task)) |
 | Pull request comment triage | Planner | Review comments reach an open pull request of tmb's work (flow 3.5; depends on trustmybot/tmb#70) |
 | Installing a published extension | Planner | A task needs a capability the project lacks (flow 4.1; depends on trustmybot/tmb#112) |
 | Creating an agent or a skill | Planner | Routing hits a role with no agent, or a recurring pattern needs encoding (flow 4.2) |
-| The review procedure: what to read, what to probe, findings and the verdict | Reviewer | It is started on a feature branch (flow 3.9) |
 
 ## Skills
 
