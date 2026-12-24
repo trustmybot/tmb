@@ -70,12 +70,13 @@ export function startTaskRun(store: Store, actor: Actor, taskId: string, role: R
 /**
  * Opens `run` and returns its id; first, in the same transaction, every open run of its role that
  * `earlier` picks ends as stopped with no cost or cause: a new start there means the old agent is gone.
- * The run is billed as the host it runs on, the actor's (trustmybot/tmb#838).
+ * The run is billed as the host it runs on, the one it names or else the actor's (trustmybot/tmb#838).
  */
 export function startRunAfter(store: Store, actor: Actor, run: NewRun, earlier: (open: Run) => boolean): string {
   return store.transaction(() => {
     for (const open of store.openRuns(run.role)) if (earlier(open)) store.endRun(actor, open.id, { outcome: STOPPED, cost: null });
-    return store.appendRun(actor, actor.kind === "agent" ? { ...run, billing: billingOf(store, actor.host) } : run);
+    const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
+    return store.appendRun(actor, host === null ? run : { ...run, billing: billingOf(store, host) });
   });
 }
 
