@@ -64,7 +64,7 @@ Call MCP tool: `issue_note`
 Parameters: issue_id (from Step 1), kind `decision`, body (the call and one line of why)
 Wait for: the decision on the issue
 
-#### Step 3: A defect: reproduce it first
+#### Step 3: A defect: search the record, then reproduce it
 Call MCP tool: `issue_search`
 Parameters: queries (the symptom in the reporter's words and two other phrasings)
 Wait for: earlier issues on it. One that called it fixed: read it (`issue_get`, its tasks' `task_history`), note on the new issue why that fix did not hold, and have the criteria prove the fix in the running product, not by the kind of test that passed before.

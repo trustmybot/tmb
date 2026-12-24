@@ -92,7 +92,7 @@ The roles are in [ROLES.md](ROLES.md).
 
 - **Any word.** A record entry matches any word of the query, and the ones matching more come first. One call takes several phrasings of the question and returns one list.
 - **Example.** The first words may not be the ones the earlier work used, so the agent passes other phrasings too, before it reads files by hand.
-- **Edge case.** Search by meaning is added only if measured misses show that words and the graph do not find what is there. Measured on tmb's own record (one recurring problem, 9 labelled issues, 5 phrasings, top 10 of each, so 45 possible), the labelled issues found were: every-word search 10, any-word ranked search 20, any-word ranked search with two more phrasings from the agent 31, everything embedded with a small local model 22.
+- **Edge case.** Search by meaning is added only if measured misses show that words and the graph do not find what is there. Measured on tmb's own record (one recurring problem, 9 labelled issues, 5 phrasings, top 10 of each, so 45 possible), the labelled issues found were: every-word search 10, any-word ranked search 20, any-word ranked search with two more phrasings from the agent 31 (an upper estimate: the phrasings were written knowing the answers), everything embedded with a small local model 22.
 
 ## Design test
 
