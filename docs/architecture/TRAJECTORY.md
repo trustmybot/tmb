@@ -150,6 +150,22 @@ flowchart LR
 - **Example.** A pull request into `release` holds the commits of a task on `feat/login` and of one on `feat/logout`. Its head commit is of the second, so its one link is `feat/logout`, and it has a row for each task.
 - **Edge case.** A pull request has 250 commits, of which the record holds the first 100. A task whose commit is the 200th gets no row; one whose commit is the head does.
 
+### A merged pull request is traced to its first release
+
+**While [`sync.releases`](CONFIG.md#sync) is on, the syncer keeps the repo's [releases and tags](#releases), and `issue_get` shows on a merged pull request the first that holds its merge commit, as `firstRelease`.** It reads the record alone: no git is run, and a pull request the record cannot place has none.
+
+1. The first published release whose commit is the pull request's `merge_commit`; when no release is on it, a tag that is, the one the record held first.
+2. Else the one on the earliest later merge: of the pull requests the record holds as merged into the same base branch after this one, by `remote_merged_at`, the first whose `merge_commit` a release or tag is on.
+
+A prerelease counts, and `prerelease` says so. A draft, and one gone from the remote, does not. The planner is told of no release.
+
+- **Example.** #10, #11 and #12 merge into `main` in that order, and `v1.2` is tagged on the merge of #11. #10 and #11 show `v1.2`; #12 shows none until the next release.
+- **Edge case 1.** The release is on a commit no recorded merge made, such as a version bump pushed by hand. No pull request is traced to it.
+- **Edge case 2.** Two pull requests merge in the same second, and the release is on one of them. The other's place is not known, so only a later release answers for it.
+- **Limit.** Rule 2 takes a base branch's history to be the order of its merges, so it is wrong for a base that was force-pushed to drop one.
+
+**The two lists are read whole when their first page changed, and once a week.** An unchanged first page costs one free request a list. A change on a later page alone, such as an edit of the 150th release, waits for the next whole read. When a release changed, the tags are read with it, since only they say its commit.
+
 ### A backfill runs only on the Human's yes
 
 **A backfill fills past data that the record lacks and no poll fills. None starts on its own, not in a poll, an update or a schema step: tmb counts what is missing, the planner asks the Human, and `tmb sync backfill <kind>` runs it.** Such a read can cost requests from the Human's own rate limit, so it is theirs to allow. This rule holds for every kind, also for `pull-request-links`, which sends no request.
@@ -273,7 +289,7 @@ flowchart LR
 
 ### How much of the remote comes in
 
-**The Human chooses, in the [`sync`](CONFIG.md#sync) setting, which kinds come in, and which issues and pull requests the record takes that it does not hold yet: by their state and by a filter on whose they are. An item the record holds keeps following the remote whatever its state, and narrowing the setting deletes nothing.** The defaults take open issues, every pull request, labels and milestones. Onboarding asks only about issues: open, all, or nothing at all ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). Which of an item's fields on GitHub are kept, and why the others are not, is in [GITHUB_FIELDS.md](GITHUB_FIELDS.md).
+**The Human chooses, in the [`sync`](CONFIG.md#sync) setting, which kinds come in, and which issues and pull requests the record takes that it does not hold yet: by their state and by a filter on whose they are. An item the record holds keeps following the remote whatever its state, and narrowing the setting deletes nothing.** The defaults take open issues, every pull request, labels and milestones, and no releases. Onboarding asks only about issues: open, all, or nothing at all ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). Which of an item's fields on GitHub are kept, and why the others are not, is in [GITHUB_FIELDS.md](GITHUB_FIELDS.md).
 
 #### Each kind
 
@@ -283,6 +299,7 @@ flowchart LR
 | `pull_requests` | The pull requests, their review comments and failed checks; no listener starts | Held pull requests, unchanged. tmb settles its own merges from git, as with sync off |
 | `labels` | The repo's list of labels | The labels last read. Issue types, issue fields and the open milestone count are still read, and an item's own labels come in with it |
 | `milestones` | The milestones list | Held milestones, and a held item's milestone that the record cannot name |
+| `releases`, off by default | The releases and the tags | Held releases and tags, which still trace a pull request |
 
 Comments on issues and on pull requests are one list on GitHub: it is read while either kind is on, and a comment of a kind that is off is not copied.
 
@@ -673,14 +690,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 55` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 56` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -703,7 +720,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `pull_request_reviews`, `labels`, `remotes`, `sync_state`) stay empty without one.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `pull_request_reviews`, `labels`, `releases`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -737,6 +754,8 @@ erDiagram
     remotes |o--o{ pull_requests : "mirrors"
     remotes |o--o{ milestones : "mirrors"
     remotes |o--o{ labels : "mirrors"
+    repos ||--o{ releases : "holds"
+    remotes ||--o{ releases : "mirrors"
     remotes ||--o{ sync_state : "polled as"
     extensions |o--o{ runs : "ran"
     issues ||--o{ issue_links : "from"
@@ -774,7 +793,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1086,6 +1105,34 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 - **Edge case.** The same happens to a task the pull request delivers. Its row is `tmb`, so it stays.
 - **The upgrade to version 54** made the table empty; the `pull-request-links` backfill fills it for the pull requests held then.
 
+#### `releases`
+
+**One row per release of a repo on its remote, and one per tag no release is made for**, written by the syncer while [`sync.releases`](CONFIG.md#sync) is on. Rows are never removed. Record kind `release`. [What it is for](#a-merged-pull-request-is-traced-to-its-first-release).
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `repo_id` | TEXT | NOT NULL | FK → `repos.id` |
+| `tag_name` | TEXT | NOT NULL | The tag's name |
+| `name` | TEXT | nullable | The release's title; NULL when it has none |
+| `commit_sha` | TEXT | nullable | The commit the tag is on. NULL for a draft, and for a release whose tag was not read yet |
+| `target_branch` | TEXT | nullable | What GitHub calls `target_commitish`: the branch the tag was made from, or a commit's id when it was made from one |
+| `draft`, `prerelease` | INTEGER | nullable | 0 or 1 |
+| `remote_created_at`, `published_at` | TEXT | nullable | The date of the commit it is made from, as GitHub gives it, and when it was published. `published_at` is NULL for a draft |
+| `url` | TEXT | nullable | Its page on the remote |
+| `remote_author` | TEXT | nullable | The remote account that made it |
+| `remote` | TEXT | NOT NULL | FK → `remotes.id` |
+| `remote_id` | TEXT | nullable | The remote's id for the release; UNIQUE with `remote`. NULL for a tag with no release, whose name is its id |
+| `remote_updated_at` | TEXT | nullable | The remote's time of last change |
+| `remote_gone_at` | TEXT | nullable | When a read of the whole list first lacked it, or, for a tag's row, when a release held apart took the tag over |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
+
+On a tag's row, every column from `name` to `remote_updated_at` but `commit_sha` and `remote` is NULL.
+
+- **Example.** The tag `v1.0` is pushed, and a release is made for it a day later. The tag's row becomes the release's, with its id.
+- **Edge case.** A release is deleted and its tag stays. The release's row is marked gone, and the tag gets a row of its own.
+- **The upgrade to version 56** made the table empty and asked the remote for nothing.
+
 #### `failed_checks`
 
 One row per failed attempt of a check on a pull request (trustmybot/tmb#864), written by the syncer. Rows are never removed: they stay when the pull request later passes, so a task can name the check it fixes. Record kind `failed_check`; only its `pull_request_id`, the pass columns and `failures` can change. [How the syncer reads them](#failed-checks-are-read-attempt-by-attempt), [what failed inside each](#what-failed-inside-a-failed-check), [how each ended](#how-a-failed-check-ended), and [the work each may come from](#a-failed-check-leads-to-the-work-it-may-come-from).
@@ -1368,9 +1415,9 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask; or `failed_checks_open`, the same for the open ones read again at each poll, whose turn comes next; or `failed_checks_past`, the same for the pull requests tmb linked to a feature branch or a task before the first such ask, whose `full_pass_at` says when they were listed; or `failed_check_failures`, the ask for [what failed inside them](#what-failed-inside-a-failed-check), whose `resume` holds the failed checks asked for and not read, the longest ago first; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and the names that are new; or `backfills`, what each [backfill](#a-backfill-runs-only-on-the-humans-yes) owes, its cost and the Human's no, in `resume`; or `backfill_github_fields`, whose `resume` holds the items that backfill has still to read, `full_pass_at` when they were listed and `wait_until` the wait a backfill was asked for; or `backfill_pull_request_links`, the same for the pull requests with no link not judged yet, by their record ids |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests, milestones, releases or tags; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask; or `failed_checks_open`, the same for the open ones read again at each poll, whose turn comes next; or `failed_checks_past`, the same for the pull requests tmb linked to a feature branch or a task before the first such ask, whose `full_pass_at` says when they were listed; or `failed_check_failures`, the ask for [what failed inside them](#what-failed-inside-a-failed-check), whose `resume` holds the failed checks asked for and not read, the longest ago first; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and the names that are new; or `backfills`, what each [backfill](#a-backfill-runs-only-on-the-humans-yes) owes, its cost and the Human's no, in `resume`; or `backfill_github_fields`, whose `resume` holds the items that backfill has still to read, `full_pass_at` when they were listed and `wait_until` the wait a backfill was asked for; or `backfill_pull_request_links`, the same for the pull requests with no link not judged yet, by their record ids |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
-| `since` | TEXT | nullable | The time the next "what changed?" asks from. On the three rows of failed checks, when their last ask failed; NULL after a good one |
+| `since` | TEXT | nullable | The time the next "what changed?" asks from. On the three rows of failed checks, when their last ask failed; NULL after a good one. On the `releases` and `tags` rows, when the last read from the first page began, which says when the weekly whole read is due |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
 | `synced_at`, `full_pass_at` | TEXT | nullable | When the last poll ended and the last full pass started, so a reader knows how old the copy is |
 | `wait_until` | TEXT | nullable | Set when the remote asks for a wait. On a list's row, no poll runs before it. On the `details` row, it holds back only the next batched ask: the lists are read as their own rows allow, and the items the ask is for wait in `resume`. On the `failed_checks`, `failed_checks_open`, `failed_checks_past`, `failed_check_failures`, `remote_lists` and `backfill_github_fields` rows, it holds back neither the lists nor the batched ask. A wait on any row holds back the ask for failed checks, the one for what failed inside them, the read of the remote's lists, and a [backfill](#a-backfill-runs-only-on-the-humans-yes) that sends a request |
@@ -1421,7 +1468,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 
 ### The remote columns
 
-**Every record the remote also holds carries the remote's own id.** The four mirrored tables are `issues`, `comments`, `pull_requests` and `milestones`.
+**Every record the remote also holds carries the remote's own id.** The four mirrored tables are `issues`, `comments`, `pull_requests` and `milestones`; [`releases`](#releases) has the same columns by rules of its own.
 
 | Column | Holds |
 |---|---|
@@ -1527,6 +1574,9 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_pull_request_reviews_pull_request` | `pull_request_reviews` | `pull_request_id, id` | no |
 | `idx_pull_request_commits_commit` | `pull_request_commits` | `commit_sha, pull_request_id` | no |
 | `idx_pull_request_tasks_task` | `pull_request_tasks` | `task_id, pull_request_id` | no |
+| `idx_releases_remote` | `releases` | `remote, remote_id` | yes |
+| `idx_releases_tag` | `releases` | `remote, tag_name, id` | no |
+| `idx_releases_commit` | `releases` | `commit_sha, remote` | no |
 | `idx_waivers_task`, `idx_waivers_feature`, `idx_waivers_commit` | `waivers` | `task_id`, `feature_id` or `commit_sha`, then `id` | no |
 | `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |
 | `idx_prices_model` | `prices` | `model, id` | no |

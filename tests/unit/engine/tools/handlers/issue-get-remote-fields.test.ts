@@ -117,6 +117,18 @@ describe("issue_get and the issue's pull requests", () => {
     expect(detail.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
   });
 
+  test("shows the first release that holds a merged one, and none on the others", () => {
+    const id = mirroredIssue();
+    pullRequest(1, { state: "merged", base_branch: "main", merge_commit: "m1", remote_merged_at: "2026-12-02T00:00:00Z" });
+    pullRequest(2, { state: "merged", base_branch: "main", merge_commit: "m2", remote_merged_at: "2026-12-05T00:00:00Z" });
+    pullRequest(3);
+    const place = { repoId: store.mirror.repoId(SYNCER, "."), remoteId: store.mirror.remoteOf(SYNCER, REMOTE) };
+    store.releases.recordLists(SYNCER, place, { releases: null, tags: { items: [{ name: "v1", commit: "m1" }], whole: true } }, () => SYNCER);
+    const [open, later, first] = read(id).pullRequests!;
+    expect(first!.firstRelease).toEqual({ tag: "v1", commit: "m1" });
+    for (const other of [open, later]) expect(other).not.toHaveProperty("firstRelease");
+  });
+
   test("shows the tasks each is linked to and how", () => {
     const id = mirroredIssue();
     const [delivered, held] = ["one", "two"].map((title) => store.appendTask(HUMAN, { issueId: id, title })) as [string, string];

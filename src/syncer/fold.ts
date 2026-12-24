@@ -315,7 +315,7 @@ export class Folder {
 
   /**
    * Folds one answer in the order the rows refer to each other: milestones, issues, pull requests,
-   * comments. `details` is what the batched ask found: the account a close or a merge names, an
+   * comments; and the releases and tags, which refer to none. `details` is what the batched ask found: the account a close or a merge names, an
    * issue's links, pin and branches, and what only it says of a pull request, its reviews and their threads.
    * An item it does not hold keeps those as they are.
    */
@@ -333,6 +333,7 @@ export class Folder {
       for (const comment of changes.comments) this.comment(comment);
       for (const pullRequest of changes.pullRequests) this.reviewsAndThreads(pullRequest.remoteId, details.get(pullRequest.remoteId));
       this.labels([...changes.issues, ...changes.pullRequests]);
+      if (changes.releases !== undefined) this.releases(changes.releases);
       this.linkToTasks();
       for (const remote of new Set(changes.pullRequests.map((pullRequest) => pullRequest.remote))) keepJudged(this.store, remote, this.judged);
     });
@@ -624,6 +625,13 @@ export class Folder {
       this.count.created += created;
       this.count.updated += updated;
     }
+  }
+
+  private releases({ remote, ...lists }: NonNullable<Changes["releases"]>): void {
+    const place = { repoId: this.repo(), remoteId: this.store.mirror.remoteOf(syncerActor(null), remote, this.repoPath) };
+    const { created, updated } = this.store.releases.recordLists(syncerActor(null), place, lists, syncerActor);
+    this.count.created += created;
+    this.count.updated += updated;
   }
 
   private issue(issue: RemoteIssue): void {

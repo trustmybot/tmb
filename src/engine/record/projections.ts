@@ -33,6 +33,7 @@ export const RECORD_KINDS = [
   "failed_check",
   "pull_request_review",
   "label",
+  "release",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -94,6 +95,9 @@ const COMMENT_FIELDS = ["url", "review_comment", "path", "line", "start_line", "
 const REVIEW_FIELDS = ["state", "body", "remote_author", "author_association", "commit_sha", "submitted_at", "url", "remote_gone_at"] as const;
 /** What the syncer keeps of a milestone beside its text and state; a local one has none. */
 const MILESTONE_FIELDS = ["number", "url", "open_issues", "closed_issues", "remote_closed_at", "remote_created_at"] as const;
+
+/** What the syncer keeps of a release; a tag with none has only its name and commit. */
+const RELEASE_FIELDS = ["tag_name", "name", "commit_sha", "target_branch", "draft", "prerelease", "remote_created_at", "published_at", "url", "remote_author", ...REMOTE_COLUMNS] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
@@ -257,6 +261,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: false,
   },
+  // One release of a repo on the remote, or one tag no release is made for, which follows it.
+  release: { table: "releases", columns: ["repo_id", ...RELEASE_FIELDS], updatable: RELEASE_FIELDS, hasUpdatedAt: true, searchable: false },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
   session: {
     table: "sessions",

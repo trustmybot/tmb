@@ -129,6 +129,7 @@ export type { EvidenceMatch, LinkEvidence } from "./pull-request-links.ts";
 export type { LinkedTask } from "./pull-request-tasks.ts";
 export type { PullRequestLinkSource } from "./values.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
+export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
 export { HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";
 export { IN_REVIEW, ISSUE_STATES } from "./values.ts";

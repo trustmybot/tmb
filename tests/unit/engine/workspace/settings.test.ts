@@ -6,7 +6,7 @@ import path from "node:path";
 import { issueRemoteOf, loginsOf, issueSyncAnswerOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, SETTING_NAMES, type SyncSettings, withIssueSync } from "../../../../src/engine/workspace/index.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -302,7 +302,7 @@ describe("settingLines", () => {
       'checks: "bun run lint", "go test ./..."',
       "shared folders: (not set)",
       "graph resolution: (not set)",
-      "sync: issues open, pull requests all, labels on, milestones on (not set)",
+      "sync: issues open, pull requests all, labels on, milestones on, releases off (not set)",
       "role models: each role on its own default (not set)",
       "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
       "account: (not set; every issue is the user's)",
@@ -322,7 +322,7 @@ describe("settingLines", () => {
       "checks: (none)",
       "shared folders: (not set)",
       "graph resolution: (not set)",
-      "sync: issues open, pull requests all, labels on, milestones on (not set)",
+      "sync: issues open, pull requests all, labels on, milestones on, releases off (not set)",
       "role models: each role on its own default (not set)",
       "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
       "account: (not set; every issue is the user's)",
@@ -495,6 +495,7 @@ describe("sync", () => {
       pull_requests: { enabled: true, direction: "pull", state: "all", filter: [] },
       labels: { enabled: true, direction: "pull" },
       milestones: { enabled: true, direction: "pull" },
+      releases: { enabled: false, direction: "pull" },
     });
     writeSetting(store, HUMAN, "sync", { issues: { state: "closed" } });
     expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "pull", state: "closed", filter: [] });
@@ -509,7 +510,7 @@ describe("sync", () => {
 
   const refused: [unknown, string][] = [
     ["all", "sync must be a table"],
-    [{ tags: {} }, "sync takes issues, pull_requests, labels and milestones, not tags"],
+    [{ tags: {} }, "sync takes issues, pull_requests, labels, milestones and releases, not tags"],
     [{ issues: true }, "sync.issues must be a table"],
     [{ labels: { state: "all" } }, "sync.labels takes enabled and direction, not state"],
     [{ issues: { enabled: "yes" } }, "sync.issues.enabled must be true or false"],
@@ -601,11 +602,23 @@ describe("sync", () => {
     expect(issueSyncAnswerOf(readSettings(store))).toBeNull();
   });
 
+  test("releases are off until switched on, and the issue sync card leaves them on unless its answer is off", () => {
+    const releases = (sync: SyncSettings) => syncOf({ ...readSettings(store), sync }).releases.enabled;
+    expect(releases({})).toBe(false);
+    expect(releases(withIssueSync(null, "all"))).toBe(false);
+    const on = { releases: { enabled: true } };
+    expect(releases(withIssueSync(on, "open"))).toBe(true);
+    expect(releases(withIssueSync(on, "off"))).toBe(false);
+    writeSetting(store, HUMAN, "sync", on);
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain("[sync.releases]\n# true | false\nenabled = true");
+    expect(readSettings(store).sync).toEqual(on);
+  });
+
   test("the settings lines say each kind", () => {
     const line = () => settingLines(readSettings(store)).find((one) => one.startsWith("sync:"));
-    expect(line()).toBe("sync: issues open, pull requests all, labels on, milestones on (not set)");
+    expect(line()).toBe("sync: issues open, pull requests all, labels on, milestones on, releases off (not set)");
     writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { state: "open" } });
-    expect(line()).toBe("sync: issues off, pull requests open, labels on, milestones on");
+    expect(line()).toBe("sync: issues off, pull requests open, labels on, milestones on, releases off");
   });
 });
 

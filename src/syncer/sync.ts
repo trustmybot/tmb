@@ -38,13 +38,11 @@ import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } 
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
-import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
+import { FLOOR_MS, FULL_PASS_MS, readDetails, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue, type RemotePullRequest } from "./types.ts";
 
-/** How often the issues, pull requests and milestones are read whole, to find what was deleted. */
-export const FULL_PASS_MS = 7 * 24 * 60 * 60_000;
 /** How many held items one poll asks for one by one, to learn whether each is gone. */
 export const GONE_CHECKS_MAX = 50;
 /** The lists a full pass reads from the start. Comments are found gone only with their issue. */
@@ -186,13 +184,15 @@ function keepSettings(store: Store, remote: string, settings: Settings): void {
 
 /** The lists the `sync` setting has read: the comment lists go with the kinds their comments are on. */
 export function listsSynced(settings: Settings, lists: readonly ListName[]): ListName[] {
-  const { issues, pull_requests, milestones } = syncOf(settings);
+  const { issues, pull_requests, milestones, releases } = syncOf(settings);
   const read: Record<ListName, boolean> = {
     issues: issues.enabled,
     comments: issues.enabled || pull_requests.enabled,
     review_comments: pull_requests.enabled,
     pull_requests: pull_requests.enabled,
     milestones: milestones.enabled,
+    releases: releases.enabled,
+    tags: releases.enabled,
   };
   return lists.filter((list) => read[list]);
 }

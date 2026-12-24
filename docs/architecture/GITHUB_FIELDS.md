@@ -193,6 +193,28 @@ Comments on issues and pull requests, and review comments, which are on a line o
 | `progressPercentage` | Share of its issues closed | Not kept. Derived from the counts |
 | `id`, `url`, `labels_url` | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest are API addresses |
 
+## Releases and tags
+
+Read only while [`sync.releases`](CONFIG.md#sync) is on. A tag with no release is a row with only its name and commit.
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `node_id` (release) | GitHub's lasting id | `releases.remote_id` |
+| `tag_name`, `name` (tag) | The tag | `releases.tag_name` |
+| `name` (release) | Title | `releases.name` |
+| `commit.sha` (tag) | The commit the tag is on | `releases.commit_sha`. The list of releases does not give it, so it comes from the list of tags |
+| `target_commitish` | The branch, or the commit, the tag was made from | `releases.target_branch` |
+| `draft`, `prerelease` | Not published yet; not ready for production | `releases.draft`, `releases.prerelease` |
+| `created_at`, `published_at` | The date of the commit it is made from; when it was published | `releases.remote_created_at`, `releases.published_at` |
+| `updated_at` | Last change | `releases.remote_updated_at` |
+| `html_url` | Its page address | `releases.url` |
+| `author.login` | Who made it | `releases.remote_author` |
+| `body`, `reactions`, `discussion_url`, `mentions_count` | Its notes, and what was said of it | Not kept: the trace from a pull request to its release needs none, and they are at its `url` |
+| `assets`, `tarball_url`, `zipball_url`, `upload_url` | The files to download | Not kept, by design |
+| `immutable` | Whether it can still change | Not kept: no work depends on it |
+| `node_id` (tag) | The tag's id | Not kept: its name is the id |
+| `id`, `url`, `assets_url` | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest are API addresses |
+
 ## Labels, issue types and issue fields
 
 An item holds its labels by name. The record's [`labels`](TRAJECTORY.md#labels) table keeps what the lists of issues and pull requests say of each label an item carries, and the kept lists hold all the repo's labels.

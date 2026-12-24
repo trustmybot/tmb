@@ -9,7 +9,7 @@ import type { ItemAnswer, Kept, ReadAnswer } from "./types.ts";
 
 export { LISTS, NOTHING_KEPT } from "./types.ts";
 export type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
-export { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
+export { FLOOR_MS, FULL_PASS_MS, readDetails, readItem, readRemote } from "./reader.ts";
 export type { ReadOptions } from "./reader.ts";
 export { readListsThroughGh, readRemoteLists, type RemoteListsAnswer } from "./lists.ts";
 export { keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW } from "../engine/index.ts";
@@ -19,7 +19,7 @@ export { remoteIssueWriter, writeIssue } from "./writer.ts";
 export { PULL_REQUEST_LINKS_ROW } from "./pull-request-links.ts";
 export { BACKFILL_KINDS, type BackfillOptions, type BackfillOutcome, type LinkCount, declineBackfill, GITHUB_FIELDS_ROW, listBackfills, runBackfill } from "./backfill.ts";
 export { Folder, type FoldCount, syncerActor, UNTITLED } from "./fold.ts";
-export { type BriefSync, FETCH_ROW, FETCH_TIMEOUT_MS, type FetchGit, fetchThroughGit, foldPullRequest, FULL_PASS_MS, GONE_CHECKS_MAX, SETTINGS_ROW, keptOf, listsSynced, LOOKUP_WAIT_MS, type PullRequestFold, remoteIssueReader, type SyncOptions, type SyncOutcome, syncBriefly, syncProject, syncTrigger } from "./sync.ts";
+export { type BriefSync, FETCH_ROW, FETCH_TIMEOUT_MS, type FetchGit, fetchThroughGit, foldPullRequest, GONE_CHECKS_MAX, SETTINGS_ROW, keptOf, listsSynced, LOOKUP_WAIT_MS, type PullRequestFold, remoteIssueReader, type SyncOptions, type SyncOutcome, syncBriefly, syncProject, syncTrigger } from "./sync.ts";
 export {
   type GhListen,
   type GhListenHandlers,

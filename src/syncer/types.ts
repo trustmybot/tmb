@@ -1,7 +1,7 @@
 // What the syncer's reader hands back: the remote's issues, comments, pull requests and
 // milestones as plain values that name no vendor, and what the caller keeps for the next read.
 // The reader only reads. It writes nothing to the remote and nothing to the record.
-import type { RemoteLabel, RemoteReview } from "../engine/index.ts";
+import type { ReleaseLists, RemoteLabel, RemoteReview } from "../engine/index.ts";
 
 /** What every mirrored item carries, matching the record's remote columns. */
 export type RemoteItem = {
@@ -138,13 +138,16 @@ export type RemoteMilestone = RemoteItem & {
 };
 
 /** The lists the reader asks for, each with its own tag and since-time. */
-export const LISTS = ["issues", "comments", "review_comments", "pull_requests", "milestones"] as const;
+export const LISTS = ["issues", "comments", "review_comments", "pull_requests", "milestones", "releases", "tags"] as const;
 export type ListName = (typeof LISTS)[number];
+/** The two lists `sync.releases` switches on; GitHub names a release's commit only in the list of tags. */
+export const RELEASE_LISTS: readonly ListName[] = ["releases", "tags"];
 
 /**
  * Where one list stopped: the tag the remote gave, the time the next read asks from, and, after
  * a read cut short on a list with no "updated since", where the next read carries on. The caller
- * stores `resume` as it is and hands it back; only the reader reads it.
+ * stores `resume` as it is and hands it back; only the reader reads it. For the releases and the
+ * tags `since` is when the last read from the first page began, as neither takes "updated since".
  */
 export type ListKept = { tag: string | null; since: string | null; resume?: string | null };
 
@@ -167,6 +170,8 @@ export type Changes = {
   comments: RemoteComment[];
   pullRequests: RemotePullRequest[];
   milestones: RemoteMilestone[];
+  /** The releases and tags of `remote`; left out when neither was read or both answered "not modified". */
+  releases?: ReleaseLists & { remote: string };
 };
 
 export type ReadAnswer =

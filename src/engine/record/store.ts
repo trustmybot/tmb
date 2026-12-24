@@ -32,6 +32,7 @@ import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./
 import { PullRequestCommitRepository } from "./pull-request-commits.ts";
 import { PullRequestTaskRepository } from "./pull-request-tasks.ts";
 import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
+import { ReleaseRepository } from "./releases.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
   type Comment,
@@ -119,6 +120,8 @@ export class Store {
   readonly pullRequestCommits: PullRequestCommitRepository;
   /** The tasks each pull request is linked to, and how: the syncer writes them. */
   readonly pullRequestTasks: PullRequestTaskRepository;
+  /** The releases and tags of the repos on their remotes: the syncer writes them. */
+  readonly releases: ReleaseRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
@@ -148,6 +151,7 @@ export class Store {
     this.pullRequestReviews = new PullRequestReviewRepository(this.log);
     this.pullRequestCommits = new PullRequestCommitRepository(this.log);
     this.pullRequestTasks = new PullRequestTaskRepository(this.log);
+    this.releases = new ReleaseRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);

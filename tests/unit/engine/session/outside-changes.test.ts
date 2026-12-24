@@ -71,6 +71,15 @@ describe("what the planner is told", () => {
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  test("a new or changed release or tag tells nothing", () => {
+    takeOutsideChanges(store);
+    const place = { repoId: store.mirror.repoId(SYNCER, "."), remoteId: store.mirror.remoteOf(SYNCER, "github.com/o/r") };
+    for (const commit of ["c1", "c2"]) {
+      expect(store.releases.recordLists(SYNCER, place, { releases: null, tags: { items: [{ name: "v1", commit }], whole: true } }, () => SYNCER)).not.toEqual({ created: 0, updated: 0 });
+      expect(takeOutsideChanges(store)).toBe("");
+    }
+  });
+
   test("a change the syncer writes joins the same list", () => {
     const id = store.createIssue(PLANNER, { title: "Synced" });
     takeOutsideChanges(store);

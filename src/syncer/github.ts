@@ -1,6 +1,7 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
-import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type RemoteLabel, type RemoteReview } from "../engine/index.ts";
+import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type RemoteLabel, type RemoteRelease, type RemoteReview, type RemoteTag } from "../engine/index.ts";
+import { RELEASE_LISTS } from "./types.ts";
 import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread } from "./types.ts";
 
 type Json = Record<string, any>;
@@ -37,6 +38,9 @@ export function firstPage(repo: Repo, list: ListName, openOnly = false): string 
       return `${root}/pulls?state=all&sort=updated&direction=desc&per_page=${PAGE}`;
     case "milestones":
       return `${root}/milestones?state=all&per_page=${PAGE}`;
+    case "releases":
+    case "tags":
+      return `${root}/${list}?per_page=${PAGE}`;
   }
 }
 
@@ -51,7 +55,7 @@ export function sincePage(repo: Repo, list: ListName, since: string | null, open
 }
 
 /** Whether the list comes newest change first, so a read can stop at the kept time. */
-export const newestFirst = (list: ListName): boolean => list !== "milestones";
+export const newestFirst = (list: ListName): boolean => list !== "milestones" && !RELEASE_LISTS.includes(list);
 
 export type ItemKind = "issue" | "pull_request" | "milestone" | "comment" | "review_comment";
 
@@ -222,6 +226,26 @@ export function toPullRequest(raw: Json, remote: string): RemotePullRequest {
     ...lockOf(raw),
   };
 }
+
+/** A release. Its assets and notes are left out: nothing in the record reads them. */
+export function toRelease(raw: Json): RemoteRelease {
+  return {
+    remoteId: text(raw.node_id),
+    tagName: text(raw.tag_name),
+    name: textOrNull(raw.name),
+    targetBranch: textOrNull(raw.target_commitish),
+    draft: raw.draft === true,
+    prerelease: raw.prerelease === true,
+    createdAt: textOrNull(raw.created_at),
+    publishedAt: textOrNull(raw.published_at),
+    url: textOrNull(raw.html_url),
+    author: login(raw.author),
+    remoteUpdatedAt: textOrNull(raw.updated_at),
+  };
+}
+
+/** A tag with the commit it is on, an annotated one's included. */
+export const toTag = (raw: Json): RemoteTag => ({ name: text(raw.name), commit: text(raw.commit?.sha) });
 
 export function toMilestone(raw: Json, remote: string): RemoteMilestone {
   return {

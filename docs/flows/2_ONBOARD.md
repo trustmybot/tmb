@@ -103,7 +103,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues. Each session start names it in one line until the Human answers.
 - **Edge case 2.** The Human changes all back to open. Nothing already in the record is removed.
 
-Each answer is stored in the [`sync`](../architecture/CONFIG.md#sync) setting: open as `sync.issues.state = "open"`, all as `sync.issues.state = "all"`, and off as `enabled = false` on all four kinds. Open and all enable every kind again and keep the other keys.
+Each answer is stored in the [`sync`](../architecture/CONFIG.md#sync) setting: open as `sync.issues.state = "open"`, all as `sync.issues.state = "all"`, and off as `enabled = false` on the four kinds that are on by default, and on releases when they were switched on. Open and all enable those four again, leave releases as they are and keep the other keys.
 
 How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-much-of-the-remote-comes-in).
 
