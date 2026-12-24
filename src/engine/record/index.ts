@@ -59,6 +59,7 @@ export {
   type Feature,
   type FeatureChanges,
   type NewFailedCheck,
+  type RemoteReview,
   type NewFeature,
   type GateAnswer,
   type GateDecision,

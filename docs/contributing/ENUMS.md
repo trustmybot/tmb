@@ -47,6 +47,7 @@ A vocabulary is owned in one of three places:
 | `doc` | `docs` |
 | `extension` | `extensions` |
 | `failed_check` | `failed_checks` |
+| `pull_request_review` | `pull_request_reviews` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -55,7 +56,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -169,6 +170,43 @@ The engine checks it.
 | `closed` | GitHub | Closed without a merge |
 
 The engine checks it.
+
+### `pull_requests.mergeable` — whether a pull request can merge
+
+| Value | Source | Meaning |
+|---|---|---|
+| `mergeable` | GitHub | It merges with no conflict |
+| `conflicting` | GitHub | It conflicts with its base branch |
+| `unknown` | GitHub | GitHub has not worked it out yet, or it is closed or merged |
+
+GitHub's words in lowercase, as the syncer's last ask read them (`src/syncer/github.ts`). A word off this list is kept as it comes. No `CHECK`.
+
+### `pull_requests.merge_state` — how a pull request stands for its merge
+
+| Value | Source | Meaning |
+|---|---|---|
+| `clean` | GitHub | Nothing holds the merge back |
+| `unstable` | GitHub | It can merge, though a check that is not required has not passed |
+| `has_hooks` | GitHub | It can merge, and the server runs a pre-receive hook |
+| `behind` | GitHub | Its branch must take in the base branch first |
+| `blocked` | GitHub | A rule of the repository holds the merge back |
+| `dirty` | GitHub | It conflicts with its base branch |
+| `draft` | GitHub | It is a draft; an older server's word |
+| `unknown` | GitHub | GitHub has not worked it out yet, or it is closed or merged |
+
+GitHub's words in lowercase, as the syncer's last ask read them (`src/syncer/github.ts`). A word off this list is kept as it comes. No `CHECK`.
+
+### `pull_request_reviews.state` — a review's verdict on the remote
+
+| Value | Source | Meaning |
+|---|---|---|
+| `approved` | GitHub | It approves the change |
+| `changes_requested` | GitHub | It asks for changes |
+| `commented` | GitHub | It comments with no verdict |
+| `dismissed` | GitHub | Its verdict was dismissed and no longer counts |
+| `pending` | GitHub | Begun and not submitted; only its author's account sees it |
+
+GitHub's words in lowercase (`src/syncer/github.ts`), and not `reviews.verdict`, which is tmb's own reviewer's. A word off this list is kept as it comes. No `CHECK`.
 
 ### `failed_checks.conclusion` — how a failed check ended
 

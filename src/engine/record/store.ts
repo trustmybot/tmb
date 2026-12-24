@@ -29,6 +29,7 @@ import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
 import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./failed-checks.ts";
+import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
   type Comment,
@@ -66,6 +67,7 @@ export * from "./cost-amounts.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
 export * from "./failed-checks.ts";
+export * from "./pull-request-reviews.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
 export * from "./milestones.ts";
@@ -105,6 +107,8 @@ export class Store {
   readonly mirror: MirrorRepository;
   /** The failed checks of pull requests (trustmybot/tmb#864): the syncer adds them. */
   readonly failedChecks: FailedCheckRepository;
+  /** The reviews of pull requests on the remote; tmb's own reviewer's are elsewhere. */
+  readonly pullRequestReviews: PullRequestReviewRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
@@ -130,6 +134,7 @@ export class Store {
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
     this.failedChecks = new FailedCheckRepository(this.log);
+    this.pullRequestReviews = new PullRequestReviewRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);

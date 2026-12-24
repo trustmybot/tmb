@@ -1,6 +1,7 @@
 // What the syncer's reader hands back: the remote's issues, comments, pull requests and
 // milestones as plain values that name no vendor, and what the caller keeps for the next read.
 // The reader only reads. It writes nothing to the remote and nothing to the record.
+import type { RemoteReview } from "../engine/index.ts";
 
 /** What every mirrored item carries, matching the record's remote columns. */
 export type RemoteItem = {
@@ -68,6 +69,8 @@ export type RemoteComment = RemoteItem & {
   /** Whether it is pinned on its issue, and whether it is hidden. */
   pinned?: boolean | null;
   minimized?: boolean | null;
+  /** Why it is hidden, in the remote's words in lowercase, such as spam. */
+  minimizedReason?: string | null;
   /** A review comment's place in the change; left out for any other. */
   place?: ReviewPlace;
 };
@@ -182,6 +185,15 @@ export type ItemAnswer =
   | { ok: true; gone: false; item: RemoteIssue | RemotePullRequest | RemoteMilestone | RemoteComment }
   | { ok: false; cannot: Cannot; why: string; waitUntil: string | null };
 
+/** The review comments of one thread: what holds for the thread, and each comment read with its own mark. */
+export type ReviewThread = {
+  resolved: boolean | null;
+  resolvedBy: string | null;
+  /** Whether the change moved on past it. */
+  outdated: boolean | null;
+  comments: { remoteId: string; minimized: boolean | null; minimizedReason: string | null }[];
+};
+
 /**
  * What a list leaves out of an issue or a pull request, asked for in one batched ask for the items
  * a list showed as changed. A field left out was not asked for; null is the remote naming none.
@@ -198,11 +210,29 @@ export type RemoteDetails = {
   checks?: string | null;
   /** How many commits a pull request holds, so the ask for its checks is no larger than it. */
   commitCount?: number;
+  /** A pull request's size. */
+  additions?: number;
+  deletions?: number;
+  changedFiles?: number;
+  /** Whether a pull request can merge, and how it stands, as the remote last worked them out, in its words. */
+  mergeable?: string | null;
+  mergeState?: string | null;
+  /** Whether a pull request waits in the merge queue, and its place there. */
+  mergeQueue?: { queued: boolean; position: number | null };
+  reactions?: Reactions;
+  /** A pull request's newest reviews and review threads; `cut` when it has more than were read. */
+  reviews?: { items: RemoteReview[]; cut: boolean };
+  threads?: { items: ReviewThread[]; cut: boolean };
   /** An issue's: the remote id of its parent issue, or null when it has none. */
   parent?: string | null;
   /** An issue's: the remote ids of the issues it is blocked by. */
   blockedBy?: string[];
-  /** An issue's: its parent and blocked-by issues that are open, with what asking for one by itself needs. */
+  /** An issue's: the remote id of the issue it is a duplicate of, or null when it is none. */
+  duplicateOf?: string | null;
+  /** An issue's: whether it is pinned in its repository, and the names of the branches linked to it. */
+  pinned?: boolean;
+  linkedBranches?: string[];
+  /** An issue's: its parent, its blocked-by issues and the one it duplicates that are open, with what asking for one by itself needs. */
   openLinks?: { remoteId: string; number: number; repository: string }[];
 };
 

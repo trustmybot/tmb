@@ -127,10 +127,11 @@ test("a v43 record opens at the current version with every row and event kept, a
   if (!result.ok) throw result.error;
   const s = (store = result.store);
   const withAmount = (rows: unknown[]) => rows.map((row) => ({ ...(row as object), amount: null }));
-  // The steps after the prices' one add what an item carries, unread, and an empty table of failed checks.
+  // The steps after the prices' one add what an item carries, unread, and empty tables of failed checks and of reviews of pull requests.
   const upgraded = {
     ...before.rows,
     failed_checks: [],
+    pull_request_reviews: [],
     issues: atV51("issue", before.rows.issues!).map((row) => ({ ...row, fields: null })),
     // The step after that one fills the ended run's effort, by an event EVENTS_SQL leaves out.
     runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT })),

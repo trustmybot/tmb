@@ -113,9 +113,9 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 
 /** The columns version 51 added, by record kind, but for the three a pull request's created event held before it. */
 const V51_COLUMNS = {
-  issue: ["remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment"],
-  pull_request: ["body", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason"],
-  comment: ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized"],
+  issue: ["remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches"],
+  pull_request: ["body", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason", "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "reactions", "reviews_cut", "review_threads_cut"],
+  comment: ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized", "minimized_reason", "thread_resolved", "thread_resolved_by", "thread_outdated"],
   milestone: ["number", "url", "open_issues", "closed_issues", "remote_closed_at", "remote_created_at"],
 };
 const V51_FROM_EVENTS = ["title", "base_branch", "head_branch"];
@@ -127,10 +127,11 @@ export function atV51(kind: keyof typeof V51_COLUMNS, rows: readonly unknown[]):
 }
 
 /**
- * Turns a current database back into what version 50 stored: none of the fields version 51 added, in the rows or in the
+ * Turns a current database back into what version 50 stored: no reviews of pull requests, and none of the fields version 51 added, in the rows or in the
  * events that wrote them, but a pull request's title and branches in its created event. The caller sets the user_version.
  */
 export function downgradeGithubFieldsToV50(db: Database): void {
+  db.run("DROP TABLE pull_request_reviews");
   for (const [kind, columns] of Object.entries(V51_COLUMNS)) {
     for (const column of kind === "pull_request" ? [...columns, ...V51_FROM_EVENTS] : columns) db.run(`ALTER TABLE ${kind}s DROP COLUMN ${column}`);
   }
@@ -138,7 +139,7 @@ export function downgradeGithubFieldsToV50(db: Database): void {
   rewritingEvents(db, () => {
     for (const [kind, columns] of Object.entries(V51_COLUMNS)) db.run(`UPDATE events SET data = json_remove(data, ${paths(columns)}) WHERE record_kind = '${kind}'`);
     db.run(`UPDATE events SET data = json_remove(data, ${paths(V51_FROM_EVENTS)}) WHERE record_kind = 'pull_request' AND type = 'updated'`);
-    db.run("DELETE FROM events WHERE type = 'updated' AND data = '{}'");
+    db.run("DELETE FROM events WHERE record_kind = 'pull_request_review' OR (type = 'updated' AND data = '{}')");
   });
 }
 

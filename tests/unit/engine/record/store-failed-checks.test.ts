@@ -218,6 +218,6 @@ test("a v46 record opens at the current version with every row and event unchang
   if (!result.ok) throw result.error;
   const s = (store = result.store);
   peek((upgraded) => expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION }));
-  expect(peek(read)).toEqual({ rows: { ...before.rows, issues: atV51("issue", before.rows.issues!), pull_requests: atV51("pull_request", before.rows.pull_requests!), failed_checks: [] }, events: before.events });
+  expect(peek(read)).toEqual({ rows: { ...before.rows, issues: atV51("issue", before.rows.issues!), pull_requests: atV51("pull_request", before.rows.pull_requests!), failed_checks: [], pull_request_reviews: [] }, events: before.events });
   expect(s.recordFailedChecks(SYNCER, id, [check("CR1")])).toBe(1);
 });

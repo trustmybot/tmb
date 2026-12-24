@@ -59,6 +59,7 @@ export const PROJECTION_TABLES = [
   "comments",
   "issue_links",
   "failed_checks",
+  "pull_request_reviews",
   "pull_requests",
   "check_runs",
   "reviews",
@@ -145,8 +146,9 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // a mirrored one stays NULL until the next poll reads every issue again; upgrade-issue-status-category.ts.
 // Version 50: a milestone keeps its due date, a day, in `due_on`, NULL when it has none; the next poll reads every milestone
 // again; upgrade-milestone-due-on.ts.
-// Version 51: a mirrored issue, pull request, comment and milestone keeps the rest of what the remote's lists say of it,
-// such as who wrote it, when it closed and a review comment's line, each NULL until read; a pull request's title and branches
+// Version 51: a mirrored issue, pull request, comment and milestone keeps the rest of what the remote's lists and the batched
+// ask say of it, such as who wrote it, when it closed and a review comment's line and thread, each NULL until read; a
+// `pull_request_reviews` table holds each review of a pull request, empty on an upgraded record; a pull request's title and branches
 // start as its events left them; the next poll reads every list again; upgrade-github-fields.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */

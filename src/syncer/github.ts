@@ -1,7 +1,7 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
-import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck } from "../engine/index.ts";
-import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace } from "./types.ts";
+import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type RemoteReview } from "../engine/index.ts";
+import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread } from "./types.ts";
 
 type Json = Record<string, any>;
 
@@ -252,7 +252,8 @@ export function toComment(raw: Json, remote: string, review: boolean): RemoteCom
     review,
     reactions: reactionsOf(raw.reactions),
     pinned: markOrNull(raw.pin),
-    minimized: markOrNull(raw.minimized),
+    // The list of review comments has no such mark: the batched ask gives it with their threads.
+    ...(review ? {} : { minimized: markOrNull(raw.minimized), minimizedReason: word(raw.minimized?.reason) }),
     ...(review ? { place: reviewPlace(raw) } : {}),
   };
 }
@@ -262,20 +263,62 @@ export const GRAPHQL_PATH = "graphql";
 /** The most ids GitHub takes in one `nodes(ids:)`. */
 export const DETAILS_BATCH = 100;
 
-/** An issue's link fields: its parent and its first 50 blocked-by issues, with whether the list goes on past them. */
-const ISSUE_LINK_FIELDS = `
-      parent { id }
-      blockedBy(first: 50) { nodes { id } pageInfo { hasNextPage } }`;
+/**
+ * How many of a pull request's newest reviews and review threads one batched ask reads, and how many comments of
+ * each thread. Past them it is marked cut, never asked again. GitHub allows 500,000 nodes a query and counts a
+ * point for each 100 lists: on 2026-12-23 it counted 78,300 nodes and 35 points for DETAILS_BATCH pull requests.
+ */
+export const REVIEWS_PAGE = 50;
+export const THREADS_PAGE = 30;
+export const THREAD_COMMENTS_PAGE = 20;
 
-/** The same fields with what taking a linked issue by itself needs: its number, state and repository. */
-const ISSUE_LINK_FIELDS_WITH_STATE = ISSUE_LINK_FIELDS.replaceAll("{ id }", "{ id number state repository { nameWithOwner } }");
+/**
+ * The fields a GitHub Enterprise Server may not have, in groups: a group is asked for or left out whole. A server
+ * that lacks one field rejects the whole query, so its group is left out and the others are still read. `fields`
+ * are the group's own on `on`, and `types` the types only it reads.
+ */
+type FieldGroup = { on: "Issue" | "PullRequest"; fields: readonly string[]; types?: readonly string[]; ask: (linked: string) => string };
+const FIELD_GROUPS = {
+  // An issue's parent and its first 50 blocked-by issues, with whether the list goes on past them.
+  links: { on: "Issue", fields: ["parent", "blockedBy"], ask: (linked) => `parent ${linked}\n      blockedBy(first: 50) { nodes ${linked} pageInfo { hasNextPage } }` },
+  duplicate: { on: "Issue", fields: ["duplicateOf"], ask: (linked) => `duplicateOf ${linked}` },
+  pinned: { on: "Issue", fields: ["isPinned"], ask: () => "isPinned" },
+  branches: { on: "Issue", fields: ["linkedBranches"], types: ["LinkedBranch"], ask: () => "linkedBranches(first: 100) { nodes { ref { name } } }" },
+  size: { on: "PullRequest", fields: ["additions", "deletions", "changedFiles"], ask: () => "additions deletions changedFiles" },
+  merge: { on: "PullRequest", fields: ["mergeable", "mergeStateStatus"], ask: () => "mergeable mergeStateStatus" },
+  queue: { on: "PullRequest", fields: ["isInMergeQueue", "mergeQueueEntry"], types: ["MergeQueueEntry"], ask: () => "isInMergeQueue mergeQueueEntry { position }" },
+  reactions: { on: "PullRequest", fields: ["reactionGroups"], types: ["ReactionGroup"], ask: () => "reactionGroups { content reactors { totalCount } }" },
+  reviews: {
+    on: "PullRequest",
+    fields: ["reviews"],
+    types: ["PullRequestReview"],
+    ask: () => `reviews(last: ${REVIEWS_PAGE}) { totalCount nodes { id state body author { login } authorAssociation commit { oid } submittedAt url } }`,
+  },
+  threads: {
+    on: "PullRequest",
+    fields: ["reviewThreads"],
+    types: ["PullRequestReviewThread", "PullRequestReviewComment"],
+    ask: () => `reviewThreads(last: ${THREADS_PAGE}) { totalCount nodes { isResolved isOutdated resolvedBy { login } comments(first: ${THREAD_COMMENTS_PAGE}) { totalCount nodes { id isMinimized minimizedReason } } } }`,
+  },
+} satisfies Record<string, FieldGroup>;
+export type FieldGroupName = keyof typeof FIELD_GROUPS;
+const GROUPS = Object.entries(FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
 
-const detailsQuery = (issueLinks: string): string => `query($ids: [ID!]!) {
+/**
+ * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an issue or merged
+ * or closed a pull request, the issues a pull request closes, its review decision and the state of the checks on its
+ * head commit, and the field groups but those `without` names. With `linkState` it also reads each linked issue's
+ * number, state and repository, which taking one by itself needs: asked only where the `sync` setting leaves open issues out.
+ */
+export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupName> = new Set()): string {
+  const linked = linkState ? "{ id number state repository { nameWithOwner } }" : "{ id }";
+  const groups = (on: FieldGroup["on"]): string => GROUPS.filter(([name, group]) => group.on === on && !without.has(name)).map(([, group]) => `\n      ${group.ask(linked)}`).join("");
+  return `query($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on Issue {
       id
       state
-      timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }${issueLinks}
+      timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }${groups("Issue")}
     }
     ... on PullRequest {
       id
@@ -284,40 +327,25 @@ const detailsQuery = (issueLinks: string): string => `query($ids: [ID!]!) {
       timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }
       closingIssuesReferences(first: 100) { nodes { number } }
       reviewDecision
-      commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state } } } }
+      commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state } } } }${groups("PullRequest")}
     }
   }
 }`;
+}
 
 /**
- * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an
- * issue, its parent and the issues it is blocked by, and who merged or closed a pull request, the issues it closes, its review decision and
- * the state of the checks on its head commit.
+ * The field groups a GraphQL answer's errors say the remote lacks a field of, as a GitHub Enterprise Server
+ * without it answers: by each error's `extensions`, or by its message.
  */
-export const DETAILS_QUERY = detailsQuery(ISSUE_LINK_FIELDS);
-
-/** DETAILS_QUERY that also reads each linked issue's number, state and repository, asked only where the `sync` setting leaves open issues out. */
-export const DETAILS_QUERY_WITH_LINK_STATE = detailsQuery(ISSUE_LINK_FIELDS_WITH_STATE);
-
-/** DETAILS_QUERY without an issue's parent and blocked-by, for a GitHub Enterprise Server that has neither field; the issues' links are then left as they are. */
-export const DETAILS_QUERY_WITHOUT_LINKS = detailsQuery("");
-
-/** The issue fields a GitHub Enterprise Server may not have; asking one there rejects the whole query. */
-const ISSUE_LINK_FIELD_NAMES = new Set(["parent", "blockedBy"]);
-
-/**
- * Whether a GraphQL answer's errors say Issue has no `parent` or `blockedBy` field, as a GitHub
- * Enterprise Server without them answers: by the error's `extensions`, or by its message.
- */
-export function lacksIssueLinkFields(errors: readonly unknown[]): boolean {
-  return errors.some((error) => {
-    if (error === null || typeof error !== "object") return false;
-    const raw = error as Json;
-    const extensions = raw.extensions;
-    if (extensions?.code === "undefinedField" && extensions.typeName === "Issue" && ISSUE_LINK_FIELD_NAMES.has(extensions.fieldName)) return true;
-    const said = typeof raw.message === "string" ? /^Field '(\w+)' doesn't exist on type 'Issue'/.exec(raw.message) : null;
-    return said !== null && ISSUE_LINK_FIELD_NAMES.has(said[1]!);
+export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
+  const lacked = errors.flatMap((error): { type: string; field: string }[] => {
+    if (error === null || typeof error !== "object") return [];
+    const { extensions, message } = error as Json;
+    if (extensions?.code === "undefinedField") return [{ type: text(extensions.typeName), field: text(extensions.fieldName) }];
+    const said = /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(text(message));
+    return said === null ? [] : [{ type: said[2]!, field: said[1]! }];
   });
+  return GROUPS.filter(([, group]) => lacked.some(({ type, field }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true)).map(([name]) => name);
 }
 
 /** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
@@ -329,20 +357,81 @@ const lastCloser = (node: Json): string | null => {
 };
 
 /**
- * An issue node's parent and blocked-by issues, by remote id; a field the answer leaves out is left
+ * An issue node's parent, blocked-by issues and the issue it duplicates, by remote id; a field the answer leaves out is left
  * out, so its links are left as they are. A blocked-by list the remote cut off, with more past its
  * nodes, is left out too: the fold would otherwise remove the links past the cut as gone.
  */
-function issueLinks(raw: Json): Pick<RemoteDetails, "parent" | "blockedBy" | "openLinks"> {
-  const links: Pick<RemoteDetails, "parent" | "blockedBy" | "openLinks"> = {};
-  const open = [raw.parent, ...(Array.isArray(raw.blockedBy?.nodes) ? raw.blockedBy.nodes : [])]
+function issueLinks(raw: Json): Pick<RemoteDetails, "parent" | "blockedBy" | "duplicateOf" | "openLinks"> {
+  const links: Pick<RemoteDetails, "parent" | "blockedBy" | "duplicateOf" | "openLinks"> = {};
+  const open = [raw.parent, raw.duplicateOf, ...(Array.isArray(raw.blockedBy?.nodes) ? raw.blockedBy.nodes : [])]
     .filter((one) => one?.state === "OPEN" && Number.isInteger(one.number) && text(one.id) !== "")
     .map((one) => ({ remoteId: text(one.id), number: one.number as number, repository: text(one.repository?.nameWithOwner) }));
   if (open.length > 0) links.openLinks = open;
   if (raw.parent !== undefined) links.parent = raw.parent === null ? null : textOrNull(raw.parent.id);
+  if (raw.duplicateOf !== undefined) links.duplicateOf = raw.duplicateOf === null ? null : textOrNull(raw.duplicateOf.id);
   const blockers = raw.blockedBy?.nodes;
   if (Array.isArray(blockers) && raw.blockedBy?.pageInfo?.hasNextPage !== true) links.blockedBy = blockers.map((one) => text(one?.id)).filter((id) => id !== "");
   return links;
+}
+
+/** `value` under `key`, or nothing when the answer gave none, so what the row holds is left as it is. */
+const given = <Key extends string, Value>(key: Key, value: Value | null): Partial<Record<Key, Value>> => (value === null ? {} : ({ [key]: value } as Record<Key, Value>));
+
+/** An issue node's pin, and the names of its linked branches; one deleted since has no name. */
+function issueMarks(raw: Json): Pick<RemoteDetails, "pinned" | "linkedBranches"> {
+  const branches = raw.linkedBranches?.nodes;
+  return { ...given("pinned", flagOrNull(raw.isPinned)), ...given("linkedBranches", Array.isArray(branches) ? names(branches.map((one) => one?.ref), "name") : null) };
+}
+
+/** GraphQL's name for a reaction as the REST lists give it, which the record keeps: `+1` for THUMBS_UP, `heart` for HEART. */
+const reactionName = (content: string): string => (content === "THUMBS_UP" ? "+1" : content === "THUMBS_DOWN" ? "-1" : content.toLowerCase());
+
+/** A page of a list in a node: what could be read of it, and whether the pull request has more than that; null when the answer has no such list. */
+function pageOf<Item>(list: Json | null | undefined, read: (one: Json) => Item | null): { items: Item[]; cut: boolean } | null {
+  if (!Array.isArray(list?.nodes)) return null;
+  const items = (list.nodes as unknown[]).flatMap((one) => (one === null || typeof one !== "object" ? [] : (read(one as Json) ?? [])));
+  return { items: items as Item[], cut: (wholeOrNull(list.totalCount) ?? 0) > items.length };
+}
+
+function toReview(raw: Json): RemoteReview | null {
+  const state = word(raw.state);
+  if (text(raw.id) === "" || state === null) return null;
+  return {
+    remoteId: text(raw.id),
+    state,
+    body: text(raw.body),
+    author: login(raw.author),
+    authorAssociation: textOrNull(raw.authorAssociation),
+    commit: textOrNull(raw.commit?.oid),
+    submittedAt: textOrNull(raw.submittedAt),
+    url: webLink(raw.url),
+  };
+}
+
+type ThreadRead = ReviewThread & { cut: boolean };
+function toThread(raw: Json): ThreadRead {
+  const comments = pageOf(raw.comments, (one) => (text(one.id) === "" ? null : { remoteId: text(one.id), minimized: flagOrNull(one.isMinimized), minimizedReason: word(one.minimizedReason) }));
+  return { resolved: flagOrNull(raw.isResolved), resolvedBy: login(raw.resolvedBy), outdated: flagOrNull(raw.isOutdated), comments: comments?.items ?? [], cut: comments?.cut ?? true };
+}
+
+/** What a pull request node says of its size, its merge, its reactions, its reviews and their threads; a field the answer leaves out is left out. */
+function pullRequestMarks(raw: Json): Partial<RemoteDetails> {
+  const queued = flagOrNull(raw.isInMergeQueue);
+  const threads = pageOf(raw.reviewThreads, toThread);
+  const reactions = Array.isArray(raw.reactionGroups)
+    ? reactionsOf(Object.fromEntries((raw.reactionGroups as Json[]).map((group) => [reactionName(text(group?.content)), group?.reactors?.totalCount])))
+    : null;
+  return {
+    ...given("additions", wholeOrNull(raw.additions)),
+    ...given("deletions", wholeOrNull(raw.deletions)),
+    ...given("changedFiles", wholeOrNull(raw.changedFiles)),
+    ...(raw.mergeable === undefined ? {} : { mergeable: word(raw.mergeable) }),
+    ...(raw.mergeStateStatus === undefined ? {} : { mergeState: word(raw.mergeStateStatus) }),
+    ...given("mergeQueue", queued === null ? null : { queued, position: wholeOrNull(raw.mergeQueueEntry?.position) }),
+    ...given("reactions", reactions),
+    ...given("reviews", pageOf(raw.reviews, toReview)),
+    ...given("threads", threads === null ? null : { items: threads.items.map(({ cut: _, ...thread }) => thread), cut: threads.cut || threads.items.some((thread) => thread.cut) }),
+  };
 }
 
 /** One node of the batched answer as the reader's plain value; null for a node that is not an issue or a pull request. */
@@ -352,7 +441,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
   const remoteId = text(raw.id);
   if (remoteId === "") return null;
   if (raw.reviewDecision === undefined && raw.closingIssuesReferences === undefined) {
-    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...issueLinks(raw) };
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...issueLinks(raw), ...issueMarks(raw) };
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;
@@ -368,6 +457,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
     reviewDecision: word(raw.reviewDecision),
     checks: word(head?.commit?.statusCheckRollup?.state),
     ...(Number.isInteger(raw.commits?.totalCount) ? { commitCount: raw.commits.totalCount as number } : {}),
+    ...pullRequestMarks(raw),
   };
 }
 

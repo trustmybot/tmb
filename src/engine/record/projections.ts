@@ -31,6 +31,7 @@ export const RECORD_KINDS = [
   "doc",
   "extension",
   "failed_check",
+  "pull_request_review",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -78,12 +79,14 @@ type RecordShape = {
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
 /** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` with its `status_category` and `state` with its `state_reason`, which the record sets with them. */
-const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", "remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", ...REMOTE_COLUMNS] as const;
+const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", "remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches", ...REMOTE_COLUMNS] as const;
 
 /** What the syncer keeps of a pull request beside its state: each follows the remote. */
-const PULL_REQUEST_FIELDS = ["title", "body", "base_branch", "head_branch", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason"] as const;
-/** What the syncer keeps of a comment beside its text; the ones from `path` to `subject_type` are a review comment's. */
-const COMMENT_FIELDS = ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized"] as const;
+const PULL_REQUEST_FIELDS = ["title", "body", "base_branch", "head_branch", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason", "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "reactions", "reviews_cut", "review_threads_cut"] as const;
+/** What the syncer keeps of a comment beside its text; the ones from `path` to `subject_type`, and its thread's, are a review comment's. */
+const COMMENT_FIELDS = ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized", "minimized_reason", "thread_resolved", "thread_resolved_by", "thread_outdated"] as const;
+/** What the syncer keeps of a review of a pull request beside its id and its pull request. */
+const REVIEW_FIELDS = ["state", "body", "remote_author", "author_association", "commit_sha", "submitted_at", "url", "remote_gone_at"] as const;
 /** What the syncer keeps of a milestone beside its text and state; a local one has none. */
 const MILESTONE_FIELDS = ["number", "url", "open_issues", "closed_issues", "remote_closed_at", "remote_created_at"] as const;
 
@@ -230,6 +233,14 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
     updatable: ["pull_request_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
     hasUpdatedAt: false,
+    searchable: false,
+  },
+  // One review of a pull request on the remote, which follows it; `review` is tmb's own reviewer's verdict.
+  pull_request_review: {
+    table: "pull_request_reviews",
+    columns: ["pull_request_id", "remote_id", ...REVIEW_FIELDS],
+    updatable: REVIEW_FIELDS,
+    hasUpdatedAt: true,
     searchable: false,
   },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
