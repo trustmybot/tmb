@@ -72,11 +72,15 @@ A pass exits 0. Fix every failure before you close. A failure from the environme
 
 #### Step 7: Commit and check the callers
 Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "<what changed>"`, the message in the project's own convention as `git log` shows it.
-Then for each symbol or file you changed:
+Then, once:
+Call MCP tool: `code_graph_diff`
+Parameters: task_id (from Step 1)
+Wait for: the symbols your commit added, removed and changed, each removed or changed one with its callers and tests
+Each caller must still work and be covered by a test. For a symbol whose signature or behaviour changed, or to see its importers:
 Call MCP tool: `code_graph_symbol`
 Parameters: name (the symbol or file), task_id (from Step 1)
-Wait for: its callers, importers and tests as your commit leaves them
-Each caller must still work and be covered by a test. The graph links a reference only on proof, so search the code for the unresolved references it counts.
+Wait for: its callers, importers and tests, and the count of its unresolved references
+The graph links a reference only on proof, and the diff can leave out one it could not resolve without saying so: search the code for those.
 When you changed a signature, or a behaviour callers rely on, read every caller, not only the nearest:
 Call MCP tool: `code_graph_impact`
 Parameters: name (the symbol or file), task_id (from Step 1)
