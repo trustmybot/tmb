@@ -285,7 +285,7 @@ describe("settings_set sync", () => {
   test("refuses an unknown value or kind, naming what it takes, and writes nothing", () => {
     for (const [sync, message] of [
       [{ issues: { state: "some" } }, "open, closed or all"],
-      [{ comments: {} }, "issues, pull_requests, labels and milestones"],
+      [{ comments: {} }, "issues, pull_requests, labels, milestones and releases"],
       [{ issues: { direction: "bidirectional" } }, "trustmybot/tmb#948"],
       [{ issues: { filter: ["assigned"] } }, "needs the account setting"],
     ] as const) {
