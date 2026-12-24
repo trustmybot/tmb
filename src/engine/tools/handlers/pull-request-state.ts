@@ -26,7 +26,7 @@ import { trySendPendingMarks } from "./marks.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt, taskCoveringRecord } from "./review-coverage.ts";
 import { ownsBranch } from "./old-tasks.ts";
-import { issueRemoteOf, syncOf, readSettings, repoOfRow } from "../../workspace/index.ts";
+import { issueRemoteOf, syncOf, readSettings, repoOfRow, settingsSynced } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";
 
@@ -243,8 +243,8 @@ export function settleTaskByPullRequest(store: Store, actor: Actor, taskId: stri
 }
 
 /**
- * What a read of the record moves at read time, as `actor`, without asking GitHub: with pull requests
- * not synced, each feature in pr_open whose tip the fetched copy of origin's base branch holds moves to
+ * What a read of the record moves at read time, as `actor`, without asking GitHub: in a repo whose pull
+ * requests are not synced, each feature in pr_open whose tip the fetched copy of origin's base branch holds moves to
  * merged, then refreshLocalMerges runs. With pull requests on the syncer keeps the record true for the
  * pull requests it linked. Either way mergedElsewhere settles reviewed work merged without one.
  * Never throws, and a fetch that fails changes nothing; returns one line per feature or task it moved.
@@ -252,7 +252,7 @@ export function settleTaskByPullRequest(store: Store, actor: Actor, taskId: stri
 export function refreshPullRequestStates(store: Store, actor: Actor, projectDir: string): string[] {
   const moved: string[] = [];
   try {
-    if (!syncOf(readSettings(store)).pull_requests.enabled) moved.push(...fetchedMerges(store, actor, projectDir));
+    moved.push(...fetchedMerges(store, actor, projectDir));
   } catch {
     // A read or a write that fails leaves the feature as it was; the next read tries again.
   }
@@ -271,19 +271,27 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
   return moved;
 }
 
+/** Whether the syncer reads the pull requests of a repo, named as a feature or a task names it: the `sync` its remote is read by says. */
+function pullRequestsSynced(store: Store, projectDir: string): (repo: string | null) => boolean {
+  const inForce = settingsSynced(projectDir, readSettings(store));
+  return (repo) => syncOf(inForce(repo)).pull_requests.enabled;
+}
+
 /**
- * With pull requests off no syncer sends a waiting mark (marks.ts), so a tool call that refreshes the
+ * In a repo with pull requests off no syncer sends a waiting mark (marks.ts), so a tool call that refreshes the
  * branches does, for each commit a remote-tracking branch holds: asking git costs less than asking
  * GitHub about a commit nobody pushed. Never throws.
  */
 export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string): void {
   try {
-    if (syncOf(readSettings(store)).pull_requests.enabled) return;
+    const synced = pullRequestsSynced(store, projectDir);
     const newest = new Map(store.listReviewMarks().map((mark) => [mark.commitSha, mark]));
     const dirs = new Set(
       [...newest.values()]
         .filter((mark) => mark.sentAt === null)
-        .map((mark) => repoOfRow(store, projectDir, mark.featureId !== null ? store.getFeature(mark.featureId)! : store.getTask(mark.taskId!)!).dir),
+        .map((mark) => (mark.featureId !== null ? store.getFeature(mark.featureId)! : store.getTask(mark.taskId!)!))
+        .filter((work) => !synced(work.repo))
+        .map((work) => repoOfRow(store, projectDir, work).dir),
     );
     for (const dir of dirs) {
       trySendPendingMarks(store, actor, dir, (commit) => runGit(dir, ["for-each-ref", "--count=1", "--contains", commit, "refs/remotes"]).stdout !== "");
@@ -294,13 +302,15 @@ export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string)
 }
 
 /**
- * With pull requests off, moves each feature in pr_open to merged once the fetched copy of its pull
+ * In each repo with pull requests off, moves each feature in pr_open to merged once the fetched copy of its pull
  * request's base branch (deliveryBases) holds the work of its tip. A pull request closed without a merge is not seen, so its
  * feature stays pr_open. One line per feature it moved.
  */
 function fetchedMerges(store: Store, actor: Actor, projectDir: string): string[] {
   const moved: string[] = [];
+  const synced = pullRequestsSynced(store, projectDir);
   for (const feature of store.listFeatures(PR_OPEN)) {
+    if (synced(feature.repo)) continue;
     const dir = featureDir(store, projectDir, feature);
     const tip = runGit(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
     if (!tip.ok) continue;
@@ -463,22 +473,21 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
       void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId]);
       moved.push(`task ${task.id}: the base branch ${repo.baseBranch} holds the work of its commit ${task.commitSha}, so the task is ${DONE}`);
     }
-    // With pull requests off nothing reads GitHub, so an old task's pull request counts as merged once the fetched base branch holds its commit.
-    if (!syncOf(readSettings(store)).pull_requests.enabled) {
-      for (const task of store.listTasks(IN_REVIEW)) {
-        if (!waitsOnPullRequest(task, null)) continue;
-        const repo = repoOfRow(store, projectDir, task);
-        if (repo.baseBranch === null) continue;
-        let base: string | undefined;
-        try {
-          base = deliveryBases(store, repo.dir, task.repo, repo.baseBranch, `task ${task.id}`).find((ref) => refHolds(repo.dir, ref, task.commitSha, task.baseCommit));
-        } catch {
-          continue;
-        }
-        if (base === undefined) continue;
-        closeMergedTask(store, actor, task, task.commitSha, commitCovered(store, task, null, null));
-        moved.push(`task ${task.id}: the base branch ${repo.baseBranch} at ${base} holds the work of its commit ${task.commitSha}, so its pull request ${task.prUrl} counts as merged and the task is ${DONE}`);
+    // In a repo with pull requests off nothing reads GitHub, so an old task's pull request counts as merged once the fetched base branch holds its commit.
+    const synced = pullRequestsSynced(store, projectDir);
+    for (const task of store.listTasks(IN_REVIEW)) {
+      if (synced(task.repo) || !waitsOnPullRequest(task, null)) continue;
+      const repo = repoOfRow(store, projectDir, task);
+      if (repo.baseBranch === null) continue;
+      let base: string | undefined;
+      try {
+        base = deliveryBases(store, repo.dir, task.repo, repo.baseBranch, `task ${task.id}`).find((ref) => refHolds(repo.dir, ref, task.commitSha, task.baseCommit));
+      } catch {
+        continue;
       }
+      if (base === undefined) continue;
+      closeMergedTask(store, actor, task, task.commitSha, commitCovered(store, task, null, null));
+      moved.push(`task ${task.id}: the base branch ${repo.baseBranch} at ${base} holds the work of its commit ${task.commitSha}, so its pull request ${task.prUrl} counts as merged and the task is ${DONE}`);
     }
     if (stillReady && !gitWritesMergeTrees(projectDir)) moved.push(oldGitNote());
   } catch {

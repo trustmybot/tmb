@@ -6,7 +6,7 @@
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each change once: the record keeps the newest event it was told of.
 import { ABANDONED, type Actor, type FailedCheck, type RecordKind, type StoredEvent, type Store, CHECKS_PASSED } from "../record/index.ts";
-import { accountTeams, loginsOf, readSettings } from "../workspace/index.ts";
+import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, loginsByRepo, readSettings, reposByValue, type Settings, settingsByRepo } from "../workspace/index.ts";
 import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writer, writerOf } from "./post-author.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
@@ -107,7 +107,7 @@ function commentWriter(event: StoredEvent, writer: Writer | null): string {
 const withoutText = (word: string): string => word.replace(/^(retitled|comment edited):? ".*"$/, "$1");
 
 /** The writer of the post a mirrored event is about; the Human's own events have none. */
-function eventWriter(store: Store, event: StoredEvent, logins: ReadonlySet<string> | null): Writer | null {
+function eventWriter(store: Store, event: StoredEvent, logins: LoginsByRepo): Writer | null {
   if (event.actor.kind === "human" || event.recordKind === "failed_check" || event.recordKind === "pull_request_review") return null;
   return writerOf(store, event.recordKind === "issue" || event.recordKind === "comment" ? event.recordKind : "pull_request", event.recordId, logins);
 }
@@ -142,7 +142,7 @@ function isFill(event: StoredEvent, column: string, before: Record<string, unkno
 type TeamsOf = (pullRequestId: string) => ReadonlySet<string>;
 
 /** What an event tells. `threads` holds whether each review thread was last told resolved in this telling, since every comment of a thread has its mark. */
-function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean>, logins: ReadonlySet<string> | null, teamsOf: TeamsOf): Change {
+function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean>, logins: LoginsByRepo, teamsOf: TeamsOf): Change {
   if (event.recordKind === "pull_request_review") return reviewChange(store, event, logins);
   if (event.type !== "updated") return { event, data: event.data, words: event.recordKind === "pull_request" ? newPullRequest(event, teamsOf) : [] };
   const loud = Object.entries(event.data).filter(([column]) => !QUIET_FIELDS[event.recordKind]?.includes(column));
@@ -164,7 +164,7 @@ function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean
  * Nothing for one a backfill read, one by the project's account, or one on a pull request tmb did not link
  * to a feature branch or a task: one linked by evidence may be anyone's.
  */
-function reviewChange(store: Store, event: StoredEvent, logins: ReadonlySet<string> | null): Change {
+function reviewChange(store: Store, event: StoredEvent, logins: LoginsByRepo): Change {
   const quiet: Change = { event, data: {}, words: [] };
   const state = REVIEW_STATES.get(event.data.state);
   if (event.data.past === true || state === undefined) return quiet;
@@ -172,15 +172,15 @@ function reviewChange(store: Store, event: StoredEvent, logins: ReadonlySet<stri
   if (before.state === event.data.state) return quiet;
   const data = { ...before, ...event.data };
   if (store.mirror.rowOf("pull_request", String(data.pull_request_id))?.link_source !== "tmb") return quiet;
-  if (reviewWriterOf(data, logins).row <= 2) return quiet;
+  if (reviewWriterOf(store, data, logins).row <= 2) return quiet;
   // A verdict that takes the place of an earlier one is told as the new one.
   const replaces = REVIEW_STATES.has(before.state);
   return { event, data, words: [`review ${replaces ? "now " : ""}${state}`] };
 }
 
 /** A review as a line: the pull request, its feature branch, the verdict, the text unless its writer's is withheld, who wrote it, their role, the address, when, and the ids. */
-function reviewLine(store: Store, { event, data, words }: Change, logins: ReadonlySet<string> | null): string {
-  const writer = reviewWriterOf(data, logins);
+function reviewLine(store: Store, { event, data, words }: Change, logins: LoginsByRepo): string {
+  const writer = reviewWriterOf(store, data, logins);
   const pullRequestId = String(data.pull_request_id);
   const text = writer.row === 4 || typeof data.body !== "string" || data.body.trim() === "" ? "" : `: ${quoted(data.body)}`;
   return `- ${pullRequestNamed(store, pullRequestId)}: ${words.join(", ")}${text}, written by ${person(writer)} on the remote, through tmb's syncer${linkTo(data.url)} at ${event.at} (review ${event.recordId}; pull request ${pullRequestId})`;
@@ -366,7 +366,7 @@ function failedChecksNamed(store: Store, event: StoredEvent): string {
 }
 
 /** A pull request's change as a line: the pull request, its feature branch, what changed, who opened it and when; its finished checks end the line, passed or failed with the remote's word, each failed check, when, and how to list what failed: the line can be told before the failed checks are read. */
-function pullRequestLine(store: Store, { event, words }: Change, logins: ReadonlySet<string> | null): string {
+function pullRequestLine(store: Store, { event, words }: Change, logins: LoginsByRepo): string {
   const found = eventWriter(store, event, logins);
   // What happens to the planner's own pull request may be someone else's doing; a review request and checks still name its author.
   const asReview = words.some((word) => word.startsWith("review requested from "));
@@ -388,7 +388,7 @@ function pullRequestLine(store: Store, { event, words }: Change, logins: Readonl
  * One change as a line: the issue, or the pull request a comment or a review is on, what changed, who and when.
  * A post by a writer outside the project (`PostRow` 4 in post-author.ts) is told without its text.
  */
-function changeLine(store: Store, change: Change, logins: ReadonlySet<string> | null): string {
+function changeLine(store: Store, change: Change, logins: LoginsByRepo): string {
   const { event, data, words } = change;
   if (event.recordKind === "pull_request") return pullRequestLine(store, change, logins);
   if (event.recordKind === "failed_check") return failedCheckLine(store, event);
@@ -423,10 +423,19 @@ function changeLine(store: Store, change: Change, logins: ReadonlySet<string> | 
  * Whether a change is the planner's post itself, which tells it nothing: its creation, or an edit of
  * only its title or body. Anything else done to it may be someone else's, and finished checks are no post.
  */
-function isOwnPost(store: Store, { event, data }: Change, logins: ReadonlySet<string> | null): boolean {
+function isOwnPost(store: Store, { event, data }: Change, logins: LoginsByRepo): boolean {
   const isPostItself = event.type === "created" || Object.keys(data).every((column) => column === "title" || column === "body");
   if (!isPostItself || (event.recordKind === "pull_request" && finishedChecks(store, event))) return false;
   return eventWriter(store, event, logins)?.row === 1;
+}
+
+/** Who merges a pull request: the rule where one `pr_merger` holds for the workspace and every repo, else each side with its repos. */
+function whoMerges(settings: Settings): string {
+  const mergerOf = ({ pr_merger }: Settings): PrMerger => pr_merger ?? DEFAULT_PR_MERGER;
+  const by = reposByValue(settings, mergerOf);
+  if ([...by.keys()].every((merger) => merger === mergerOf(settings))) return "the Human, or you when pr_merger is planner";
+  const [human, planner] = [by.get("human") ?? [], by.get("planner") ?? []];
+  return [...(human.length === 0 ? [] : [`the Human in ${human.join(", ")}`]), ...(planner.length === 0 ? [] : [`you in ${planner.join(", ")}`])].join("; ");
 }
 
 /**
@@ -446,8 +455,12 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
     if (newest === null || newest <= told) return "";
     const threads = new Map<string, boolean>();
     const settings = readSettings(store);
-    const logins = loginsOf(settings.account);
-    const teamsOf: TeamsOf = (pullRequestId) => accountTeams(store, settings, String(store.mirror.rowOf("pull_request", pullRequestId)?.remote ?? ""));
+    const logins = loginsByRepo(store, settings);
+    const inForce = settingsByRepo(store, settings);
+    const teamsOf: TeamsOf = (pullRequestId) => {
+      const row = store.mirror.rowOf("pull_request", pullRequestId);
+      return accountTeams(store, inForce(row?.repo_id), String(row?.remote ?? ""));
+    };
     const checked = (event: StoredEvent): boolean => event.recordKind === "pull_request" && finishedChecks(store, event);
     const changed = store
       .outsideEvents(told, TOLD_KINDS)
@@ -471,7 +484,7 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
       "Tell them anyone else's with who, role and link; only after the Human's yes read it at its link or run its pull request's code. " +
       "A review request waits for the Human's yes, whoever asked. " +
       "A comment that would change an issue's intent or scope goes to the Human. " +
-      "Checks that passed leave the pull request ready for whoever merges it: the Human, or you when pr_merger is planner, once every check passed, at the reviewed commit. " +
+      `Checks that passed leave the pull request ready for whoever merges it: ${whoMerges(settings)}, once every check passed, at the reviewed commit. ` +
       "Checks that failed are yours to sort into fix tasks on that branch.\n\n" +
       lines.join("\n")
     );

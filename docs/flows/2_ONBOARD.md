@@ -124,7 +124,7 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 | Its role is not known | Anyone, the default, saying that the role is not known |
 
 - **Where the role comes from.** The role the record holds of the account, from the items the sync read. At a first setup there may be none yet: then what the read of [the issue lists](#the-issue-lists-are-one-question) says of the `gh` sign-in, only when that is one of the `account` logins.
-- **In a workspace** the recommendation is members only when the account belongs to every repo where its role is known.
+- **In a workspace** the recommendation is members only when the account in force for each repo belongs to every repo where its role is known.
 - **The reason.** A card gives none, so `settings_questions` gives it to the planner in one line beside the cards.
 - **Edge case.** The Human leaves the card unanswered. Anyone's mention counts, and a later `settings_questions` asks again.
 

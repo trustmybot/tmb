@@ -7,9 +7,9 @@ import type { Actor, Billing, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostBillings, type HostRole, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type SyncSettings } from "./setting-types.ts";
-import { presetValues, settledSync } from "./sync-preset.ts";
-import { hostBillingsRefusal, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
+import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
+import { hostBillingsRefusal, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
@@ -57,36 +57,46 @@ function markConfigFileWrittenIfAble(store: Store): void {
  * the same transaction, which takes the record's write lock first, so a write by another process
  * between the two cannot be lost.
  */
-export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown): boolean {
+export function writeSetting(store: Store, actor: Actor, name: SettingName, value: unknown): boolean {
+  return writeSettings(store, actor, { [name]: value }).length > 0;
+}
+
+/**
+ * Sets several settings at once, each as writeSetting does, by one write of the file. Those checked with one another,
+ * `account`, `sync` and a repo's own, are judged by what the call leaves behind, whatever the order. Returns the names of
+ * those that changed; throws SettingError, with nothing stored, when one is refused.
+ */
+export function writeSettings(store: Store, actor: Actor, values: Partial<Record<SettingName, unknown>>): SettingName[] {
+  const names = Object.keys(values) as SettingName[];
   // A repo's labels list is checked against the one in force, so it waits for the read below.
-  const checked = name === "repos" ? null : validateSetting(name, value);
-  // The row first, so a file that cannot be written undoes it; a transaction around this one that
+  const checked = new Map(names.filter((name) => name !== "repos").map((name) => [name, validateSetting(name, values[name])]));
+  // The rows first, so a file that cannot be written undoes them; a transaction around this one that
   // rolls back puts the file back as it was.
   return store.transaction(() => {
     const settings = readSettings(store);
     // A repo's list already in the file that breaks the rules is carried as it is by a write that does not change it.
-    let valid = (checked ?? validateRepoPolicies(value, (repo, labels) => Bun.deepEquals(settings.repos?.[repo]?.labels, labels, true))) as SettingValues[N];
-    if (name === "role_models") {
-      valid = withoutStalePairs(store, settings.role_models, valid as HostRoleModels) as SettingValues[N];
-      const refusal = roleModelsRefusal(store, valid as HostRoleModels);
+    const inFile = (repo: string, labels: unknown) => Bun.deepEquals(settings.repos?.[repo]?.labels, labels, true);
+    const next = { ...settings, ...Object.fromEntries(names.map((name) => [name, name === "repos" ? validateRepoPolicies(values.repos, inFile) : checked.get(name)])) } as Settings;
+    if (names.includes("role_models")) {
+      next.role_models = withoutStalePairs(store, settings.role_models, next.role_models!);
+      const refusal = roleModelsRefusal(store, next.role_models);
       if (refusal !== null) throw new SettingError(refusal);
     }
-    if (name === "role_hosts") {
-      const refusal = roleHostsRefusal(store, valid as RoleHosts, hostsSetUp(settings));
+    if (names.includes("role_hosts")) {
+      const refusal = roleHostsRefusal(store, next.role_hosts!, hostsSetUp(next));
       if (refusal !== null) throw new SettingError(refusal);
     }
-    if (name === "host_billing") {
-      const refusal = hostBillingsRefusal(valid as HostBillings, settings.host_billing, hostsSetUp(settings));
+    if (names.includes("host_billing")) {
+      const refusal = hostBillingsRefusal(next.host_billing!, settings.host_billing, hostsSetUp(next));
       if (refusal !== null) throw new SettingError(refusal);
     }
-    if (name === "sync") {
-      validateSyncAccount(valid as SyncSettings, settings.account);
-      valid = settledSync(valid as SyncSettings) as SettingValues[N];
+    if (names.includes("sync")) {
+      validateSyncAccount(next.sync!, next.account);
+      next.sync = settledSync(next.sync!);
     }
-    const current = settings[name];
-    if (current !== null && Bun.deepEquals(current, valid, true)) return false;
-    replaceSetting(store, actor, settings, name, valid);
-    return true;
+    const changed = names.filter((name) => settings[name] === null || !Bun.deepEquals(settings[name], next[name], true));
+    if (changed.length > 0) replaceSettings(store, actor, settings, next, changed);
+    return changed;
   });
 }
 
@@ -98,17 +108,18 @@ export function unsetSetting(store: Store, actor: Actor, name: SettingName): boo
   return store.transaction(() => {
     const settings = readSettings(store);
     if (settings[name] === null) return false;
-    replaceSetting(store, actor, settings, name, null);
+    replaceSettings(store, actor, settings, { ...settings, [name]: null }, [name]);
     return true;
   });
 }
 
-/** Records the change of one setting and writes the file with it; null leaves the setting out. */
-function replaceSetting<N extends SettingName>(store: Store, actor: Actor, settings: Settings, name: N, value: SettingValues[N] | null): void {
+/** Records the change of each setting `changed` names from `settings` to `next` and writes the file with them; null leaves a setting out. Throws SettingError, with nothing stored, when they break what is in force for a repo with a sync of its own. */
+function replaceSettings(store: Store, actor: Actor, settings: Settings, next: Settings, changed: readonly SettingName[]): void {
+  validateRepoSyncs(next);
   const stored = (of: unknown) => (of === null ? null : JSON.stringify(of));
-  store.recordSettingChange(actor, { key: name, oldValue: stored(settings[name]), newValue: stored(value) });
+  for (const name of changed) store.recordSettingChange(actor, { key: name, oldValue: stored(settings[name]), newValue: stored(next[name]) });
   const before = configFileText(store.folder);
-  writeConfigFile(store.folder, { ...settings, [name]: value });
+  writeConfigFile(store.folder, next);
   store.onRollback(() => restoreConfigFile(store.folder, before));
   store.markConfigFileWritten();
 }
@@ -164,6 +175,24 @@ export function requiredOf(settings: Settings, repo: string | null): RequiredInF
 export function issueRemoteOf(settings: Settings, repo: string | null): string | null {
   const own = repo === null ? undefined : settings.repos?.[repo]?.issue_remote;
   return own ?? settings.issue_remote ?? null;
+}
+
+/**
+ * The settings in force for a repo: the workspace's, with the repo's own `account`, `attribution` and
+ * `pr_merger` in place of them and its `sync` over the workspace's key by key. A reader passes the
+ * answer to syncOf, loginsOf, attributionOn and the rest. A repo tmb does no work in, exempt or not in
+ * `repos`, follows the workspace's. `repo` null is the project folder of a single-repo project.
+ */
+export function settingsOf(settings: Settings, repo: string | null): Settings {
+  const own = repo === null ? undefined : settings.repos?.[repo];
+  if (own === undefined || own.exempt === true) return settings;
+  return {
+    ...settings,
+    account: own.account ?? settings.account,
+    attribution: own.attribution ?? settings.attribution,
+    pr_merger: own.pr_merger ?? settings.pr_merger,
+    sync: own.sync === undefined ? settings.sync : syncOverridden(settings.sync, own.sync),
+  };
 }
 
 /**

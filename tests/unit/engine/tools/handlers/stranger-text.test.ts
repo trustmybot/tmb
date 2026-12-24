@@ -168,3 +168,43 @@ test("the note sends the planner to the link after the Human's yes, and to no to
   expect(TEXT_WITHHELD).toContain("only after the Human's yes");
   for (const tool of Object.keys(OPERATIONS)) if (tool.includes("_")) expect(TEXT_WITHHELD).not.toContain(tool);
 });
+
+describe("a login that is the account of one repo alone (trustmybot/tmb#1048)", () => {
+  /** An issue, a comment and a review of sam's or carol's in one repo of the workspace, under numbers of their own. */
+  const postsIn = (repo: string, number: number, login: string) => {
+    const repo_id = store.mirror.repoId(SYNCER, repo);
+    const id = issue(number, by(login, "NONE"), { repo_id });
+    const said = comment({ issue_id: id }, `C${number}`, by(login, "NONE"));
+    const pull = pullRequest(number + 50, login, "NONE", { repo_id });
+    const onPull = comment({ pull_request_id: pull }, `D${number}`, by(login, "NONE"));
+    mirrorReview(store, pull, { remoteId: `R${number}`, body: `${WORD} review`, author: login, authorAssociation: "NONE" });
+    store.recordFailedChecks(SYNCER, pull, [{ remoteId: `F${number}`, name: `${WORD} check`, headCommit: "abc", conclusion: "failure", endedAt: null, url: `https://ci/${number}` }]);
+    return { id, pull, records: [id, said, pull, onPull, store.pullRequestReviews.list(pull)[0]!.id, store.listFailedChecks(pull)[0]!.id], ids: [id, said, onPull, store.pullRequestReviews.list(pull)[0]!.id] };
+  };
+  beforeEach(() => writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", account: "sam" }, api: { base_branch: "main" }, old: { exempt: true, account: "sam" } }));
+
+  // `gone` is a repo the settings do not name, as after a rename; an exempt repo's account has no effect.
+  test.each([["web", "sam", true], ["api", "sam", false], ["gone", "sam", false], ["old", "sam", false], [".", "sam", false], ["web", "carol", false], ["api", "carol", true], ["gone", "carol", true]])("in %s, the posts of %s read whole: %p", async (repo, login, whole) => {
+    const theirs = postsIn(repo, 7, login);
+    const other = postsIn(repo === "web" ? "api" : "web", 8, "mallory");
+    expect(holdsWord(await call("issue_get", { id: theirs.id }))).toBe(whole);
+    expect(holdsWord(await call("issue_get", { id: theirs.pull }))).toBe(whole);
+    for (const record of theirs.records) expect(holdsWord(await call("issue_history", { id: record }))).toBe(whole);
+    const listed = await call("issue_list", { state: "all" });
+    expect(holdsWord(listed.issues.find((each: { id: string }) => each.id === theirs.id))).toBe(whole);
+    const hits = (await call("issue_search", { query: WORD, limit: 50 })) as { id: string; snippet: string }[];
+    const found = hits.filter((hit) => theirs.ids.includes(hit.id));
+    expect(found.length).toBeGreaterThan(2);
+    for (const hit of found) expect(holdsWord({ title: (hit as { title?: string }).title, snippet: hit.snippet })).toBe(whole);
+    for (const hit of hits.filter(({ id }) => other.ids.includes(id))) expect(holdsWord({ title: (hit as { title?: string }).title, snippet: hit.snippet })).toBe(false);
+    const checks = (await call("failed_check_list", {})).failedChecks as { pullRequest: string; ours: boolean; name: string }[];
+    expect(checks.find((check) => check.pullRequest.endsWith("/57"))).toMatchObject({ ours: whole, name: whole ? `${WORD} check` : "" });
+  });
+
+  test("issue_list names an issue's assignees as others by the account of its repo", async () => {
+    const [web, api] = (["web", "api"] as const).map((repo, at) => issue(at + 1, by("mia", "MEMBER"), { repo_id: store.mirror.repoId(SYNCER, repo), assignees: ["sam"] }));
+    const { issues } = await call("issue_list", {});
+    expect(issues.find((each: { id: string }) => each.id === web)).not.toHaveProperty("assignedTo");
+    expect(issues.find((each: { id: string }) => each.id === api)).toMatchObject({ assignedTo: ["sam"] });
+  });
+});

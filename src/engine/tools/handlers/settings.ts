@@ -29,9 +29,11 @@ import {
   type Settings,
   AREA_GROUP,
   NOT_REPEATED,
+  REPOS_SHAPE,
   SettingError,
+  type SettingName,
   validateSetting,
-  writeSetting,
+  writeSettings,
 } from "../../workspace/index.ts";
 import { workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
@@ -220,6 +222,14 @@ export const settingsSetSchema: InputSchema = {
           types: { type: ["object", "string"], description: "As types, for this repo.", additionalProperties: { type: "string", pattern: NOT_BLANK } },
           fields: { type: ["object", "string"], description: "As fields, for this repo.", additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } } },
           required: { type: "object", description: "As required, for this repo, key by key.", additionalProperties: {} },
+          account: { type: ["string", "array"], description: "As account, for this repo.", pattern: ACCOUNT_PATTERN, items: { type: "string", pattern: ACCOUNT_PATTERN }, minItems: 1 },
+          attribution: { type: "boolean", description: "As attribution, for this repo." },
+          pr_merger: { type: "string", description: "As pr_merger, for this repo.", enum: PR_MERGERS },
+          sync: {
+            type: "object",
+            description: "As sync, for this repo, key by key over the workspace's: a preset leaves out the workspace's enabled and filter of each kind; one of those with no preset makes this repo custom; direction pull empties push.",
+            additionalProperties: { type: ["object", "string", "boolean"], additionalProperties: {} },
+          },
           exempt: { type: "boolean" },
         },
         required: [],
@@ -232,7 +242,7 @@ export const settingsSetSchema: InputSchema = {
 };
 
 type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "attribution" | "sync" | "role_hosts" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard" | "host_billing";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "account", "attribution", "sync", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard", "host_billing"];
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "account", "attribution", "sync", "repos", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard", "host_billing"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
 export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };
@@ -375,6 +385,7 @@ export class SettingsService {
     }
     const values = validateInput<Partial<Record<SetName, unknown>>>("settings_set", settingsSetSchema, input, {
       host_billing: `host_billing must be an object of each host's billing, {<host id>: ${HOST_BILLINGS.join(" | ")}}; ${NOT_REPEATED}`,
+      repos: `${REPOS_SHAPE}; ${NOT_REPEATED}`,
     });
     const named = SET_NAMES.filter((name) => values[name] !== undefined);
     if (named.length === 0) throw new HandlerError("invalid_input", `settings_set needs at least one of ${SET_NAMES.join(", ")}`);
@@ -394,22 +405,23 @@ export class SettingsService {
     const current = readSettings(this.store);
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;
     const areaChange = named.includes("session_areas") ? this.areaChange(values.session_areas) : null;
-    const changed: SetName[] = [];
+    let changed: SetName[] = [];
     try {
       this.store.transaction(() => {
+        const inForce = readSettings(this.store);
+        const given: Partial<Record<SettingName, unknown>> = {};
         for (const name of named) {
-          const wrote =
-            name === "session_areas"
-              ? this.store.setSessionAreas(this.actor, areaChange!.session, areaChange!.areas)
-              : name === "repos"
-                ? writeSetting(this.store, this.actor, name, nextRepos)
-                : name === "sync"
-                  ? writeSetting(this.store, this.actor, name, changedSync(readSettings(this.store).sync, validateSetting(name, values[name])))
-                  : name === "role_models" || name === "dashboard" || name === "host_billing"
-                    ? writeSetting(this.store, this.actor, name, mergedTable(readSettings(this.store)[name], values[name]))
-                    : writeSetting(this.store, this.actor, name, values[name]);
-          if (wrote) changed.push(name);
+          if (name === "session_areas") continue;
+          given[name] =
+            name === "repos" ? nextRepos
+            : name === "sync" ? changedSync(inForce.sync, validateSetting(name, values[name]))
+            : name === "role_models" || name === "dashboard" || name === "host_billing" ? mergedTable(inForce[name], values[name])
+            : values[name];
         }
+        // Written together, so settings checked with one another are judged by what the whole call leaves behind.
+        const wrote: SetName[] = writeSettings(this.store, this.actor, given).filter((name) => name !== "host_roles");
+        if (areaChange !== null && this.store.setSessionAreas(this.actor, areaChange.session, areaChange.areas)) wrote.push("session_areas");
+        changed = named.filter((name) => wrote.includes(name));
       });
     } catch (error) {
       if (error instanceof SettingError) throw new HandlerError("invalid_input", error.message);

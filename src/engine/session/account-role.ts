@@ -1,7 +1,7 @@
 // Whether the project's account belongs to the repos tmb works in, as an owner, a member or a
 // collaborator: from the record alone, never from the remote.
 import type { Store } from "../record/index.ts";
-import { keptListsOf, listRepos, loginsOf, type Settings } from "../workspace/index.ts";
+import { keptListsOf, listRepos, loginsOf, type Settings, settingsOf } from "../workspace/index.ts";
 import { postRow } from "./post-author.ts";
 
 /** For one repo, by any login of the account: its role on the accounts the record holds, else what the last read of the lists said of the sign-in. Null when neither says. */
@@ -16,10 +16,11 @@ function belongsTo(store: Store, projectDir: string, settings: Settings, repo: s
   return known.length === 0 ? null : known.includes(true);
 }
 
-/** Whether the account belongs to every repo where that is known; null when it is known of none, or no account is set. */
+/** Whether the account in force for each repo belongs to it, wherever that is known; null when it is known of none, or no repo has an account. */
 export function accountBelongs(store: Store, projectDir: string, settings: Settings): boolean | null {
-  const logins = loginsOf(settings.account);
-  if (logins === null) return null;
-  const known = listRepos(settings).map((repo) => belongsTo(store, projectDir, settings, repo, logins)).filter((one) => one !== null);
+  const known = listRepos(settings).flatMap((repo) => {
+    const logins = loginsOf(settingsOf(settings, repo).account);
+    return (logins === null ? null : belongsTo(store, projectDir, settings, repo, logins)) ?? [];
+  });
   return known.length === 0 ? null : !known.includes(false);
 }

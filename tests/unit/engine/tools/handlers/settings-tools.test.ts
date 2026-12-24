@@ -7,7 +7,7 @@ import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
-import { keepBackfillAccount, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import { keepBackfillAccount, readSettings, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -432,6 +432,60 @@ describe("settings_set: attribution (trustmybot/tmb#970)", () => {
   });
 });
 
+describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#1048)", () => {
+  const HUMAN: Actor = { kind: "human" };
+  beforeEach(() => {
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" }, api: { base_branch: "main" } });
+  });
+
+  test("settings_set takes them through repos, settings_get returns them and the settings text shows them", () => {
+    const web = { base_branch: "main", account: ["bob"], attribution: false, pr_merger: "planner", sync: { preset: "participating", issues: { direction: "bidirectional", push: ["fields"] } } };
+    expect(settingsSet(store, PLANNER, { repos: { web: { ...web, account: "bob" } } }, context()).changed).toEqual(["repos"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.repos).toEqual({ web, api: { base_branch: "main" } } as RepoPolicies);
+    expect(settingLines(readSettings(store)).find((line) => line.startsWith("repos: "))).toBe(
+      "repos: api on main; web on main, account bob, attribution false, pull request merger planner, sync preset participating, issues.direction bidirectional, issues.push [fields]",
+    );
+  });
+
+  test("a repo's sync that goes with the account or sync given in the same call is taken", () => {
+    const set = settingsSet(store, PLANNER, { repos: { web: { base_branch: "main", sync: { preset: "participating", issues: { push: ["fields"] } } } }, account: "ann", sync: { issues: { direction: "bidirectional" } } }, context());
+    expect(set.changed.toSorted()).toEqual(["account", "repos", "sync"]);
+  });
+
+  test("a combination that is not allowed is refused with the repo's name from either side, and nothing of the call is stored", () => {
+    const pushes = { web: { base_branch: "main", sync: { issues: { push: ["fields"] } } } };
+    const own = refusal(() => settingsSet(store, PLANNER, { repos: pushes, pr_merger: "planner" }, context()));
+    expect(own.code).toBe("invalid_input");
+    expect(own.message).toContain("in the repo web, sync.issues.push needs");
+    settingsSet(store, PLANNER, { sync: { issues: { direction: "bidirectional" } }, repos: pushes }, context());
+    const before = readSettings(store);
+    const workspace = refusal(() => settingsSet(store, PLANNER, { account: "ann", sync: { issues: { direction: "pull" } } }, context()));
+    expect(workspace.message).toContain("in the repo web, sync.issues.push needs");
+    expect(readSettings(store)).toEqual(before);
+    expect(before).toMatchObject({ account: null, pr_merger: null });
+  });
+
+  test("sync and repos in one call are judged by what the call leaves behind", () => {
+    const push = { base_branch: "main", sync: { issues: { push: ["fields"] } } };
+    settingsSet(store, PLANNER, { sync: { issues: { direction: "bidirectional" } }, repos: { web: push } }, context());
+    const both = settingsSet(store, PLANNER, { sync: { issues: { direction: "pull" } }, repos: { web: { base_branch: "main" } } }, context());
+    expect(both.changed).toEqual(["sync", "repos"]);
+    expect(readSettings(store)).toMatchObject({ sync: { issues: { direction: "pull" } }, repos: { web: { base_branch: "main" }, api: { base_branch: "main" } } });
+    for (const key of ["sync", "repos"]) expect(store.newestSettingChange(key, null, true)).toMatchObject({ newValue: JSON.stringify(readSettings(store)[key as "sync" | "repos"]) });
+  });
+
+  test("a call whose result is not allowed leaves sync, repos and the file as they were", () => {
+    const push = { base_branch: "main", sync: { issues: { push: ["fields"] } } };
+    settingsSet(store, PLANNER, { sync: { issues: { direction: "bidirectional" } }, repos: { web: push } }, context());
+    const file = path.join(project, ".tmb", "config.toml");
+    const before = { settings: readSettings(store), text: readFileSync(file, "utf8"), sync: store.newestSettingChange("sync", null, true), repos: store.newestSettingChange("repos", null, true) };
+    const moved = { web: { base_branch: "main" }, api: push };
+    const refused = refusal(() => settingsSet(store, PLANNER, { attribution: false, sync: { issues: { direction: "pull" } }, repos: moved }, context()));
+    expect(refused).toMatchObject({ code: "invalid_input", message: expect.stringContaining("in the repo api, sync.issues.push needs") });
+    expect({ settings: readSettings(store), text: readFileSync(file, "utf8"), sync: store.newestSettingChange("sync", null, true), repos: store.newestSettingChange("repos", null, true) }).toEqual(before);
+  });
+});
+
 describe("settings_set host_billing (trustmybot/tmb#838)", () => {
   const twoHosts = () => writeSetting(store, PLANNER, "host_roles", { "host-a": "planner", "host-b": "planner" });
   const PASTED = "sk-pasted-0123456789";
@@ -460,6 +514,46 @@ describe("settings_set host_billing (trustmybot/tmb#838)", () => {
         "host_billing must be an object of each host's billing, {<host id>: subscription | api | unknown}; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key",
       );
     }
+  });
+
+  test("beside sync or repos, a refusal of either side stores nothing of the call and repeats no billing given (trustmybot/tmb#1048)", () => {
+    twoHosts();
+    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" }, api: { base_branch: "main" } });
+    settingsSet(store, PLANNER, { host_billing: { "host-a": "subscription" } }, context());
+    const file = path.join(project, ".tmb", "config.toml");
+    const state = () => ({ settings: readSettings(store), text: readFileSync(file, "utf8"), changes: store.listSettingChanges() });
+    const before = state();
+    const sync = { issues: { direction: "bidirectional" } };
+    const repos = { web: { base_branch: "main", sync: { issues: { push: ["fields"] } } } };
+    const refused: [Record<string, unknown>, string][] = [
+      [{ host_billing: { "host-b": PASTED }, sync }, "how a host is billed must be"],
+      [{ host_billing: { [PASTED]: "api" }, repos, sync }, "host billing is set for a host set up in the project: host-a or host-b"],
+      [{ host_billing: { "host-b": PASTED }, repos }, "how a host is billed must be"],
+      [{ host_billing: PASTED, sync, repos }, "host_billing must be an object"],
+      [{ host_billing: { "host-b": "api" }, repos }, "in the repo web, sync.issues.push needs"],
+      [{ host_billing: { [PASTED]: "api" }, sync: { preset: "participating" } }, ""],
+    ];
+    for (const [input, why] of refused) {
+      const error = refusal(() => settingsSet(store, PLANNER, input, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toContain(why);
+      expect(error.message).not.toContain(PASTED);
+      expect(state()).toEqual(before);
+    }
+    expect(settingsSet(store, PLANNER, { host_billing: { "host-b": "api" }, repos, sync }, context()).changed).toEqual(["sync", "repos", "host_billing"]);
+    expect(readSettings(store).host_billing).toEqual({ "host-a": "subscription", "host-b": "api" });
+  });
+
+  test("under a repo is refused, as it is about a host, without its value (trustmybot/tmb#1048)", () => {
+    twoHosts();
+    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
+    const before = readSettings(store);
+    for (const host_billing of [{ "host-a": "api" }, { "host-a": PASTED }, { [PASTED]: "api" }, PASTED]) {
+      const error = refusal(() => settingsSet(store, PLANNER, { repos: { web: { base_branch: "main", host_billing } } }, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toMatch(/^the repo web's policy takes .*, not host_billing$/);
+    }
+    expect(readSettings(store)).toEqual(before);
   });
 
   test("in an unattended run is refused, as only the Human knows it", () => {

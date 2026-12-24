@@ -2,7 +2,7 @@
 // planner's session start name it. Nothing is refused here.
 import path from "node:path";
 import { clip, issueRefOf, type MirroredRow, type Store } from "../record/index.ts";
-import { keptListsOf, labelsInForce, loginsOf, readSettings, requiredOf, type RequiredInForce, type Settings, syncerRuns } from "../workspace/index.ts";
+import { keptListsOf, labelsInForce, type LoginsByRepo, loginsByRepo, readSettings, requiredOf, type RequiredInForce, type Settings, settingsOf, syncerRuns } from "../workspace/index.ts";
 import { type CountedLabels, hasArea, inAreas, labelReader } from "./areas.ts";
 import { lacking, type RequiredFacts, requiredHere } from "./lacks.ts";
 import { strangerOf, titleOf, withheldTitle } from "./post-author.ts";
@@ -64,8 +64,8 @@ function requiredReader(store: Store, settings: Settings): (repo: string | null)
       const required = requiredOf(settings, repo);
       // Finding the repo's remote asks git, so only a repo that requires something is looked up.
       const asks = Object.values(required).some((value) => value !== false);
-      // With sync off no poll refreshes the lists, so kept ones are not relied on.
-      const lists = asks && syncerRuns(settings) ? (keptListsOf(store, path.dirname(store.folder), settings, repo)?.lists ?? null) : null;
+      // With the repo's sync off no poll refreshes the lists, so kept ones are not relied on.
+      const lists = asks && syncerRuns(settingsOf(settings, repo)) ? (keptListsOf(store, path.dirname(store.folder), settings, repo)?.lists ?? null) : null;
       read.set(repo, (here = requiredHere(required, lists, labelsInForce(store, settings, repo).list)));
     }
     return here;
@@ -104,7 +104,7 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
   const found: Gap[] = [];
   const counted = labelReader(store, settings);
   const required = requiredReader(store, settings);
-  const logins = loginsOf(settings.account);
+  const logins = loginsByRepo(store, settings);
   const opened = (row: MirroredRow) => String(row.remote_created_at ?? row.created_at);
   const add = (row: MirroredRow, name: () => string, lacks: string[]) => {
     if (lacks.length > 0) found.push({ opened: opened(row), name: name(), lacks });
@@ -130,7 +130,7 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
 const quoted = (text: string): string => JSON.stringify(clip(oneLineText(text)));
 
 /** A pull request by its feature branch, else its title, else its task's title; one by a stranger by its feature branch and what stands in place of its title. */
-function pullRequestTitle(store: Store, row: MirroredRow, title: string | null, logins: ReadonlySet<string> | null): string {
+function pullRequestTitle(store: Store, row: MirroredRow, title: string | null, logins: LoginsByRepo): string {
   const task = typeof row.task_id === "string" ? store.getTask(row.task_id) : null;
   const featureId = typeof row.feature_id === "string" ? row.feature_id : (task?.featureId ?? null);
   const feature = featureId === null ? null : store.getFeature(featureId);

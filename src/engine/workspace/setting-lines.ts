@@ -63,6 +63,12 @@ function listInForceText({ list, default: isDefault, problem, remote }: LabelLis
   return `${labelListText(list)}${why}`;
 }
 
+/** The keys a repo's own sync sets, by their names in the file: the rest follows the workspace's. */
+function syncSetText(sync: SyncSettings): string {
+  const keys = Object.entries(sync).flatMap(([name, value]): [string, unknown][] => (typeof value === "object" ? Object.entries(value).map(([key, inner]) => [`${name}.${key}`, inner]) : [[name, value]]));
+  return keys.map(([key, value]) => `${key} ${Array.isArray(value) ? `[${value.join(", ")}]` : value}`).join(", ") || "(nothing set)";
+}
+
 /** One repo's policy in a line: its base branch and checks, or exempt. */
 export function repoPolicyLine(name: string, policy: RepoPolicy): string {
   if (policy.git === false) return `${name} (not a repo)`;
@@ -76,7 +82,11 @@ export function repoPolicyLine(name: string, policy: RepoPolicy): string {
   const types = policy.types === undefined ? "" : `, issue types ${typesText(policy.types)}`;
   const fields = policy.fields === undefined ? "" : `, issue fields ${fieldsText(policy.fields)}`;
   const required = policy.required === undefined ? "" : `, required ${requiredText(policy.required)}`;
-  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${strategy}${issues}${prTests}${labels}${types}${fields}${required}`;
+  const account = policy.account === undefined ? "" : `, account ${policy.account.join(", ")}`;
+  const attribution = policy.attribution === undefined ? "" : `, attribution ${policy.attribution}`;
+  const merger = policy.pr_merger === undefined ? "" : `, pull request merger ${policy.pr_merger}`;
+  const sync = policy.sync === undefined ? "" : `, sync ${syncSetText(policy.sync)}`;
+  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${strategy}${issues}${prTests}${labels}${types}${fields}${required}${account}${attribution}${merger}${sync}`;
 }
 
 /** A label list in a line: each group with its limit and labels, then the labels with no group and the mapping when there are any. */

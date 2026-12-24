@@ -86,8 +86,8 @@ Error: `settings_answer` says `sync.preset = "participating" needs the account s
 Cause: the Human picked participating and no login is set; nothing was stored.
 Solution: settle the login as Step 4 says, then pass all the answers again.
 
-Error: `"workflow" is no question: there is nothing to choose. …`
-Cause: an answer to an old card; under `review_mode` the refusal says `"review_mode"`.
+Error: `workflow is no question: there is nothing to choose. …`
+Cause: an answer to an old card; under `review_mode` the refusal says `review_mode`.
 Solution: leave that answer out and pass the others.
 
 Error: a worker reports a dependency that does not resolve
