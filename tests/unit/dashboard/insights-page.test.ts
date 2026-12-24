@@ -888,6 +888,8 @@ describe("rework", () => {
     const causes = ["failed_check", "review_comment", "human_feedback"].map((cause) => ({ cause, count: 1 }));
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes } }).items.map((item: { label: string }) => item.label)).toEqual(["fix for a failed remote check", "fix for a pull request comment", "change the Human asked for"]);
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "No task was reopened in this period" });
+    const unmeasured = { ...quality.rework.tasks, reopened: { count: null, total: 13, interval: null } };
+    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, tasks: unmeasured, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "Reopenings were not measured in this period", label: "Reopenings were not measured in this period" });
   });
 
   test("each task is a point that opens it, its outcome in words", () => {
@@ -1025,6 +1027,24 @@ describe("failed remote checks", () => {
     const tile = textOf(renderToStaticMarkup(createElement(ui.RateTile, m.tasks)));
     expect(tile).toContain("not measured: no tasks that passed our review yet");
     expect(tile).not.toMatch(/%|NaN/);
+  });
+
+  test("a rate with no remote check result recorded reads as not measured, and a measured zero as 0%", () => {
+    const shown = (count: number | null) => {
+      const rate = { count, total: 20, interval: count === null ? null : { low: 0, high: 0.16 } };
+      const m = remoteFailures({ ...quality, remoteFailures: { branchReviews: { failed: rate, branches: 4, branchesFailed: 0, failedAfter: rate, branchesFailedAfter: 0 }, passedReview: NONE, escapes: [], endings: [], tasks: { ...NO_TASKS, failedAfter: rate, reviewedAlone: 20 } } });
+      return { m, text: textOf(renderToStaticMarkup(createElement(RemoteFailureRates, { model: m, choice: "all" }))) };
+    };
+    const unmeasured = shown(null);
+    expect(unmeasured.text).toContain("not measured: no remote check result is recorded");
+    expect(unmeasured.text).toContain("failed a remote check: not measured");
+    expect(unmeasured.text).not.toMatch(/%|0 of/);
+    expect(unmeasured.m.label).not.toContain("0 of 20");
+    expect(unmeasured.m.table.rows.slice(0, 5).map((row: unknown[]) => [row[1], row[3]])).toEqual(Array(5).fill(["not measured", "not measured"]));
+    const zero = shown(0);
+    expect(zero.text).toContain("0%");
+    expect(zero.text).toContain("0 of 20 passed branch reviews");
+    expect(zero.text).not.toContain("not measured");
   });
 
   test("reviewed tasks with no failed check still show the card, and left-out tasks alone are named on the empty one", () => {

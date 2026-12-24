@@ -493,7 +493,7 @@ export interface InsightQuality extends Sampled {
   /** How the period's tasks and feature branches held up over their whole life, and why tasks went back to work in the period, `tasksReopened` of them. */
   rework: { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
   /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. `branchReviews.failed` are, of the feature branch reviews that passed in the period, on `branches` feature branches, those with a failed remote check on the commit they reviewed, on `branchesFailed` of them; `failedAfter` and `branchesFailedAfter` count only a check that failed after our review had passed. `tasks.failedAfter` are, of the tasks covered by a review that passed in the period, those that then had a failed remote check that may come from them or were reopened for one; `reviewedAlone` of its total passed a review of their own and `reviewedWithBranch` only one of their feature branch. `tasks.withoutReview` finished in the period with no passing review that covers them and are in none of these. */
-  remoteFailures: { branchReviews: { failed: ReworkRate; branches: number; branchesFailed: number; failedAfter: ReworkRate; branchesFailedAfter: number }; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: ReworkRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number } };
+  remoteFailures: { branchReviews: { failed: RecordedRate; branches: number; branchesFailed: number; failedAfter: RecordedRate; branchesFailedAfter: number }; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: RecordedRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number } };
   /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
   taskRuns: { amount: UsageAmount; tasks: TaskRunsRow[]; notMeasured: number };
   /** Tasks with more than one worker run in the period, most runs first: `rerun` of the `withRuns` tasks with any. */
@@ -515,8 +515,11 @@ export interface ReworkRate {
   interval: Interval | null;
 }
 
+/** A rate whose `count` is null when the record holds nothing of the kind it counts, so none was measured. */
+export type RecordedRate = Omit<ReworkRate, 'count'> & { count: number | null };
+
 /** Which passed the first time, and were reopened later. */
-export type ReworkRates = { passedFirst: ReworkRate; reopened: Omit<ReworkRate, 'count'> & { /** Null when the period holds no reopening, so none was measured. */ count: number | null } };
+export type ReworkRates = { passedFirst: ReworkRate; reopened: RecordedRate };
 
 export type TaskOutcome = 'passed_first' | 'reworked' | 'not_checked';
 

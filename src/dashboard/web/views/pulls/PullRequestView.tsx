@@ -2,9 +2,8 @@ import { GitBranchIcon } from '@primer/octicons-react';
 import { type PullRequestDetail, type Row, type TitledState, useApi } from '../../api/index.ts';
 import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, time } from '../../shared/index.ts';
 import { DescriptionList, Label, RelativeTime } from '../../ui/index.ts';
-import { remoteName } from '../issues/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
-import { ChecksCell, NOT_READ, NOTHING_LINKED, StatusWord } from './looks.tsx';
+import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
 const FAILED_CHECK_COLUMNS: Column[] = [
   {
@@ -81,6 +80,8 @@ function LinkedWork({ pull, tasks }: { pull: Row; tasks: TitledState[] }) {
   );
 }
 
+const LINK_SOURCE_WORDS: Readonly<Record<string, string>> = { tmb: 'opened by tmb', commit: 'matched by commit', branch_name: 'matched by branch name' };
+
 function PullRequestSidebar({ pull }: { pull: Row }) {
   const labels = listValues('labels')(pull);
   return (
@@ -97,8 +98,10 @@ function PullRequestSidebar({ pull }: { pull: Row }) {
             detail: pull['labels'] === null ? <span className="text-fg-muted">{NOT_READ}</span> : labels.length === 0 ? MUTED_DASH : <span className="flex flex-wrap gap-1">{labels.map((label) => <Label key={label}>{label}</Label>)}</span>,
           },
           { term: 'Milestone', detail: pull['milestone'] ? String(pull['milestone']) : MUTED_DASH },
+          ...(pull['link_source'] ? [{ term: 'Linked To', detail: `${pull['task_id'] ? 'Task' : 'Feature branch'}, ${LINK_SOURCE_WORDS[String(pull['link_source'])] ?? String(pull['link_source'])}` }] : []),
           { term: 'Head Commit', detail: <Sha sha={pull['head_commit']} /> },
           { term: 'Opened', detail: <RelativeTime value={pull['opened_at']} /> },
+          ...(pull['merged_at'] ? [{ term: 'Merged', detail: <RelativeTime value={pull['merged_at']} /> }] : []),
           { term: 'Updated', detail: <RelativeTime value={pull['updated_at']} /> },
           ...(pull['remote_gone_at'] ? [{ term: 'Gone From Remote', detail: <RelativeTime value={pull['remote_gone_at']} /> }] : []),
         ]}
@@ -113,13 +116,20 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
   return (
     <div className="space-y-6">
       <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
-        <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{remoteName(url)}</h2>
+        <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{pullRequestTitle(pull)}</h2>
+        {pull['title'] ? <p className="text-sm text-fg-muted">{pullRequestName(pull)}</p> : null}
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
           <Badge value={pullRequestStatus(pull)} />
           <span>
             opened <RelativeTime value={pull['opened_at']} />
             {pull['author'] ? ` by ${String(pull['author'])}` : null}
           </span>
+          {pull['merged_at'] ? (
+            <span>
+              merged <RelativeTime value={pull['merged_at']} />
+            </span>
+          ) : null}
+          {pull['head_branch'] && pull['base_branch'] ? <span className="font-mono text-xs break-all">{`${String(pull['head_branch'])} → ${String(pull['base_branch'])}`}</span> : null}
           <span aria-hidden="true">·</span>
           <RemoteLink href={url}>View on GitHub</RemoteLink>
         </div>
@@ -128,6 +138,9 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_256px]">
         <PullRequestSidebar pull={pull} />
         <div className="min-w-0 space-y-8">
+          <Section title="Commits">
+            <Muted>Commits are not stored for this pull request.</Muted>
+          </Section>
           <Section title="Failed Checks">
             {failed.length > 0 ? <DataTable rows={failed as unknown as Row[]} columns={FAILED_CHECK_COLUMNS} filter={false} compact /> : <Muted>No failed check is recorded.</Muted>}
           </Section>

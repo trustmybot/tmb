@@ -81,15 +81,18 @@ const CAUSE_WORDS: Record<string, string> = {
 };
 const causeName = (cause: string) => CAUSE_WORDS[cause] ?? cause.replaceAll('_', ' ');
 
+const REOPENINGS_NOT_MEASURED = 'Reopenings were not measured in this period';
+
 export function reopenCauses(read: InsightQuality): BarListModel {
   const { causes, tasksReopened } = read.rework;
   const total = causes.reduce((sum, { count }) => sum + count, 0);
   const top = causes[0];
+  const unmeasured = read.rework.tasks.reopened.count === null;
   return {
     items: causes.map(({ cause, count }) => ({ key: cause, label: causeName(cause), value: count, basis: `${percentWords(count / total)} of ${plural(total, 'time')}` })),
     empty: total === 0,
-    emptyText: read.firstChecks.tasks > 0 ? 'No task was reopened in this period' : undefined,
-    label: top === undefined ? 'No task was reopened' : `Tasks went back to work ${plural(total, 'time')}, most often: ${causeName(top.cause)}, ${exactCount(top.count)}.`,
+    emptyText: unmeasured ? REOPENINGS_NOT_MEASURED : read.firstChecks.tasks > 0 ? 'No task was reopened in this period' : undefined,
+    label: top === undefined ? (unmeasured ? REOPENINGS_NOT_MEASURED : 'No task was reopened') : `Tasks went back to work ${plural(total, 'time')}, most often: ${causeName(top.cause)}, ${exactCount(top.count)}.`,
     table: { columns: ['Cause', 'Times'], rows: causes.map(({ cause, count }) => [causeName(cause), count]) },
     basis: `${plural(total, 'reopening')} of ${sampleWords(tasksReopened, TASKS, read.minSample)}`,
   };

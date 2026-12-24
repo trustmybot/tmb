@@ -1,8 +1,13 @@
 import type { Row } from '../../api/index.ts';
 import { capitalized, checksStatus, MUTED_DASH, statusLook, toneClass } from '../../shared/index.ts';
+import { remoteName } from '../issues/index.ts';
 
 export const NOTHING_LINKED = 'No task or feature branch recorded';
 export const NOT_READ = 'Not read yet';
+
+export const pullRequestName = (row: Row) => remoteName(String(row['url']));
+/** Its title, else its repo and number while the record holds none. */
+export const pullRequestTitle = (row: Row) => (row['title'] ? String(row['title']) : pullRequestName(row));
 
 /** A status as its icon and its word. */
 export function StatusWord({ value }: { value: string }) {

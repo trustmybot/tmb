@@ -206,6 +206,28 @@ describe("the Quality section's failed remote checks", () => {
     expect(quality(DAY, DAY).remoteFailures.branchReviews).toMatchObject({ failed: { count: 3 }, failedAfter: { count: 1, total: 3 }, branchesFailedAfter: 1 });
   });
 
+  test("the review and task rates are not measured without a remote check result, and a true zero once one is recorded", () => {
+    const { feature, pullRequest } = branch(1, ["aaa"]);
+    review(feature, "aaa", "pass", ended(1));
+    const counts = () => {
+      const { branchReviews, tasks } = quality(DAY, DAY).remoteFailures;
+      return [branchReviews.failed, branchReviews.failedAfter, tasks.failedAfter];
+    };
+    const unmeasured = Array(3).fill({ count: null, total: 1, interval: null });
+    const see = (checks: string) => store.mirror.updateMirrored(SYNCER, "pull_request", pullRequest, { remote_id: "R1", checks });
+    expect(counts()).toEqual(unmeasured);
+    see("pending");
+    expect(counts()).toEqual(unmeasured);
+    see("success");
+    expect(counts()).toEqual(Array(3).fill({ count: 0, total: 1, interval: { low: 0, high: expect.any(Number) } }));
+  });
+
+  test("a check that failed in the period on other work makes a zero measured", () => {
+    review(branch(1, ["aaa"]).feature, "aaa", "pass", ended(1));
+    fail(branch(2, ["bbb"]).pullRequest, "lint", "bbb", ended(2));
+    expect(quality(DAY, DAY).remoteFailures).toMatchObject({ branchReviews: { failed: { count: 0, total: 1 } }, tasks: { failedAfter: { count: 0, total: 1 } } });
+  });
+
   test("count the tasks whose own review passed in the period and then failed a remote check or went back for one", () => {
     const { tasks: [escaped, caught, clean, reopened], pullRequest } = branch(1, ["aaa", "bbb", "ccc", "ddd"]);
     const judge = (taskId: string | undefined, verdict: string, at: string) => store.backdated(at, () => store.appendReview(REVIEWER, { taskId, commitSha: "own", verdict }));

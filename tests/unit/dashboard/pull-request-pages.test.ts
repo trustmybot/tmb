@@ -13,7 +13,7 @@ import { openRecord, type TestRecord } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
-const { PULL_REQUEST_COLUMNS, PULL_REQUEST_FILTERS } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
+const { PULL_REQUEST_COLUMNS, PULL_REQUEST_FILTERS, matchesPullRequest } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
 const { PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
 const { TaskSidebar } = await import(path.join(VIEWS, "tasks", "TaskSidebar.tsx"));
 const { TASK_COLUMNS } = await import(path.join(VIEWS, "tasks", "TasksView.tsx"));
@@ -85,6 +85,16 @@ describe("the Pull Requests list", () => {
     ]);
   });
 
+  test("shows the stored title over its repo and number, and search finds it by either", () => {
+    const titled = pullRequest(20, { title: "Draw the burn-up chart" });
+    const row = queries.pullRequests().find((pull) => pull.id === titled)!;
+    expect(cellWords(PULL_REQUEST_COLUMNS, "title", row)).toBe("Draw the burn-up chart|o/r#20");
+    const found = (needle: string) => queries.pullRequests().filter((pull) => matchesPullRequest(pull, needle)).map((pull) => pull.id);
+    expect(found("burn-up")).toEqual([titled]);
+    expect(found("o/r#20")).toEqual([titled]);
+    expect(found("o/r#11")).toEqual([ids.task]);
+  });
+
   test("each filter keeps the right rows, alone and combined", () => {
     const kept = (choice: Record<string, string[]>) => applyFilters(queries.pullRequests(), PULL_REQUEST_FILTERS, choice).map((row: PullRequestRow) => row.id);
     for (const [state, id] of [["draft", ids.branch], ["merged", ids.issueOnly], ["closed", ids.nothing]]) expect(kept({ state: [state!] })).toEqual([id!]);
@@ -143,6 +153,29 @@ describe("a pull request's page", () => {
         expect(markup).not.toContain("octicon-issue-closed");
       }
     }
+  });
+
+  test("is headed by its title, with its branches, its times and its author, and by its repo and number when no title is stored", () => {
+    const id = pullRequest(21, { title: "Draw the chart", head_branch: "feat/draw", base_branch: "dev", state: "merged", author: "ada", remote_created_at: "2026-12-19T10:00:00Z", remote_merged_at: "2026-12-20T10:00:00Z" });
+    const markup = page(id);
+    expect(markup).toMatch(/<h2[^>]*>Draw the chart<\/h2>/);
+    for (const text of ["o/r#21", "feat/draw → dev", "by ada", "merged <", "2026-12-19T10:00:00Z", "2026-12-20T10:00:00Z"]) expect(markup).toContain(text);
+    const bare = page(ids.nothing);
+    expect(bare).toMatch(/<h2[^>]*>o\/r#14<\/h2>/);
+    for (const text of [" → ", "merged <"]) expect(bare).not.toContain(text);
+  });
+
+  test("says in words that its commits are not stored", () => {
+    for (const id of [ids.task, ids.nothing]) expect(page(id)).toContain("Commits are not stored for this pull request");
+  });
+
+  test("says how it was linked to its work, and nothing when it is linked to none", () => {
+    const byCommit = pullRequest(22, { task_id: ids.plainTask, link_source: "commit" });
+    const byName = pullRequest(23, { feature_id: ids.feature, link_source: "branch_name" });
+    expect(page(ids.task)).toContain("Task, opened by tmb");
+    expect(page(byCommit)).toContain("Task, matched by commit");
+    expect(page(byName)).toContain("Feature branch, matched by branch name");
+    for (const id of [ids.nothing, ids.issueOnly]) expect(page(id)).not.toContain("Linked To");
   });
 
   test("offers no control that changes it: its only buttons sort the failed checks", () => {

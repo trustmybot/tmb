@@ -30,8 +30,7 @@ import {
   useRepoRead,
 } from '../../shared/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
-import { remoteName } from '../issues/index.ts';
-import { ChecksCell, NOT_READ, NOTHING_LINKED, StatusWord } from './looks.tsx';
+import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
 const STATE_ORDER = ['open', 'draft', 'merged', 'closed'];
 const stateWord = (r: Row) => statusLook(pullRequestStatus(r)).word;
@@ -84,25 +83,24 @@ function LinkedCell({ row }: { row: Row }) {
   );
 }
 
-/** The record holds no title of a pull request, so its repo and number stand as one. */
-const titleOf = (r: Row) => remoteName(String(r['url']));
-
 export const PULL_REQUEST_COLUMNS: Column[] = [
   { key: 'state', header: 'State', sortValue: (r) => rank(STATE_ORDER, stateWord(r)), cell: (r) => <StatusWord value={pullRequestStatus(r)} /> },
   {
     key: 'title',
     header: 'Title',
-    title: 'Its repo and number: the record holds no title of a pull request',
     main: true,
     truncate: true,
-    sortValue: titleOf,
+    sortValue: pullRequestTitle,
     cell: (r) => (
-      <a href={hrefFor('pull_request', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={titleOf(r)} onClick={(e) => e.stopPropagation()}>
-        {titleOf(r)}
-      </a>
+      <>
+        <a href={hrefFor('pull_request', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={pullRequestTitle(r)} onClick={(e) => e.stopPropagation()}>
+          {pullRequestTitle(r)}
+        </a>
+        {r['title'] ? <span className="block truncate text-xs text-fg-muted">{pullRequestName(r)}</span> : null}
+      </>
     ),
   },
-  { key: 'url', header: 'Remote', title: 'Its page on GitHub', sortValue: titleOf, hideBelow: 'md', cell: (r) => <span className="text-fg-muted"><RemoteLink href={String(r['url'])}>{titleOf(r)}</RemoteLink></span> },
+  { key: 'url', header: 'Remote', title: 'Its page on GitHub', sortValue: pullRequestName, hideBelow: 'md', cell: (r) => <span className="text-fg-muted"><RemoteLink href={String(r['url'])}>{pullRequestName(r)}</RemoteLink></span> },
   {
     key: 'author',
     header: 'Author',
@@ -132,16 +130,16 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
   { key: 'opened_at', header: 'Opened', cell: time('opened_at') },
 ];
 
-const matches = (r: Row, needle: string) => matchesSearch(needle, [r['id'], titleOf(r), r['author'], r['task_title'], r['feature_name'], ...listValues('labels')(r)]);
+export const matchesPullRequest = (r: Row, needle: string) => matchesSearch(needle, [r['id'], r['title'], pullRequestName(r), r['author'], r['task_title'], r['feature_name'], ...listValues('labels')(r)]);
 
 export function PullRequestList({ rows, account = null }: { rows: Row[]; account?: string | null }) {
   const fields = useMemo(() => pullRequestFilters(rows, account), [rows, account]);
   const query = useListQuery(fields, PULL_REQUEST_DEFAULT_SORT);
-  const searched = rows.filter((r) => matches(r, query.needle));
+  const searched = rows.filter((r) => matchesPullRequest(r, query.needle));
   const shown = applyFilters(searched, fields, query.choice);
   return (
     <div className="space-y-4" {...scrollspyStops('Pull request')}>
-      <FilterBar list={query} rows={searched} searchLabel="Search pull requests" searchPlaceholder="Search by repo, number, author, label, task or feature branch" />
+      <FilterBar list={query} rows={searched} searchLabel="Search pull requests" searchPlaceholder="Search by title, repo, number, author, label, task or feature branch" />
       <p className="sr-only" aria-live="polite">
         {shown.length} {shown.length === 1 ? 'pull request' : 'pull requests'}
       </p>

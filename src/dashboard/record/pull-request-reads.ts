@@ -1,6 +1,5 @@
 // The Pull Requests pages' reads, and the pull request each task shows. They mirror the record's
 // `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
-// They show no title yet, though the record holds one.
 import type { Database } from "bun:sqlite";
 import type { Store } from "../../engine/index.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
@@ -18,6 +17,10 @@ export type PullRequestLink = "task" | "feature" | "unread" | "issue" | "nothing
 type Mirrored = {
   id: string;
   url: string;
+  /** Null until the syncer reads it, as are its branches. */
+  title: string | null;
+  head_branch: string | null;
+  base_branch: string | null;
   state: string;
   /** The remote account that opened it; null when the record names none. */
   author: string | null;
@@ -26,6 +29,8 @@ type Mirrored = {
   /** How many failed checks the record holds on any of its commits, those that passed later included. */
   failed_checks: number;
   linked_to: PullRequestLink;
+  /** How it was linked to its task or feature branch, `tmb`, `commit` or `branch_name`; null when it is linked to neither. */
+  link_source: string | null;
   task_id: string | null;
   task_title: string | null;
   feature_id: string | null;
@@ -34,6 +39,8 @@ type Mirrored = {
   review_decision: string | null;
   head_commit: string | null;
   opened_at: string;
+  /** When it merged on the remote; null when it did not, or no time is recorded. */
+  merged_at: string | null;
   updated_at: string;
   /** When the remote no longer had it; null while it does. */
   remote_gone_at: string | null;
@@ -53,7 +60,7 @@ export type PullRequestDetail = {
 };
 
 const PULL_REQUEST_SQL = `
-SELECT p.id, p.url, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.checks, p.review_decision, p.head_commit, p.labels, p.closes, p.closes_read, p.remote_gone_at,
+SELECT p.id, p.url, p.title, p.head_branch, p.base_branch, p.link_source, p.remote_merged_at AS merged_at, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.author, p.checks, p.review_decision, p.head_commit, p.labels, p.closes, p.closes_read, p.remote_gone_at,
   p.task_id, t.title AS task_title, p.feature_id, f.name AS feature_name, m.title AS milestone,
   COALESCE(p.remote_created_at, p.created_at) AS opened_at, COALESCE(p.remote_updated_at, p.updated_at) AS updated_at,
   (SELECT count(*) FROM failed_checks c WHERE c.pull_request_id = p.id) AS failed_checks,
