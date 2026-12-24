@@ -152,7 +152,7 @@ describe("the page", () => {
     expect(await (await fetch(new URL("api/identity", first))).json()).toEqual({ account: null, all: false, logins: [], machine });
     expect(await (await fetch(new URL("api/identity?account=*", first))).json()).toEqual({ account: null, all: false, logins: [], machine });
     const unset = (await browser(first, [{ waitText: machine }])).at(-1)!;
-    expect([unset.identity, unset.accounts]).toEqual([[`Machine: ${machine}`], null]);
+    expect([unset.identity, unset.accounts]).toEqual([["Remote account: No account set", `Machine: ${machine}`], null]);
 
     inStore((store) => writeSetting(store, HUMAN, "account", "octo-cat"));
     const views = await browser(first, [{ waitText: "octo-cat" }, { pick: "identity", choice: "Hidden" }, { saved: { ...DEFAULTS, identity: "hidden" } }]);
