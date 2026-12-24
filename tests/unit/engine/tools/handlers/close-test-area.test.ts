@@ -1,6 +1,5 @@
-// The close's two reports that split test files from other files, the untouched changelog and the
-// existing tests changed, read the code graph's "tests" area: its include and exclude patterns hold
-// at close as in the graph's lookups. With no graph, or one that cannot be read, the built-in rule.
+// The close's report that splits test files from other files, the untouched changelog, reads the
+// code graph's "tests" area: its include and exclude patterns hold at close as in the graph's lookups. With no graph, or one that cannot be read, the built-in rule.
 // Runs against a real git repository and an indexed code graph.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -70,7 +69,6 @@ async function closeWith(change: Record<string, string>) {
 }
 
 const PRODUCTION_CHANGE = { "src/app/use.ts": "export function total(): number {\n  return 4;\n}\n" };
-const CASES_LINE_DELETED = { "checks/cases.ts": "export const first = 1;\n" };
 const CASES_LINE_ADDED = { "checks/cases.ts": `${BASE["checks/cases.ts"]}export const third = 3;\n` };
 const KEEP_LINE_DELETED = { "tests/unit/keep.test.ts": "export const kept = 1;\n" };
 
@@ -82,12 +80,6 @@ describe("an include pattern on the tests area makes a folder the built-in rule 
     expect(closed.notes.join("\n")).not.toContain("changelog");
   });
 
-  test("deleted lines in an existing file there are reported as changed tests along with a production change", async () => {
-    await seedWithTestsArea(["checks/**"], []);
-    const closed = await closeWith({ ...CASES_LINE_DELETED, ...PRODUCTION_CHANGE });
-    expect(closed.testsChanged).toEqual(["checks/cases.ts"]);
-    expect(closed.notes).toContain("The commit changed code and also changed lines its existing tests already had, for the reviewer to judge against the spec: checks/cases.ts.");
-  });
 });
 
 describe("an exclude pattern on the tests area makes a file the built-in rule matches count as a non-test at close", () => {
@@ -97,11 +89,6 @@ describe("an exclude pattern on the tests area makes a file the built-in rule ma
     expect(closed.changelogUntouched).toBe(true);
   });
 
-  test("its deleted lines are not changed tests, and changing it is the code change beside a test's", async () => {
-    await seedWithTestsArea(["checks/**"], ["tests/unit/keep.test.ts"]);
-    const closed = await closeWith({ ...KEEP_LINE_DELETED, ...CASES_LINE_DELETED });
-    expect(closed.testsChanged).toEqual(["checks/cases.ts"]);
-  });
 });
 
 describe("with no graph, or one that cannot be read, the built-in rule as before", () => {
@@ -109,11 +96,11 @@ describe("with no graph, or one that cannot be read, the built-in rule as before
     seedBase();
     expect(await closeWith(CASES_LINE_ADDED)).toMatchObject({ changelogUntouched: true });
     const keep = await closeWith({ ...KEEP_LINE_DELETED, ...PRODUCTION_CHANGE });
-    expect(keep.testsChanged).toEqual(["tests/unit/keep.test.ts"]);
+    expect(keep).not.toHaveProperty("testsChanged");
+    expect(keep.notes.join("\n")).not.toContain("existing tests");
     // The second close folded into the feature branch, so the next task starts from its keep.test.ts.
     const onlyTests = await closeWith({ "tests/unit/keep.test.ts": "" });
     expect(onlyTests.changelogUntouched).toBe(false);
-    expect(onlyTests.testsChanged).toEqual([]);
   });
 
   test("a graph that cannot be read does not fail the close and answers by the built-in rule", async () => {
@@ -121,9 +108,8 @@ describe("with no graph, or one that cannot be read, the built-in rule as before
     const file = graphDbPath(project);
     for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
     writeFileSync(file, "this is not a database, but long enough to have a header that sqlite reads and refuses\n".repeat(20));
-    const closed = await closeWith({ ...KEEP_LINE_DELETED, ...CASES_LINE_DELETED });
-    expect(closed.testsChanged).toEqual(["tests/unit/keep.test.ts"]);
-    expect(closed.changelogUntouched).toBe(true);
+    const closed = await closeWith(KEEP_LINE_DELETED);
+    expect(closed.changelogUntouched).toBe(false);
   });
 
   test("testFilesAtClose falls back to the built-in rule without a graph and never makes one", () => {
@@ -249,7 +235,7 @@ async function closeIn(own: Store, projectDir: string, fields: Record<string, un
   return closed;
 }
 
-describe("both close reports follow the tests area beyond a single repo at the project's root", () => {
+describe("the changelog report follows the tests area beyond a single repo at the project's root", () => {
   let scratch: string;
   beforeEach(() => {
     scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-close-area-")));
@@ -281,8 +267,7 @@ describe("both close reports follow the tests area beyond a single repo at the p
 
       const changelog = await closeIn(own, scratch, { repo: "api" }, CASES_LINE_ADDED);
       expect(changelog.changelogUntouched).toBe(false);
-      const changed = await closeIn(own, scratch, { repo: "api" }, { ...KEEP_LINE_DELETED, ...CASES_LINE_DELETED });
-      expect(changed.testsChanged).toEqual(["checks/cases.ts"]);
+      const changed = await closeIn(own, scratch, { repo: "api" }, KEEP_LINE_DELETED);
       expect(changed.changelogUntouched).toBe(true);
     } finally {
       own.close();
@@ -310,8 +295,7 @@ describe("both close reports follow the tests area beyond a single repo at the p
 
       const changelog = await closeIn(own, projectDir, {}, CASES_LINE_ADDED);
       expect(changelog.changelogUntouched).toBe(false);
-      const changed = await closeIn(own, projectDir, {}, { ...KEEP_LINE_DELETED, ...CASES_LINE_DELETED });
-      expect(changed.testsChanged).toEqual(["checks/cases.ts"]);
+      const changed = await closeIn(own, projectDir, {}, KEEP_LINE_DELETED);
       expect(changed.changelogUntouched).toBe(true);
     } finally {
       own.close();
