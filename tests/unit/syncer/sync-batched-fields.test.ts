@@ -1,0 +1,269 @@
+// The fields only the batched ask gives, from a saved GitHub answer: an issue's pin, branches and duplicate, and a
+// pull request's size, merge state, reviews and review threads, each following the remote. No network.
+import { Database } from "bun:sqlite";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { toDetails } from "../../../src/syncer/github.ts";
+import { type Answer, type Changes, Folder, readDetails, type RemoteComment, type RemoteDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, item, pullRequestNode, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+type Raw = Record<string, any>;
+const LATER = "2026-12-25T00:00:00Z";
+const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
+
+/** The saved nodes, issue 525 and pull request 964, with the changes laid over them. */
+function nodes(over: { issue?: Raw; pull_request?: Raw } = {}): { issue: Raw; pull_request: Raw } {
+  const saved = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "details-fields.json"), "utf8")) as { issue: Raw; pull_request: Raw };
+  return { issue: { ...saved.issue, ...over.issue }, pull_request: { ...saved.pull_request, ...over.pull_request } };
+}
+const SAVED = nodes();
+const ISSUE: string = SAVED.issue.id;
+const PULL: string = SAVED.pull_request.id;
+/** The first comment of each saved thread. */
+const THREAD_COMMENTS: string[] = SAVED.pull_request.reviewThreads.nodes.map((thread: Raw) => thread.comments.nodes[0].id);
+
+const reviewComment = (remoteId: string): RemoteComment => ({ ...item(remoteId, `https://${REMOTE}/pull/964#discussion_${remoteId}`), body: "words", on: { kind: "pull_request", number: 964 }, review: true });
+
+/** What the lists give of the two saved items, with the comments of `comments`. */
+function lists(comments: string[] = THREAD_COMMENTS): Changes {
+  const template = changes();
+  return changes({
+    issues: [{ ...template.issues[0]!, ...item(ISSUE, `https://${REMOTE}/issues/525`), number: 525 }],
+    pullRequests: [{ ...template.pullRequests[0]!, ...item(PULL, `https://${REMOTE}/pull/964`), number: 964 }],
+    comments: comments.map(reviewComment),
+  });
+}
+
+const detailsOf = (raw: { issue: Raw; pull_request: Raw }): Map<string, RemoteDetails> => new Map(Object.values(raw).map((node) => [node.id as string, toDetails(node)!]));
+const fold = (raw = nodes(), answer = lists()) => withStore((store) => new Folder(store, ".").fold(answer, detailsOf(raw)));
+
+const query = (sql: string): Raw[] => {
+  const db = new Database(recordFile(), { readonly: true });
+  try {
+    return db.query(sql).all() as Raw[];
+  } finally {
+    db.close();
+  }
+};
+const reviews = (): Raw[] => query("SELECT * FROM pull_request_reviews ORDER BY id");
+const comment = (remoteId: string): Raw => withStore((store) => store.mirror.findMirrored("comment", remoteId)!);
+const rows = () => withStore((store) => ({ issue: store.mirror.findMirrored("issue", ISSUE)! as Raw, pull_request: store.mirror.findMirrored("pull_request", PULL)! as Raw, comments: query("SELECT * FROM comments ORDER BY id"), reviews: reviews() }));
+
+const review = (id: string, over: Raw = {}): Raw => ({ id, state: "APPROVED", body: "", author: { login: "ann" }, authorAssociation: "MEMBER", commit: { oid: "c1" }, submittedAt: LATER, url: `https://${REMOTE}/pull/964#pullrequestreview-${id}`, ...over });
+const thread = (commentId: string, over: Raw = {}): Raw => ({ isResolved: false, isOutdated: false, resolvedBy: null, comments: { totalCount: 1, nodes: [{ id: commentId, isMinimized: false, minimizedReason: null }] }, ...over });
+const listOf = (all: Raw[], totalCount = all.length): Raw => ({ totalCount, nodes: all });
+
+const CHANGED = {
+  issue: { isPinned: false, linkedBranches: { nodes: [{ ref: { name: "feat/x" } }, { ref: null }] } },
+  pull_request: {
+    commits: { totalCount: 4, nodes: [] },
+    additions: 1,
+    deletions: 2,
+    changedFiles: 3,
+    mergeable: "CONFLICTING",
+    mergeStateStatus: "DIRTY",
+    isInMergeQueue: true,
+    mergeQueueEntry: { position: 2 },
+    reactionGroups: [{ content: "THUMBS_UP", reactors: { totalCount: 2 } }, { content: "HEART", reactors: { totalCount: 1 } }, { content: "EYES", reactors: { totalCount: 0 } }],
+  },
+};
+
+describe("the fields of a saved batched answer", () => {
+  const KEPT = {
+    issue: { pinned: 1, linked_branches: "[]" },
+    pull_request: { commit_count: 3, additions: 182, deletions: 24, changed_files: 6, mergeable: "unknown", merge_state: "unknown", in_merge_queue: 0, merge_queue_position: null, reactions: "{}", reviews_cut: 0, review_threads_cut: 0 },
+  };
+
+  test("are kept, a second fold writes no event, and a rebuild gives the same rows", () => {
+    fold();
+    const held = rows();
+    expect(held).toMatchObject(KEPT);
+    expect(held.reviews).toMatchObject([{ pull_request_id: held.pull_request.id, remote_id: "PRR_kwDOVzoTK88AAAABgrGMLQ", state: "commented", body: "", remote_author: "github-advanced-security", author_association: "NONE", commit_sha: "7d93e1b3a38db6c5848cabae2c8e78e34b68f0b4", submitted_at: "2026-12-23T22:06:04Z", url: `https://${REMOTE}/pull/964#pullrequestreview-6487641133`, remote_gone_at: null }]);
+    expect(held.comments.map((row) => [row.thread_resolved, row.thread_resolved_by, row.thread_outdated, row.minimized, row.minimized_reason])).toEqual(Array(3).fill([1, "github-advanced-security[bot]", 0, 0, null]));
+    const events = eventCount();
+    expect(fold()).toEqual({ created: 0, updated: 0, skipped: 0 });
+    expect(eventCount()).toBe(events);
+    withStore((store) => store.rebuildProjections());
+    expect(rows()).toEqual(held);
+  });
+
+  test("follow a change of each on the remote, by one event an item, and go back with it", () => {
+    fold();
+    const events = eventCount();
+    expect(fold(nodes(CHANGED)).updated).toBe(2);
+    expect(eventCount()).toBe(events + 2);
+    const held = rows();
+    expect(held).toMatchObject({
+      issue: { pinned: 0, linked_branches: '["feat/x"]' },
+      pull_request: { commit_count: 4, additions: 1, deletions: 2, changed_files: 3, mergeable: "conflicting", merge_state: "dirty", in_merge_queue: 1, merge_queue_position: 2, reactions: '{"+1":2,"heart":1}' },
+    });
+    withStore((store) => store.rebuildProjections());
+    expect(rows()).toEqual(held);
+    fold();
+    expect(rows()).toMatchObject(KEPT);
+  });
+
+  test("an item new in the lists gets them from the ask after the fold", () => {
+    withStore((store) => {
+      const folder = new Folder(store, ".");
+      folder.fold(lists());
+      folder.settle([{ kind: "issue", remoteId: ISSUE, close: false }, { kind: "pull_request", remoteId: PULL, close: false }], detailsOf(nodes()));
+    });
+    expect(rows()).toMatchObject(KEPT);
+    expect(reviews()).toHaveLength(1);
+    expect(comment(THREAD_COMMENTS[0]!)).toMatchObject({ thread_resolved: 1 });
+  });
+
+  test("one the answer leaves out keeps what the row holds", () => {
+    fold();
+    const held = rows();
+    const bare = { issue: { id: ISSUE, ...issueNode(null) }, pull_request: { id: PULL, ...pullRequestNode({ state: "MERGED", closes: [943], checks: "SUCCESS" }) } };
+    expect(fold(bare).updated).toBe(0);
+    expect(rows()).toEqual(held);
+  });
+});
+
+describe("the reviews of a pull request", () => {
+  test("one that asks for changes is a row with its state and text, made in its author's name, and follows a dismissal", () => {
+    fold(nodes({ pull_request: { reviews: listOf([review("R1", { state: "CHANGES_REQUESTED", body: "Rename it." })]) } }));
+    const [row] = reviews();
+    expect(row).toMatchObject({ remote_id: "R1", state: "changes_requested", body: "Rename it.", remote_author: "ann", author_association: "MEMBER", commit_sha: "c1" });
+    fold(nodes({ pull_request: { reviews: listOf([review("R1", { state: "DISMISSED", body: "Rename it." })]) } }));
+    expect(reviews()).toMatchObject([{ id: row!.id, state: "dismissed" }]);
+    withStore((store) => {
+      const [created, updated] = store.history(row!.id);
+      expect(created!.actor).toEqual({ kind: "tmb", source: "syncer", remote: "ann" });
+      expect(updated!.data).toEqual({ state: "dismissed" });
+    });
+  });
+
+  test("one the remote no longer gives is marked gone, but not when the list was cut", () => {
+    const answered = (list: Raw) => fold(nodes({ pull_request: { reviews: list } }));
+    answered(listOf([review("R1", { state: "PENDING", submittedAt: null }), review("R2")]));
+    answered(listOf([review("R2")], 51));
+    expect(rows().pull_request.reviews_cut).toBe(1);
+    expect(reviews().map((row) => row.remote_gone_at)).toEqual([null, null]);
+    answered(listOf([review("R2")]));
+    expect(rows().pull_request.reviews_cut).toBe(0);
+    expect(reviews()).toMatchObject([{ remote_id: "R1", state: "pending", submitted_at: null, remote_gone_at: expect.any(String) }, { remote_id: "R2", remote_gone_at: null }]);
+    const events = eventCount();
+    answered(listOf([review("R2")]));
+    expect(eventCount()).toBe(events);
+  });
+});
+
+describe("the threads of a pull request's review comments", () => {
+  const [first, second] = THREAD_COMMENTS as [string, string];
+  const threads = (all: Raw[], totalCount?: number) => nodes({ pull_request: { reviewThreads: listOf(all, totalCount) } });
+
+  test("a resolved, an outdated and a hidden one mark their held comments, replies too, and a reopened one clears it", () => {
+    const hidden = { totalCount: 2, nodes: [{ id: first, isMinimized: false, minimizedReason: null }, { id: second, isMinimized: true, minimizedReason: "OUTDATED" }] };
+    fold(threads([thread(first, { isResolved: true, resolvedBy: { login: "ann" }, isOutdated: true, comments: hidden }), thread("NOT_HELD")]));
+    expect(comment(first)).toMatchObject({ thread_resolved: 1, thread_resolved_by: "ann", thread_outdated: 1, minimized: 0 });
+    expect(comment(second)).toMatchObject({ thread_resolved: 1, thread_outdated: 1, minimized: 1, minimized_reason: "outdated" });
+    fold(threads([thread(first), thread(second)]));
+    for (const id of [first, second]) expect(comment(id)).toMatchObject({ thread_resolved: 0, thread_resolved_by: null, thread_outdated: 0, minimized: 0, minimized_reason: null });
+  });
+
+  test("a later read of the comment's own list keeps its marks", () => {
+    fold(threads([thread(first, { isResolved: true })]));
+    withStore((store) => new Folder(store, ".").fold(changes({ issues: [], pullRequests: [], comments: [{ ...reviewComment(first), body: "edited", remoteUpdatedAt: LATER }] })));
+    expect(comment(first)).toMatchObject({ body: "edited", thread_resolved: 1, minimized: 0 });
+  });
+
+  test("a comment folded after its thread was read, as one owed, gets the marks in its first event", () => {
+    withStore((store) => {
+      const folder = new Folder(store, ".");
+      folder.fold(lists([]));
+      folder.settle([{ kind: "pull_request", remoteId: PULL, close: false }], detailsOf(threads([thread(first, { isResolved: true })])));
+      folder.fold(changes({ issues: [], pullRequests: [], comments: [reviewComment(first)] }));
+      const held = store.mirror.findMirrored("comment", first)!;
+      expect(held).toMatchObject({ thread_resolved: 1 });
+      expect(store.history(held.id)).toHaveLength(1);
+    });
+  });
+
+  test("more threads, or more comments in one, than a page are marked cut, and what was read is kept", () => {
+    fold(threads([thread(first, { isResolved: true })], 31));
+    expect(rows().pull_request.review_threads_cut).toBe(1);
+    expect(comment(first)).toMatchObject({ thread_resolved: 1 });
+    fold(threads([thread(first)]));
+    expect(rows().pull_request.review_threads_cut).toBe(0);
+    fold(threads([thread(first, { comments: { totalCount: 21, nodes: [{ id: first, isMinimized: false, minimizedReason: null }] } })]));
+    expect(rows().pull_request.review_threads_cut).toBe(1);
+  });
+});
+
+test("a hidden issue comment keeps the reason its list gives", () => {
+  const plain = changes({ pullRequests: [] });
+  const hide = (minimizedReason: string | null) => withStore((store) => new Folder(store, ".").fold({ ...plain, comments: plain.comments.map((one) => ({ ...one, minimized: minimizedReason === null ? null : true, minimizedReason })) }));
+  const id = plain.comments[0]!.remoteId;
+  hide("spam");
+  expect(comment(id)).toMatchObject({ minimized: 1, minimized_reason: "spam" });
+  hide(null);
+  expect(comment(id)).toMatchObject({ minimized: null, minimized_reason: null });
+});
+
+describe("the requests", () => {
+  const list = (items: Raw[]): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(items) });
+  const raw = (node: Raw, kind: "issues" | "pull", number: number): Raw => ({ node_id: node.id, number, html_url: `https://${REMOTE}/${kind}/${number}`, title: "t", body: "", state: "open", user: { login: "ann" }, labels: [], assignees: [], created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-21T00:00:00Z" });
+
+  test("a pull request with more reviews and threads than a page is asked for once, in one batched ask with the issue", async () => {
+    set("sync", { issues: { state: "all" } });
+    const answer = nodes({ pull_request: { state: "OPEN", reviews: listOf([review("R1")], 80), reviewThreads: listOf([thread("C1")], 90) } });
+    const { ask, asked } = recordedAsk([
+      ["graphql", graphqlStandIn({ [ISSUE]: answer.issue, [PULL]: answer.pull_request })],
+      ["comments", list([])],
+      ["/issues?", list([raw(answer.issue, "issues", 525)])],
+      ["/pulls?", list([raw(answer.pull_request, "pull", 964)])],
+      ["/milestones", list([])],
+    ]);
+    const [outcome] = await syncProject(dir, { askFor: () => ask, force: true });
+    expect(outcome).toMatchObject({ ok: true });
+    expect(batchedAsks(asked)).toHaveLength(1);
+    expect(rows()).toMatchObject({ issue: { pinned: 1 }, pull_request: { reviews_cut: 1, review_threads_cut: 1 }, reviews: [{ remote_id: "R1" }] });
+  });
+
+  /** A server whose schema lacks `lacking`, as `Type.field`: it rejects a query that asks one, naming each. */
+  function olderServer(lacking: string[], asks: Record<string, RegExp>) {
+    const asked: string[] = [];
+    const stand = graphqlStandIn({ [ISSUE]: SAVED.issue, [PULL]: SAVED.pull_request });
+    const ask = async (request: Request): Promise<Answer> => {
+      const text = request.graphql!.query;
+      asked.push(text);
+      const errors = lacking.filter((one) => asks[one]!.test(text)).map((one) => ({ message: `Field '${one.split(".")[1]}' doesn't exist on type '${one.split(".")[0]}'` }));
+      return errors.length === 0 ? stand(request) : { sent: true, status: 200, headers: {}, body: JSON.stringify({ errors }) };
+    };
+    return { ask, asked };
+  }
+
+  test("a server that lacks a new field is asked once more without that field's group, and the other details are read", async () => {
+    const { ask, asked } = olderServer(["Issue.duplicateOf", "PullRequestReviewThread.isOutdated"], { "Issue.duplicateOf": /duplicateOf/, "PullRequestReviewThread.isOutdated": /isOutdated/ });
+    const answer = await readDetails({ repo: REPO, ask, ids: [ISSUE, PULL], linkState: true });
+    expect(asked).toHaveLength(2);
+    // The linked issues' state is still asked.
+    expect(asked[1]).toContain("parent { id number state repository { nameWithOwner } }");
+    expect(asked[1]).not.toMatch(/duplicateOf|reviewThreads/);
+    expect(answer).toMatchObject({ missed: [], failure: null, rejected: [], requests: 2 });
+    expect(answer.found.get(PULL)).toMatchObject({ closes: [943], checks: "success", additions: 182, reviews: { items: [{ state: "commented" }] } });
+  });
+
+  test("a batch the gateway gives up on is asked again in halves, and every id is answered", async () => {
+    const stand = graphqlStandIn({ [ISSUE]: SAVED.issue, [PULL]: SAVED.pull_request });
+    const sizes: number[] = [];
+    const ask = async (request: Request): Promise<Answer> => {
+      const { length } = request.graphql!.variables.ids as string[];
+      sizes.push(length);
+      return length > 1 ? { sent: true, status: 502, headers: {}, body: "<html>502 Bad Gateway</html>" } : stand(request);
+    };
+    const answer = await readDetails({ repo: REPO, ask, ids: [ISSUE, PULL] });
+    expect(sizes).toEqual([2, 1, 1]);
+    expect(answer).toMatchObject({ missed: [], failure: null, rejected: [] });
+    expect([...answer.found.keys()]).toEqual([ISSUE, PULL]);
+  });
+});

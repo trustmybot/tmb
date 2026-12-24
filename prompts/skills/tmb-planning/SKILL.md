@@ -64,7 +64,10 @@ Call MCP tool: `issue_note`
 Parameters: issue_id (from Step 1), kind `decision`, body (the call and one line of why)
 Wait for: the decision on the issue
 
-#### Step 3: A defect: reproduce it first
+#### Step 3: A defect: search the record, then reproduce it
+Call MCP tool: `issue_search`
+Parameters: queries (the symptom in the reporter's words and two other phrasings)
+Wait for: earlier issues on it. One that called it fixed: read it (`issue_get`, its tasks' `task_history`), note on the new issue why that fix did not hold, and have the criteria prove the fix in the running product, not by the kind of test that passed before.
 Reproduce it on the tip the fix lands on, the open feature branch or else the base branch, before `task_start`.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `note`, body (the command and its output, or that it no longer happens and at which commit)
@@ -161,7 +164,7 @@ tmb tells you each check's result at your next prompt or session start; do not p
 The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers. After a merge, settle each issue: list its required outcomes if it has none, from its own goal, undone parts included; tick each met one, with evidence; move work left to a new issue (strike its outcome only on the Human's recorded removal), or note why it stays open. tmb closes it once every outcome is ticked or struck out.
 
 ### The product check and the delivery report
-Read `references/acceptance.md` before you report a goal met or recommend delivery or merge: it holds the product check and the delivery report that Step 12 names.
+Read `references/acceptance.md` before you report a goal met or recommend delivery or merge.
 
 ## Examples
 
@@ -192,11 +195,6 @@ User says: "login is broken on Safari"
 Actions: the login test run on the feature branch's tip passes in every browser it covers → `issue_note` note with the run → no task.
 Result: you ask the Human for the steps and the Safari version that fail.
 
-Example 3: checking on a worker
-User says: "is the export task done yet?"
-Actions: `task_brief` shows the task in progress with no commit; `run_list` shows its worker's run still going.
-Result: you tell the Human it is in progress; no action yet.
-
 ## Troubleshooting
 
 Error: a `check_dry_run` command exits 127 (command not found)
@@ -214,7 +212,3 @@ Solution: `feature_start` with a name for the work, then start the task.
 Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
-
-Error: `task_close` or the review fails
-Cause: a check, a conflict or a blocking finding.
-Solution: the tmb-recovery skill.

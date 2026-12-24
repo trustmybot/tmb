@@ -12,7 +12,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search } from "../../../../src/engine/tools/handlers/operations.ts";
 import { runList } from "../../../../src/engine/tools/handlers/trail.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
+import { atV52, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 import { usingStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -80,7 +80,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     const s = (store = result.store);
     peek((db) => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
-      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null, ...UNREAD_ATTRIBUTION })));
+      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(atV52("comment", oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null, ...UNREAD_ATTRIBUTION }))));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null, amount: null, effort_source: "transcript" })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.
       expectOnlyRepoRequiredEvents(db, oldEvents);
@@ -167,7 +167,7 @@ describe("a pull request's comment (trustmybot/tmb#411)", () => {
     expect(hits.find((hit) => hit.id === onIssue)).toEqual({ kind: "comment", id: onIssue, issueId, ref: null, title: "Goal", state: "open", snippet: "the widget cache" });
     expect(hits.find((hit) => hit.id === onPullRequest)).toEqual({ kind: "comment", id: onPullRequest, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "the widget stays" });
     // The search tool answers the same.
-    expect(search(s, PLANNER, { query: "widget stays" })).toEqual([hits.find((hit) => hit.id === onPullRequest)!]);
+    expect(search(s, PLANNER, { query: "widget stays", limit: 1 })).toEqual([hits.find((hit) => hit.id === onPullRequest)!]);
   });
 });
 
@@ -287,12 +287,12 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
 });
 
 describe("the MCP tools (parallel session constraint)", () => {
-  test("no tool name or input schema changed: the runs list and search take the inputs they took", () => {
+  test("the runs list and search take these inputs", () => {
     expect(Object.keys(OPERATIONS)).toContain("run_list");
     expect(Object.keys(OPERATIONS)).toContain("issue_search");
     expect(Object.keys(OPERATIONS)).toContain("issue_note");
     expect(Object.keys(OPERATIONS.run_list.inputSchema.properties ?? {}).sort()).toEqual(["limit", "offset", "run_role", "state", "task_id"]);
-    expect(Object.keys(OPERATIONS.issue_search.inputSchema.properties ?? {}).sort()).toEqual(["limit", "query"]);
+    expect(Object.keys(OPERATIONS.issue_search.inputSchema.properties ?? {}).sort()).toEqual(["limit", "queries", "query"]);
     expect(Object.keys(OPERATIONS.issue_note.inputSchema.properties ?? {}).sort()).toEqual(["body", "issue_id", "kind"]);
   });
 });

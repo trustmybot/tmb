@@ -16,6 +16,7 @@ import { upgradeIssueStatus } from "./upgrade-issue-status.ts";
 import { upgradeIssueStatusCategory } from "./upgrade-issue-status-category.ts";
 import { upgradeRequiredReads } from "./upgrade-required-reads.ts";
 import { upgradeIssueMilestone } from "./upgrade-issue-milestone.ts";
+import { upgradeGithubFields } from "./upgrade-github-fields.ts";
 import { upgradeMilestoneDueOn } from "./upgrade-milestone-due-on.ts";
 import { upgradeIssueRepo } from "./upgrade-issue-repo.ts";
 import { upgradeIssueLinks } from "./upgrade-issue-links.ts";
@@ -59,6 +60,7 @@ export const PROJECTION_TABLES = [
   "comments",
   "issue_links",
   "failed_checks",
+  "pull_request_reviews",
   "pull_requests",
   "check_runs",
   "reviews",
@@ -147,12 +149,16 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // again; upgrade-milestone-due-on.ts.
 // Version 51: a mirrored issue, comment and pull request keep whose decision their post's last line says it is in
 // `decided_by` and the planner's family in `agent_family`, NULL on older rows; upgrade-attribution.ts.
+// Version 52: a mirrored issue, pull request, comment and milestone keeps the rest of what the remote's lists and the batched
+// ask say of it, such as who wrote it, when it closed and a review comment's line and thread, each NULL until read; a
+// `pull_request_reviews` table holds each review of a pull request, empty on an upgraded record; a pull request's title and branches
+// start as its events left them; the next poll reads every list again; upgrade-github-fields.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);
 
 /** The step to each version, in order: the step at index i takes a database from version i to version i + 1. */
-export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea, upgradeIssueMilestone, upgradeIssueLinkStage, upgradeRepoRequired, upgradeRepoRoot, upgradeRequestedModel, upgradeAuthorAssociation, upgradeIssueStatus, upgradePrices, upgradeRequiredReads, upgradeRunEffortSource, upgradeFailedChecks, upgradeRunModels, upgradeIssueStatusCategory, upgradeMilestoneDueOn, upgradeAttribution];
+export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea, upgradeIssueMilestone, upgradeIssueLinkStage, upgradeRepoRequired, upgradeRepoRoot, upgradeRequestedModel, upgradeAuthorAssociation, upgradeIssueStatus, upgradePrices, upgradeRequiredReads, upgradeRunEffortSource, upgradeFailedChecks, upgradeRunModels, upgradeIssueStatusCategory, upgradeMilestoneDueOn, upgradeAttribution, upgradeGithubFields];
 
 /** Runs one schema step on `db`. */
 export function runStep(db: Database, step: SchemaStep): void {

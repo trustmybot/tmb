@@ -1,0 +1,170 @@
+{
+  "issue": {
+    "active_lock_reason": null,
+    "assignees": [],
+    "author_association": "MEMBER",
+    "body": "Trimmed.",
+    "closed_at": "2026-12-23T23:22:06Z",
+    "created_at": "2026-12-23T19:36:49Z",
+    "html_url": "https://github.com/trustmybot/tmb/issues/947",
+    "labels": [
+      {
+        "archived_at": null,
+        "color": "5319e7",
+        "name": "area/trajectory",
+        "node_id": "LA_kwDOVzoTK88AAAADDxxFmA"
+      },
+      {
+        "archived_at": null,
+        "color": "D93F0B",
+        "name": "decision/needs-human",
+        "node_id": "LA_kwDOVzoTK88AAAADD8R_SA"
+      }
+    ],
+    "locked": false,
+    "milestone": null,
+    "node_id": "I_kwDOVzoTK88AAAABrrZyUQ",
+    "number": 947,
+    "pinned_comment": null,
+    "reactions": {
+      "+1": 0,
+      "-1": 0,
+      "confused": 0,
+      "eyes": 0,
+      "heart": 0,
+      "hooray": 0,
+      "laugh": 0,
+      "rocket": 0,
+      "total_count": 0,
+      "url": "https://api.github.com/repos/trustmybot/tmb/issues/947/reactions"
+    },
+    "state": "closed",
+    "state_reason": "completed",
+    "sub_issues_summary": {
+      "completed": 0,
+      "percent_completed": 0,
+      "total": 0
+    },
+    "title": "✨ Milestones can be created, edited and closed through an engine operation",
+    "updated_at": "2026-12-23T23:22:08Z",
+    "user": {
+      "login": "ZaxShen"
+    }
+  },
+  "pull_request": {
+    "active_lock_reason": null,
+    "assignees": [],
+    "author_association": "MEMBER",
+    "auto_merge": null,
+    "base": {
+      "ref": "dev",
+      "repo": {
+        "full_name": "trustmybot/tmb"
+      }
+    },
+    "body": "Trimmed.",
+    "closed_at": "2026-12-24T00:12:00Z",
+    "created_at": "2026-12-24T00:05:58Z",
+    "draft": false,
+    "head": {
+      "ref": "refactor/one-source",
+      "repo": {
+        "full_name": "trustmybot/tmb"
+      },
+      "sha": "4c304e238fc9ec2878d68b8178568db0801e6ef3"
+    },
+    "html_url": "https://github.com/trustmybot/tmb/pull/982",
+    "labels": [],
+    "locked": false,
+    "merge_commit_sha": "7e533a9e8a8ad49a7a768bcfcd6a80b366df13e8",
+    "merged_at": "2026-12-24T00:12:00Z",
+    "milestone": null,
+    "node_id": "PR_kwDOVzoTK88AAAABZozK7Q",
+    "number": 982,
+    "requested_reviewers": [],
+    "requested_teams": [],
+    "state": "closed",
+    "title": "⚡ One source for each shared value and test helper, kept by three lints",
+    "updated_at": "2026-12-24T00:12:02Z",
+    "user": {
+      "login": "Zax-TMB"
+    }
+  },
+  "comment": {
+    "author_association": "MEMBER",
+    "body": "Trimmed.",
+    "created_at": "2026-12-23T23:48:23Z",
+    "html_url": "https://github.com/trustmybot/tmb/issues/971#issuecomment-8013492724",
+    "issue_url": "https://api.github.com/repos/trustmybot/tmb/issues/971",
+    "minimized": null,
+    "node_id": "IC_kwDOVzoTK88AAAAB3aQx9A",
+    "pin": null,
+    "reactions": {
+      "+1": 0,
+      "-1": 0,
+      "confused": 0,
+      "eyes": 0,
+      "heart": 0,
+      "hooray": 0,
+      "laugh": 0,
+      "rocket": 0,
+      "total_count": 0,
+      "url": "https://api.github.com/repos/trustmybot/tmb/issues/comments/8013492724/reactions"
+    },
+    "updated_at": "2026-12-23T23:48:23Z",
+    "user": {
+      "login": "Zax-TMB"
+    }
+  },
+  "review_comment": {
+    "author_association": "NONE",
+    "body": "Trimmed.",
+    "commit_id": "152b9ea3df068449f8532fae3656091241e683f0",
+    "created_at": "2026-12-23T22:06:03Z",
+    "diff_hunk": "@@ -226,6 +226,117 @@\n   });\n });\n \n+describe(\"OpenRouter pr",
+    "html_url": "https://github.com/trustmybot/tmb/pull/964#discussion_r5039176164",
+    "line": 324,
+    "node_id": "PRRC_kwDOVzoTK88AAAABLFu55A",
+    "original_commit_id": "7d93e1b3a38db6c5848cabae2c8e78e34b68f0b4",
+    "path": "tests/unit/scripts/price-list/cli.test.ts",
+    "pull_request_review_id": 6487641133,
+    "pull_request_url": "https://api.github.com/repos/trustmybot/tmb/pulls/964",
+    "reactions": {
+      "+1": 0,
+      "-1": 0,
+      "confused": 0,
+      "eyes": 0,
+      "heart": 0,
+      "hooray": 0,
+      "laugh": 0,
+      "rocket": 0,
+      "total_count": 0,
+      "url": "https://api.github.com/repos/trustmybot/tmb/pulls/comments/5039176164/reactions"
+    },
+    "side": "RIGHT",
+    "start_line": null,
+    "start_side": null,
+    "subject_type": "line",
+    "updated_at": "2026-12-23T22:06:04Z",
+    "user": {
+      "login": "github-advanced-security[bot]"
+    }
+  },
+  "milestone": {
+    "closed_at": null,
+    "closed_issues": 20,
+    "created_at": "2026-11-19T20:13:19Z",
+    "creator": {
+      "login": "Zax-TMB"
+    },
+    "description": "",
+    "due_on": null,
+    "html_url": "https://github.com/trustmybot/tmb/milestone/12",
+    "node_id": "MI_kwDOVzoTK84BLK3l",
+    "number": 12,
+    "open_issues": 9,
+    "state": "open",
+    "title": "v1.x",
+    "updated_at": "2026-12-23T23:54:52Z"
+  }
+}

@@ -10,6 +10,9 @@ export const ANSWER_CUT_FIELD = "answer_cut";
 /** Input fields that let an agent page through a tool's answer or ask for fewer items. */
 const PAGING_FIELDS = ["offset", "limit", "k"] as const;
 
+/** The top-level lists of issue_get an answer over the cap loses first, in this order, so they never push out the issue's own comments. */
+const CUT_FIRST_FIELDS = ["pullRequestComments", "pullRequestReviews", "pullRequests"] as const;
+
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Step = string | number;
 
@@ -129,6 +132,17 @@ function correctPaging(root: Json, next: number): Json {
   return corrected;
 }
 
+/** The next array to cut: one of CUT_FIRST_FIELDS while any holds items, else the largest; null when none. */
+function nextArray(root: Json): { path: Step[]; items: Json[] } | null {
+  if (root !== null && typeof root === "object" && !Array.isArray(root)) {
+    for (const field of CUT_FIRST_FIELDS) {
+      const items = root[field];
+      if (Array.isArray(items) && items.length > 0) return { path: [field], items };
+    }
+  }
+  return largestArray(root);
+}
+
 /** The non-empty array with the longest JSON, with its path; the first in walk order on a tie, null when none. */
 function largestArray(root: Json): { path: Step[]; items: Json[] } | null {
   let largest: { path: Step[]; items: Json[]; size: number } | null = null;
@@ -141,15 +155,15 @@ function largestArray(root: Json): { path: Step[]; items: Json[] } | null {
 }
 
 /**
- * Drops items from the end of the answer's largest array until it fits, and when emptying it is not
- * enough, from the next largest too. When no cut of the arrays fits, returns the answer with them
+ * Drops items from the end of the answer's next array to cut until it fits, and when emptying it is not
+ * enough, from the one after it too. When no cut of the arrays fits, returns the answer with them
  * emptied and what was left out of each. A paged answer has only its largest array cut, so its next
  * offset stays true.
  */
 function cutArrays(root: Json, howToRest: string, pageOffset: number | null, cap: number): string | { emptied: Json; left: string[] } {
   let current = root;
   const left: string[] = [];
-  for (let found = largestArray(current); found !== null; found = largestArray(current)) {
+  for (let found = nextArray(current); found !== null; found = nextArray(current)) {
     const { path, items } = found;
     const paged = pageOffset !== null && isPageList(root, path);
     const leftOut = (kept: number): string => `the last ${items.length - kept} of ${items.length} items of ${fieldName(path)}`;
