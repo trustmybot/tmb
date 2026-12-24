@@ -109,8 +109,10 @@ A value tmb has not read or cannot read is never named: a column still NULL, fie
 
 | What | When | Left alone when |
 |---|---|---|
-| The issue's assignee | A task of it starts | It has one |
+| The issue's assignee | The planner files the issue or takes it | It has one |
 | The pull request's review request | The pull request opens | Someone is asked already, such as by a CODEOWNERS file |
+
+The Human may name another login to assign, and an assignee or a request already there changes only when the Human asks.
 
 - **Example.** `account` is `ana`, and the planner's tool is signed in as `ana-bot`. The issue is assigned to `ana`, `ana-bot` opens the pull request, and `ana` is asked to review it.
 - **Edge case 1.** The Human's account opened the pull request. GitHub refuses a request to its author, so nobody is asked, and the planner says so.
