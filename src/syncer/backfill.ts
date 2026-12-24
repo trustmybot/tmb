@@ -20,7 +20,7 @@ import {
   readSettings,
   repoOf,
   type Settings,
-  settingsOf,
+  settingsSynced,
   type Store,
   type SyncRow,
   syncerRuns,
@@ -344,7 +344,7 @@ async function inRepo<T>(projectDir: string, folder: string, now: Date, work: (s
   const { store } = opened;
   try {
     const own = repoOf(store, projectDir, folder);
-    const settings = settingsOf(readSettings(store), own?.name ?? null);
+    const settings = settingsSynced(projectDir, readSettings(store))(own?.name ?? null);
     if (!syncerRuns(settings)) return { refused: "sync is off" };
     const why = refuses(settings);
     if (why !== null) return { refused: why };

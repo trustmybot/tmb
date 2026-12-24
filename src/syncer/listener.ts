@@ -17,7 +17,7 @@ import {
   issueRepoOf,
   reposByValue,
   type Settings,
-  settingsOf,
+  settingsSynced,
   syncerRuns,
   syncOf,
   openProjectStore,
@@ -335,10 +335,11 @@ const sameRepo = (a: Repo, b: Repo): boolean =>
 /** The pull requests to follow: the record's open ones of tmb's own work, each with the project repo whose issue remote it is on; none of a repo whose pull requests are not synced. */
 function pullRequestsToFollow(store: Store, projectDir: string): Omit<Followed, "kill" | "asking" | "again">[] {
   const settings = readSettings(store);
+  const inForce = settingsSynced(projectDir, settings);
   const policies = workspaceRepos(store);
   const repos = (policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }))).flatMap((each) => {
     const name = policies === null ? null : each.path;
-    const repo = pullRequestsSynced(settingsOf(settings, name)) ? issueRepoOf(each.dir, issueRemoteOf(settings, name)) : null;
+    const repo = pullRequestsSynced(inForce(name)) ? issueRepoOf(each.dir, issueRemoteOf(settings, name)) : null;
     return repo === null ? [] : [{ ...each, repo }];
   });
   const followed: Omit<Followed, "kill" | "asking" | "again">[] = [];
@@ -506,7 +507,8 @@ export async function runListener(projectDir: string, options: RunListenerOption
     readingComments = true;
     const run = (async () => {
       try {
-        const outcomes = await readComments(projectDir);
+        // A repo that is off has nothing to read, so it says nothing of the others' read.
+        const outcomes = (await readComments(projectDir)).filter((outcome) => outcome.ok || outcome.cannot !== "off");
         const held = outcomes.length > 0 && outcomes.every((outcome) => !outcome.ok && outcome.cannot === "held");
         if (!held) commentsReadAt = clock().getTime();
         for (const outcome of outcomes) {

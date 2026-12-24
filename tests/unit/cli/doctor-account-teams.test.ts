@@ -105,4 +105,18 @@ describe("in a workspace, each repo by its own settings (trustmybot/tmb#1048)", 
     expect(said("account")).toHaveLength(1);
     expect(said("remote sync")).toHaveLength(2);
   });
+
+  test("on one remote, a repo whose sync has no effect is named with why; equal settings, or one that is off, give no line", () => {
+    git(`${project}/web`, "remote", "set-url", "origin", `https://${remoteOf("api")}.git`);
+    const lines = () => of(runChecks(env()), "remote sync").filter(({ summary }) => summary.includes("no effect"));
+    const why = `api is on ${remoteOf("api")} too, and a remote syncs by the settings of the first of its repos, by path, whose sync is on`;
+    repos({ sync: { issues: { state: "all" } } });
+    expect(lines()).toMatchObject([{ status: "warn", summary: `web: its own sync has no effect: ${why}`, fix: { say: `ask the planner to set sync for the repo api, or to take it out of the repo web` } }]);
+    repos({}, { sync: { issues: { state: "all" } } });
+    expect(lines()).toMatchObject([{ status: "ok", summary: `web: the workspace's sync has no effect there: ${why}` }]);
+    repos({ sync: { issues: { state: "open" } } });
+    expect(lines()).toEqual([]);
+    repos({ sync: { issues: { state: "all" } } }, { sync: { enabled: false } });
+    expect(lines()).toEqual([]);
+  });
 });

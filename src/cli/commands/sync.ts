@@ -30,7 +30,8 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   usage(): string {
     return `  tmb sync                  Poll every repo's remote now and fold its changes into the record.
                             Skips the two-minute floor between polls, never another poll's
-                            claim or the remote's own wait. Prints one line per repo; exits 1
+                            claim or the remote's own wait. Prints one line per repo, and one
+                            more for a repo whose sync setting has no effect; exits 1
                             when a repo's remote could not be read (an origin not on
                             GitHub has nothing to sync and exits 0)
   tmb sync prices           Copy what is new in tmb's public price file into the record now, for
@@ -67,7 +68,10 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     if (action === "prices") return this.copyPrices();
     if (action !== "poll") return this.backfill(action);
     const outcomes = await syncProject(projectRootOf(this.runtime.cwd()), { ...this.options, force: true });
-    for (const outcome of outcomes) this.runtime.out(syncLine(outcome));
+    for (const outcome of outcomes) {
+      this.runtime.out(syncLine(outcome));
+      if (outcome.noEffect !== undefined) this.runtime.out(outcome.noEffect);
+    }
     return outcomes.every(polled) ? 0 : 1;
   }
 

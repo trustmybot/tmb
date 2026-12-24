@@ -2,6 +2,7 @@
 // way into the engine (the tool server, the command line) calls these, so a rule here holds
 // whichever way a request came in.
 import { existsSync } from "node:fs";
+import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { type FormAnswers, FormAnswerError, formIssueBody } from "../../feedback/index.ts";
 import { graphDbPath, listAreas, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
@@ -56,6 +57,7 @@ import {
   type Settings,
   settingsByRepo,
   settingsOf,
+  syncDeciders,
   syncOf,
   resolveRepo,
   withGraphAreas,
@@ -725,7 +727,9 @@ export class IssueService {
     }
     const remoteOnly = BIDIRECTIONAL_FIELDS.filter((field) => changes[field] !== undefined);
     if (remoteOnly.length > 0) {
-      const blocked = fieldsNotPushed(readSettings(this.store), this.store.repoNameById(String(mirrored.repo_id)));
+      const settings = readSettings(this.store);
+      // What is sent to a remote follows the repo that decides for it, as what is read from it does.
+      const blocked = fieldsNotPushed(settings, syncDeciders(path.dirname(this.store.folder), settings)(this.store.repoNameById(String(mirrored.repo_id))));
       if (blocked !== null) {
         throw new HandlerError(
           "refused",

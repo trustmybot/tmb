@@ -537,6 +537,11 @@ What is in force for the repo is checked as the workspace's `sync` is: `push` ne
 
 - **Example.** `[repos.shop]` has `sync.issues.push = ["fields"]`, and the workspace `sync.issues.direction = "bidirectional"`. Setting the workspace's direction to `pull` is refused: `in the repo shop, sync.issues.push needs sync.issues.direction = "bidirectional": set the direction, or leave push empty`.
 - **Edge case.** The workspace's own `sync` is checked against the workspace's `account` alone. `participating` there needs an `account` there, though each repo has one.
+- **`sync` and `repos` in one `settings_set` call** are checked as the whole the call leaves behind. Setting the workspace's direction to `pull` and taking `shop`'s `push` out in one call is stored; a call whose result breaks a rule stores nothing.
+
+**Repos on one remote sync by one of them: the first by path whose sync is on.** The `sync` of the others has no effect, and `tmb doctor` and `tmb sync` say so in one line ([how such a remote is read](TRAJECTORY.md#repos-on-one-remote)).
+
+- **Example.** `api` and `web` have the same origin, and only `web` sets `sync.issues.state = "all"`. The default in force for `api` decides, so no closed issue comes in. Set it for `api`, or for the workspace.
 
 ```toml
 [repos.shop]

@@ -464,4 +464,24 @@ describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#
     expect(readSettings(store)).toEqual(before);
     expect(before).toMatchObject({ account: null, pr_merger: null });
   });
+
+  test("sync and repos in one call are judged by what the call leaves behind", () => {
+    const push = { base_branch: "main", sync: { issues: { push: ["fields"] } } };
+    settingsSet(store, PLANNER, { sync: { issues: { direction: "bidirectional" } }, repos: { web: push } }, context());
+    const both = settingsSet(store, PLANNER, { sync: { issues: { direction: "pull" } }, repos: { web: { base_branch: "main" } } }, context());
+    expect(both.changed).toEqual(["sync", "repos"]);
+    expect(readSettings(store)).toMatchObject({ sync: { issues: { direction: "pull" } }, repos: { web: { base_branch: "main" }, api: { base_branch: "main" } } });
+    for (const key of ["sync", "repos"]) expect(store.newestSettingChange(key, null, true)).toMatchObject({ newValue: JSON.stringify(readSettings(store)[key as "sync" | "repos"]) });
+  });
+
+  test("a call whose result is not allowed leaves sync, repos and the file as they were", () => {
+    const push = { base_branch: "main", sync: { issues: { push: ["fields"] } } };
+    settingsSet(store, PLANNER, { sync: { issues: { direction: "bidirectional" } }, repos: { web: push } }, context());
+    const file = path.join(project, ".tmb", "config.toml");
+    const before = { settings: readSettings(store), text: readFileSync(file, "utf8"), sync: store.newestSettingChange("sync", null, true), repos: store.newestSettingChange("repos", null, true) };
+    const moved = { web: { base_branch: "main" }, api: push };
+    const refused = refusal(() => settingsSet(store, PLANNER, { attribution: false, sync: { issues: { direction: "pull" } }, repos: moved }, context()));
+    expect(refused).toMatchObject({ code: "invalid_input", message: expect.stringContaining("in the repo api, sync.issues.push needs") });
+    expect({ settings: readSettings(store), text: readFileSync(file, "utf8"), sync: store.newestSettingChange("sync", null, true), repos: store.newestSettingChange("repos", null, true) }).toEqual(before);
+  });
 });

@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, settingsOf, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, syncNoEffect, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -359,7 +359,9 @@ export function lastSynced(rows: readonly SyncRow[]): string | null {
 export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
   const OFF = "sync is off: the remote's changes are not brought in";
   if (!reposByValue(settings, syncerRuns).has(true)) return [finding("remote sync", { status: "ok", summary: OFF })];
-  const repos = settings.repos === null ? [{ label: "the project", dir: projectDir, inForce: settings }] : workingRepos(settings.repos).map((name) => ({ label: name, dir: repoDirOf(projectDir, name), inForce: settingsOf(settings, name) }));
+  const synced = settingsSynced(projectDir, settings);
+  const noEffectOf = syncNoEffect(projectDir, settings);
+  const repos = settings.repos === null ? [{ label: "the project", dir: projectDir, inForce: settings }] : workingRepos(settings.repos).map((name) => ({ label: name, dir: repoDirOf(projectDir, name), inForce: synced(name) }));
   const now = env.now().toISOString();
   return repos.flatMap(({ label, dir, inForce }) => {
     if (!syncerRuns(inForce)) return [finding("remote sync", { status: "ok", summary: `${label}: ${OFF}` })];
@@ -389,6 +391,9 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
       if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
       return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
     })();
-    return [poll, ...listener];
+    const without = settings.repos === null ? null : noEffectOf(label);
+    // The workspace's sync not applying to one repo is no mistake to mend, so only a repo's own is a warning.
+    const noEffect = without === null ? [] : [finding("remote sync", { status: without.own ? "warn" : "ok", summary: without.line, ...(without.own ? { fix: { say: `ask the planner to set sync for the repo ${without.decider}, or to take it out of the repo ${label}` } } : {}) })];
+    return [poll, ...noEffect, ...listener];
   });
 }

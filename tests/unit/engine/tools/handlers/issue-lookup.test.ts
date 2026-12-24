@@ -113,3 +113,17 @@ test("in a workspace, only a repo that syncs issues is asked, by its own state (
   await call("issue_get", { id: "trustmybot/web#9" }).catch(() => undefined);
   expect(asked.map(({ repo }) => repo.path)).toEqual(["web"]);
 });
+
+test("in a workspace, an issue of a remote several repos share is asked for by the sync of the one that decides", async () => {
+  for (const name of ["web", "api"]) {
+    spawnSync("git", ["init", "-q", `${record.dir}/${name}`]);
+    spawnSync("git", ["-C", `${record.dir}/${name}`, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git"]);
+  }
+  const repos = (api: Record<string, unknown>) => record.set("repos", { web: { base_branch: "main", sync: { issues: { state: "all" } } }, api: { base_branch: "main", sync: api } });
+  repos({ issues: { enabled: false } });
+  await expect(call("issue_get", { id: REF })).rejects.toThrow();
+  expect(asked).toEqual([]);
+  repos({ enabled: false });
+  await call("issue_get", { id: REF });
+  expect(asked.map(({ repo, openOnly }) => [repo.path, openOnly])).toEqual([["web", false]]);
+});

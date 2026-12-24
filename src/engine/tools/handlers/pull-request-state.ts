@@ -26,7 +26,7 @@ import { trySendPendingMarks } from "./marks.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt, taskCoveringRecord } from "./review-coverage.ts";
 import { ownsBranch } from "./old-tasks.ts";
-import { issueRemoteOf, syncOf, readSettings, repoOfRow, settingsOf } from "../../workspace/index.ts";
+import { issueRemoteOf, syncOf, readSettings, repoOfRow, settingsSynced } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";
 
@@ -271,10 +271,10 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
   return moved;
 }
 
-/** Whether the syncer reads the pull requests of a repo, named as a feature or a task names it: each repo's own `sync` says. */
-function pullRequestsSynced(store: Store): (repo: string | null) => boolean {
-  const settings = readSettings(store);
-  return (repo) => syncOf(settingsOf(settings, repo)).pull_requests.enabled;
+/** Whether the syncer reads the pull requests of a repo, named as a feature or a task names it: the `sync` its remote is read by says. */
+function pullRequestsSynced(store: Store, projectDir: string): (repo: string | null) => boolean {
+  const inForce = settingsSynced(projectDir, readSettings(store));
+  return (repo) => syncOf(inForce(repo)).pull_requests.enabled;
 }
 
 /**
@@ -284,7 +284,7 @@ function pullRequestsSynced(store: Store): (repo: string | null) => boolean {
  */
 export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string): void {
   try {
-    const synced = pullRequestsSynced(store);
+    const synced = pullRequestsSynced(store, projectDir);
     const newest = new Map(store.listReviewMarks().map((mark) => [mark.commitSha, mark]));
     const dirs = new Set(
       [...newest.values()]
@@ -308,7 +308,7 @@ export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string)
  */
 function fetchedMerges(store: Store, actor: Actor, projectDir: string): string[] {
   const moved: string[] = [];
-  const synced = pullRequestsSynced(store);
+  const synced = pullRequestsSynced(store, projectDir);
   for (const feature of store.listFeatures(PR_OPEN)) {
     if (synced(feature.repo)) continue;
     const dir = featureDir(store, projectDir, feature);
@@ -474,7 +474,7 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
       moved.push(`task ${task.id}: the base branch ${repo.baseBranch} holds the work of its commit ${task.commitSha}, so the task is ${DONE}`);
     }
     // In a repo with pull requests off nothing reads GitHub, so an old task's pull request counts as merged once the fetched base branch holds its commit.
-    const synced = pullRequestsSynced(store);
+    const synced = pullRequestsSynced(store, projectDir);
     for (const task of store.listTasks(IN_REVIEW)) {
       if (synced(task.repo) || !waitsOnPullRequest(task, null)) continue;
       const repo = repoOfRow(store, projectDir, task);

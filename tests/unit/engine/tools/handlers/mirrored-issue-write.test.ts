@@ -1,6 +1,7 @@
 // What the record does with a change to a mirrored issue, by what the remote writer answers: the
 // writer here is a stand-in, so no remote and no sync.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { type RemoteIssueWriter, type Store, takeOutsideChanges, writeSetting } from "../../../../../src/engine/index.ts";
 import type { RemoteIssueEdit, RemoteIssueState } from "../../../../../src/engine/tools/handlers/common.ts";
 import { HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -473,6 +474,20 @@ describe("a mirrored issue in a workspace follows its own repo's settings (trust
     repos({ sync: { enabled: true, ...FIELDS } });
     await assign(web, taking({ assignees: ["octocat"] }).writer);
     expect(store.getIssue(web)!.assignees).toEqual(["octocat"]);
+  });
+
+  test("on one remote, the repo that decides for its sync decides the write too, and a refusal names it", async () => {
+    for (const repo of ["web", "api"]) {
+      spawnSync("git", ["init", "-q", `${record.dir}/${repo}`]);
+      spawnSync("git", ["-C", `${record.dir}/${repo}`, "remote", "add", "origin", "https://github.com/o/web.git"]);
+    }
+    const web = issueIn("web");
+    repos({ sync: FIELDS }, { sync: { issues: { direction: "pull" } } });
+    expect(await advice(web)).toEqual([`under the repo api's sync.issues.direction = "pull"`, 'set sync.issues.direction = "bidirectional" and sync.issues.push = ["fields"] for the repo api']);
+    repos({ sync: { issues: { direction: "pull" } } }, { sync: FIELDS });
+    const { writer, edits } = taking({ assignees: ["octocat"] });
+    await assign(web, writer);
+    expect(edits).toHaveLength(1);
   });
 
   test("a new body carries its attribution line, and the answer's line is read, by the account of its repo", async () => {

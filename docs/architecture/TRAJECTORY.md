@@ -355,6 +355,15 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 - **Edge case 1.** The Human changes it back. No list is read again, and the closed issues already held stay.
 - **Edge case 2.** `sync.enabled` is turned off and on again before any poll was due. Nothing was skipped, so the next poll reads on from the last one.
 
+#### Repos on one remote
+
+**A remote several repos of a workspace share is read by the settings in force for the first of them, by path, whose sync is on.** A remote has one place kept for each list and one row of settings, so it can be read only one way. The other repos follow: each poll of them reads by that repo's `sync` and `account`, so none reads the whole remote again because they differ, and what comes in belongs to that repo. Whether a changed field is sent back goes by its `sync` too.
+
+- **What is said.** When a following repo's `sync` differs, `tmb sync` and `tmb doctor` say in one line that it has no effect, and why. With equal values nothing is said.
+- **The account.** Whose post an item is still goes by the `account` of the repo the item belongs to. A filter takes the items of the deciding repo's `account`.
+- **A repo whose sync is off** decides nothing and is not polled, and the next by path decides. The remote's items still come in for the others.
+- **Example.** `api` and `web` both have `github.com/octo/shop` as origin, `api` with no `sync` of its own and `web` with `sync.issues.state = "all"`. The open issues alone come in, by the default in force for `api`, and `tmb doctor` names `web`. Once `api` has `sync.enabled = false`, `web` decides, and the next poll brings the closed issues in by one whole read.
+
 #### A mention of the project's account
 
 **The syncer marks each issue, pull request and comment whose text mentions the project's account, in the row's `mentioned` column, and the planner is told of it once ([ENGINE.md](ENGINE.md#tmbs-own-events)).** The account is every login of the [`account`](CONFIG.md#account) setting; with none set, nothing is a mention. The mark is written by the event that carries the item, so a rebuild from the events gives it back, and the row's own link, author and time say where, who and when.
@@ -1235,7 +1244,7 @@ On a tag's row, every column from `name` to `remote_updated_at` but `commit_sha`
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **The role.** It changes only when an item that is new or changed gives one. Of two items read together, the one changed last on the remote says it. So a repeat read with nothing new writes nothing.
-- **The project's own.** `own` is set from the setting as it is at the read. A changed setting is applied to every row of the repos it is in force for at the start of the next sync, by one event for each row that changes; the rows of a repo whose sync is off wait until it syncs again. Until then the rows say what the old setting did, so only the [sync filter](CONFIG.md#sync), which runs inside a sync, asks this table. Every other reader asks the setting.
+- **The project's own.** `own` is set from the setting as it is at the read. A changed setting is applied to every row of the repos it is in force for at the start of the next sync of any repo of the workspace, by one event for each row that changes, the rows of a repo whose own sync is off included; they wait only while no repo of the workspace syncs. Until then the rows say what the old setting did, so only the [sync filter](CONFIG.md#sync), which runs inside a sync, asks this table. Every other reader asks the setting.
 - **Example.** `Ann` opens an issue and `bo`, a member, comments on it. There are two rows, `Ann` with the role the issue gives and `bo` with `MEMBER`. With `account = ["ann"]`, the row of `Ann` is the project's own.
 - **Edge case.** `bo` is renamed `bob` on GitHub. The next item that names `bob` makes a new row, and the row of `bo` stays.
 - **The upgrade to version 58** made a row for each login the record's rows named then, and asked the remote for nothing. The setting is in `config.toml`, which the upgrade does not read, so `own` was 0 until the next sync.

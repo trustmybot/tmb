@@ -2,6 +2,7 @@
 // claim, prints one line per repo and exits 1 only when a remote could not be read. No network.
 import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/sync.ts";
 import { UnknownActionError, UsageError } from "../../../src/cli/program/command.ts";
@@ -61,6 +62,25 @@ describe("tmb sync", () => {
     expect(asked.asked).toEqual([]);
     expect(lines).toEqual([expect.stringContaining(`held until ${until}`)]);
     withStore((store) => expect(store.mirror.syncRows(REMOTE).find((row) => row.list === "issues")).toMatchObject({ claimedBy: "other@host", claimUntil: until }));
+  });
+
+  test("a repo whose own sync has no effect, on a remote another repo decides for, gets one line more", async () => {
+    for (const name of ["api", "web"]) {
+      spawnSync("git", ["init", "-q", join(dir, name)]);
+      spawnSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://${REMOTE}.git`]);
+    }
+    const repos = (web: Record<string, unknown>) => set("repos", { api: { base_branch: "main" }, web: { base_branch: "main", sync: web } });
+    repos({ issues: { state: "all" } });
+    const asked = recordedAsk(everyList());
+    const { code, lines } = await sync({ askFor: () => asked.ask });
+    expect(code).toBe(0);
+    expect(lines).toEqual([
+      expect.stringMatching(/^api \(/),
+      expect.stringMatching(/^web \(/),
+      `web: its own sync has no effect: api is on ${REMOTE} too, and a remote syncs by the settings of the first of its repos, by path, whose sync is on`,
+    ]);
+    repos({ issues: { state: "open" } });
+    expect((await sync({ askFor: () => asked.ask })).lines).toHaveLength(2);
   });
 
   test("sync off says why and exits 0", async () => {

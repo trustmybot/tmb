@@ -725,4 +725,106 @@ describe("two repos of one workspace, each by its own settings", () => {
     expect(pullsIn("web")).toEqual([5]);
     expect([isOwn("web", "ann"), isOwn("api", "ann")]).toEqual([true, false]);
   });
+
+  test("a changed account reaches the rows of a repo whose sync is off once any repo syncs, and waits while none does", async () => {
+    set("account", "ann");
+    await pollBoth(items);
+    const own = () => [isOwn("web", "ann"), isOwn("web", "zax"), isOwn("api", "ann")];
+    policies({ account: ["zax"], sync: { enabled: false } }, { sync: { enabled: false } });
+    expect((await pollBoth(items)).outcomes).toMatchObject([{ repo: ".", cannot: "off" }]);
+    expect(own()).toEqual([true, false, true]);
+    policies({ account: ["zax"], sync: { enabled: false } });
+    expect((await pollBoth(items)).web).toMatchObject({ cannot: "off" });
+    expect(own()).toEqual([false, true, true]);
+  });
+
+  describe("on one remote (trustmybot/tmb#1048)", () => {
+    type Repos = Record<string, Partial<RepoPolicy>>;
+    const share = (repos: Repos): void => {
+      tick(60_000);
+      set("repos", Object.fromEntries(Object.entries(repos).map(([name, own]) => [name, { base_branch: "main", ...own }])));
+    };
+    /** One poll of the repos on the one remote: the outcomes by repo, the repos read whole, and each repo's requests. */
+    async function pollShared(held: World, force = false) {
+      tick();
+      const asks: Record<string, ReturnType<typeof remote>> = {};
+      const outcomes = await syncProject(dir, { force, askFor: (repoDir) => (asks[basename(repoDir)] ??= remote(held)).ask });
+      const whole = outcomes.flatMap((outcome) => (outcome.ok && outcome.fullPass ? [outcome.repo] : []));
+      const paths = Object.fromEntries(Object.entries(asks).map(([name, { asked }]) => [name, asked.filter(({ path }) => path !== "graphql").map(({ path }) => path)]));
+      return { outcomes, whole, paths, lines: outcomes.flatMap(({ noEffect }) => noEffect ?? []) };
+    }
+    const RULE = "and a remote syncs by the settings of the first of its repos, by path, whose sync is on";
+
+    beforeEach(() => {
+      for (const name of ["api", "lib", "web"]) {
+        mkdirSync(join(dir, name), { recursive: true });
+        spawnSync("git", ["init", "-q", join(dir, name)]);
+        spawnSync("git", ["-C", join(dir, name), "remote", "remove", "origin"]);
+        spawnSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://${REMOTE}.git`]);
+      }
+    });
+
+    test.each([
+      ["a state that takes more", { api: {}, web: { sync: { issues: { state: "all" } } } }],
+      ["kinds that do not overlap", { api: { sync: { issues: { enabled: false }, pull_requests: { enabled: false }, milestones: { enabled: false } } }, web: {} }],
+      ["an account of its own under a filter", { api: { account: ["ann"], sync: { preset: "participating" } }, web: { account: ["zax"], sync: { issues: { state: "all" } } } }],
+    ] as [string, Repos][])("with different sync, %s: no poll after the first reads whole, and the first by path decides", async (_, repos) => {
+      share(repos);
+      await pollShared(items);
+      const taken = [issuesIn("web"), pullsIn("web")];
+      for (const force of [false, true, false, true, true]) {
+        const { whole, lines } = await pollShared(items, force);
+        expect(whole).toEqual([]);
+        expect(lines).toHaveLength(1);
+      }
+      expect([issuesIn("web"), pullsIn("web")]).toEqual(taken);
+      const alone = keptFor("web");
+      expect(alone.sync).toEqual(JSON.parse(JSON.stringify(syncOf({ sync: repos.api!.sync ?? null }))));
+      expect(alone.account).toEqual(repos.api!.account ?? null);
+    });
+
+    test("the repo whose own sync has no effect is named, with why; one that only follows the workspace's reads so", async () => {
+      share({ api: {}, web: { sync: { issues: { state: "all" } } } });
+      expect((await pollShared(items)).lines).toEqual([`web: its own sync has no effect: api is on ${REMOTE} too, ${RULE}`]);
+      share({ api: { sync: { issues: { state: "all" } } }, web: {} });
+      expect((await pollShared(items)).lines).toEqual([`web: the workspace's sync has no effect there: api is on ${REMOTE} too, ${RULE}`]);
+    });
+
+    test("with equal settings nothing is said, and a forced poll asks what one repo alone would, twice", async () => {
+      share({ api: { sync: { issues: { state: "open" } } }, web: {} });
+      expect((await pollShared(items)).whole).toEqual(["api"]);
+      const { whole, lines, paths, outcomes } = await pollShared(items, true);
+      expect([whole, lines]).toEqual([[], []]);
+      expect(outcomes).toMatchObject([{ repo: "api", ok: true }, { repo: "web", ok: true }]);
+      expect(paths.web).toEqual(paths.api!);
+      expect((await pollShared(items)).outcomes).toMatchObject([{ repo: "api", ok: true }, { repo: "web", cannot: "held" }]);
+    });
+
+    test("a repo that is off decides nothing: the next by path does, for every repo after it", async () => {
+      share({ api: { sync: { enabled: false } }, lib: { sync: { issues: { state: "closed" } } }, web: { sync: { issues: { state: "all" } } } });
+      const { outcomes, lines } = await pollShared(items);
+      expect(outcomes).toMatchObject([{ repo: "api", cannot: "off" }, { repo: "lib", ok: true }, { repo: "web" }]);
+      expect(lines).toEqual([`web: its own sync has no effect: lib is on ${REMOTE} too, ${RULE}`]);
+      expect(issuesIn("web")).toEqual([3]);
+      expect((await pollShared(items, true)).whole).toEqual([]);
+    });
+
+    test("the deciding repo's sync turned off gives the remote to the next, whose wider settings read whole once", async () => {
+      share({ api: {}, web: { sync: { issues: { state: "all" } } } });
+      await pollShared(items);
+      expect(issuesIn("web")).toEqual([1, 2, 4]);
+      share({ api: { sync: { enabled: false } }, web: { sync: { issues: { state: "all" } } } });
+      const { whole, lines } = await pollShared(items);
+      expect([whole, lines]).toEqual([["web"], []]);
+      expect(issuesIn("web")).toEqual([1, 2, 3, 4]);
+      expect((await pollShared(items)).whole).toEqual([]);
+    });
+
+    test("a post is still its own repo's account's: a follower's poll marks no login as own in the deciding repo", async () => {
+      share({ api: { account: ["ann"] }, web: { account: ["zax"] } });
+      for (const force of [false, true]) await pollShared(items, force);
+      const own = (repo: string, login: string) => withStore((store) => store.accounts.isOwn(store.findRepo(repo), login, null));
+      expect([own("api", "ann"), own("api", "zax")]).toEqual([true, false]);
+    });
+  });
 });

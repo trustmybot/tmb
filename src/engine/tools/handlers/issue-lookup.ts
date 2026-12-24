@@ -2,7 +2,7 @@
 // the tool runs, so work on an issue just filed never waits for the next poll.
 import { issueRepoOf, type GithubRepo } from "../../platform/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
-import { issueRemoteOf, syncOf, readSettings, repoDirOf, reposByValue, settingsOf, type SyncInForce, workingRepos, workspaceRepos } from "../../workspace/index.ts";
+import { issueRemoteOf, syncOf, readSettings, repoDirOf, reposByValue, settingsSynced, type SyncInForce, workingRepos, workspaceRepos } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
@@ -48,14 +48,15 @@ function heldPullRequestNamed(store: Store, named: string): boolean {
   }
 }
 
-/** The repos the record's issues come from, each with the remote repository its issue_remote names and what its own `sync` says of issues; none where issues are off. */
+/** The repos the record's issues come from, each with the remote repository its issue_remote names and what the `sync` it is read by says of issues; none where issues are off. */
 function issueRemotes(store: Store, projectDir: string): { path: string; dir: string; remote: GithubRepo; issues: SyncInForce["issues"] }[] {
   const settings = readSettings(store);
+  const inForce = settingsSynced(projectDir, settings);
   const policies = workspaceRepos(store);
   const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((path) => ({ path, dir: repoDirOf(projectDir, path) }));
   return repos.flatMap((repo) => {
     const name = policies === null ? null : repo.path;
-    const { issues } = syncOf(settingsOf(settings, name));
+    const { issues } = syncOf(inForce(name));
     const remote = issues.enabled ? issueRepoOf(repo.dir, issueRemoteOf(settings, name)) : null;
     return remote === null ? [] : [{ ...repo, remote, issues }];
   });

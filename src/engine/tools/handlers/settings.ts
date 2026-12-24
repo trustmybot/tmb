@@ -27,8 +27,9 @@ import {
   type Settings,
   AREA_GROUP,
   SettingError,
+  type SettingName,
   validateSetting,
-  writeSetting,
+  writeSettings,
 } from "../../workspace/index.ts";
 import { workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
@@ -232,7 +233,6 @@ export const settingsSetSchema: InputSchema = {
 };
 
 type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "attribution" | "sync" | "role_hosts" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
-// Written in this order: repos after account and sync, which a repo's own sync is checked with.
 const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "account", "attribution", "sync", "repos", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
@@ -390,22 +390,23 @@ export class SettingsService {
     const current = readSettings(this.store);
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;
     const areaChange = named.includes("session_areas") ? this.areaChange(values.session_areas) : null;
-    const changed: SetName[] = [];
+    let changed: SetName[] = [];
     try {
       this.store.transaction(() => {
+        const inForce = readSettings(this.store);
+        const given: Partial<Record<SettingName, unknown>> = {};
         for (const name of named) {
-          const wrote =
-            name === "session_areas"
-              ? this.store.setSessionAreas(this.actor, areaChange!.session, areaChange!.areas)
-              : name === "repos"
-                ? writeSetting(this.store, this.actor, name, nextRepos)
-                : name === "sync"
-                  ? writeSetting(this.store, this.actor, name, changedSync(readSettings(this.store).sync, validateSetting(name, values[name])))
-                  : name === "role_models" || name === "dashboard"
-                    ? writeSetting(this.store, this.actor, name, mergedTable(readSettings(this.store)[name], values[name]))
-                    : writeSetting(this.store, this.actor, name, values[name]);
-          if (wrote) changed.push(name);
+          if (name === "session_areas") continue;
+          given[name] =
+            name === "repos" ? nextRepos
+            : name === "sync" ? changedSync(inForce.sync, validateSetting(name, values[name]))
+            : name === "role_models" || name === "dashboard" ? mergedTable(inForce[name], values[name])
+            : values[name];
         }
+        // Written together, so settings checked with one another are judged by what the whole call leaves behind.
+        const wrote: SetName[] = writeSettings(this.store, this.actor, given).filter((name) => name !== "host_roles");
+        if (areaChange !== null && this.store.setSessionAreas(this.actor, areaChange.session, areaChange.areas)) wrote.push("session_areas");
+        changed = named.filter((name) => wrote.includes(name));
       });
     } catch (error) {
       if (error instanceof SettingError) throw new HandlerError("invalid_input", error.message);

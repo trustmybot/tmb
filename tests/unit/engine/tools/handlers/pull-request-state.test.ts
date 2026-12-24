@@ -834,6 +834,16 @@ test("in a workspace, a merge is read from git only in a repo whose pull request
     writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", sync: { pull_requests: { enabled: false } } }, api: { base_branch: "main" } });
     expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(1);
     expect(features.map((id) => store.getFeature(id)!.state)).toEqual([MERGED, "pr_open"]);
+    // On one remote, api comes first by path, so with its pull requests off nothing reads web's either.
+    store.updateFeature(HUMAN, features[0]!, { state: "pr_open" });
+    writeSetting(store, HUMAN, "issue_remote", "shared");
+    for (const repo of ["web", "api"]) git(path.join(project, repo), "remote", "add", "shared", "https://github.com/o/shared.git");
+    const off = { base_branch: "main", sync: { pull_requests: { enabled: false } } };
+    writeSetting(store, HUMAN, "repos", { web: off, api: { base_branch: "main" } });
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" }, api: off });
+    for (const repo of ["web", "api"]) git(path.join(project, repo), "update-ref", "refs/remotes/shared/main", `feat/${repo}`);
+    expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(2);
   } finally {
     for (const origin of origins) rmSync(origin, { recursive: true, force: true });
   }
