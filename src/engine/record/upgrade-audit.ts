@@ -3,7 +3,7 @@
 // as they are, and a rebuild skips them. Nothing here reads today's projection code: the columns
 // each new event fills are fixed below, so a later change to a table never changes this step.
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { newId } from "../platform/index.ts";
+import { isObject, newId } from "../platform/index.ts";
 
 const UPGRADE_ACTOR = JSON.stringify({ kind: "tmb", source: "upgrade" });
 
@@ -36,10 +36,6 @@ function parsed(text: string): unknown {
   } catch {
     return null;
   }
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A setting's value as JSON text: the entry's detail when it is JSON, else that text as a JSON string. */

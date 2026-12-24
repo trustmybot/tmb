@@ -9,7 +9,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, type HostAdapter, type MachineWiring } from "../../adapters/index.ts";
 import { type CodeGraphRelease, codeGraphRelease, releaseCodeGraph } from "../code-graph-command/index.ts";
-import { runningName } from "../../engine/index.ts";
+import { messageOf, runningName } from "../../engine/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 import { buildsDir, isProcessRunning, keptBuilds, unknownStateEntries, type UpdaterOptions } from "../updates/index.ts";
 
@@ -179,10 +179,6 @@ export async function removeProgram(program: string, platform: NodeJS.Platform, 
     throw new Error(`PowerShell could not start to delete it (${failed.message}), and renaming ${plan.aside} back failed (${messageOf(error)}); delete ${plan.aside} by hand`);
   }
   throw new Error(`PowerShell could not start to delete it (${failed.message}); it was put back, so delete it by hand once this tmb exits`);
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export class UninstallCommand extends ParsedCommand<void> {

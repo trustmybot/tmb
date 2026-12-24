@@ -3,7 +3,7 @@
 // lost: each item keeps every finding it joins whole. Same folder, same bytes.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { HandlerError } from "../platform/index.ts";
+import { HandlerError, isObject } from "../platform/index.ts";
 import { FINDING_TYPES, type Site } from "./mechanical.ts";
 import { outFolderIn } from "./out-folder.ts";
 
@@ -30,7 +30,6 @@ export const ITEMS_FILE = "items.jsonl";
 export const MERGE_SUMMARY_FILE = "merge-summary.json";
 
 const bySite = (a: Site, b: Site) => a.page.localeCompare(b.page) || a.line - b.line;
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isSites = (value: unknown): value is Site[] =>
   Array.isArray(value) && value.every((site) => isObject(site) && typeof site.page === "string" && site.page !== "" && Number.isInteger(site.line) && (site.line as number) >= 1);
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");

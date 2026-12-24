@@ -16,7 +16,6 @@ export const go = (path: string) => {
 
 export const currentHash = () => (typeof window === 'undefined' ? '' : window.location.hash);
 export const hashParams = () => new URLSearchParams(currentHash().split('?')[1] ?? '');
-export const routeQuery = () => hashParams().get('q') ?? '';
 export const hashPath = () => currentHash().replace(/^#\/?/, '').split('?')[0]!;
 
 export type ParamOverrides = Record<string, string | null | undefined>;

@@ -86,7 +86,6 @@ export {
   UNATTENDED_VARIABLE,
 } from "./hooks/index.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
-export { plannerTurnContext } from "./session/index.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
 export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./record/index.ts";
 export { attributionColumns, CODE_FENCE, attributionLines, attributionOf, readAttribution, readOwnAttribution, writeAttribution } from "./record/index.ts";
@@ -102,7 +101,7 @@ export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from 
 export { recordHostRun, type RoleStart, roleStartEnvironment, roleStartOf, type SessionReading, startsRole } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
-export { linkedWorktreeOf, openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
+export { linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/index.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/index.ts";
 export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins } from "./record/index.ts";
@@ -117,7 +116,7 @@ export { validateHostRole, SettingError, validateSetting } from "./workspace/ind
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
 export { hostRole, hostsSetUp, issueRemoteOf, loginsOf, syncTakesMore, issueSyncAnswerOf, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
-export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, YES } from "./session/index.ts";
+export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, YES } from "./session/index.ts";
 export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
@@ -168,6 +167,7 @@ export { version, versionLine } from "./platform/index.ts";
 export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";
 export { DAY_MS, MINUTE_MS } from "./platform/index.ts";
 export { GH_TIMEOUT_MS } from "./platform/index.ts";
+export { isObject, messageOf } from "./platform/index.ts";
 export { HUMAN, REVIEWER, WORKER } from "./record/index.ts";
 export { IN_PROGRESS, IN_REVIEW } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";

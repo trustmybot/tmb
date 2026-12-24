@@ -20,21 +20,10 @@ export function reviewsHere(projectDir: string, host: string | undefined): boole
 }
 
 /**
- * What the planner is told before its next turn: the issues changed outside its chat since it was
- * last told, or nothing. Empty on a host set up as the reviewer, and when there is no readable
- * record. Never throws.
+ * What the planner is told before its next turn, on a record that is open already and stays open:
+ * the issues changed outside its chat since it was last told, or nothing. Empty on a host set up
+ * as the reviewer. Never throws.
  */
-export function plannerTurnContext(projectDir: string, host?: string): string {
-  const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return "";
-  try {
-    return plannerTurnOn(opened.store, host);
-  } finally {
-    opened.store.close();
-  }
-}
-
-/** plannerTurnContext on a record that is open already, and stays open. Never throws. */
 export function plannerTurnOn(store: Store, host?: string): string {
   let reviews = false;
   try {

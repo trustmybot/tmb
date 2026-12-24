@@ -314,12 +314,13 @@ describe("evaluateClaims", () => {
     expect(JSON.parse(first).findings.map((finding: { type: string }) => finding.type)).toEqual(["threshold_without_reason", "word_operator_mismatch", "number_mismatch"]);
   });
 
-  test("calls no model: the paper review's code imports nothing outside its own folder", () => {
+  test("calls no model: the paper review's code imports its own folder and the engine's platform helpers only", () => {
     const folder = join(import.meta.dir, "../../../../src/engine/paper");
     const imports = readdirSync(folder)
       .filter((file) => file.endsWith(".ts"))
       .flatMap((file) => [...readFileSync(join(folder, file), "utf8").matchAll(/^\s*(?:import|export)[^"']*?from\s+["']([^"']+)["']/gm)].map((match) => match[1]!));
     expect(imports.length).toBeGreaterThan(0);
-    expect(imports.filter((specifier) => !specifier.startsWith("./"))).toEqual([]);
+    // The platform folder holds git, GitHub and plain value helpers such as isObject: no model.
+    expect(imports.filter((specifier) => !specifier.startsWith("./") && specifier !== "../platform/index.ts")).toEqual([]);
   });
 });

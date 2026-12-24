@@ -1,6 +1,7 @@
 // The norm settings (PAPER_REVIEW.md section 4): the claim registry's `norms` object, read into the
 // values the norm layer checks the paper against. A setting left out is null, so the norms that need
 // it are skipped; a malformed one, such as a bad regular expression, is a registry defect.
+import { isObject } from "../platform/index.ts";
 import type { Defects } from "./findings.ts";
 
 export const NORM_SETTINGS = ["venue.abstract_word_limit", "venue.anonymous", "venue.author_names", "hypotheses", "deviations", "internal_codes", "artifact_hosts", "release_tag_pattern"] as const;
@@ -24,10 +25,6 @@ export type NormSettings = {
 
 export function emptyNormSettings(): NormSettings {
   return { abstractWordLimit: null, anonymous: null, authorNames: null, hypotheses: null, deviations: null, internalCodes: null, artifactHosts: null, releaseTagPattern: null, invalid: [] };
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
