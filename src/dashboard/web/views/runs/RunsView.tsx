@@ -354,8 +354,9 @@ function RunsPage() {
   useDropExcluded(filters, options);
   const { chosen: repo, ready } = useRepoFilter();
   const sort = sortInForce(query);
-  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?tz_offset=${tzOffset}&sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, everyFilter), repo), { enabled: ready });
-  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?tz_offset=${tzOffset}&limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
+  const inZone: Array<[string, string]> = [...everyFilter, ['tz_offset', String(tzOffset)]];
+  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, inZone), repo), { enabled: ready });
+  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, inZone), { keepPrevious: true });
   const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
   const guards = useRepoRead<Row[]>(`gate-decisions?limit=${GATE_LIMIT}`);
   const totals = useRepoRead<RunTotals>(withParams(`run-totals?tz_offset=${tzOffset}`, everyFilter), { keepPrevious: true }).data;

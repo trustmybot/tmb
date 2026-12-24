@@ -151,7 +151,8 @@ describe("tokens over time, by model", () => {
     expect(on(5)).toEqual([]);
     // The running worker and the reviewer have no cost.
     expect(tokens).toMatchObject({ runs: 3, notMeasured: 2 });
-    expect(tokens.buckets.at(-1)).toMatchObject({ runs: 0, notMeasured: 2, models: [] });
+    expect(tokens.buckets.at(-1)).toMatchObject({ runs: 0, notMeasured: 2, models: [], toolUses: { calls: 2, runs: 1, notMeasured: 1 } });
+    expect(tokens.buckets.at(-2)!.toolUses).toEqual({ calls: 14, runs: 2, notMeasured: 0 });
   });
 
   test("90 days reach the run of 40 days ago; an hour east, the 23:30 run moves to its next day", async () => {
@@ -726,7 +727,7 @@ describe("an empty record", () => {
     const days = [6, 5, 4, 3, 2, 1, 0].map(dayBack);
     const bucket = (day: string) => ({ from: day, to: day, partial: false });
     const byDay = { granularity: "day", minSample: 10 } as const;
-    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [], roles: [], amount: unpriced() })), amount: unpriced(), roles: [], runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [], roles: [], toolUses: { calls: 0, runs: 0, notMeasured: 0 }, amount: unpriced() })), amount: unpriced(), roles: [], runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
     expect(await readEmpty<InsightTime>("time")).toEqual({ minSample: 10, sessionsLeftOut: [], amount: unpriced(), roles: [], notMeasured: 0 });
     expect(await readEmpty<InsightQuality>("quality")).toEqual({
       minSample: 10,

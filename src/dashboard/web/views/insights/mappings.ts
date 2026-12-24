@@ -1,7 +1,7 @@
 // Each Insights read's answer as the props its charts draw, with the rows of each card's table and
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
-import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
+import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, ToolUses, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
 import { hrefFor, pageHref, runModelText, statusLook } from '../../shared/index.ts';
 import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
 import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS } from './format.ts';
@@ -137,6 +137,21 @@ export const TOKEN_MEASURES: readonly { measure: TokenMeasure; title: string; wo
 ];
 export const LEAD_TOKEN_MEASURE: TokenMeasure = 'output';
 
+/** What the Tokens card can draw over time beside one kind of token. */
+export type TokensFigure = TokenMeasure | 'total' | 'cacheShare' | 'toolUses';
+/** The address's name for what the Tokens card draws. */
+export const TOKENS_FIGURE_PARAM = 'tokens_of';
+export const TOKENS_FIGURE_CHOICES: readonly { value: TokensFigure; label: string }[] = [
+  { value: LEAD_TOKEN_MEASURE, label: 'Output tokens' },
+  { value: 'total', label: 'Total tokens' },
+  { value: 'cacheShare', label: 'Cache read share' },
+  { value: 'toolUses', label: 'Tool uses' },
+];
+export const tokensFigureOf = (params: URLSearchParams): TokensFigure => TOKENS_FIGURE_CHOICES.find((choice) => choice.value === params.get(TOKENS_FIGURE_PARAM))?.value ?? LEAD_TOKEN_MEASURE;
+/** The address's change for a choice; the default one is left out of it. */
+export const tokensFigureChange = (figure: TokensFigure): Record<string, string | null> => ({ [TOKENS_FIGURE_PARAM]: figure === LEAD_TOKEN_MEASURE ? null : figure });
+export const tokensFigureTitle = (figure: TokensFigure) => (TOKEN_MEASURES.find((t) => t.measure === figure)?.title ?? TOKENS_FIGURE_CHOICES.find((choice) => choice.value === figure)!.label);
+
 export interface TokensModel extends ColumnModel, Viewed {
   /** The other kinds' totals, shown beside the lead one. */
   others: { title: string; value: string }[];
@@ -158,15 +173,17 @@ const tokenEntries = (bucket: InsightTokens['buckets'][number]) => [
 
 type TokenEntry = ReturnType<typeof tokenEntries>[number];
 
-/** Tokens of one kind, or the amount, over time, stacked by source and model: the series with the most output tokens, the same ones on every card, or with the largest amount, then the rest as one. The table names every one. */
-export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: TokenMeasure = LEAD_TOKEN_MEASURE, measure: UsageMeasure = DEFAULT_MEASURE): TokensModel {
+const allKinds = (e: ModelTokens) => sum(TOKEN_MEASURES.map((t) => e[t.measure]));
+
+/** Tokens of one kind or of all, or the amount, over time, stacked by source and model: the series with the most output tokens, the same ones on every card, or with the largest amount, then the rest as one. The table names every one. */
+export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: TokenMeasure | 'total' = LEAD_TOKEN_MEASURE, measure: UsageMeasure = DEFAULT_MEASURE): TokensModel {
   const view = usageView(measure, read.amount, read.minSample);
   const inTokens = measure === 'tokens';
   const usedOf = (e: TokenEntry) => ({ outputTokens: e.output, amount: e.amount });
   const buckets = read.buckets.map((bucket) => ({ ...bucket, entries: tokenEntries(bucket) }));
   const isDrawn = (e: TokenEntry) => view.valueOf(usedOf(e)) !== null;
   const entries = buckets.flatMap((b) => b.entries.filter(isDrawn));
-  const valueOf = (e: TokenEntry) => (inTokens ? e[kind] : (view.valueOf(usedOf(e)) ?? 0));
+  const valueOf = (e: TokenEntry) => (inTokens ? (kind === 'total' ? allKinds(e) : e[kind]) : (view.valueOf(usedOf(e)) ?? 0));
   const rankOf = (e: TokenEntry) => view.valueOf(usedOf(e)) ?? 0;
   const totalOf = (of: (e: TokenEntry) => number, key?: string) => sum(entries.filter((e) => key === undefined || e.key === key).map(of));
   const named = new Map(entries.map((e) => [e.key, { label: e.label, slot: e.slot }]));
@@ -186,14 +203,13 @@ export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: To
     tips: Object.fromEntries([...grouped(b.entries.filter(isDrawn), (e) => drawnKey(e.key))].map(([key, held]) => [key, stackedTip(view, held.map(usedOf), b.amount)])),
     ...columnRests(view, b, read.minSample),
   }));
-  const { words } = inTokens ? TOKEN_MEASURES.find((t) => t.measure === kind)! : { words: view.noun };
+  const words = inTokens ? tokensFigureTitle(kind).toLowerCase() : view.noun;
   const total = totalOf(valueOf);
   const peak = peakOf(buckets, (b) => sum(b.entries.map(valueOf)));
   const top = [...ranked].sort((a, b) => totalOf(valueOf, b) - totalOf(valueOf, a))[0];
-  const lead = kind === LEAD_TOKEN_MEASURE;
+  const lead = kind === LEAD_TOKEN_MEASURE || kind === 'total';
   const columns = lead ? TOKEN_MEASURES : TOKEN_MEASURES.filter((t) => t.measure === kind);
   const headers = [...columns.map((t) => t.title), ...(lead ? ['Total tokens'] : [])];
-  const allKinds = (e: ModelTokens) => sum(TOKEN_MEASURES.map((t) => e[t.measure]));
   const finding = peak === null || top === undefined ? null : { peak: `most ${bucketPhrase(peak.bucket, read.granularity)} with ${view.format(peak.value)}`, top: named.get(top)!.label, share: percentWords(totalOf(valueOf, top) / total) };
   return {
     series,
@@ -223,6 +239,77 @@ export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: To
     view,
     ...view.state,
   };
+}
+
+/** A figure over time as one column a bucket, with no split by model: `value` is null where the bucket has none to draw. */
+function plainFigure(read: InsightTokens, period: InsightPeriod, figure: { title: string; series: string; how: string; view: UsageView; whole: number | null; columns: string[]; of: (bucket: InsightTokens['buckets'][number]) => { value: number | null; held: boolean; basis: string; cells: (string | number)[] } }): TokensModel {
+  const { title, series, how, view, whole, columns } = figure;
+  const buckets = read.buckets.map((bucket) => ({ ...bucket, ...figure.of(bucket) }));
+  const peak = peakOf(buckets, (b) => b.value ?? 0);
+  return {
+    series: [{ key: series, label: title.toLowerCase(), slot: 0 }],
+    categories: buckets.map((b) => ({ ...bucketColumn(b), values: b.value === null ? {} : { [series]: b.value }, ...(b.value === null ? (b.held ? { notMeasured: true as const } : {}) : { basis: `column on ${b.basis}` }) })),
+    others: [],
+    remarks: [],
+    empty: whole === null,
+    subtitle: `${how}, ${perWords(read.granularity)}`,
+    label: whole === null ? `No ${title.toLowerCase()} ${periodPhrase(period)}` : `${title} ${periodPhrase(period)}: ${view.format(whole)}${peak === null ? '' : `, most ${bucketPhrase(peak.bucket, read.granularity)} with ${view.format(peak.value)}`}.`,
+    table: { columns: [GRANULARITY_NAME[read.granularity], ...columns], rows: buckets.map((b) => [bucketCell(b), ...b.cells]) },
+    view,
+  };
+}
+
+/** The share of the prompt tokens read from the cache over time, of the runs and main sessions together. */
+function cacheShareChart(read: InsightTokens, period: InsightPeriod): TokensModel {
+  const promptOf = (buckets: InsightTokens['buckets']) => {
+    const entries = buckets.flatMap(tokenEntries);
+    const cached = sum(entries.map((e) => e.cacheRead));
+    const prompt = cached + sum(entries.map((e) => e.input + e.cacheWrite));
+    return { cached, prompt, share: prompt === 0 ? null : cached / prompt };
+  };
+  return {
+    ...plainFigure(read, period, {
+      title: tokensFigureTitle('cacheShare'),
+      series: 'cache_share',
+      how: 'Cache read tokens as a share of the input, cache read and cache write tokens',
+      view: { ...usageView('tokens', read.amount, read.minSample), format: percentWords, exact: percentWords },
+      whole: promptOf(read.buckets).share,
+      columns: ['Cache read share', 'Cache read tokens', 'Input, cache read and cache write tokens', 'Runs', 'Main sessions'],
+      of: (bucket) => {
+        const { cached, prompt, share } = promptOf([bucket]);
+        return { value: share, held: bucket.runs + bucket.notMeasured + bucket.sessions + bucket.sessionsNotMeasured > 0, basis: measuredUnitWords(bucket, read.minSample), cells: [share === null ? NOT_MEASURED : percentWords(share), cached, prompt, bucket.runs, bucket.sessions] };
+      },
+    }),
+    basis: measuredUnitWords(read, read.minSample),
+    note: unitsNotMeasuredNote(notMeasuredUnits(read)),
+    leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
+  };
+}
+
+/** The tool calls of the agent runs over time. */
+function toolUsesChart(read: InsightTokens, period: InsightPeriod): TokensModel {
+  const totalOf = (key: keyof ToolUses) => sum(read.buckets.map(({ toolUses }) => toolUses[key]));
+  return {
+    ...plainFigure(read, period, {
+      title: tokensFigureTitle('toolUses'),
+      series: 'tool_uses',
+      how: 'Tool calls of the agent runs',
+      view: usageView('tokens', read.amount, read.minSample),
+      whole: totalOf('runs') === 0 ? null : totalOf('calls'),
+      columns: ['Tool uses', 'Runs', 'Runs not measured'],
+      of: ({ toolUses: { calls, runs, notMeasured } }) => ({ value: runs === 0 ? null : calls, held: notMeasured > 0, basis: sampleWords(runs, TOOL_RUNS, read.minSample), cells: [runs === 0 && notMeasured > 0 ? NOT_MEASURED : calls, runs, notMeasured] }),
+    }),
+    remarks: ['Main sessions are left out: the record holds no tool count for one.'],
+    basis: sampleWords(totalOf('runs'), TOOL_RUNS, read.minSample),
+    note: notMeasuredNote(totalOf('notMeasured')),
+  };
+}
+
+/** What the Tokens card draws; an amount stands for every figure. */
+export function tokensFigureChart(read: InsightTokens, period: InsightPeriod, figure: TokensFigure, measure: UsageMeasure): TokensModel {
+  if (measure === 'tokens' && figure === 'cacheShare') return cacheShareChart(read, period);
+  if (measure === 'tokens' && figure === 'toolUses') return toolUsesChart(read, period);
+  return tokensChart(read, period, figure === 'cacheShare' || figure === 'toolUses' ? LEAD_TOKEN_MEASURE : figure, measure);
 }
 
 /** What a column of tokens rests on, or that its bucket holds only rows without the measure drawn. */

@@ -171,3 +171,14 @@ describe("the runs behind a mark", () => {
     }
   });
 });
+
+test("the Tokens card switches its figure from the control on it, in the address", () => {
+  const [chosen, amount] = render([
+    { hash: "#/insights/models", texts: ["Cache read share"], press: ['[aria-label="Tokens card shows"] button:nth-of-type(3)'], selectors: ['[data-insights-card="output-tokens"] h2, [data-insights-card="output-tokens"] h3', '[aria-label="Tokens card shows"] [aria-checked="true"]'] },
+    { hash: "#/insights/models?measure=amount&tokens_of=toolUses", texts: ["Amount"], selectors: ['[aria-label="Tokens card shows"]'] },
+  ]);
+  expect(chosen!.hash).toBe("#/insights/models?tokens_of=cacheShare");
+  expect(Object.values(chosen!.found).map((texts) => texts[0])).toEqual([expect.stringContaining("Cache read share"), "Cache read share"]);
+  expect(chosen!.labels.join("\n")).toContain("Cache read share in the last 30 days: ");
+  expect(Object.values(amount!.found)[0]).toEqual([]);
+});

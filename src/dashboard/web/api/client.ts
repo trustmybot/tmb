@@ -349,8 +349,15 @@ export interface RoleTokens {
 /** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs that used it, and per role and model over the measured main sessions that did; the others are only counted; `roles` are each role's output tokens, most first, in a bucket and over the whole period. A series' slot is its place among every series the record holds. */
 export interface InsightTokens extends Timed, WithSessions, TokenCounts {
   amount: UsageAmount;
-  buckets: Array<TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; slot: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number; amount: UsageAmount }>; roles: RoleTokens[] }>;
+  buckets: Array<TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; slot: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number; amount: UsageAmount }>; roles: RoleTokens[]; toolUses: ToolUses }>;
   roles: RoleTokens[];
+}
+
+/** The tool calls of a bucket's runs, over those whose calls were counted; a main session's are never recorded. */
+export interface ToolUses {
+  calls: number;
+  runs: number;
+  notMeasured: number;
 }
 
 /** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */

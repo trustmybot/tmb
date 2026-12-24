@@ -446,10 +446,10 @@ const SLOTS: Record<string, number> = { "planner opus": 0, haiku: 1, opus: 2 };
 const tokens = (model: string, input: number, output: number, runs = 1, slot = SLOTS[model] ?? 0) => ({ model, input, output, cacheRead: 5000, cacheWrite: 1, runs, slot, amount: unpriced(runs) });
 const mainTokens = (role: string, model: string, input: number, output: number, sessions = 1) => ({ role, model, input, output, cacheRead: 5000, cacheWrite: 1, sessions, amount: unpriced(0, sessions), slot: SLOTS[`${role} ${model}`] ?? 0 });
 type TokenBuckets = InsightTokens["buckets"];
-type GivenBucket = Omit<TokenBuckets[number], "sessions" | "sessionsNotMeasured" | "mainModels" | "roles" | "amount"> & Partial<TokenBuckets[number]>;
+type GivenBucket = Omit<TokenBuckets[number], "sessions" | "sessionsNotMeasured" | "mainModels" | "roles" | "amount" | "toolUses"> & Partial<TokenBuckets[number]>;
 /** A tokens read of these buckets, its counts summed over them; a bucket that names no session counts none. */
 const tokensRead = (given: GivenBucket[], over: { granularity: "day" | "week"; minSample: number } = byDay, sessionsLeftOut: InsightTokens["sessionsLeftOut"] = []): InsightTokens => {
-  const buckets = given.map((b) => ({ sessions: 0, sessionsNotMeasured: 0, mainModels: [], roles: [], amount: unpriced(b.runs + b.notMeasured, (b.sessions ?? 0) + (b.sessionsNotMeasured ?? 0)), ...b }));
+  const buckets = given.map((b) => ({ sessions: 0, sessionsNotMeasured: 0, mainModels: [], roles: [], toolUses: { calls: 0, runs: 0, notMeasured: 0 }, amount: unpriced(b.runs + b.notMeasured, (b.sessions ?? 0) + (b.sessionsNotMeasured ?? 0)), ...b }));
   const total = (key: "runs" | "notMeasured" | "sessions" | "sessionsNotMeasured") => buckets.reduce((n, b) => n + b[key], 0);
   return { ...over, buckets, amount: unpriced(total("runs") + total("notMeasured"), total("sessions") + total("sessionsNotMeasured")), roles: [], sessionsLeftOut, runs: total("runs"), notMeasured: total("notMeasured"), sessions: total("sessions"), sessionsNotMeasured: total("sessionsNotMeasured") };
 };
@@ -473,6 +473,50 @@ describe("tokens over time", () => {
     ]);
     expect(m.table.columns).toEqual(["Day", "Source", "Model", "Runs", "Main sessions", "Output tokens", "Input tokens", "Cache read tokens", "Cache write tokens", "Total tokens", "Amount", "Amount covers"]);
     expect(m.table.rows[0]).toEqual(["2026-12-20", "Runs", "opus", 2, 0, 50, 100, 5000, 1, 5151, "no amount", "0 of 2 runs priced"]);
+  });
+
+  test("the Tokens card draws total tokens, the cache read share or tool uses in place of output tokens, the choice kept in the address", () => {
+    const figures = map.TOKENS_FIGURE_CHOICES as { value: string; label: string }[];
+    expect(figures.map(({ label }) => label)).toEqual(["Output tokens", "Total tokens", "Cache read share", "Tool uses"]);
+    for (const { value } of figures) {
+      const change = map.tokensFigureChange(value) as Record<string, string | null>;
+      expect(map.tokensFigureOf(new URLSearchParams(Object.entries(change).filter((held): held is [string, string] => held[1] !== null)))).toBe(value);
+    }
+    expect(map.tokensFigureChange("output")).toEqual({ tokens_of: null });
+    expect(map.tokensFigureOf(new URLSearchParams("tokens_of=nonsense"))).toBe("output");
+  });
+
+  test("total tokens add the four kinds, stacked as output tokens are", () => {
+    const m: Column & Card = map.tokensFigureChart(read, { preset: "30" }, "total", "tokens");
+    expect(m.categories[0]!.values).toEqual({ "run:opus": 5151, "run:haiku": 5012 });
+    expect(m.label).toContain("10k total tokens in the last 30 days");
+  });
+
+  test("the cache read share is of the bucket's prompt tokens, and a bucket with none measured has no column, never 0%", () => {
+    const m: Column & Card & { series: unknown[] } = map.tokensFigureChart(read, { preset: "30" }, "cacheShare", "tokens");
+    expect(m.series).toHaveLength(1);
+    expect(m.categories[0]!.values).toEqual({ cache_share: 10_000 / 10_112 });
+    expect(m.categories[1]).toMatchObject({ values: {}, notMeasured: true });
+    expect(m.label).toBe("Cache read share in the last 30 days: 99%, most on Dec 20 with 99%.");
+    expect(m.table.rows).toEqual([["2026-12-20", "99%", 10_000, 10_112, 2, 0], ["2026-12-21", "not measured", 0, 0, 0, 0]]);
+  });
+
+  test("tool uses count the runs' calls, telling a run with none from one not measured, and say that main sessions are left out", () => {
+    const uses = tokensRead([
+      { ...day("2026-12-20"), runs: 2, notMeasured: 0, models: [], toolUses: { calls: 14, runs: 2, notMeasured: 1 } },
+      { ...day("2026-12-21"), runs: 1, notMeasured: 0, models: [], toolUses: { calls: 0, runs: 0, notMeasured: 1 } },
+      { ...day("2026-12-22"), runs: 1, notMeasured: 0, models: [], toolUses: { calls: 0, runs: 1, notMeasured: 0 } },
+    ]);
+    const m: Column & Card & { remarks: string[] } = map.tokensFigureChart(uses, { preset: "30" }, "toolUses", "tokens");
+    expect(m.categories.map((c) => c.values)).toEqual([{ tool_uses: 14 }, {}, { tool_uses: 0 }]);
+    expect(m.table.rows).toEqual([["2026-12-20", 14, 2, 1], ["2026-12-21", "not measured", 0, 1], ["2026-12-22", 0, 1, 0]]);
+    expect(m.note).toContain("2 runs");
+    expect(m.remarks.join(" ")).toContain("Main sessions are left out");
+  });
+
+  test("an amount covers every figure, so each choice draws the same amount", () => {
+    const drawn = ({ label, categories, table }: Column & Card) => ({ label, categories, table });
+    expect(drawn(map.tokensFigureChart(read, { preset: "30" }, "toolUses", "amount"))).toEqual(drawn(map.tokensChart(read, { preset: "30" }, "output", "amount")));
   });
 
   test("input, cache read and cache write tokens are each a chart of their own, a model keeping its place on every one", () => {

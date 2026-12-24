@@ -547,7 +547,9 @@ type TokenCounts = { runs: number; notMeasured: number; sessions: number; sessio
 /** What a read with token figures says of main sessions: why they are left out, empty when they are counted. */
 type WithSessions = { sessionsLeftOut: SessionsLeftOut[] };
 /** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its series' slot; its output tokens per role over both; each with its amount; and how many of its runs and sessions were measured and not. */
-export type TokenBucket = TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; slot: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number; amount: UsageAmount }>; roles: RoleTokens[] };
+export type TokenBucket = TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; slot: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number; amount: UsageAmount }>; roles: RoleTokens[]; toolUses: ToolUses };
+/** The tool calls of a bucket's runs, over those whose calls were counted; a main session's are never recorded. */
+export type ToolUses = { calls: number; runs: number; notMeasured: number };
 /** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured main sessions, in the buckets their usage was observed in; `roles` are each role's output tokens over the whole period. */
 export type InsightTokens = Timed & WithSessions & TokenCounts & { amount: UsageAmount; buckets: TokenBucket[]; roles: RoleTokens[] };
 /** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
@@ -1148,9 +1150,14 @@ export class RecordQueries {
   }
 
   tasks(repo?: string): Row[] {
-    const closedAt = new Map(this.closings(repo).map((task) => [task.id, task.at]));
-    const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map((task) => ({ ...taskRow(task), closed_at: closedAt.get(task.id) ?? null }));
-    return this.withRemoteChecks(this.withTotals(withPullRequests(this.db, tasks)), failedRemoteChecks(this.store));
+    const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
+    return this.listedTasks(tasks, failedRemoteChecks(this.store), this.closings(repo));
+  }
+
+  /** Tasks as the Tasks page lists them: their totals, their pull request, their failed remote checks and when each was closed. */
+  private listedTasks(tasks: Row[], checks: ReturnType<typeof failedRemoteChecks>, closings: Row[]): Row[] {
+    const closedAt = new Map(closings.map((task) => [task.id, task.at]));
+    return this.withRemoteChecks(this.withTotals(withPullRequests(this.db, tasks)), checks).map((task) => ({ ...task, closed_at: closedAt.get(task.id) ?? null }));
   }
 
   /** The tasks given, each with how `checks` tie it to a failed remote check: one may come from it, or it fixes one. */
@@ -1486,10 +1493,14 @@ export class RecordQueries {
    */
   insightTokens(scope: InsightScope): InsightTokens {
     const window = this.insightWindow(scope);
-    const held = window.buckets.map((bucket) => ({ bucket, runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, ofRuns: new CountedTokens(), ofSessions: new Map<string, CountedTokens>(), uses: [] as RoleUse[], amounts: [] as AmountUse[] }));
+    const held = window.buckets.map((bucket) => ({ bucket, runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, toolUses: { calls: 0, runs: 0, notMeasured: 0 }, ofRuns: new CountedTokens(), ofSessions: new Map<string, CountedTokens>(), uses: [] as RoleUse[], amounts: [] as AmountUse[] }));
     const heldOn = (day: string) => held[window.bucketOf.get(day)!]!;
-    for (const run of this.runsInWindow(window, scope.repo, "r.cost, r.usage_source, r.amount")) {
+    for (const run of this.runsInWindow(window, scope.repo, "r.cost, r.usage_source, r.amount, r.tool_calls")) {
       const into = heldOn(run.day);
+      if (typeof run.tool_calls === "number") {
+        into.toolUses.runs += 1;
+        into.toolUses.calls += run.tool_calls;
+      } else into.toolUses.notMeasured += 1;
       const cost = measuredCost(run);
       const stored = storedAmount(run);
       const use = useOfRun(heldAmountOf(stored));
@@ -2861,7 +2872,7 @@ export class RecordQueries {
     const totalAmount = { ...amountTotal, value: amountTotal.basis === 0 ? null : amountTotal.value, sessions: tokens.amount.pricedSessions, tally: tokens.amount };
     const amountPerRun = { ...meanValue(amountIssueValues(runs)), tally: usageAmountOf(runs.map((run) => useOfRun(run.amount))) };
     const durations = ofRuns((run) => run.ms);
-    const buckets = tokens.buckets.map(({ models, mainModels, roles: _, ...bucket }): ComparedBucket => {
+    const buckets = tokens.buckets.map(({ models, mainModels, roles: _, toolUses: _uses, ...bucket }): ComparedBucket => {
       const output = [...models, ...mainModels].reduce((sum, m) => sum + m.output, 0);
       const noneMeasured = bucket.runs + bucket.sessions === 0 && bucket.notMeasured + bucket.sessionsNotMeasured > 0;
       return { ...bucket, outputTokens: noneMeasured ? null : output };
@@ -2988,7 +2999,9 @@ export class RecordQueries {
   pins(list: PagePinList, repo?: string): ListPins {
     const held = repo === undefined ? pinsByRepo(this.store, list) : [{ repo, pins: pinsIn(this.store, list, repo) }];
     const pins = held.flatMap((entry) => entry.pins.map((pin) => ({ ...pin, repo: entry.repo }))).sort((a, b) => b.at.localeCompare(a.at));
-    const checks = pins.some((pin) => pin.kind === "task") ? failedRemoteChecks(this.store) : [];
+    const holdsTask = pins.some((pin) => pin.kind === "task");
+    const checks = holdsTask ? failedRemoteChecks(this.store) : [];
+    const closings = holdsTask ? this.closings(repo) : [];
     return {
       cap: PINS_PER_LIST,
       pins: pins.flatMap(({ kind, ...pin }) => {
@@ -2997,7 +3010,7 @@ export class RecordQueries {
         const found = this.db.query(read.sql).get(pin.id) as Row | null;
         if (found === null) return [];
         const row = read.row(found);
-        const complete = kind === "task" ? this.withRemoteChecks(this.withTotals(withPullRequests(this.db, [row])), checks)[0]! : kind === "run" ? this.withAmounts([row])[0]! : row;
+        const complete = kind === "task" ? this.listedTasks([row], checks, closings)[0]! : kind === "run" ? this.withAmounts([row])[0]! : row;
         return [{ kind, ...pin, row: complete }];
       }),
     };

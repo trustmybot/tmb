@@ -25,7 +25,7 @@ import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, op
 import { HeadlinesCard } from './SummaryCards.tsx';
 import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RoleUsageCard, RunDurationCards } from './TimeCards.tsx';
-import { TokensCard } from './TokensCard.tsx';
+import { SwitchedTokensCard, TokensCard } from './TokensCard.tsx';
 import { ToolsCard } from './ToolsCard.tsx';
 import { AreaByTypeCard, LabelTokensCard, RoleTokensCard, TopIssuesCard, TypeTokensCard } from './WorkMixCards.tsx';
 
@@ -44,7 +44,7 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'model-tokens': ModelUsageCard,
   'model-durations': ({ scope }) => <ModelBoxCard scope={scope} measure="durationMs" />,
   'model-averages': ModelAveragesCard,
-  'output-tokens': ({ scope }) => <TokensCard scope={scope} measure="output" />,
+  'output-tokens': SwitchedTokensCard,
   'input-tokens': ({ scope }) => <TokensCard scope={scope} measure="input" />,
   'cache-read-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheRead" />,
   'cache-write-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheWrite" />,
