@@ -51,6 +51,13 @@ function atSchema(file: string, version: number): void {
   db.close();
 }
 
+/** Overwrites the last page of a graph file only, so its header and table list still read. */
+function damage(file: string): void {
+  const fd = openSync(file, "r+");
+  writeSync(fd, Buffer.alloc(4096, 0x5a), 0, 4096, statSync(file).size - 4096);
+  closeSync(fd);
+}
+
 const found = () => of(runChecks(env()), "code graph").filter((finding) => finding.summary.includes("old code graph"));
 
 describe("an old code graph", () => {
@@ -137,29 +144,43 @@ describe("an old code graph", () => {
     }
   });
 
-  test("of an older schema whose copy was made cannot be read", () => {
+  test("of an older schema, copied before, is one the next lookup upgrades and compares again", () => {
     const old = oldGraph(null, "shop");
     compared(old);
     atSchema(old, 17);
+    const upgrades = () => {
+      const findings = found();
+      expect(findings).toMatchObject([{ status: "warn", summary: expect.stringMatching(/stays: it is of an older schema.*was copied into .* before/), fix: { say: "the next lookup of the code graph upgrades it and compares it again" } }]);
+      expect(JSON.stringify(findings)).not.toContain("cannot be");
+    };
 
-    expect(found()).toMatchObject([{ status: "warn", summary: expect.stringContaining("it cannot be read: ") }]);
-    expect(JSON.stringify(found())).not.toContain("the next lookup");
+    upgrades();
+    // As right after an update of tmb: no lookup has upgraded the shared graph either.
+    atSchema(path.join(project, ".code-graph", "graph.db"), 17);
+    upgrades();
   });
 
-  test("damaged, or a database that is no graph, is not taken for one of an older schema", () => {
-    const damaged = oldGraph(null, "shop");
-    atSchema(damaged, 17);
-    // The last page only, so its header and table list still read.
-    const file = openSync(damaged, "r+");
-    writeSync(file, Buffer.alloc(4096, 0x5a), 0, 4096, statSync(damaged).size - 4096);
-    closeSync(file);
+  test("damaged, is found so by a whole-file check only when it was never copied", () => {
+    const old = oldGraph(null, "shop");
+    atSchema(old, 17);
+    damage(old);
+    expect(found()[0]!.summary).toMatch(/graph\.db .*it cannot be read: /);
+    expect(found()[0]!.fix).toBeUndefined();
+
+    // Copied before, the damage goes unseen, which shows that no such check ran: it is left to the lookup.
+    compared(old);
+    expect(found()).toMatchObject([{ summary: expect.stringContaining("it is of an older schema"), fix: { say: expect.stringContaining("the next lookup") } }]);
+
+    // A mark made with another shared graph is no copy into this one.
+    writeFileSync(`${old}.copied.json`, JSON.stringify({ graph: "another", said: {}, left: [], at: "" }));
+    expect(found()[0]!.summary).toContain("it cannot be read: ");
+  });
+
+  test("that is a database but no graph is not taken for one of an older schema", () => {
     mkdirSync(path.join(project, ".tmb", "graphs"));
     const other = new Database(path.join(project, ".tmb", "graphs", "api.db"), { create: true });
     other.run("CREATE TABLE notes (body TEXT)");
     other.close();
-    expect(found()[0]!.summary).toMatch(/graph\.db .*it cannot be read: /);
-    expect(found()[0]!.fix).toBeUndefined();
-
     record.set("repos", { api: { base_branch: "main", checks: ["true"] } });
     expect(found().find((finding) => finding.summary.includes("api.db"))!.summary).toContain("cannot be read: ");
   });

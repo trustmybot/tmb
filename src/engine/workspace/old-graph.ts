@@ -8,7 +8,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runningName } from "../platform/index.ts";
-import { type Actor, BASE_LAYER, graphDbPath, isOlderGraph, layerRow, listAreas, listConcepts, listDatabases, oldGraphDbPath, openGraphDbReadOnly, openOldGraphDb, openOldGraphDbReadOnly, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
+import { type Actor, BASE_LAYER, checkUndamaged, GRAPH_SCHEMA_VERSION, graphDbPath, hasOlderSchema, layerRow, listAreas, listConcepts, listDatabases, oldGraphDbPath, olderTestsAreaId, openGraphDbReadOnly, openOldGraphDb, openOldGraphDbReadOnly, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
 import type { Repo } from "./repos.ts";
 
 /** A declaration a graph holds: the key that names it, and everything it says. */
@@ -24,9 +24,10 @@ type Lacked = { key: string; what: string; reads: string; differs: boolean };
 /**
  * An old graph file and the bytes it and its side files take. `lacks` is what it declares that the
  * shared graph does not hold with the same text, all of it for one of no repo of the project (`orphan`);
- * null before a copy is made with that shared graph, or when `problem` says why it is not known.
+ * null before a copy is made with that shared graph, when `problem` says why it is not known, or when
+ * `upgradeDue`: it was copied before and is of an older schema, which the next lookup upgrades and compares.
  */
-export type OldGraph = { repo: string | null; file: string; bytes: number; orphan: boolean; lacks: Lacked[] | null; problem: string | null };
+export type OldGraph = { repo: string | null; file: string; bytes: number; orphan: boolean; lacks: Lacked[] | null; problem: string | null; upgradeDue: boolean };
 
 const CHANGED = "changed in the old graph after its copy";
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
@@ -35,6 +36,23 @@ const markFile = (file: string): string => `${file}.copied.json`;
 
 /** The built-in tests area's id: made with the graph file, kept through rewrites, rebuilds and schema upgrades, and never removed. */
 const graphId = (db: Database): string => listAreas(db).find((area) => area.name === TESTS_AREA && area.builtin)!.id;
+
+/** The id of the repo's shared graph, only read: one of an older schema, as before the first lookup after an update of tmb, has it too. */
+function sharedGraphId(projectDir: string, repo: string | null): string | null {
+  let db: Database;
+  try {
+    db = openGraphDbReadOnly(projectDir, repo);
+  } catch (error) {
+    const file = graphDbPath(projectDir, repo);
+    if (!hasOlderSchema(file)) throw error;
+    return olderTestsAreaId(file);
+  }
+  try {
+    return graphId(db);
+  } finally {
+    db.close();
+  }
+}
 
 /** The mark of the old graph `file`, null when there is none for the shared graph named `graph`. */
 function readMark(file: string, graph: string): Mark | null {
@@ -179,7 +197,7 @@ const notCopied = (file: string, db: Database, why: string): string => `WARNING,
 
 /**
  * Copies the old graph's declarations into `db`, the repo's shared graph, once it holds a base layer. The
- * old graph is opened only when it or the base moved since the last comparison. Returns the warning to
+ * old graph is opened only when it, the base or this build's graph schema moved since the last comparison. Returns the warning to
  * give when something is not carried over, else null. Never throws: a read does not fail for a copy,
  * which the next one tries again.
  */
@@ -190,7 +208,8 @@ export function copyOldGraph(projectDir: string, repo: Repo, db: Database): stri
     const base = layerRow(db, BASE_LAYER);
     if (base === null) return null;
     // Read before the old graph is: a write made while it is copied changes the stamp again.
-    const at = `${base.commit_sha} ${stampOf(file)}`;
+    // The schema is counted, so one a newer schema left behind is opened, and with that upgraded.
+    const at = `${base.commit_sha} ${stampOf(file)} schema ${GRAPH_SCHEMA_VERSION}`;
     const graph = graphId(db);
     let mark = readMark(file, graph);
     if (mark?.at !== at) {
@@ -225,12 +244,13 @@ export function copyOldGraph(projectDir: string, repo: Repo, db: Database): stri
 }
 
 /** Compares what the old graph declares with what the shared one holds, as both are now. */
-function lacking(projectDir: string, repo: string | null, orphan: boolean): Pick<OldGraph, "lacks" | "problem"> {
+function lacking(projectDir: string, repo: string | null, orphan: boolean): Pick<OldGraph, "lacks" | "problem" | "upgradeDue"> {
+  const unknown = { lacks: null, problem: null, upgradeDue: false };
+  const file = oldGraphDbPath(projectDir, repo);
+  const target = graphDbPath(projectDir, repo);
   let problem = "cannot be read";
   try {
-    const file = oldGraphDbPath(projectDir, repo);
     let theirs: Declared[] = [];
-    let unread: unknown = null;
     try {
       const old = openOldGraphDbReadOnly(projectDir, repo);
       try {
@@ -239,32 +259,34 @@ function lacking(projectDir: string, repo: string | null, orphan: boolean): Pick
         old.close();
       }
     } catch (error) {
-      if (orphan || !isOlderGraph(file)) throw error;
-      // No mark: no copy was made, and the next lookup upgrades the file and copies it.
-      if (!existsSync(markFile(file))) return { lacks: null, problem: null };
-      unread = error;
+      if (orphan || !hasOlderSchema(file)) throw error;
+      // The mark first: the check reads the whole file, and one copied before is the next lookup's to open.
+      if (existsSync(markFile(file)) && existsSync(target)) {
+        problem = `cannot be compared with ${target}`;
+        const graph = sharedGraphId(projectDir, repo);
+        if (graph !== null && readMark(file, graph) !== null) return { ...unknown, upgradeDue: true };
+        problem = "cannot be read";
+      }
+      // Not copied: the next lookup upgrades the file and copies it, unless it is damaged.
+      checkUndamaged(file);
+      return unknown;
     }
     let held = new Map<string, string>();
     if (!orphan) {
-      const target = graphDbPath(projectDir, repo);
-      if (!existsSync(target)) return { lacks: null, problem: null };
+      if (!existsSync(target)) return unknown;
       problem = `cannot be compared with ${target}`;
       const shared = openGraphDbReadOnly(projectDir, repo);
       try {
-        if (readMark(file, graphId(shared)) === null) return { lacks: null, problem: null };
-        if (unread !== null) {
-          problem = "cannot be read";
-          throw unread;
-        }
+        if (readMark(file, graphId(shared)) === null) return unknown;
         held = saidBy(shared);
       } finally {
         shared.close();
       }
     }
     const lacks = theirs.filter(({ key, said }) => held.get(key) !== said).map(({ key, what, reads }) => ({ key, what, reads, differs: held.has(key) }));
-    return { lacks, problem: null };
+    return { ...unknown, lacks };
   } catch (error) {
-    return { lacks: null, problem: `${problem}: ${reasonOf(error)}` };
+    return { ...unknown, problem: `${problem}: ${reasonOf(error)}` };
   }
 }
 

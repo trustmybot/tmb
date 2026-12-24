@@ -214,6 +214,9 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, settings: Settings,
   }
   const stays = `an old code graph, ${name}, stays:`;
   if (graph.problem !== null) return finding("code graph", { status: "warn", summary: `${stays} it ${graph.problem}` });
+  if (graph.upgradeDue) {
+    return finding("code graph", { status: "warn", summary: `${stays} it is of an older schema, and was copied into ${target} before`, fix: { say: "the next lookup of the code graph upgrades it and compares it again" } });
+  }
   if (graph.lacks === null) {
     return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: "the next lookup of the code graph copies it" } });
   }
