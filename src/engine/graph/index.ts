@@ -132,23 +132,33 @@ const oldGraphFiles = (): CodeGraph.GraphFiles => ({ ...graphFiles(), dataDir: P
 /** Opens an old graph to read it, never changing it; one of an older schema cannot be opened this way. */
 export const openOldGraphDbReadOnly = (projectDir: string, repo: string | null): Database => cg.openGraphDbReadOnly(projectDir, repo, oldGraphFiles());
 /**
- * Whether `file` is a sound graph of an older schema than this build's, which an ordinary open upgrades.
- * Reads only; throws what SQLite says of a file it cannot read or finds damaged. For a file code-graph's
- * read-only open refused: that open makes the WAL side files, without which this one fails.
+ * Opens a graph file as it is, whatever its schema, only to read it. For one code-graph's read-only open
+ * refused: that open makes the WAL side files, without which this one fails.
  */
-export function isOlderGraph(file: string): boolean {
+function withGraphFile<T>(file: string, read: (db: Database) => T): T {
   const db = new Database(file, { readonly: true });
   try {
-    const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
-    // Another program's database mostly has no version set.
-    if (version === 0 || version >= cg.GRAPH_SCHEMA_VERSION) return false;
-    const { quick_check: found } = db.query("PRAGMA quick_check(1)").get() as { quick_check: string };
-    if (found !== "ok") throw new Error(`it is damaged: ${found}`);
-    return true;
+    return read(db);
   } finally {
     db.close();
   }
 }
+/** Whether `file` is of an older schema than this build's, which an ordinary open upgrades. Reads the version only, so a damaged file can pass. */
+export const hasOlderSchema = (file: string): boolean =>
+  withGraphFile(file, (db) => {
+    const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+    // Another program's database mostly has no version set.
+    return version !== 0 && version < cg.GRAPH_SCHEMA_VERSION;
+  });
+/** Throws what SQLite says of a file it finds damaged. Reads the whole file: seconds for one of a GB. */
+export const checkUndamaged = (file: string): void =>
+  withGraphFile(file, (db) => {
+    const { quick_check: found } = db.query("PRAGMA quick_check(1)").get() as { quick_check: string };
+    if (found !== "ok") throw new Error(`it is damaged: ${found}`);
+  });
+/** The built-in tests area's id in a graph file of an older schema, which code-graph's own reads refuse; null when it has none. */
+export const olderTestsAreaId = (file: string): string | null =>
+  withGraphFile(file, (db) => (db.query("SELECT id FROM areas WHERE name = ? AND builtin = 1").get(cg.TESTS_AREA) as { id: string } | null)?.id ?? null);
 /** Opens an old graph that is there, to copy from it; one of an older schema is upgraded first. */
 export function openOldGraphDb(projectDir: string, repo: string | null): Database {
   try {
