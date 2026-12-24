@@ -113,6 +113,15 @@ describe("the session start", () => {
       adapter.answerHook("session-start", payload("sessionStartMain", { ...named, conversationId: "without", rootConversationId: "without", lastUserInput: "" }), RUN);
       expect(withStore((store) => ["with", "without"].map((id) => store.sessionOf("antigravity", id)!.launchFolder))).toEqual(["shop", "shop"]);
     });
+
+    test("records the first workspace path as the launch folder when agy names no cwd", () => {
+      const repo = path.join(project, "shop");
+      mkdirSync(repo);
+      const input = payload("sessionStartMain", { cwd: undefined, workspacePaths: [repo] });
+      expect(JSON.parse(input)).not.toHaveProperty("cwd");
+      adapter.answerHook("session-start", input, RUN);
+      expect(withStore((store) => store.sessionOf("antigravity", ROOT)!.launchFolder)).toBe("shop");
+    });
   });
 
   test("of the main agent says how to call tmb's tools, before how to start a subagent, and to call one before saying tmb is not connected", () => {
