@@ -224,7 +224,7 @@ describe("role files", () => {
     for (const { name } of ROLES) {
       expect(lines).toContain(`Wrote the ${name} role to .agents/agents/${name}.md.`);
       expect(readFileSync(agentFile(name), "utf8").startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
-      expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter).toMatchObject({ name, subagent: true, mainAgent: false });
+      expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter).toMatchObject({ name, subagent: true, mainAgent: true });
     }
   });
 
@@ -232,7 +232,7 @@ describe("role files", () => {
     adapter.writeRoles(dir, ROLES);
     for (const shipped of ROLES) {
       const { frontmatter, body } = agentParts(readFileSync(agentFile(shipped.name), "utf8"));
-      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: false, tools: agentTools(shipped) });
+      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: true, tools: agentTools(shipped) });
       expect(body).toBe(`${shipped.prompt}\n${SANDBOX_NOTE}\n`);
     }
   });
@@ -245,9 +245,10 @@ describe("role files", () => {
     expect(agentParts(agentFileText(role({ capabilities: ["run-commands"] }))).body).toBe(`Help.\n\n${SANDBOX_NOTE}\n`);
   });
 
-  test("model is the role's when flash or pro, pro for opus, else inherit", () => {
+  test("model is the role's when flash or pro, the alias of an id's family, as agy lists no agent whose file names an id, pro for opus, else inherit", () => {
     for (const model of ["flash", "pro"]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe(model);
     expect(agentParts(agentFileText(role({ model: "opus" }))).frontmatter.model).toBe("pro");
+    for (const [id, alias] of [["gemini-4-hydrogen-low", "flash"], ["gemini-helium-medium", "pro"], ["gemini-4-neon-low", "inherit"], ["gemini-pro-orchestrator", "inherit"]]) expect(agentParts(agentFileText(role({ model: id }))).frontmatter.model).toBe(alias);
     for (const model of ["session", "gemini-3-pro", "constructor", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
   });
 
@@ -256,6 +257,8 @@ describe("role files", () => {
     for (const name of ["worker", "reviewer"]) expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter.model).toBe("pro");
     const opened = openRecord({}, dir);
     try {
+      opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "session" } } });
+      opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "gemini-4-neon-low" } } });
       opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "session" } } });
       for (const model of ["gemini-3-pro", "opus"]) {
         expect(() => opened.set("role_models", { antigravity: { reviewer: { model } } })).toThrow(`antigravity does not know the model "${model}"`);
@@ -271,9 +274,9 @@ describe("role files", () => {
   test("setup gives the worker agy's edit and command tools and the reviewer none to edit with, as a flow list after model", () => {
     adapter.setup(dir, COMMAND);
     const worker = readFileSync(agentFile("worker"), "utf8");
-    expect(worker).toMatch(/^model: .*\nsubagent: true\nmainAgent: false\ntools: \[read_file, edit_file, write_file, run_command, manage_task\]\n---\n/m);
+    expect(worker).toMatch(/^model: .*\nsubagent: true\nmainAgent: true\ntools: \[read_file, edit_file, write_file, run_command, manage_task\]\n---\n/m);
     const reviewer = agentParts(readFileSync(agentFile("reviewer"), "utf8")).frontmatter;
-    expect(reviewer).toMatchObject({ subagent: true, mainAgent: false });
+    expect(reviewer).toMatchObject({ subagent: true, mainAgent: true });
     expect(reviewer.tools).toEqual(expect.arrayContaining(["read_file"]));
     expect(reviewer.tools).not.toContain("edit_file");
     expect(reviewer.tools).not.toContain("write_file");
@@ -288,7 +291,7 @@ describe("role files", () => {
       description: 'Helps: with "quotes".',
       model: "pro",
       subagent: true,
-      mainAgent: false,
+      mainAgent: true,
       tools: ["read_file", "edit_file", "write_file"],
     });
   });

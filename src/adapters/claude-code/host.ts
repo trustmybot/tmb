@@ -102,6 +102,20 @@ export const MODELS = {
 } as const;
 
 /**
+ * `claude -p`, one prompt run to its end (`claude --help`, 2.1.353). No one answers a permission question
+ * there, so the flags allow edits in the folder, shell commands and tmb's tools. The allowed tools take
+ * every word after them, so they come last and the prompt first.
+ */
+export const ROLE_RUN = {
+  print: "-p",
+  agent: "--agent",
+  model: "--model",
+  effort: "--effort",
+  output: ["--output-format", "stream-json", "--verbose"],
+  permissions: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", `mcp__${SERVER_KEY}`],
+} as const;
+
+/**
  * The prompt cache lifetimes an agent file's `experimental.cacheTtl` takes (code.claude.com/docs/en/sub-agents).
  * A role's cache time outside them is not written, and tmb init says so.
  */

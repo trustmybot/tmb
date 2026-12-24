@@ -3,20 +3,20 @@
 // so a deny is `{"decision":"deny","reason":...}` and every other answer is JSON too.
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { type Decision, decide, handleEvent, projectRootOf, projectSubagentRoles, type TmbEvent, type TmbEventType, UNNAMED_AGENT } from "../../engine/index.ts";
+import { type Decision, decide, decideClaimed, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type TmbEvent, type TmbEventType, UNNAMED_AGENT } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
-import { effortOfUsage, readTranscriptUsage } from "./transcript.ts";
+import { readTranscript } from "./transcript.ts";
 import { CALL_TOOLS_NOTE, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
  * The tmb events agy's hooks raise: the session start, a subagent's start and stop, and the calls of tmb's
  * tools a worker names its task with and those that need a run open. agy gives PostToolUse no failed start
- * tmb has seen, so no start failure.
+ * tmb has seen, so no start failure. It has no prompt hook either: the main agent's first prompt comes with its session start.
  */
-export const ANTIGRAVITY_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call"];
+export const ANTIGRAVITY_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call", "main-agent-prompt"];
 
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES;
 const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES;
@@ -148,7 +148,8 @@ export class AntigravityHookTranslator {
   /**
    * The main agent's session start: the role and the project's state in one system message, opening the
    * record's session under its conversation. A subagent's own SessionStart gets nothing: its role's prompt
-   * is its agent file's body, and its run was opened by the gate at its start.
+   * is its agent file's body, and its run was opened by the gate at its start. A first prompt that opens
+   * with a start line is answered with the role it claimed instead.
    */
   private sessionStart(input: JsonObject, run: HookRun): string {
     if (subagentIdOf(input) !== undefined) return NOTHING;
@@ -165,6 +166,10 @@ export class AntigravityHookTranslator {
       activity: run.activity,
       texts: { withRole: true, hostNote: `${CALL_TOOLS_NOTE}\n\n${START_SUBAGENT_NOTE}`, hostFamily: MODEL_FAMILY, model: stringField(input, "modelName") },
       hostSessionId: hostSessionIdOf(input),
+      folder: agentFolderOf(input),
+      prompt: stringField(input, "lastUserInput"),
+      requestedModel: stringField(input, "modelName"),
+      start: run.start,
     });
     return answer.context === "" ? NOTHING : JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: answer.context } }] });
   }
@@ -215,22 +220,25 @@ export class AntigravityHookTranslator {
    * A subagent's call of one of tmb's tools that names a task or needs a run open, under the role its start
    * named. A worker naming its task from a folder that is not the project's raises the folder gate; agy
    * gives a subagent the project folder as cwd, which must never be adopted as a task's worktree, so from
-   * there the call only reopens or binds its run. The main agent's calls raise nothing.
+   * there the call only reopens or binds its run. A main session that claimed a run is judged as that run's
+   * agent; any other main agent's calls raise nothing.
    */
   private tmbToolCall(input: JsonObject, args: JsonObject): string {
-    const subagent = this.subagentOf(input);
+    const main = subagentIdOf(input) === undefined;
+    const agent = main ? { id: undefined, role: MAIN_AGENT } : this.subagentOf(input);
     const tool = stringField(args, MCP_FIELDS.tool);
-    if (subagent === null || tool === undefined) return NOTHING;
+    if (agent === null || tool === undefined) return NOTHING;
+    const judge = main ? decideClaimed : decide;
     const naming = TASK_NAMING_TOOLS.includes(tool);
     if (!naming && !RUN_TOOLS.includes(tool)) return NOTHING;
     const folder = agentFolderOf(input);
     const task = stringField(toolArguments(args), "id");
     const projectDir = projectDirOf(input);
-    if (naming && subagent.role === "worker" && folder !== undefined && task !== undefined && resolved(folder) !== resolved(projectDir)) {
+    if (naming && (main || agent.role === "worker") && folder !== undefined && task !== undefined && resolved(folder) !== resolved(projectDir)) {
       const closing = tool === TASK_CLOSE_TOOL_NAME;
-      return denyReply(decide({ ...this.eventOf(input, "worker-in-folder", folder, subagent.role, subagent.id), task: task.toUpperCase(), ...(closing ? { closing } : {}) }));
+      return denyReply(judge({ ...this.eventOf(input, "worker-in-folder", folder, agent.role, agent.id), task: task.toUpperCase(), ...(closing ? { closing } : {}) }));
     }
-    return denyReply(decide(this.eventOf(input, "agent-tool-call", tool, subagent.role, subagent.id)));
+    return denyReply(judge(this.eventOf(input, "agent-tool-call", tool, agent.role, agent.id)));
   }
 
   /**
@@ -252,29 +260,31 @@ export class AntigravityHookTranslator {
   }
 
   /**
-   * An agent's turn ended, with its tokens, and a subagent's effort, read from the transcript the input names. A subagent's ends its
+   * An agent's turn ended, with its tokens, effort and tool calls read from the transcript the input names. A subagent's ends its
    * run, except when `fullyIdle` is false: it waits for a background command or another agent, and agy
    * raises Stop again. The main agent's ends no session, and agy has no session end event, so each one saves
-   * the session's tokens so far. A subagent tmb saw no start of raises nothing.
+   * the session's tokens so far, or ends the run its session claimed, which its next tmb call reopens. A subagent tmb saw no start of raises nothing.
    */
   private stop(input: JsonObject): string {
     if (subagentIdOf(input) === undefined) return this.mainAgentStop(input);
     const subagent = this.subagentOf(input);
     if (subagent === null || input.fullyIdle === false) return NOTHING;
-    const cost = readTranscriptUsage(stringField(input, "transcriptPath"));
-    const effort = cost === null ? null : effortOfUsage(cost);
+    const { usage: cost, effort, tools } = readTranscript(stringField(input, "transcriptPath"));
     decide({
       ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
+      ...(tools ?? {}),
     });
     return NOTHING;
   }
 
   private mainAgentStop(input: JsonObject): string {
-    const cost = readTranscriptUsage(stringField(input, "transcriptPath"));
-    handleEvent({ type: "session-usage", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), cost });
+    const { usage: cost, effort, tools } = readTranscript(stringField(input, "transcriptPath"));
+    const session = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) };
+    handleEvent({ type: "main-agent-stop", ...session, read: () => ({ cost, effort, ...(tools ?? {}) }) });
+    handleEvent({ type: "session-usage", ...session, cost });
     return NOTHING;
   }
 

@@ -83,7 +83,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       // Version 39 gives the task that named no repo the project folder's.
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), repo_id: folder, session_id: null, doc_id: null })));
-      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null, requested_model: null, amount: null, effort_source: null })));
+      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null, requested_model: null, amount: null, host_report: null, effort_source: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
       const events = db.query(EVENTS_SQL).all() as Record<string, unknown>[];

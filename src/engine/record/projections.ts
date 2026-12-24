@@ -81,6 +81,8 @@ type RecordShape = {
    * the remote's value as it is (trustmybot/tmb#402).
    */
   mirroredLists?: Record<string, readonly string[]>;
+  /** Columns of `lists` a later event may empty again. */
+  clearable?: readonly string[];
 };
 
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
@@ -159,10 +161,14 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "amount", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "effort_source", "model", "requested_model", "runner", "extension_id"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
     // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is its effort, which replaces the one the start asked for.
-    // The model asked for is set at the start: only the upgrade to version 48 set it later, on runs that held it in `model`.
-    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "effort", "effort_source"],
+    // The model asked for and the runner are set at the start; later only by the upgrade to version 48, on runs that held the model in
+    // `model`, and by the claim of a run its reviewer host had opened at the session's start.
+    // The host's own report is set once its process ends, by the tmb that started it (trustmybot/tmb#802).
+    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "runner", "effort", "effort_source", "host_report"],
     hasUpdatedAt: false,
     searchable: false,
+    // A run its host resumes loses the cause its stop had.
+    clearable: ["stop_cause"],
     // A run's role may name a role the project created, so RunRepository.appendRun checks it against the record (trustmybot/tmb#437).
     lists: { stop_cause: STOP_CAUSES, usage_source: USAGE_SOURCES, effort_source: EFFORT_SOURCES },
   },
@@ -285,11 +291,11 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     searchable: false,
     mirroredLists: { role: ACCOUNT_ROLES },
   },
-  // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
+  // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end; its role changes once, when it claims a run.
   session: {
     table: "sessions",
     columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "amount", "tmb_version"],
-    updatable: ["ended_at", "cost", "amount", "areas"],
+    updatable: ["ended_at", "cost", "amount", "areas", "role"],
     hasUpdatedAt: true,
     searchable: false,
   },
@@ -382,7 +388,8 @@ export function assertValues(recordKind: string, data: Record<string, unknown>, 
   assertOneOf("record kind", RECORD_KINDS, recordKind);
   const shape = RECORDS[recordKind as RecordKind];
   for (const [column, list] of Object.entries(shape.lists ?? {})) {
-    if (column in data) assertOneOf(`a ${recordKind}'s ${column}`, list, data[column]);
+    const cleared = data[column] === null && shape.clearable?.includes(column) === true;
+    if (column in data && !cleared) assertOneOf(`a ${recordKind}'s ${column}`, list, data[column]);
   }
   const mirrored = actor.kind === "tmb" && actor.source === "syncer";
   for (const [column, list] of Object.entries(shape.mirroredLists ?? {})) {

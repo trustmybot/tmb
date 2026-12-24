@@ -26,6 +26,9 @@ export type UsagePart = {
 /** Tokens one model used in a run, as the host reported them (trustmybot/tmb#133); what they cost is a run's or session's Amount. Its parts add up to its four totals; none means the usage is not split. */
 export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; firstUsedAt?: string; lastUsedAt?: string; parts?: UsagePart[] };
 
+/** One tool's use in a run: how many calls, and the characters its results held in all (trustmybot/tmb#256). */
+export type ToolUse = { calls: number; resultChars: number };
+
 /** The model that did most of a cost's work: the one with the most output tokens, the first by name on a tie; null when the cost names none. */
 export function mainModelOf(cost: readonly ModelUsage[]): string | null {
   let main: ModelUsage | null = null;

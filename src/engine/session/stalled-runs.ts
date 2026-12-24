@@ -66,7 +66,8 @@ export function stalledAmong(store: Store, runs: readonly Run[], now: Date, sour
     if (!(ranMs > usual.thresholdMs)) continue;
     const session = run.sessionId === null ? null : store.getSession(run.sessionId);
     const agent = store.runningAgentId(run);
-    const at = agent === null ? null : lastActive(source, session, agent);
+    // A run its session claimed names the session itself, so the whole session's activity is its agent's.
+    const at = agent === null ? null : lastActive(source, session, agent === session?.hostSessionId ? null : agent);
     const sessionEnded = session !== null && session.endedAt !== null;
     const judgment = sessionEnded ? "quiet" : at === null ? "unknown" : isRecent(at, now) ? "slow" : "quiet";
     stalled.push({ run, judgment, ranMs, usual, lastActiveAt: at?.toISOString() ?? null, sessionEnded });

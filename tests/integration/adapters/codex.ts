@@ -82,7 +82,11 @@ export const codexHarness: HostHarness = {
   hookCall(project, event: ContractEvent) {
     switch (event.type) {
       case "session-start":
-        return { command: wiredCommand("SessionStart"), input: input(project, "SessionStart", { source: "startup" }) };
+        return { command: wiredCommand("SessionStart"), input: input(event.folder ?? project, "SessionStart", { source: "startup" }), ...(event.folder === undefined ? {} : { env: { TMB_TEST: "" } }) };
+      case "main-agent-prompt":
+        return { command: wiredCommand("UserPromptSubmit"), input: input(event.folder, "UserPromptSubmit", { turn_id: "turn-1", prompt: event.prompt }), env: { TMB_TEST: "" } };
+      case "main-agent-stop":
+        return { command: wiredCommand("Stop"), input: input(event.folder, "Stop", { turn_id: "turn-1", stop_hook_active: false, last_assistant_message: "Done." }), env: { TMB_TEST: "" } };
       case "session-end":
         return { command: wiredCommand("SessionEnd"), input: input(project, "SessionEnd", { reason: "other" }) };
       case "before-agent-start":

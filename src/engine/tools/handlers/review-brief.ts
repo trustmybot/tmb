@@ -8,11 +8,10 @@ import { type Feature, type Review, type Store, featureDependencies } from "../.
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { holdsPush } from "./fold.ts";
-import { ABANDONED, APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
+import { ABANDONED, APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN, REVIEW_STRATEGIES } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 import { shortTaskId, specOf, WORKTREES_DIR } from "./task-brief.ts";
-import { REVIEW_STRATEGIES } from "./task-inputs.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";

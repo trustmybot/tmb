@@ -3,9 +3,9 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, defaultPermissions, type HostAgentFile, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, type RoleRun, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
-import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, MARKERS, MODELS, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { ToolServer } from "./tool-server.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
@@ -116,6 +116,29 @@ export function roleFileText(role: SubagentRole, options: RoleFileOptions = { ho
   if (role.cacheTtl !== undefined && CACHE_TTLS.includes(role.cacheTtl)) lines.push("experimental:", `  cacheTtl: ${JSON.stringify(role.cacheTtl)}`);
   lines.push("---", "", role.prompt.trimEnd(), "");
   return withTmbChecksum(lines.join("\n"));
+}
+
+/** The model and effort the role's command names; the session's pair, neither. */
+export function commandPair(role: RoleRun): CommandPair {
+  if (role.model === SESSION_MODEL) return {};
+  return { ...(role.model ? { model: role.model } : {}), ...(role.effort ? { effort: role.effort } : {}) };
+}
+
+/** `claude -p` as the role, telling its run as JSON lines, on its model and effort; the session's pair names neither, so Claude Code picks its own. */
+export function roleCommand(role: RoleRun, prompt: string): HostCommand {
+  const { model, effort } = commandPair(role);
+  const argv = [
+    HOST_COMMAND,
+    ROLE_RUN.print,
+    prompt,
+    ROLE_RUN.agent,
+    role.name,
+    ...(model === undefined ? [] : [ROLE_RUN.model, model]),
+    ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
+    ...ROLE_RUN.output,
+    ...ROLE_RUN.permissions,
+  ];
+  return { argv };
 }
 
 /** tmb's agent files in the project's .claude/agents. */

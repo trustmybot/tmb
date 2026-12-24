@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, SYNC_KINDS, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, SYNC_KINDS, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -85,6 +85,40 @@ function hostRoles(value: unknown): HostRoles {
   }
   return roles;
 }
+
+/** Checks the host of each role: a role's name and a host's id. Throws SettingError. */
+function roleHosts(value: unknown): RoleHosts {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`role hosts must map each role to its host, got ${JSON.stringify(value)}`);
+  const hosts: RoleHosts = {};
+  for (const role of Object.keys(value).sort()) {
+    atKey(["role_hosts", role], () => {
+      if (!isRoleName(role)) throw new SettingError(`a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`);
+      hosts[role] = nonEmptyText(`the role ${role}'s host`, (value as Record<string, unknown>)[role]);
+    });
+  }
+  return hosts;
+}
+
+/** Why `host` does not run `role`, or null when it may: only a host set up in the project does. */
+export function roleHostRefusal(role: string, host: string, setUp: readonly string[]): string | null {
+  if (setUp.includes(host)) return null;
+  return `the role ${role}'s host must be a host set up in the project${setUp.length === 0 ? ", and none is" : `, ${setUp.join(" or ")}`}, got ${JSON.stringify(host)}`;
+}
+
+/** Why `hosts` cannot be stored, or null when it can: each role runs as a subagent, and each host is set up in the project. */
+export function roleHostsRefusal(store: Store, hosts: RoleHosts, setUp: readonly string[]): string | null {
+  const created = new Set(store.listRoles().map((role) => role.name));
+  const others = Object.keys(hosts).filter((role) => !takesRoleModel(role, created));
+  if (others.length > 0) return `a host is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
+  for (const [role, host] of Object.entries(hosts)) {
+    const refusal = roleHostRefusal(role, host, setUp);
+    if (refusal !== null) return refusal;
+  }
+  return null;
+}
+
+/** The project's own roles, for the end of a refusal; empty when it has none. */
+const createdRolesNote = (created: ReadonlySet<string>): string => (created.size === 0 ? "" : `; the project's roles are ${[...created].join(", ")}`);
 
 function checkList(value: unknown): string[] {
   if (!Array.isArray(value)) throw new SettingError(`checks must be a list of commands, got ${JSON.stringify(value)}`);
@@ -189,7 +223,7 @@ export function roleModelsRefusal(store: Store, models: HostRoleModels): string 
   const created = new Set(store.listRoles().map((role) => role.name));
   const others = [...new Set(Object.values(models).flatMap((pairs) => Object.keys(pairs)).filter((role) => !takesRoleModel(role, created)))];
   if (others.length === 0) return null;
-  return `a model is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${created.size === 0 ? "" : `; the project's roles are ${[...created].join(", ")}`}`;
+  return `a model is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
 }
 
 /** Names joined with commas and the last one with `conjunction`, as "a, b and c". */
@@ -478,6 +512,8 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
   switch (name) {
     case "host_roles":
       return hostRoles(value) as SettingValues[N];
+    case "role_hosts":
+      return roleHosts(value) as SettingValues[N];
     case "base_branch":
       return nonEmptyText("base branch", value) as SettingValues[N];
     case "checks":
