@@ -177,6 +177,38 @@ describe("a change to a mirrored issue's labels, type or assignees", () => {
     expect(store.history(id)).toHaveLength(before);
   });
 
+  test("under bidirectional, a dropped change in a call that carried links says the links were not written, and writes none", async () => {
+    bidirectional();
+    const id = mirrored();
+    const other = store.createIssue(HUMAN, { title: "Mine" });
+    const error = await refusal(run("issue_update", HUMAN, { id, assignees: ["octocat"], link: [{ kind: "blocked_by", target: other }] }, taking({ assignees: [] }).writer));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("did not take the change to its assignees (it holds none); what it holds is recorded; its links were not written.");
+    expect(store.getIssue(id)!.links).toEqual([]);
+    // With no link in the call, nothing is said of links.
+    const alone = await refusal(run("issue_update", HUMAN, { id, assignees: ["octocat"] }, taking({ assignees: [] }).writer));
+    expect(alone.message).toContain("(it holds none); what it holds is recorded. GitHub drops");
+    expect(alone.message).not.toContain("links");
+  });
+
+  test("under bidirectional, an answer that leaves a field out claims nothing recorded for it, and the record keeps what it held", async () => {
+    bidirectional();
+    const id = mirrored();
+    const other = store.createIssue(HUMAN, { title: "Mine" });
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: ["bug"], type: "Bug" });
+    const before = store.history(id).length;
+    // The stand-in writer names no labels, type or assignees unless told to.
+    const none = await refusal(run("issue_update", HUMAN, { id, assignees: ["octocat"], type: "Feature", link: [{ kind: "blocked_by", target: other }] }, taking().writer));
+    expect(none.message).toContain("did not take the change to its assignees (its answer leaves them out, so the record keeps what it held), type (its answer leaves it out, so the record keeps what it held); its links were not written. GitHub drops");
+    expect(none.message).not.toContain("is recorded");
+    expect(store.getIssue(id)).toMatchObject({ assignees: [], type: "Bug", links: [] });
+    // One field answered and one left out: only the answered one is said to be recorded.
+    const mixed = await refusal(run("issue_update", HUMAN, { id, type: "Feature", labels: [] }, taking({ labels: ["bug"] }).writer));
+    expect(mixed.message).toContain("did not take the change to its labels (it holds bug), type (its answer leaves it out, so the record keeps what it held); what it holds of the labels is recorded. GitHub drops");
+    expect(store.getIssue(id)).toMatchObject({ labels: ["bug"], type: "Bug" });
+    expect(store.history(id)).toHaveLength(before);
+  });
+
   test("under bidirectional, a label off the list in force is refused before anything is sent, and one the remote gave stays", async () => {
     bidirectional();
     writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing." } } } });

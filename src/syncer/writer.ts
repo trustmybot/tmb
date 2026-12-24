@@ -96,6 +96,11 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   const repo = repoOf(target.remote);
   const number = numberInUrl(target.url);
   if (repo === null || number === null) return { ok: false, why: "the record holds no address for it on the remote" };
+  // GitHub takes each of these lists whole, so with no update time to compare, a write could remove what was added there since the last sync.
+  const lists = [edit.labels === undefined ? null : "labels", edit.assignees === undefined ? null : "assignees"].filter((name) => name !== null);
+  if (lists.length > 0 && target.remoteUpdatedAt === null) {
+    return { ok: false, why: `the record holds no update time for it from the remote, so tmb cannot tell whether its ${lists.join(" or ")} changed there since the last sync; run \`tmb sync\`, then make the change again` };
+  }
   const fields: Record<string, unknown> = {};
   if (edit.title !== undefined) fields.title = edit.title;
   if (edit.body !== undefined) fields.body = edit.body;

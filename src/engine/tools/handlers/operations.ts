@@ -688,7 +688,7 @@ export class IssueService {
     if (localOnly.length > 0) {
       throw new HandlerError(
         "refused",
-        `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: tmb cannot write its ${localOnly.join(", ")} to the remote yet; change it on the remote. The record is unchanged.`,
+        `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: tmb cannot write its ${localOnly.join(", ")} to the remote yet; change them on the remote. The record is unchanged.`,
       );
     }
     const remoteOnly = BIDIRECTIONAL_FIELDS.filter((field) => changes[field] !== undefined);
@@ -717,7 +717,7 @@ export class IssueService {
           if (!(error instanceof TrialRollback)) throw error;
         }
       });
-      await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status);
+      await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status, linksChanged);
       // The record may have changed during the remote write, so the links can still be refused here.
       try {
         recordWrite(() => this.store.transaction(writeLinks));
@@ -884,9 +884,10 @@ export class IssueService {
   /**
    * The remote is the truth for a mirrored issue: the change goes to the remote first, and the
    * record then takes what the remote holds after it, so the next poll finds nothing new. A change
-   * the remote did not take is refused and leaves the record as it was.
+   * the remote did not take is refused and leaves the record as it was. `linksPending` says the
+   * caller writes links after this, so a refusal raised once the remote took the write can say they were not written.
    */
-  private async updateMirrored(row: MirroredRow, changes: IssueChanges, wantedStatus?: IssueStatus): Promise<void> {
+  private async updateMirrored(row: MirroredRow, changes: IssueChanges, wantedStatus?: IssueStatus, linksPending = false): Promise<void> {
     const id = row.id;
     const remote = String(row.remote);
     const url = String(row.remote_url ?? "");
@@ -943,14 +944,27 @@ export class IssueService {
       );
     }
     // GitHub drops a change to these three without an error when the account has no push access, so the answer is compared with what was asked.
-    const dropped: string[] = [];
-    if (changes.labels !== undefined && !sameNames(held.labels ?? [], changes.labels)) dropped.push(`labels (it holds ${held.labels === undefined ? "an answer that names none" : held.labels.join(", ") || "none"})`);
-    if (changes.assignees !== undefined && !sameNames(held.assignees ?? [], changes.assignees)) dropped.push(`assignees (it holds ${held.assignees === undefined ? "an answer that names none" : held.assignees.join(", ") || "none"})`);
-    if (changes.type !== undefined && !sameNames(held.type == null ? [] : [held.type], changes.type === null ? [] : [changes.type])) dropped.push(`type (it holds ${held.type ?? "none"})`);
-    if (dropped.length > 0) {
+    // `differing` are the fields the remote holds otherwise, which the record took; `unnamed` those its answer left out, of which nothing was recorded.
+    const differing: { field: string; names: readonly string[] }[] = [];
+    const unnamed: string[] = [];
+    const compare = (field: string, asked: readonly string[], answered: readonly string[] | undefined) => {
+      if (sameNames(answered ?? [], asked)) return;
+      if (answered === undefined) unnamed.push(field);
+      else differing.push({ field, names: answered });
+    };
+    if (changes.labels !== undefined) compare("labels", changes.labels, held.labels);
+    if (changes.assignees !== undefined) compare("assignees", changes.assignees, held.assignees);
+    if (changes.type !== undefined) compare("type", changes.type === null ? [] : [changes.type], held.type === undefined ? undefined : held.type === null ? [] : [held.type]);
+    if (differing.length > 0 || unnamed.length > 0) {
+      const dropped = [
+        ...differing.map(({ field, names }) => `${field} (it holds ${names.join(", ") || "none"})`),
+        ...unnamed.map((field) => `${field} (its answer leaves ${field === "type" ? "it" : "them"} out, so the record keeps what it held)`),
+      ];
+      const recorded = differing.length === 0 ? [] : [unnamed.length === 0 ? "what it holds is recorded" : `what it holds of the ${differing.map(({ field }) => field).join(", ")} is recorded`];
+      const outcome = [...recorded, ...(linksPending ? ["its links were not written"] : [])].map((clause) => `; ${clause}`).join("");
       throw new HandlerError(
         "refused",
-        `issue ${id} is mirrored from ${remote}, and the remote did not take the change to its ${dropped.join(", ")}; what it holds is recorded. GitHub drops such a change when your account has no push access to the repository, and refuses an assignee who cannot be assigned.`,
+        `issue ${id} is mirrored from ${remote}, and the remote did not take the change to its ${dropped.join(", ")}${outcome}. GitHub drops such a change when your account has no push access to the repository, and refuses an assignee who cannot be assigned.`,
       );
     }
   }

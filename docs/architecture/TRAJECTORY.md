@@ -381,7 +381,8 @@ flowchart LR
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
 - **Edge case 4.** tmb itself moves an issue's status as a task starts or a pull request opens. The same path runs in the background, and a move the remote did not take is left out: it never holds up the work.
-- **Edge case 5.** Under `bidirectional`, GitHub answers a change to labels, type or assignees without an error but drops it, as it does for an account with no push access. The record takes what the remote answered, and the call says the remote did not take the change and what it holds.
+- **Edge case 5.** Under `bidirectional`, GitHub answers a change to labels, type or assignees without an error but drops it, as it does for an account with no push access. The record takes what the remote answered, and the call says the remote did not take the change and what it holds. Links the same call carried are not written, and the call says so. Of a field the answer leaves out nothing is recorded, and the call says the record keeps what it held.
+- **Edge case 6.** Under `bidirectional`, the Human changes the labels or assignees of an issue whose row holds no `remote_updated_at`. GitHub takes each list whole, so with no time to compare, the write could remove what was added there since the last sync. It is refused before anything is sent, the record is unchanged, and the refusal says to run `tmb sync` and make the change again. A change to any other field is written as before.
 - **Not sent.** A note or a decision stays local on every issue. To comment on a mirrored issue, comment on the remote; the syncer brings the comment into the record.
 
 ### Every kind of repo
