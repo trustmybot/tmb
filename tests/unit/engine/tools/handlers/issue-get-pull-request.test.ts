@@ -6,6 +6,7 @@ import { type Actor, runTool, type Store, writeSetting } from "../../../../../sr
 import { issueRead, isPullRequestDetail, type PullRequestDetail, REVIEW_TEXT_WITHHELD, search, UNTRUSTED_COMMENTS_NOTE } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteReview } from "../../../../../src/engine/record/index.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
+import { mirrorReview, mirrorRow } from "../../../../lib/mirrored-rows.ts";
 import { refusal } from "../../../../lib/refusal.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -24,11 +25,9 @@ beforeEach(() => {
 });
 afterEach(() => record.close());
 
-const mirrored = (kind: "issue" | "pull_request" | "comment", remoteId: string, data: Record<string, unknown>, remote = REMOTE) =>
-  store.mirror.createMirrored(SYNCER, kind, { ...(kind === "comment" ? { kind } : { repo_id: store.mirror.repoId(SYNCER, ".") }), remote, remote_id: remoteId, ...data });
+const mirrored = (kind: "issue" | "pull_request" | "comment", remoteId: string, data: Record<string, unknown>, remote = REMOTE) => mirrorRow(store, remote, kind, remoteId, data);
 const pullRequest = (number: number, data: Record<string, unknown> = {}, remote = REMOTE) => mirrored("pull_request", `P${number}${remote}`, { url: `https://${remote}/pull/${number}`, state: "open", ...data }, remote);
-const review = (pullRequestId: string, given: Partial<RemoteReview>) =>
-  store.pullRequestReviews.recordReviews(SYNCER, pullRequestId, [{ remoteId: "R1", state: "approved", body: "", author: "ann", authorAssociation: "MEMBER", commit: null, submittedAt: null, url: null, ...given }], false, () => SYNCER);
+const review = (pullRequestId: string, given: Partial<RemoteReview>) => mirrorReview(store, pullRequestId, given);
 /** issue_get's answer, which must be a pull request's. */
 function read(id: string): PullRequestDetail {
   const detail = issueRead(store, HUMAN, { id });

@@ -7,6 +7,7 @@ import path from "node:path";
 import { issueCreate, issueGet, UNTRUSTED_COMMENTS_NOTE } from "../../../../../src/engine/tools/handlers/index.ts";
 import { capAnswer } from "../../../../../src/engine/tools/answer-cap.ts";
 import type { Actor, RemoteReview, Store } from "../../../../../src/engine/record/index.ts";
+import { mirrorReview, mirrorRow } from "../../../../lib/mirrored-rows.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -31,13 +32,11 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const mirrored = (kind: "issue" | "pull_request" | "comment", remoteId: string, data: Record<string, unknown>) =>
-  store.mirror.createMirrored(SYNCER, kind, { ...(kind === "comment" ? { kind } : { repo_id: store.mirror.repoId(SYNCER, ".") }), remote: REMOTE, remote_id: remoteId, ...data });
+const mirrored = (kind: "issue" | "pull_request" | "comment", remoteId: string, data: Record<string, unknown>) => mirrorRow(store, REMOTE, kind, remoteId, data);
 const mirroredIssue = (data: Record<string, unknown> = {}) => mirrored("issue", "I7", { title: "Mirrored", remote_url: `https://${REMOTE}/issues/7`, ...data });
 const pullRequest = (number: number, data: Record<string, unknown> = {}) =>
   mirrored("pull_request", `P${number}`, { url: `https://${REMOTE}/pull/${number}`, state: "open", closes: [7], remote_created_at: `2026-12-0${number}T00:00:00Z`, ...data });
-const review = (pullRequestId: string, given: Partial<RemoteReview>) =>
-  store.pullRequestReviews.recordReviews(SYNCER, pullRequestId, [{ remoteId: "R1", state: "approved", body: "", author: "ann", authorAssociation: "MEMBER", commit: null, submittedAt: null, url: null, ...given }], false, () => SYNCER);
+const review = (pullRequestId: string, given: Partial<RemoteReview>) => mirrorReview(store, pullRequestId, given);
 const read = (id: string) => issueGet(store, HUMAN, { id });
 
 describe("issue_get and an issue's own fields on the remote", () => {

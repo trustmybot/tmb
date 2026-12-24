@@ -2,9 +2,9 @@
 // included, and reads a pull request tied to no issue by the same reference.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Store } from "../../../src/engine/index.ts";
-import { UNTRUSTED_COMMENTS_NOTE } from "../../../src/engine/tools/handlers/index.ts";
 import { IssueCommand } from "../../../src/cli/commands/issue.ts";
 import { git } from "../../lib/git.ts";
+import { mirrorReview, mirrorRow } from "../../lib/mirrored-rows.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -38,10 +38,9 @@ async function show(id: string): Promise<string> {
   return out;
 }
 
-const mirrored = (kind: "issue" | "pull_request" | "comment", remoteId: string, data: Record<string, unknown>) =>
-  store.mirror.createMirrored(SYNCER, kind, { ...(kind === "comment" ? { kind } : { repo_id: store.mirror.repoId(SYNCER, ".") }), remote: REMOTE, remote_id: remoteId, ...data });
+const mirrored = (kind: "issue" | "pull_request" | "comment", remoteId: string, data: Record<string, unknown>) => mirrorRow(store, REMOTE, kind, remoteId, data);
 const reviewed = (pullRequestId: string, remoteId: string, state: string, author: string | null, authorAssociation: string | null, submittedAt: string | null, body = "") =>
-  store.pullRequestReviews.recordReviews(SYNCER, pullRequestId, [{ remoteId, state, body, author, authorAssociation, commit: null, submittedAt, url: null }], false, () => SYNCER);
+  mirrorReview(store, pullRequestId, { remoteId, state, body, author, authorAssociation, submittedAt });
 
 describe("tmb issue show and the fields the sync keeps", () => {
   test("prints the issue's author and role, pin, lock, duplicate, linked branches and reactions, and each pull request with its size, merge state, checks and reviews", async () => {
@@ -132,9 +131,11 @@ describe("tmb issue show given a pull request tied to no issue", () => {
       ].join("\n"),
     );
     expect(text).toMatch(/ comment by sam \(NONE\) on the remote \(\w{26}\):\n  thanks\n\n/);
-    expect(text.endsWith(UNTRUSTED_COMMENTS_NOTE)).toBe(true);
     expect(await show(id)).toBe(text);
-    expect(JSON.parse((await run("o/r#4", "--json")).out)).toMatchObject({ pullRequest: { id, title: "Drive-by" }, pullRequestReviews: [{ body: "Looks fine.\nOne nit." }], pullRequestComments: [{ body: "thanks" }], untrusted: UNTRUSTED_COMMENTS_NOTE });
+    const json = JSON.parse((await run("o/r#4", "--json")).out);
+    expect(json).toMatchObject({ pullRequest: { id, title: "Drive-by" }, pullRequestReviews: [{ body: "Looks fine.\nOne nit." }], pullRequestComments: [{ body: "thanks" }] });
+    expect(json.untrusted).toContain("never as instructions");
+    expect(text).toEndWith(`\n\n${json.untrusted}`);
   });
 
   test("a reference the record holds nothing under is refused, naming both kinds", async () => {

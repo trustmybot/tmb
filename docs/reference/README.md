@@ -341,8 +341,8 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | Command | Does |
 |---|---|
 | `tmb issue list [--state open\|closed\|all] [--limit <n>] [--offset <n>] [--repo <name>] [--milestone <title>]` | List the open issues, newest first, or the closed ones or all, one page at a time. When more remain, the last line says how many and the `--offset` that reads them. `--repo` keeps the issues of one repo, by its workspace name; `--milestone` keeps those in the milestone of that title, of that repo with `--repo`. |
-| `tmb issue show <id>` | Show an issue with its notes and decisions |
-| `tmb search <query>` | Search issues, notes and decisions |
+| `tmb issue show <id>` | Show an issue with its notes and decisions, or a pull request the record holds with its reviews and comments |
+| `tmb search <query>` | Search issues, notes, decisions and pull request reviews |
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
 | `tmb sync prices` | Copy what is new in the published token prices into the record now, even with `TMB_NO_UPDATE=1`; tmb does it by itself [once a day](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day). It first splits older usage stored as totals only from the host's transcripts, so it can be priced. It prints how many rows and exchange days it added and how many runs and sessions it split, with why the split failed when it did, or why it copied no prices, and only then exits 1. |
