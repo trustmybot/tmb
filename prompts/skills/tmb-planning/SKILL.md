@@ -74,7 +74,7 @@ Parameters: issue_id, kind `note`, body (the command and its output, or that it 
 A defect you cannot reproduce gets no fix task: ask the reporter for the missing step.
 
 #### Step 4: Scope from the code graph
-Load tmb's graph tools first if they are not loaded yet.
+Load tmb's graph tools first if not yet loaded.
 Call MCP tool: `code_graph_scope`
 Parameters: objective, feature (always: the branch the task goes on), anchors (the symbols, files or folders it is about), area or skip_areas such as `["tests"]`
 Wait for: a draft of the files in scope, why each is there, and the tests that cover them.
@@ -91,12 +91,14 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | The tests to run for the symbols a change touches, for the spec's checks | `code_graph_tests_for` |
 | How far to trust the graph for this repo, when an answer looks thin | `code_graph_stats` |
 
+A flow or a rule you traced to scope this, crossing areas, with no concept in the draft: record it now (tmb-code-graph-knowledge).
+
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
 Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
-When the task adds a module, a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout: the worker follows the project's layout and does not invent one.
+When the task adds a module, a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout: the worker follows the project's layout, never its own.
 
 #### Step 5: Write the spec
 
@@ -113,9 +115,9 @@ Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as sign
 
 #### Step 6: Dry-run the checks
 Call MCP tool: `check_dry_run`
-Parameters: feature (the branch the task is cut from; leave it out for the base branch), commands (the spec's checks, from Step 5)
-Wait for: each command's exit code and the end of its output
-The project's checks pass on the tip, and each new test check runs and fails only for the missing work; a type check or lint passes on the tip. A typo, a missing tool or a wrong path fails for a reason the worker cannot fix: correct the command and dry-run again.
+Parameters: feature (the task's branch; leave it out for the base branch), commands (Step 5's checks)
+Wait for: each command's exit code and its output's end
+The project's checks pass on the tip, and each new test check runs and fails only for the missing work; a type check or lint passes on the tip. A typo, a missing tool or a wrong path is a failure the worker cannot fix: correct the command and dry-run again.
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
@@ -129,10 +131,10 @@ A code task: its worktree links the main folder's dependency folders, so keep th
 #### Step 8: Probe the task
 Call MCP tool: `task_brief`
 Parameters: id (from Step 7)
-Wait for: the task's state and its commit, if any.
+Wait for: the task's state and its commit, if any
 Call MCP tool: `run_list`
-Parameters: task_id (from Step 7)
-Wait for: the task's runs and whether each is still running
+Parameters: task_id
+Wait for: the task's runs and whether each still runs
 A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill, unless you hold it as a test task. Never read the worker's files by hand.
 
 ### Phase 3: After the task
@@ -142,7 +144,7 @@ The worker closes its own task; you close docs tasks and a held test task. `task
 Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. Never put a file back yourself: the change may be the Human's own.
 
 #### Step 10: Record what the code graph should learn
-When the task taught you a flow or a rule across files, or added a folder in no area: the tmb-code-graph-knowledge skill.
+A folder the task added in no area: the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
 When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it; once a pass or a waiver covered a commit of it (since it was made or reopened), push only once one covers the new tip. A conflict: the tmb-recovery skill.
