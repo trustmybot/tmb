@@ -1,6 +1,6 @@
 // Reads and drives a filter bar's paired filters in a rendered page: the buttons two filters share, and the
 // popover each opens with one wheel picker per filter. The render scripts of the list pages share it.
-import { SETTLE_MS } from "../../../src/dashboard/web/ui/MonthYearWheelPicker.tsx";
+import path from "node:path";
 
 export type PairEl = {
   textContent: string | null;
@@ -66,7 +66,14 @@ const found = <T>(value: T | null | undefined, what: string): T => {
   return value;
 };
 
+// A non-literal path keeps the dashboard's components, which its own tsconfig checks, out of the root typecheck.
+const WHEEL_PICKERS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "MonthYearWheelPicker.tsx");
 const REST_MARGIN_MS = 80;
+
+async function wheelsRest(): Promise<void> {
+  const { SETTLE_MS } = (await import(WHEEL_PICKERS)) as { SETTLE_MS: number };
+  await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + REST_MARGIN_MS));
+}
 
 export async function takePairStep(root: PairEl, body: PairEl, step: PairStep): Promise<void> {
   const el = found(pairOf(root, step.pair), `the pair ${step.pair}`);
@@ -74,7 +81,7 @@ export async function takePairStep(root: PairEl, body: PairEl, step: PairStep): 
   if ("open" in step) trigger.click();
   else if ("turn" in step) found(all(found(wheelOf(el, step.turn), `the ${step.turn} wheel picker`), "[role=option]").find((o) => o.textContent === step.to), `${step.turn}: ${step.to}`).click();
   else if ("press" in step) found(wheelOf(el, step.on), `the ${step.on} wheel picker`).dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: step.press }));
-  else if ("rest" in step) await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + REST_MARGIN_MS));
+  else if ("rest" in step) await wheelsRest();
   else if (step.close === "trigger") trigger.click();
   else body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 }
