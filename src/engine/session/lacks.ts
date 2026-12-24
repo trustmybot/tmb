@@ -16,7 +16,7 @@ export type RequiredFacts = {
   development: boolean | null;
 };
 
-/** The names of what the item lacks, in GitHub's words and the setting's key order. Projects are never read. */
+/** The names of what the item lacks, in GitHub's words and the setting's key order. `projects` is never checked. */
 export function lacking(required: RequiredInForce, facts: RequiredFacts): string[] {
   return REQUIRED_KEYS.flatMap((key): string[] => {
     switch (key) {

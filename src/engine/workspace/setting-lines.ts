@@ -2,7 +2,7 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
-import { type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_DEFAULTS, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_DEFAULTS, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -131,6 +131,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     }
     if (name === "sync") return `${LABELS[name]}: ${syncText(value as SyncSettings | null)}${value === null ? " (not set)" : ""}`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
+    if (name === "account") return `${LABELS[name]}: ${[value as Account].flat().join(", ")}`;
     if (name === "attribution" && value === null) return `${LABELS[name]}: ${DEFAULT_ATTRIBUTION} (not set)`;
     if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;
     if (name === "pr_merger" && value === null) return `${LABELS[name]}: ${DEFAULT_PR_MERGER} (not set)`;

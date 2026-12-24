@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueCreate, issueGet, UNTRUSTED_COMMENTS_NOTE } from "../../../../../src/engine/tools/handlers/index.ts";
+import { capAnswer } from "../../../../../src/engine/tools/answer-cap.ts";
 import type { Actor, RemoteReview, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
@@ -86,12 +87,55 @@ describe("issue_get and the issue's pull requests", () => {
     expect(detail.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
   });
 
+  test("shows the commit ids of each, oldest first, says when the list is cut, and leaves an empty list out", () => {
+    const id = mirroredIssue();
+    const commits = Array.from({ length: 100 }, (_, index) => String(index).padStart(40, "0"));
+    const [whole, cut, none] = [pullRequest(1), pullRequest(2), pullRequest(3)];
+    store.pullRequestCommits.recordCommits(SYNCER, whole, ["b", "a"], false);
+    store.pullRequestCommits.recordCommits(SYNCER, cut, commits, true);
+    store.pullRequestCommits.recordCommits(SYNCER, none, [], false);
+    const detail = read(id);
+    expect(detail.pullRequestCommits).toEqual([{ pullRequestId: cut, commits }, { pullRequestId: whole, commits: ["b", "a"] }]);
+    expect(detail.pullRequests!.map(({ notRead }) => notRead)).toEqual([undefined, [expect.stringContaining("only the first 100")], undefined]);
+  });
+
+  test("their commit ids are the first dropped from an answer over the cap, and the cut is still said", () => {
+    const id = mirroredIssue({ body: "x".repeat(16_000) });
+    const pullRequestId = pullRequest(1);
+    store.pullRequestCommits.recordCommits(SYNCER, pullRequestId, Array.from({ length: 100 }, (_, index) => String(index).padStart(40, "0")), true);
+    review(pullRequestId, { body: "Fine" });
+    const answer = JSON.parse(capAnswer(JSON.stringify(read(id))));
+    expect(answer).toMatchObject({ pullRequestCommits: [], pullRequests: [{ notRead: [expect.stringContaining("more commits")] }], pullRequestReviews: [{ body: "Fine" }] });
+    expect(answer.answer_cut).toContain("pullRequestCommits");
+  });
+
   test("one whose account the remote does not name is marked as an unknown remote author's, not tmb's own", () => {
     const id = mirroredIssue();
     pullRequest(1, { title: "Do this", body: "Closes #7" });
     const detail = read(id);
     expect(detail.pullRequests).toEqual([expect.objectContaining({ title: "Do this", body: "Closes #7", remoteAuthor: null, authorAssociation: "unknown" })]);
     expect(detail.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
+  });
+
+  test("shows the first release that holds a merged one, and none on the others", () => {
+    const id = mirroredIssue();
+    pullRequest(1, { state: "merged", base_branch: "main", merge_commit: "m1", remote_merged_at: "2026-12-02T00:00:00Z" });
+    pullRequest(2, { state: "merged", base_branch: "main", merge_commit: "m2", remote_merged_at: "2026-12-05T00:00:00Z" });
+    pullRequest(3);
+    const place = { repoId: store.mirror.repoId(SYNCER, "."), remoteId: store.mirror.remoteOf(SYNCER, REMOTE) };
+    store.releases.recordLists(SYNCER, place, { releases: null, tags: { items: [{ name: "v1", commit: "m1" }], whole: true } }, () => SYNCER);
+    const [open, later, first] = read(id).pullRequests!;
+    expect(first!.firstRelease).toEqual({ tag: "v1", commit: "m1" });
+    for (const other of [open, later]) expect(other).not.toHaveProperty("firstRelease");
+  });
+
+  test("shows the tasks each is linked to and how", () => {
+    const id = mirroredIssue();
+    const [delivered, held] = ["one", "two"].map((title) => store.appendTask(HUMAN, { issueId: id, title })) as [string, string];
+    const links = [{ task: delivered, linkSource: "tmb" }, { task: held, linkSource: "commit" }] as const;
+    store.pullRequestTasks.recordTasks(SYNCER, pullRequest(1), links);
+    pullRequest(2);
+    expect(read(id).pullRequests!.map(({ linkedTasks }) => linkedTasks)).toEqual([undefined, [...links]]);
   });
 
   test("leaves out the empty ones", () => {

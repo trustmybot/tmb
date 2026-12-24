@@ -4,6 +4,10 @@
 import {
   type BackfillOwed,
   type EvidenceMatch,
+  type HeldPullRequest,
+  type LinkedTask,
+  type LinkEvidence,
+  type PullRequestLinkSource,
   declineBackfill as keepDecline,
   emptySyncRow,
   issueRemoteOf,
@@ -11,22 +15,25 @@ import {
   keepBackfill,
   keepBackfillAccount,
   keptBackfills,
+  loginsOf,
   openProjectStore,
   readSettings,
   repoOf,
   type Settings,
   type Store,
   type SyncRow,
-  type UnlinkedPullRequest,
   syncerRuns,
   syncOf,
 } from "../engine/index.ts";
+import { NAMED_COLUMNS, nameHeldChanges } from "./change-accounts.ts";
 import { type DetailsWanted, Folder, syncerActor } from "./fold.ts";
-import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
+import { ALL_BUT_TIMELINE, DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { missedOf } from "./late.ts";
-import { keepJudged, linkByEvidence, linksListed, notJudged, PULL_REQUEST_LINKS_ROW } from "./pull-request-links.ts";
-import { readDetails, refusalOf } from "./reader.ts";
+import { keepJudged, linkByEvidence, linksListed, linkTasks, notJudged, PULL_REQUEST_LINKS_ROW, tasksByEvidence } from "./pull-request-links.ts";
+import { readDetailsInScope } from "./project-scope.ts";
+import { type ReadDetailsOptions, refusalOf } from "./reader.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
+import type { DetailsAnswer } from "./types.ts";
 
 /** One repo's record, as a backfill works on it; `path` is the repo's path in the project, `.` for the project folder. */
 export type BackfillScope = { store: Store; settings: Settings; path: string; remote: string };
@@ -36,8 +43,11 @@ type Authors = ReadonlySet<string> | null;
 type Ran = { read: number; requests: number; stopped: string | null; links?: LinkCount };
 /** A pull request whose evidence names several tasks or feature branches, so it is linked to none. */
 export type AmbiguousPullRequest = { url: string } & Extract<EvidenceMatch, { ambiguous: unknown }>;
-/** What the evidence says of the pull requests with no link that were judged; `unlinked` counts those it names no work for. */
-export type LinkCount = { commit: number; branchName: number; ambiguous: AmbiguousPullRequest[]; unlinked: number };
+/**
+ * How the pull requests a run covers are linked once it ran, those linked before included, so a second run says the same: each is counted once, by tmb's link, else by commit, else by branch name.
+ * `unlinked` counts those the evidence names no work for, and `unreadLists` those, linked or not, whose commit list was never read, so only their head commit was matched.
+ */
+export type LinkCount = { tmb: number; commit: number; branchName: number; ambiguous: AmbiguousPullRequest[]; unlinked: number; unreadLists: number };
 
 /** One kind of backfill. `owed` counts from the record alone, `all` whoever wrote them. A run keeps what it read as it goes. */
 type BackfillKind = {
@@ -47,82 +57,98 @@ type BackfillKind = {
   beforeFold: (scope: BackfillScope, now: Date) => void;
   owed: (scope: BackfillScope, authors: Authors) => { owed: number; all: number };
   requests: (owed: number) => number;
+  /** Whether it is about pull requests alone, so that it does nothing while they are not synced. */
+  needsPullRequests?: boolean;
   /** For the kind that links: what a run would say now, writing nothing. */
   links?: (scope: BackfillScope, authors: Authors) => LinkCount;
   run: (scope: BackfillScope, authors: Authors, repo: Repo, ask: Ask, clock: () => Date) => Promise<Ran>;
 };
 
-/**
- * The sync_state row of `github-fields`: `fullPassAt` is when the items held with their batched fields unread were
- * listed, once, and `resume` holds those not answered yet. A row apart from the details row, whose items the polls ask for.
- * Its `waitUntil` is the wait the remote asked a backfill for.
- */
+/** The sync_state row of `github-fields`. A row apart from the details row, whose items the polls ask for. */
 export const GITHUB_FIELDS_ROW = "backfill_github_fields";
+/** The sync_state row of `change-accounts`. */
+export const CHANGE_ACCOUNTS_ROW = "backfill_change_accounts";
 
-const fieldsRow = ({ store, remote }: BackfillScope): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === GITHUB_FIELDS_ROW);
-/** The items of the scope's repo whose fields were never read; none when the record holds no such repo. */
-function detailsUnread({ store, path }: BackfillScope): ReturnType<Store["mirror"]["detailsUnread"]> {
+type HeldItem = ReturnType<Store["mirror"]["detailsUnread"]>[number];
+
+/**
+ * A kind that asks the remote for each held item once, in batches. Its sync_state row's `fullPassAt` is when the items
+ * that lacked the data were listed, once, and `resume` holds those not answered yet; `waitUntil` is the wait the
+ * remote asked a backfill for.
+ */
+type ReadKind = {
+  name: string;
+  what: string;
+  row: string;
+  /** The items of the repo that lack the data now. */
+  lacking: (store: Store, repoId: string) => HeldItem[];
+  /** The field groups its ask leaves out. */
+  without?: ReadDetailsOptions["without"];
+  /** Keeps what a batch's answer found, in the batch's transaction. */
+  keep: (scope: BackfillScope, batch: readonly DetailsWanted[], found: DetailsAnswer["found"]) => void;
+};
+
+const rowNamed = ({ store, remote }: BackfillScope, list: string): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === list);
+/** The items of the scope's repo the kind lacks data of; none when the record holds no such repo. */
+function lackingIn({ store, path }: BackfillScope, kind: ReadKind): HeldItem[] {
   const repoId = store.findRepo(path);
-  return repoId === null ? [] : store.mirror.detailsUnread(repoId);
+  return repoId === null ? [] : kind.lacking(store, repoId);
 }
 
 const toRead = (items: readonly { kind: DetailsWanted["kind"]; remoteId: string }[]): DetailsWanted[] => items.map(({ kind, remoteId }) => ({ kind, remoteId, close: false }));
 
 /** The items still owed of the kinds the `sync` setting takes, those `authors` wrote and the rest. One read or marked gone since is owed no more. */
-function fieldsOwed(scope: BackfillScope, authors: Authors): { mine: DetailsWanted[]; others: DetailsWanted[] } {
-  const row = fieldsRow(scope);
+function itemsOwed(scope: BackfillScope, kind: ReadKind, authors: Authors): { mine: DetailsWanted[]; others: DetailsWanted[] } {
+  const row = rowNamed(scope, kind.row);
   const isListed = row !== undefined && row.fullPassAt !== null;
   if (isListed && row.resume === null) return { mine: [], others: [] };
   const { issues, pull_requests } = syncOf(scope.settings);
-  const unread = new Map(detailsUnread(scope).map((item) => [item.remoteId, item]));
+  const lacking = new Map(lackingIn(scope, kind).map((item) => [item.remoteId, item]));
   // Not listed yet, as in a dry run before the first poll: what a listing would hold now.
-  const listed = isListed ? missedOf(row) : toRead([...unread.values()]);
-  const owed = listed.filter((entry) => unread.has(entry.remoteId) && (entry.kind === "issue" ? issues : pull_requests).enabled);
+  const listed = isListed ? missedOf(row) : toRead([...lacking.values()]);
+  const owed = listed.filter((entry) => lacking.has(entry.remoteId) && (entry.kind === "issue" ? issues : pull_requests).enabled);
   const covered = ({ remoteId }: DetailsWanted): boolean => {
-    const { author, ours } = unread.get(remoteId)!;
+    const { author, ours } = lacking.get(remoteId)!;
     return authors === null || ours || (author !== null && authors.has(author.toLowerCase()));
   };
   return { mine: owed.filter(covered), others: owed.filter((entry) => !covered(entry)) };
 }
 
 /** Keeps the wait the remote asked a backfill for, null for none, so no run asks before it. Without `lastError`, which says that a poll failed. */
-const keepWait = (scope: BackfillScope, waitUntil: string | null): void => scope.store.mirror.putSyncRow({ ...(fieldsRow(scope) ?? emptySyncRow(scope.remote, GITHUB_FIELDS_ROW)), waitUntil });
+const keepWait = (scope: BackfillScope, list: string, waitUntil: string | null): void => scope.store.mirror.putSyncRow({ ...(rowNamed(scope, list) ?? emptySyncRow(scope.remote, list)), waitUntil });
 
 /** Takes the answered items off the row for good, whatever the answers held, and puts the missed ones behind the others. */
-function keepAnswered(scope: BackfillScope, asked: ReadonlySet<string>, missed: ReadonlySet<string>): void {
-  const row = fieldsRow(scope)!;
+function keepAnswered(scope: BackfillScope, list: string, asked: ReadonlySet<string>, missed: ReadonlySet<string>): void {
+  const row = rowNamed(scope, list)!;
   const held = missedOf(row);
   const left = [...held.filter((entry) => !asked.has(entry.remoteId)), ...held.filter((entry) => asked.has(entry.remoteId) && missed.has(entry.remoteId))];
   scope.store.mirror.putSyncRow({ ...row, resume: left.length === 0 ? null : JSON.stringify(left) });
 }
 
-const GITHUB_FIELDS: BackfillKind = {
-  name: "github-fields",
-  what: "the size, merge state, reactions, reviews and resolved review threads of held pull requests, and the pin, linked branches and duplicate of held issues",
+const readBackfill = (kind: ReadKind): BackfillKind => ({
+  name: kind.name,
+  what: kind.what,
   beforeFold(scope, now) {
-    const row = fieldsRow(scope);
+    const row = rowNamed(scope, kind.row);
     if (row !== undefined && row.fullPassAt !== null) return;
-    const owed = toRead(detailsUnread(scope));
-    scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, GITHUB_FIELDS_ROW)), fullPassAt: now.toISOString(), resume: owed.length === 0 ? null : JSON.stringify(owed) });
+    const owed = toRead(lackingIn(scope, kind));
+    scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, kind.row)), fullPassAt: now.toISOString(), resume: owed.length === 0 ? null : JSON.stringify(owed) });
   },
   owed(scope, authors) {
-    const { mine, others } = fieldsOwed(scope, authors);
+    const { mine, others } = itemsOwed(scope, kind, authors);
     return { owed: mine.length, all: mine.length + others.length };
   },
   requests: (owed) => Math.ceil(owed / DETAILS_BATCH),
   async run(scope, authors, repo, ask, clock) {
-    const { mine } = fieldsOwed(scope, authors);
-    const folder = new Folder(scope.store, scope.path, false, scope.settings);
+    const { mine } = itemsOwed(scope, kind, authors);
     const ran: Ran = { read: 0, requests: 0, stopped: null };
     for (let at = 0; at < mine.length && ran.stopped === null; at += DETAILS_BATCH) {
       const batch = mine.slice(at, at + DETAILS_BATCH);
-      const answer = await readDetails({ repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock() });
-      // A finished run of checks is news, told where a poll reads it, so a pull request's checks are left as they are.
-      const found = new Map([...answer.found].map(([remoteId, details]) => [remoteId, { ...details, checks: undefined }]));
+      const answer = await readDetailsInScope(scope.store, { repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock(), without: kind.without });
       scope.store.transaction(() => {
-        folder.settle(batch, found);
-        keepAnswered(scope, new Set(batch.map((entry) => entry.remoteId)), new Set(answer.missed));
-        keepWait(scope, answer.failure?.waitUntil ?? null);
+        kind.keep(scope, batch, answer.found);
+        keepAnswered(scope, kind.row, new Set(batch.map((entry) => entry.remoteId)), new Set(answer.missed));
+        keepWait(scope, kind.row, answer.failure?.waitUntil ?? null);
       });
       ran.read += batch.length - answer.missed.length;
       ran.requests += answer.requests;
@@ -130,66 +156,118 @@ const GITHUB_FIELDS: BackfillKind = {
     }
     return ran;
   },
-};
+});
 
-/** The pull requests of the scope's repo with no link; none when the record holds no such repo. */
-function unlinkedHeld({ store, path }: BackfillScope): UnlinkedPullRequest[] {
+const GITHUB_FIELDS = readBackfill({
+  name: "github-fields",
+  what: "the commit ids, size, merge state, reactions, reviews and resolved review threads of held pull requests, and the pin, linked branches and duplicate of held issues",
+  row: GITHUB_FIELDS_ROW,
+  lacking: (store, repoId) => store.mirror.detailsUnread(repoId),
+  keep({ store, path, settings }, batch, found) {
+    // A finished run of checks is news, told where a poll reads it, so a pull request's checks are left as they are.
+    const quiet = new Map([...found].map(([remoteId, details]) => [remoteId, { ...details, checks: undefined }]));
+    new Folder(store, path, false, settings).settle(batch, quiet);
+  },
+});
+
+const CHANGE_ACCOUNTS = readBackfill({
+  name: "change-accounts",
+  what: "the newest timeline items of held issues and pull requests, and names the login that made each change the record holds with none, where the kind and time match",
+  row: CHANGE_ACCOUNTS_ROW,
+  lacking: (store, repoId) => store.mirror.changesUnnamed(repoId, NAMED_COLUMNS),
+  without: ALL_BUT_TIMELINE,
+  keep({ store, settings }, batch, found) {
+    for (const { kind, remoteId } of batch) {
+      const timeline = found.get(remoteId)?.timeline;
+      const held = timeline === undefined ? null : store.mirror.findMirrored(kind, remoteId);
+      if (held === null) continue;
+      const readAt = String(held.remote_updated_at);
+      const seen = nameHeldChanges(store, kind, held.id, timeline!).map(({ login, at }) => ({ login, role: null, at: at ?? readAt, readAt, news: false }));
+      store.accounts.recordSeen(syncerActor(null), String(held.repo_id), seen, loginsOf(settings.account));
+    }
+  },
+});
+
+const isUnlinked = ({ feature_id, task_id }: HeldPullRequest): boolean => feature_id === null && task_id === null;
+
+/** The pull requests of the scope's repo; none when the record holds no such repo. */
+function pullRequestsHeld({ store, path }: BackfillScope): HeldPullRequest[] {
   const repoId = store.findRepo(path);
-  return repoId === null ? [] : store.mirror.unlinkedPullRequests(repoId);
+  return repoId === null ? [] : store.mirror.heldPullRequests(repoId);
 }
 
-/** The pull requests of the scope's repo with no link, those `authors` wrote and all; none while the `sync` setting takes no pull requests. */
-function unlinkedOf(scope: BackfillScope, authors: Authors): { mine: UnlinkedPullRequest[]; all: UnlinkedPullRequest[] } {
-  const all = syncOf(scope.settings).pull_requests.enabled ? unlinkedHeld(scope) : [];
-  return { mine: all.filter(({ author }) => authors === null || (author !== null && authors.has(author.toLowerCase()))), all };
+/** The pull requests of the scope's repo, those `authors` wrote or that are tmb's own work, and all; none while the `sync` setting takes no pull requests. */
+function pullRequestsOf(scope: BackfillScope, authors: Authors): { mine: HeldPullRequest[]; all: HeldPullRequest[] } {
+  const all = syncOf(scope.settings).pull_requests.enabled ? pullRequestsHeld(scope) : [];
+  return { mine: all.filter(({ author, link_source }) => authors === null || (author === null ? link_source === "tmb" : authors.has(author.toLowerCase()))), all };
 }
 
-function countLinks(judged: readonly (readonly [UnlinkedPullRequest, EvidenceMatch | null])[]): LinkCount {
-  const count: LinkCount = { commit: 0, branchName: 0, ambiguous: [], unlinked: 0 };
-  for (const [{ url }, match] of judged) {
-    if (match === null) count.unlinked += 1;
-    else if ("ambiguous" in match) count.ambiguous.push({ url, ...match });
-    else if (match.by === "commit") count.commit += 1;
-    else count.branchName += 1;
+/** What the rule says of one pull request: how its one link is made, held or found, what its evidence names when it has none, and the tasks it is linked to. */
+type Judged = { pullRequest: HeldPullRequest; linkSource: PullRequestLinkSource | null; match: EvidenceMatch | null; tasks: LinkedTask[] };
+
+/** Applies the rule to one pull request: `write` keeps the links, else it only says them. */
+function judge(store: Store, evidence: LinkEvidence, pullRequest: HeldPullRequest, write: boolean): Judged {
+  const match = !isUnlinked(pullRequest) ? null : write ? linkByEvidence(store, syncerActor(null), evidence, pullRequest) : evidence.matchOf(pullRequest);
+  const tasks = write ? linkTasks(store, syncerActor(null), evidence, pullRequest) : tasksByEvidence(store, evidence, pullRequest);
+  return { pullRequest, linkSource: match !== null && "link" in match ? match.by : pullRequest.link_source, match, tasks };
+}
+
+/** Counts each pull request once, by the surest of its links. */
+function countLinks(judged: readonly Judged[]): LinkCount {
+  const count: LinkCount = { tmb: 0, commit: 0, branchName: 0, ambiguous: [], unlinked: 0, unreadLists: 0 };
+  for (const { pullRequest, linkSource, match, tasks } of judged) {
+    if (pullRequest.commits_cut === null) count.unreadLists += 1;
+    const sources = [linkSource, ...tasks.map((task) => task.linkSource)];
+    if (sources.includes("tmb")) count.tmb += 1;
+    else if (sources.includes("commit")) count.commit += 1;
+    else if (sources.includes("branch_name")) count.branchName += 1;
+    else if (match !== null && "ambiguous" in match) count.ambiguous.push({ url: pullRequest.url, ...match });
+    else count.unlinked += 1;
   }
   return count;
 }
 
 const PULL_REQUEST_LINKS: BackfillKind = {
   name: "pull-request-links",
-  what: "the tasks, feature branches and reviews already in the record, and links each held pull request with no link to the one its head commit or its head branch names",
+  what: "the tasks, feature branches and reviews already in the record, and links each held pull request to the tasks whose commits it holds, and one with no link to the work its head commit or its head branch names",
+  needsPullRequests: true,
   beforeFold(scope, now) {
     const row = scope.store.mirror.syncRows(scope.remote).find((each) => each.list === PULL_REQUEST_LINKS_ROW);
     if (row !== undefined && row.fullPassAt !== null) return;
-    const held = unlinkedHeld(scope).map(({ id }) => id);
+    const held = pullRequestsHeld(scope).filter(isUnlinked).map(({ id }) => id);
     scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, PULL_REQUEST_LINKS_ROW)), fullPassAt: now.toISOString(), resume: held.length === 0 ? null : JSON.stringify(held) });
   },
-  // One judged before is owed again only once the record holds evidence that links it.
+  // One judged before is owed again only once the record holds evidence that links it, and one with links to tasks not at all: a fold that changes it keeps them.
   owed(scope, authors) {
-    const { mine, all } = unlinkedOf(scope, authors);
+    const { store, remote } = scope;
+    const { mine, all } = pullRequestsOf(scope, authors);
     if (all.length === 0) return { owed: 0, all: 0 };
-    // Not listed yet, as in a dry run before the first poll: a listing would hold them all.
-    const waiting = linksListed(scope.store, scope.remote) ? notJudged(scope.store, scope.remote) : new Set(all.map(({ id }) => id));
-    const evidence = scope.store.mirror.linkEvidence();
-    const owes = (pullRequest: UnlinkedPullRequest): boolean => {
-      if (waiting.has(pullRequest.id)) return true;
-      const match = evidence.matchOf(pullRequest);
-      return match !== null && "link" in match;
+    // Not listed yet, as in a dry run before the first poll: a listing would hold every one with no link.
+    const waiting = linksListed(store, remote) ? notJudged(store, remote) : null;
+    const evidence = store.mirror.linkEvidence();
+    const owes = (pullRequest: HeldPullRequest): boolean => {
+      if (isUnlinked(pullRequest)) {
+        if (waiting === null || waiting.has(pullRequest.id)) return true;
+        const match = evidence.matchOf(pullRequest);
+        if (match !== null && "link" in match) return true;
+      }
+      return store.pullRequestTasks.list(pullRequest.id).length === 0 && tasksByEvidence(store, evidence, pullRequest).length > 0;
     };
-    return { owed: mine.filter(owes).length, all: all.filter(owes).length };
+    const owing = new Set(all.filter(owes));
+    return { owed: mine.filter((each) => owing.has(each)).length, all: owing.size };
   },
   requests: () => 0,
   links(scope, authors) {
     const evidence = scope.store.mirror.linkEvidence();
-    return countLinks(unlinkedOf(scope, authors).mine.map((each) => [each, evidence.matchOf(each)] as const));
+    return countLinks(pullRequestsOf(scope, authors).mine.map((each) => judge(scope.store, evidence, each, false)));
   },
-  // Every one with no link is judged, not only those owed, so each run names all that are still ambiguous.
+  // Every one is judged, not only those owed, so each run says how all of them stand.
   async run(scope, authors) {
     const { store, remote } = scope;
     return store.transaction(() => {
-      const { mine } = unlinkedOf(scope, authors);
+      const { mine } = pullRequestsOf(scope, authors);
       const evidence = store.mirror.linkEvidence();
-      const links = countLinks(mine.map((each) => [each, linkByEvidence(store, syncerActor(null), evidence, each)] as const));
+      const links = countLinks(mine.map((each) => judge(store, evidence, each, true)));
       keepJudged(store, remote, mine.map(({ id }) => id));
       return { read: mine.length, requests: 0, stopped: null, links };
     });
@@ -197,12 +275,12 @@ const PULL_REQUEST_LINKS: BackfillKind = {
 };
 
 /** Every kind; a new one is one entry. */
-const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS, PULL_REQUEST_LINKS];
+const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS, PULL_REQUEST_LINKS, CHANGE_ACCOUNTS];
 export const BACKFILL_KINDS: readonly string[] = BACKFILLS.map((kind) => kind.name);
 
-/** The user's own account on the remote: the `account` setting, else the sign-in an earlier run asked for; null when neither is known. */
-const accountOf = ({ store, settings, remote }: BackfillScope): string | null => settings.account ?? keptBackfills(store, remote).account;
-const authorsOf = (account: string | null, more: readonly string[] = []): Authors => (account === null ? null : new Set([account, ...more].map((login) => login.toLowerCase())));
+/** The user's own logins on the remote, in lower case: the `account` setting's, else the sign-in a poll or an earlier run read; null when neither is known. */
+const accountOf = ({ store, settings, remote }: BackfillScope): Authors => loginsOf(settings.account ?? keptBackfills(store, remote).account);
+const authorsOf = (account: Authors, more: readonly string[] = []): Authors => (account === null ? null : new Set([...account, ...more.map((login) => login.toLowerCase())]));
 
 /** Lets each kind see the record as it is before a poll's fold. Sends nothing. */
 export function beforeBackfillFold(scope: BackfillScope, now: Date): void {
@@ -232,18 +310,26 @@ export type BackfillOptions = {
   askFor?: (repoDir: string) => Ask;
   now?: () => Date;
 };
-/** What a run, or its dry run, did in one repo: `left` counts the items other accounts wrote, `owed` what is still to read of those covered; `links` is what the kind that links linked, or would. */
-export type BackfillOutcome = { remote: string; read: number; requests: number; left: number; owed: number; everyAuthor: boolean; stopped: string | null; links?: LinkCount };
+/** What a run, or its dry run, did in one repo: `left` counts the items other accounts wrote, `owed` what is still to read of those covered; `links` is how the kind that links leaves the pull requests, or would; `skipped` says that a setting left items out. */
+export type BackfillOutcome = { remote: string; read: number; requests: number; left: number; owed: number; everyAuthor: boolean; stopped: string | null; links?: LinkCount; skipped?: string };
 export type BackfillRefusal = { refused: string };
 
-/** Opens the record for the repo `folder` is in and does `work` on it, or says why there is nothing to work on. With `write` false it lists nothing in the record first. */
-async function inRepo<T>(projectDir: string, folder: string, now: Date, work: (scope: BackfillScope, repo: Repo, dir: string) => T | Promise<T>, write = true): Promise<T | BackfillRefusal> {
+/** Said when a backfill meets the `sync` setting with pull requests off. */
+const PULL_REQUESTS_OFF = "pull request sync is off (sync.pull_requests.enabled is false)";
+
+/**
+ * Opens the record for the repo `folder` is in and does `work` on it, or says why there is nothing to work on, as `refuses`
+ * may for the settings. With `write` false it lists nothing in the record first.
+ */
+async function inRepo<T>(projectDir: string, folder: string, now: Date, work: (scope: BackfillScope, repo: Repo, dir: string) => T | Promise<T>, write = true, refuses: (settings: Settings) => string | null = () => null): Promise<T | BackfillRefusal> {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return { refused: opened.error.message };
   const { store } = opened;
   try {
     const settings = readSettings(store);
     if (!syncerRuns(settings)) return { refused: "sync is off" };
+    const why = refuses(settings);
+    if (why !== null) return { refused: why };
     const own = repoOf(store, projectDir, folder);
     if (own === null) return { refused: "this folder is in no repo tmb works in; run it in the repo's own folder" };
     const repo = issueRepoOf(own.dir, issueRemoteOf(settings, own.name));
@@ -298,10 +384,11 @@ async function signedInAs(repo: Repo, ask: Ask, now: Date): Promise<{ login: str
  */
 export function runBackfill(projectDir: string, folder: string, name: string, options: BackfillOptions = {}): Promise<BackfillOutcome | BackfillRefusal> {
   const clock = options.now ?? (() => new Date());
+  const kind = BACKFILLS.find((each) => each.name === name);
+  if (kind === undefined) return Promise.resolve({ refused: `no backfill named ${name}` });
+  const pullRequestsOff = (settings: Settings): boolean => !syncOf(settings).pull_requests.enabled;
   return inRepo(projectDir, folder, clock(), async (scope, repo, dir) => {
     const { store, remote } = scope;
-    const kind = BACKFILLS.find((each) => each.name === name);
-    if (kind === undefined) return { refused: `no backfill named ${name}` };
     const ask = (options.askFor ?? askThroughGh)(dir);
     let account = accountOf(scope);
     let requests = 0;
@@ -313,21 +400,22 @@ export function runBackfill(projectDir: string, folder: string, name: string, op
       if (account === null) {
         const signedIn = await signedInAs(repo, ask, clock());
         if ("refused" in signedIn) {
-          keepWait(scope, signedIn.waitUntil);
+          keepWait(scope, GITHUB_FIELDS_ROW, signedIn.waitUntil);
           return { refused: signedIn.refused };
         }
-        account = signedIn.login;
+        account = loginsOf(signedIn.login);
         requests += 1;
-        keepBackfillAccount(store, remote, account);
+        keepBackfillAccount(store, remote, signedIn.login);
       }
     }
     const authors = authorsOf(account, options.authors);
     const before = kind.owed(scope, authors);
     const everyAuthor = authors === null;
     const left = before.all - before.owed;
-    if (options.dryRun === true) return { remote, read: 0, requests: kind.requests(before.owed), left, owed: before.owed, everyAuthor, stopped: null, links: kind.links?.(scope, authors) };
+    const skipped = pullRequestsOff(scope.settings) ? { skipped: `no pull request was read: ${PULL_REQUESTS_OFF}` } : {};
+    if (options.dryRun === true) return { remote, read: 0, requests: kind.requests(before.owed), left, owed: before.owed, everyAuthor, stopped: null, links: kind.links?.(scope, authors), ...skipped };
     const ran = await kind.run(scope, authors, repo, ask, clock);
     countBackfills(scope);
-    return { remote, read: ran.read, requests: requests + ran.requests, left, owed: kind.owed(scope, authors).owed, everyAuthor, stopped: ran.stopped, links: ran.links };
-  }, options.dryRun !== true);
+    return { remote, read: ran.read, requests: requests + ran.requests, left, owed: kind.owed(scope, authors).owed, everyAuthor, stopped: ran.stopped, links: ran.links, ...skipped };
+  }, options.dryRun !== true, (settings) => (kind.needsPullRequests === true && pullRequestsOff(settings) ? `${PULL_REQUESTS_OFF}, so no pull request was linked` : null));
 }

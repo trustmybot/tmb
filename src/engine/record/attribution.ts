@@ -21,7 +21,8 @@ const HOST_LINES: readonly RegExp[] = [
   /^_?(?:🤖 )?Generated (?:with|by) \[[^\]]{1,80}\]\([^)\s]{1,200}\)_?$/u,
   /^Co-Authored-By: [^<>]{1,80}<[^<>\s]{1,200}>$/i,
 ];
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/** A line that opens or closes a fenced code block: up to three spaces, then three or more backticks or tildes, then the rest of the line. */
+export const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const QUOTE = /^ {0,3}>/;
 
 function lineOf(line: string): Attribution | null {
@@ -34,7 +35,7 @@ function lineOf(line: string): Attribution | null {
 function isQuoted(lines: readonly string[], index: number): boolean {
   let open: string | null = null;
   for (let at = 0; at < index; at += 1) {
-    const [, marks, rest = ""] = FENCE.exec(lines[at]!) ?? [];
+    const [, marks, rest = ""] = CODE_FENCE.exec(lines[at]!) ?? [];
     if (marks === undefined) continue;
     if (open === null) {
       if (marks[0] === "~" || !rest.includes("`")) open = marks;
@@ -70,12 +71,11 @@ export function readAttribution(text: string): (Attribution & { text: string }) 
 
 /**
  * The attribution line of a post on the remote, read only from a post by the project's own
- * `account`: anyone may write those words on a public repository, so on any other post, or with no
+ * account, whose `logins` are in lower case: anyone may write those words on a public repository, so on any other post, or with no
  * account set, they stay plain text and this answers null.
  */
-export function readOwnAttribution({ author, body }: { author?: string | null; body: string }, account: string | null | undefined): ReturnType<typeof readAttribution> {
-  const own = !!account && author?.toLowerCase() === account.toLowerCase();
-  return own ? readAttribution(body) : null;
+export function readOwnAttribution({ author, body }: { author?: string | null; body: string }, logins: ReadonlySet<string> | null): ReturnType<typeof readAttribution> {
+  return author != null && logins?.has(author.toLowerCase()) ? readAttribution(body) : null;
 }
 
 /** The text ending with one attribution line, replacing any it ended with. Throws ValueError for a planner with no one-word family. */

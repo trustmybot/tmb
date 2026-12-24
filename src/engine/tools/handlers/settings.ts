@@ -34,6 +34,7 @@ import { workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { RESOLUTION_STRATEGIES } from "../../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../../theme-settings.ts";
+import { signedInLogins } from "../../session/index.ts";
 import { type OperationContext } from "./common.ts";
 import { IssueService } from "./operations.ts";
 import { HandlerError } from "../errors.ts";
@@ -80,8 +81,8 @@ const labelNames = (list: LabelList): string[] => [...Object.values(list.groups)
 /** The settings as stored, the empty ones, what tmb detects, the label list in force, marked as tmb's default when unset, and the calling session's areas when it owns some. */
 /** One distinct list in force, of one kind, with the repos that hold it. */
 export type RepoLists = { repos: string[]; labels?: LabelListInForce; types?: IssueTypes; fields?: IssueFields };
-/** `repo_lists`, in a workspace with a list that follows a remote: the followers' lists in force. */
-export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; types?: IssueTypes | null; fields?: IssueFields | null; unread_lists?: string; repo_lists?: RepoLists[]; session_areas?: string[] };
+/** `detected.account`: the login the sync signs in as, null when no poll or backfill learnt it. `repo_lists`, in a workspace with a list that follows a remote: the followers' lists in force. */
+export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected & { account: string | null }; labels: LabelListInForce; types?: IssueTypes | null; fields?: IssueFields | null; unread_lists?: string; repo_lists?: RepoLists[]; session_areas?: string[] };
 
 // --- settings_set -------------------------------------------------------------------------
 
@@ -112,7 +113,7 @@ export const settingsSetSchema: InputSchema = {
     sync: {
       type: "object",
       description:
-        "Only the Human's answer: what comes in from the remote, per kind: issues, pull_requests, labels, milestones. Keys: enabled, direction (pull); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned; pull_requests also review-requested), which needs account. A kind given replaces its own table; the others stay.",
+        "Only the Human's answer: what comes in from the remote, per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, mentioned; pull_requests also review-requested), which needs account. A kind given replaces its own table; the others stay.",
       additionalProperties: { type: "object", additionalProperties: {} },
     },
     role_models: {
@@ -135,9 +136,11 @@ export const settingsSetSchema: InputSchema = {
       additionalProperties: { type: "object" },
     },
     account: {
-      type: "string",
-      description: "Only on the Human's word: the user's login on the remote, a GitHub login. Left unset, every issue is the user's.",
+      type: ["string", "array"],
+      description: "Only on the Human's word: the user's GitHub login on the remote, or a list of the user's logins. Left unset, every issue is the user's.",
       pattern: ACCOUNT_PATTERN,
+      items: { type: "string", pattern: ACCOUNT_PATTERN },
+      minItems: 1,
     },
     attribution: {
       type: "boolean",
@@ -274,7 +277,7 @@ export class SettingsService {
     return {
       settings,
       empty: emptySettings(settings),
-      detected: detectedSettings(this.context.projectDir),
+      detected: { ...detectedSettings(this.context.projectDir), account: signedInLogins(this.store, this.context.projectDir, settings)[0]?.login ?? null },
       ...this.listsView(settings),
       ...(areas.length === 0 ? {} : { session_areas: areas }),
     };

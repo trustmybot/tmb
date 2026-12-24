@@ -32,7 +32,7 @@ Commit in the worktree as each success criterion is met. Your run has a turn lim
 
 1. Read your diff against the spec: each success criterion has a concrete change, and any file outside the spec's is one the work needed.
 2. Commit the work in the worktree; tmb checks the committed state, not the files on disk.
-3. Close the task with `task_close`, which runs the brief's checks on your commit. When it refuses, fix what the refusal names, commit, and close again. The three-attempt rule below still applies.
+3. Close the task with `task_close`, which runs the brief's checks on your commit; when the spec's intent says to report without closing, commit and report instead. When it refuses, fix what the refusal names, commit, and close again. The three-attempt rule below still applies.
 
 ## Boundaries
 

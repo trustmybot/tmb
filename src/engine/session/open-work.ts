@@ -4,7 +4,7 @@
 // branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3),
 // and to the open feature branches it waits on, derived from issue links (IP-13).
 import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
-import { readSettings } from "../workspace/index.ts";
+import { loginsOf, readSettings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { oneLineText } from "./project-map.ts";
 import { type FeatureTip, type FeatureTips, memoisedTipOf, needsAttention } from "./needs-attention.ts";
@@ -36,10 +36,10 @@ function openIssues(store: Store, max: number, areas: readonly string[]): string
 }
 
 function issueList(store: Store, max: number, open: readonly IssueSummary[]): string {
-  const { account } = readSettings(store);
+  const logins = loginsOf(readSettings(store).account);
   const lines = open.slice(0, max).map((issue) => {
     const decision = store.newestDecision(issue.id);
-    const others = othersAssignees(issue.assignees, account);
+    const others = othersAssignees(issue.assignees, logins);
     return `- ${issue.id} ${issue.title}${others ? ` (assigned to ${others.join(", ")})` : ""}${decision ? ` (decision: ${clip(decision.body)})` : ""}`;
   });
   if (open.length > max) lines.push(`- …and ${open.length - max} older open issues; issue_list shows them all.`);

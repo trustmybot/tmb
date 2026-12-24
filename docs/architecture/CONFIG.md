@@ -90,7 +90,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 [sync.issues]
 # open | closed | all
 state = "all"
-# a list of assigned
+# a list of assigned | authored | mentioned
 filter = ["assigned"]
 
 [sync.labels]
@@ -154,10 +154,14 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 ### `account`
 
-- **Type:** string: a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`
+- **Type:** string: a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`; or a list of at least one, for a person with several accounts
 - **Default:** unset: every issue is the user's
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. The planner assigns the issues it files or takes to this login and asks it to review the pull requests it opens ([ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review)).
+- **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Case is ignored. Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. Whom the planner assigns and asks for a review, and how a list counts: [ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review).
+- **The login the sync signs in as.** `settings_get` gives it as `detected.account`, null until a poll's batched ask or a backfill has read it. When `account` does not include it, `tmb doctor` warns and names both.
+- **Example.** `account = ["ann", "ann-work"]`: an issue assigned to either login is the user's.
+- **Edge case.** `account` is `ana` and `gh` is signed in as `ana-bot`, an agent's own login. The warning is right and nothing needs a change, so a session start does not count it.
+- **Older builds:** a tmb from before lists refuses a config file whose `account` is one, so update every tmb on the project first.
 
 ### `attribution`
 
@@ -203,7 +207,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 ### `sync`
 
-- **Type:** object: one table per kind, `issues`, `pull_requests`, `labels` and `milestones`, in the file `[sync.<kind>]`
+- **Type:** object: one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`, in the file `[sync.<kind>]`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
 - **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the tables of the kinds it gives and keeps the others
 - **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue is written to the remote first whatever these say.
@@ -213,21 +217,27 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.issues.enabled` | `true`, `false` | `true` |
 | `sync.issues.direction` | `pull` | `pull` |
 | `sync.issues.state` | `open`, `closed`, `all` | `open` |
-| `sync.issues.filter` | a list of `assigned` | `[]` |
+| `sync.issues.filter` | a list of `assigned`, `authored`, `mentioned` | `[]` |
 | `sync.pull_requests.enabled` | `true`, `false` | `true` |
 | `sync.pull_requests.direction` | `pull` | `pull` |
 | `sync.pull_requests.state` | `open`, `closed`, `all` | `all` |
-| `sync.pull_requests.filter` | a list of `assigned`, `review-requested` | `[]` |
+| `sync.pull_requests.filter` | a list of `assigned`, `authored`, `mentioned`, `review-requested` | `[]` |
 | `sync.labels.enabled` | `true`, `false` | `true` |
 | `sync.labels.direction` | `pull` | `pull` |
 | `sync.milestones.enabled` | `true`, `false` | `true` |
 | `sync.milestones.direction` | `pull` | `pull` |
+| `sync.releases.enabled` | `true`, `false` | `false` |
+| `sync.releases.direction` | `pull` | `pull` |
 
-- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948), nor is the filter `mentioned` (trustmybot/tmb#952). A filter that is not empty says whose items come in, so it needs `account`.
+- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948). A filter that is not empty says whose items come in, so it needs `account`.
+- **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: its answers open and all leave them as they are, and off turns them off too.
+- **`authored`** matches an item one of the logins in `account` opened.
 - **`review-requested`** matches a review asked of the account itself, not of a team it is in.
-- **Set a filter before the first sync.** A filter set later removes nothing the record already holds.
+- **`mentioned`** matches an item whose text, or a comment on it, mentions a login in `account`, not a team it is in ([TRAJECTORY.md](TRAJECTORY.md#a-mention-of-the-projects-account)).
+- **GitHub Projects need a scope.** While `gh`'s sign-in lacks `read:project`, the sync leaves the issues' Projects out, and `tmb doctor` warns and names the command that grants it ([GITHUB_FIELDS.md](GITHUB_FIELDS.md#github-projects)). A session start does not count that warning.
+- **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
 - **Older builds:** a tmb from before `[sync]` refuses a config file that has it, so update every tmb on the project before setting it.
-- **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on all four kinds. The next write of the file stores `[sync]` and drops `issue_sync`.
+- **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on the four kinds that are on by default. The next write of the file stores `[sync]` and drops `issue_sync`.
 
 ## Dashboard
 

@@ -27,7 +27,7 @@ const at = (day: number): string => `2026-11-${String(day).padStart(2, "0")}T00:
 const URL_BASE = "https://github.com/trustmybot/tmb";
 const users = (logins: string[]) => logins.map((login) => ({ login }));
 
-type Extra = { state?: "open" | "closed"; assignees?: string[]; reviewers?: string[]; milestone?: string | null; day?: number; head?: string; labels?: string[]; merged?: boolean };
+type Extra = { author?: string; state?: "open" | "closed"; assignees?: string[]; reviewers?: string[]; milestone?: string | null; day?: number; head?: string; labels?: string[]; merged?: boolean };
 
 const issue = (number: number, extra: Extra = {}) => ({
   node_id: `I_${number}`,
@@ -38,7 +38,7 @@ const issue = (number: number, extra: Extra = {}) => ({
   updated_at: at(extra.day ?? number),
   created_at: at(1),
   html_url: `${URL_BASE}/issues/${number}`,
-  user: { login: "octocat" },
+  user: { login: extra.author ?? "octocat" },
   labels: (extra.labels ?? []).map((name) => ({ name })),
   assignees: users(extra.assignees ?? []),
   milestone: extra.milestone == null ? null : { node_id: extra.milestone },
@@ -214,6 +214,24 @@ describe("state and filter", () => {
     expect(pullNumbers()).toEqual([5, 6]);
   });
 
+  test("authored takes what one of the account's logins opened, and narrowing to it deletes nothing held", async () => {
+    await poll(world({ pulls: [pull(5, { author: "bob" })] }));
+    set("account", ["zax", "Ann"]);
+    sync({ issues: { filter: ["authored"] }, pull_requests: { filter: ["authored"] } });
+    const theirs = world({ issues: [issue(1, { author: "ann" }), issue(2, { author: "bob" })], pulls: [pull(5, { author: "bob" }), pull(6, { author: "ZAX", day: 21 }), pull(7, { author: "ann", day: 22 }), pull(8, { author: "bob", day: 23, assignees: ["zax"] })] });
+    await poll(theirs);
+    expect(issueNumbers()).toEqual([1]);
+    expect(pullNumbers()).toEqual([5, 6, 7]);
+  });
+
+  test("assigned and review-requested match any login of a list", async () => {
+    set("account", ["ann", "zax"]);
+    sync({ issues: { filter: ["assigned"] }, pull_requests: { filter: ["review-requested"] } });
+    await poll(world({ issues: [issue(1, { assignees: ["Zax"] }), issue(2, { assignees: ["Ann"] }), issue(3, { assignees: ["bob"] })], pulls: [pull(5, { reviewers: ["ANN"] }), pull(6, { reviewers: ["bob"] })] }));
+    expect(issueNumbers()).toEqual([1, 2]);
+    expect(pullNumbers()).toEqual([5]);
+  });
+
   test("a pull request of tmb's own feature branch follows though no filter or state matches", async () => {
     withStore((store) => store.createFeature({ kind: "human" }, { name: "branch-7", baseBranch: "main", baseCommit: "abc" }));
     set("base_branch", "main");
@@ -251,6 +269,20 @@ describe("state and filter", () => {
     tick(60_000);
     set("account", "ann");
     expect((await poll(theirs)).outcome).toMatchObject({ fullPass: true });
+    expect(issueNumbers()).toEqual([1, 3]);
+  });
+
+  test("a login added to the account brings in its items; the same logins in another form, or one taken out, read nothing again", async () => {
+    sync({ issues: { filter: ["assigned"] } });
+    const theirs = world({ issues: [issue(1, { assignees: ["zax"] }), issue(3, { assignees: ["ann"] })] });
+    await poll(theirs);
+    set("account", ["ZAX"]);
+    expect((await poll(theirs)).outcome).toMatchObject({ fullPass: false });
+    set("account", ["zax", "ann"]);
+    expect((await poll(theirs)).outcome).toMatchObject({ fullPass: true });
+    expect(issueNumbers()).toEqual([1, 3]);
+    set("account", "ann");
+    expect((await poll(theirs)).outcome).toMatchObject({ fullPass: false });
     expect(issueNumbers()).toEqual([1, 3]);
   });
 

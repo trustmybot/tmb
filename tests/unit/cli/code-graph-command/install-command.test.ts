@@ -46,7 +46,7 @@ test("installs the newest, then a named one with or without its v, then the newe
   const installed = (version: string) => `installed code-graph ${version} in ${copy(version)}; ${link()} now runs code-graph ${version}\n`;
   expect(await run(["install"])).toEqual({ status: 0, stdout: `${installed("0.1.2")}tmb uses code-graph 0.1.2.\n`, stderr: "" });
   expect(await run(["install", "v0.1.1"])).toEqual({ status: 0, stdout: `${installed("0.1.1")}${CHOSEN}`, stderr: "" });
-  expect(await run(["install", "0.1.1"])).toEqual({ status: 0, stdout: `code-graph 0.1.1 is in use already\n${CHOSEN}`, stderr: "" });
+  expect(await run(["install", "0.1.1"])).toEqual({ status: 0, stdout: `code-graph 0.1.1 is in use already; recorded it as chosen by name\n${CHOSEN}`, stderr: "" });
   expect((await run(["install"])).stdout).toBe(`${installed("0.1.2")}tmb uses code-graph 0.1.2.\n`);
 });
 

@@ -1,7 +1,7 @@
 export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRoleName, isShippedRole, MAIN_AGENT, ROLES, type Role, type RoleName, SHIPPED_ROLES, type ShippedRole, TMB_SOURCES, type TmbSource, UNNAMED_AGENT } from "./actor.ts";
 export { ABANDONED, APPROVED, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, FAILED_CHECK_ENDINGS, type FailedCheckEnding, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, MILESTONE_STATES, OPEN, RENAMED_STATES, REWORK_CAUSES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, EFFORT_SOURCES, type EffortSource, isDay, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, peekOpenTask, unwritableRecord } from "./open.ts";
-export { type Attribution, attributionColumns, attributionLines, attributionOf, authorName, DECIDED_BY, type DecidedBy, readAttribution, readOwnAttribution, writeAttribution } from "./attribution.ts";
+export { type Attribution, attributionColumns, CODE_FENCE, attributionLines, attributionOf, authorName, DECIDED_BY, type DecidedBy, readAttribution, readOwnAttribution, writeAttribution } from "./attribution.ts";
 export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts";
 export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
@@ -32,7 +32,7 @@ export {
   type MilestoneState,
   type MirrorKind,
   type MirroredRow,
-  type UnlinkedPullRequest,
+  type HeldPullRequest,
   type SyncRow,
   type CostAmounts,
   type CostGap,
@@ -62,6 +62,8 @@ export {
   type Feature,
   type FeatureChanges,
   type NewFailedCheck,
+  type RemoteLabel,
+  type SeenAccount,
   type RemoteReview,
   type NewFeature,
   type GateAnswer,
@@ -125,7 +127,11 @@ export { type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcome
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
 export type { PullRequest, UngatedPullRequest } from "./pull-requests.ts";
 export type { EvidenceMatch, LinkEvidence } from "./pull-request-links.ts";
+export type { LinkedTask } from "./pull-request-tasks.ts";
+export type { PullRequestLinkSource } from "./values.ts";
+export type { CommitCheck, NewPassedCheck } from "./passed-checks.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
+export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
 export { HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";
 export { IN_REVIEW, ISSUE_STATES } from "./values.ts";

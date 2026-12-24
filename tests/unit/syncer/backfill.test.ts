@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type BackfillOptions, type BackfillOutcome, Folder, GITHUB_FIELDS_ROW, listBackfills, type RemoteComment, type Request, runBackfill, syncProject } from "../../../src/syncer/index.ts";
+import { syncRowOf } from "../../lib/record.ts";
 import { batchedAsks, changes, dir, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -43,7 +44,7 @@ const run = async ({ ask }: Remote, options: BackfillOptions = {}, folder = dir)
   return outcome;
 };
 const owed = async (): Promise<number> => ((await listBackfills(dir, dir)) as { owed: number }[])[0]!.owed;
-const held = () => ({ issues: queryRecord("SELECT * FROM issues ORDER BY id"), pulls: queryRecord("SELECT * FROM pull_requests ORDER BY id"), comments: queryRecord("SELECT * FROM comments ORDER BY id"), reviews: queryRecord("SELECT * FROM pull_request_reviews ORDER BY id") });
+const held = () => ({ issues: queryRecord("SELECT * FROM issues ORDER BY id"), pulls: queryRecord("SELECT * FROM pull_requests ORDER BY id"), comments: queryRecord("SELECT * FROM comments ORDER BY id"), reviews: queryRecord("SELECT * FROM pull_request_reviews ORDER BY id"), commits: queryRecord("SELECT * FROM pull_request_commits ORDER BY pull_request_id, position") });
 const syncRows = () => queryRecord("SELECT * FROM sync_state ORDER BY list");
 const waitKept = (): string | null => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === GITHUB_FIELDS_ROW)!.waitUntil);
 /** A clock past the hour that `limited` asks for. */
@@ -87,6 +88,7 @@ describe("a run", () => {
       pulls: [{ commit_count: 3, additions: 182, deletions: 24, changed_files: 6, reviews_cut: 0, review_threads_cut: 0 }],
       comments: [{ thread_resolved: 1 }],
       reviews: [{ state: "commented" }],
+      commits: SAVED.pull_request.commitIds.nodes.map(({ commit }: Raw, index: number) => ({ position: index + 1, commit_sha: commit.oid })),
     });
     const events = eventCount();
     expect(await run(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
@@ -98,6 +100,20 @@ describe("a run", () => {
     expect(held()).toEqual(filled);
   });
 
+  test("reads the commit list of a pull request whose other fields were read before, once, also when the list is empty", async () => {
+    mine();
+    hold([], [PULL]);
+    withStore((store) => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "pull_request", held().pulls[0]!.id as string, { commit_count: 0 }));
+    const asks = remote([], [PULL], graphqlStandIn({ [PULL.node_id]: { ...SAVED.pull_request, commits: { totalCount: 0, nodes: [] }, commitIds: { totalCount: 0, nodes: [] } } }));
+    await poll(asks);
+    expect(batchedAsks(asks.asked)).toEqual([]);
+    expect(await owed()).toBe(1);
+    expect(await run(asks)).toMatchObject({ read: 1, requests: 1, owed: 0 });
+    expect(held()).toMatchObject({ pulls: [{ commits_cut: 0 }], commits: [] });
+    expect(withStore((store) => store.mirror.detailsUnread(store.findRepo(".")!))).toEqual([]);
+    expect(await run(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
+  });
+
   test("covers the user's account and each author named, whatever the case, and leaves the rest", async () => {
     mine();
     const issues = [ISSUE, issue("I2", 2, "bob"), issue("I3", 3, "eve")];
@@ -107,6 +123,32 @@ describe("a run", () => {
     expect(await owed()).toBe(0);
     expect(await run(asks, { authors: ["BOB"] })).toMatchObject({ read: 1, left: 1, owed: 0 });
     expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([[ISSUE.node_id], ["I2"]]);
+  });
+
+  test("covers every login of the account setting", async () => {
+    mine();
+    set("account", ["Ann", "BOB"]);
+    const issues = [ISSUE, issue("I2", 2, "bob"), issue("I3", 3, "eve")];
+    hold(issues, []);
+    expect(await owed()).toBe(2);
+    expect(await run(remote(issues, []))).toMatchObject({ read: 2, left: 1, owed: 0 });
+  });
+
+  test("a poll's batched ask says who is signed in, so a backfill asks no more for it", async () => {
+    set("sync", { issues: { state: "all" } });
+    const stand = graphqlStandIn();
+    const signedIn = (request: Request): Answer => {
+      const answer = stand(request) as Extract<Answer, { sent: true }>;
+      const said = JSON.parse(answer.body);
+      const viewer = request.graphql!.query.includes("viewer { login }") ? { viewer: { login: "Ann" } } : {};
+      return { ...answer, body: JSON.stringify({ ...said, data: { ...said.data, ...viewer } }) };
+    };
+    hold([ISSUE, issue("I2", 2, "bob")], []);
+    const asks = remote([ISSUE, issue("I2", 2, "bob"), issue("I4", 4, "bob")], [], signedIn);
+    await poll(asks);
+    expect(JSON.parse(withStore((store) => syncRowOf(store, REMOTE, "backfills"))!.resume!)).toMatchObject({ account: "Ann" });
+    expect(asks.asked.some((request) => request.path === "user")).toBe(false);
+    expect(await run(asks, { dryRun: true })).toMatchObject({ owed: 1, left: 1, everyAuthor: false });
   });
 
   test("takes an item the remote no longer gives, and one a server lacks a field of, as answered", async () => {
@@ -220,7 +262,7 @@ describe("a run", () => {
     const asks = remote([], []);
     expect(await run(asks, {}, join(dir, "api"))).toMatchObject({ remote: REMOTE, read: 1, left: 0, owed: 0 });
     expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([[ISSUE.node_id]]);
-    expect(await listBackfills(dir, join(dir, "web"))).toMatchObject([{ kind: KIND, owed: 1, requests: 1 }, { kind: "pull-request-links", owed: 0 }]);
+    expect(await listBackfills(dir, join(dir, "web"))).toMatchObject([{ kind: KIND, owed: 1, requests: 1 }, { kind: "pull-request-links", owed: 0 }, { kind: "change-accounts", owed: 0 }]);
     expect(await runBackfill(dir, dir, KIND, { askFor: () => asks.ask })).toEqual({ refused: expect.stringContaining("in no repo tmb works in") });
   });
 });

@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, SYNC_KINDS, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, SYNC_KINDS, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -45,12 +45,20 @@ function resolutionStrategy(value: unknown): ResolutionStrategy {
   return value as ResolutionStrategy;
 }
 
-/** Checks a GitHub login for the account setting. Throws SettingError. */
-function account(value: unknown): string {
+/** Checks one GitHub login of the account setting. Throws SettingError. */
+function login(value: unknown): string {
   if (typeof value !== "string" || !new RegExp(ACCOUNT_PATTERN).test(value)) {
     throw new SettingError(`account must be a GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (${ACCOUNT_PATTERN}), got ${JSON.stringify(value)}`);
   }
   return value;
+}
+
+/** Checks the account setting: a login, or a list of them, each kept once whatever its case. Throws SettingError. */
+function account(value: unknown): Account {
+  if (!Array.isArray(value)) return login(value);
+  if (value.length === 0) throw new SettingError("account must be a GitHub login or a list of at least one, got []");
+  const logins = value.map(login);
+  return logins.filter((each, at) => logins.findIndex((other) => other.toLowerCase() === each.toLowerCase()) === at);
 }
 
 /** Checks where issues come from: a git remote's name, such as upstream, or an owner/name. Throws SettingError. */
@@ -411,7 +419,7 @@ function dashboardSettings(value: unknown): DashboardSettings {
 }
 
 /** The values proposed for `sync` and not built yet, each with the issue that tracks it. */
-const SYNC_NOT_BUILT: Readonly<Record<string, string>> = { "issues.direction.bidirectional": "trustmybot/tmb#948", "issues.filter.mentioned": "trustmybot/tmb#952", "pull_requests.filter.mentioned": "trustmybot/tmb#952" };
+const SYNC_NOT_BUILT: Readonly<Record<string, string>> = { "issues.direction.bidirectional": "trustmybot/tmb#948" };
 
 /** Checks one value of a kind's key against the values it takes, and returns it. Throws SettingError. */
 function syncValue(kind: SyncKind, key: string, value: unknown, allowed: readonly string[]): string {
@@ -453,10 +461,10 @@ function syncSettings(value: unknown): SyncSettings {
 }
 
 /** A filter says whose items come in, so one that is not empty needs the account setting. Throws SettingError. */
-export function validateSyncAccount(sync: SyncSettings, account: string | null): void {
+export function validateSyncAccount(sync: SyncSettings, account: Account | null): void {
   if (account !== null) return;
   for (const kind of ["issues", "pull_requests"] as const) {
-    if ((sync[kind]?.filter?.length ?? 0) > 0) throw new SettingError(`sync.${kind}.filter needs the account setting, which says whose they are: set account to the user's login, or leave the filter empty`, ["sync", kind, "filter"]);
+    if ((sync[kind]?.filter?.length ?? 0) > 0) throw new SettingError(`sync.${kind}.filter needs the account setting, which says whose they are: set account to the user's login or logins, or leave the filter empty`, ["sync", kind, "filter"]);
   }
 }
 

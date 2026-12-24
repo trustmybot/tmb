@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { ACCOUNT_ROLES, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -32,10 +32,15 @@ export const RECORD_KINDS = [
   "extension",
   "failed_check",
   "pull_request_review",
+  "label",
+  "release",
+  "passed_check",
+  "account",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
-export type EventType = "created" | "updated";
+/** `accounts_named` changes no row: it names the remote accounts of earlier events of its record, which are never rewritten (event-log.ts). */
+export type EventType = "created" | "updated" | "accounts_named";
 
 export type StoredEvent = {
   id: string;
@@ -58,6 +63,8 @@ type RecordShape = {
    * schema step that dropped each wrote an event carrying its replacement.
    */
   retired?: readonly string[];
+  /** Keys an updated event may set alone whose values are rows of another table. */
+  ownTable?: readonly string[];
   /** Fixed values a new row starts with. */
   initial?: Record<string, SQLQueryBindings>;
   /**
@@ -80,11 +87,13 @@ type RecordShape = {
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
 /** What the syncer read from a post's attribution line (attribution.ts). */
 const ATTRIBUTION_COLUMNS = ["decided_by", "agent_family"] as const;
+/** Whether the syncer found the project's account mentioned in a post's text; once set it stays (trustmybot/tmb#952). */
+const MENTION_COLUMNS = ["mentioned"] as const;
 /** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` with its `status_category` and `state` with its `state_reason`, which the record sets with them. */
 const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", "remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches", ...REMOTE_COLUMNS] as const;
 
 /** What the syncer keeps of a pull request beside its state: each follows the remote. */
-const PULL_REQUEST_FIELDS = ["title", "body", "base_branch", "head_branch", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason", "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "reactions", "reviews_cut", "review_threads_cut"] as const;
+const PULL_REQUEST_FIELDS = ["title", "body", "base_branch", "head_branch", "author_association", "requested_reviewers", "requested_teams", "remote_closed_at", "remote_merged_at", "merge_commit", "auto_merge", "locked", "lock_reason", "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "reactions", "reviews_cut", "review_threads_cut", "commits_cut"] as const;
 /** What the syncer keeps of a comment beside its text; the ones from `path` to `subject_type`, and its thread's, are a review comment's. */
 const COMMENT_FIELDS = ["url", "review_comment", "path", "line", "start_line", "side", "start_side", "reply_to", "remote_review_id", "commit_sha", "original_commit_sha", "diff_hunk", "subject_type", "reactions", "pinned", "minimized", "minimized_reason", "thread_resolved", "thread_resolved_by", "thread_outdated"] as const;
 /** What the syncer keeps of a review of a pull request beside its id and its pull request. */
@@ -92,12 +101,15 @@ const REVIEW_FIELDS = ["state", "body", "remote_author", "author_association", "
 /** What the syncer keeps of a milestone beside its text and state; a local one has none. */
 const MILESTONE_FIELDS = ["number", "url", "open_issues", "closed_issues", "remote_closed_at", "remote_created_at"] as const;
 
+/** What the syncer keeps of a release; a tag with none has only its name and commit. */
+const RELEASE_FIELDS = ["tag_name", "name", "commit_sha", "target_branch", "draft", "prerelease", "remote_created_at", "published_at", "url", "remote_author", ...REMOTE_COLUMNS] as const;
+
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
     table: "issues",
     // Its priority and repo are set in the record (trustmybot/tmb#402), as are its type, labels and assignees.
-    columns: ["title", "body", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS, ...ATTRIBUTION_COLUMNS],
-    updatable: ["title", "body", "state", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    columns: ["title", "body", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS, ...ATTRIBUTION_COLUMNS, ...MENTION_COLUMNS],
+    updatable: ["title", "body", "state", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS, ...ATTRIBUTION_COLUMNS, ...MENTION_COLUMNS],
     // Before version 37 a local issue kept its milestone's title in `milestone`; the upgrade's events set milestone_id.
     retired: ["milestone"],
     initial: { state: "open" },
@@ -120,9 +132,9 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   comment: {
     table: "comments",
     // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411).
-    columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "author_association", "remote_created_at", "updated_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "author_association", "remote_created_at", "updated_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS, ...MENTION_COLUMNS],
     // Only a comment mirrored from the remote changes; the store refuses it for a note or a decision.
-    updatable: ["body", "author_association", "updated_at", "remote_created_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    updatable: ["body", "author_association", "updated_at", "remote_created_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS, ...MENTION_COLUMNS],
     hasUpdatedAt: false,
     searchable: true,
     lists: { kind: COMMENT_KINDS },
@@ -222,18 +234,27 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   pull_request: {
     table: "pull_requests",
-    columns: ["url", "repo_id", "feature_id", "task_id", "link_source", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
-    updatable: ["url", "feature_id", "task_id", "link_source", "author", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    columns: ["url", "repo_id", "feature_id", "task_id", "link_source", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS, ...MENTION_COLUMNS],
+    updatable: ["url", "feature_id", "task_id", "link_source", "author", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS, ...MENTION_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: PULL_REQUEST_STATES, link_source: PULL_REQUEST_LINK_SOURCES },
+    ownTable: ["linked_tasks"],
   },
   // One failed attempt of a check on a pull request (trustmybot/tmb#864). It changes to the pull request, of two that
   // hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.
   failed_check: {
     table: "failed_checks",
-    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures", "workflow"],
     updatable: ["pull_request_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    hasUpdatedAt: false,
+    searchable: false,
+  },
+  // One check that passed on a pull request linked to local work (trustmybot/tmb#1005). It never changes.
+  passed_check: {
+    table: "passed_checks",
+    columns: ["pull_request_id", "remote_id", "name", "workflow", "head_commit", "conclusion", "suite_attempt", "started_at", "ended_at", "url"],
+    updatable: [],
     hasUpdatedAt: false,
     searchable: false,
   },
@@ -244,6 +265,25 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     updatable: REVIEW_FIELDS,
     hasUpdatedAt: true,
     searchable: false,
+  },
+  // One label of a repo, by the name items hold it by; it follows the remote.
+  label: {
+    table: "labels",
+    columns: ["repo_id", "name", "color", "description", ...REMOTE_COLUMNS],
+    updatable: ["color", "description", ...REMOTE_COLUMNS],
+    hasUpdatedAt: true,
+    searchable: false,
+  },
+  // One release of a repo on the remote, or one tag no release is made for, which follows it.
+  release: { table: "releases", columns: ["repo_id", ...RELEASE_FIELDS], updatable: RELEASE_FIELDS, hasUpdatedAt: true, searchable: false },
+  // One account on the remote, by its login in a repo.
+  account: {
+    table: "accounts",
+    columns: ["repo_id", "login", "login_key", "role", "own", "first_seen_at", "last_seen_at"],
+    updatable: ["login", "role", "own", "first_seen_at", "last_seen_at"],
+    hasUpdatedAt: true,
+    searchable: false,
+    mirroredLists: { role: ACCOUNT_ROLES },
   },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
   session: {
@@ -326,7 +366,7 @@ export const RETIRED_RECORD_KINDS: readonly string[] = ["audit"];
 
 /** The names the record's schema defines: every record kind, its table and the columns its events fill or change. */
 export function recordSchemaNames(): Set<string> {
-  return new Set(RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]));
+  return new Set([...RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]), "pull_request_commits", "position", "pull_request_tasks"]);
 }
 
 export function tableOf(kind: RecordKind): ProjectionTable {
@@ -386,7 +426,7 @@ function applyCreated(db: Database, shape: RecordShape, event: StoredEvent): voi
 
 function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): void {
   const changed = shape.updatable.filter((column) => column in event.data);
-  if (changed.length === 0 && shape.retired?.some((column) => column in event.data)) return;
+  if (changed.length === 0 && [...(shape.retired ?? []), ...(shape.ownTable ?? [])].some((column) => column in event.data)) return;
   if (changed.length === 0) throw new Error(`a ${event.recordKind} update must change one of: ${shape.updatable.join(", ")}`);
   const assignments = changed.map((column) => `${column} = ?`);
   const values = changed.map((column) => toColumnValue(event.data[column]));
@@ -399,6 +439,24 @@ function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): voi
   }
   const result = db.query(`UPDATE ${shape.table} SET ${assignments.join(", ")} WHERE id = ?`).run(...values, event.recordId);
   if (result.changes !== 1) throw new Error(`no ${event.recordKind} ${event.recordId}`);
+}
+
+/** Puts the commit ids a pull request's event carries in `commits` in the place of the rows held; an event without them changes none. */
+function replaceCommits(db: Database, event: StoredEvent): void {
+  const { commits } = event.data;
+  if (!Array.isArray(commits)) return;
+  db.query("DELETE FROM pull_request_commits WHERE pull_request_id = ?").run(event.recordId);
+  const insert = db.query("INSERT INTO pull_request_commits (pull_request_id, position, commit_sha) VALUES (?, ?, ?)");
+  commits.forEach((commit, index) => insert.run(event.recordId, index + 1, commit as string));
+}
+
+/** Puts the task links a pull request's event carries in `linked_tasks` in the place of the rows held; an event without them changes none. */
+function replaceLinkedTasks(db: Database, event: StoredEvent): void {
+  const links = event.data.linked_tasks;
+  if (!Array.isArray(links)) return;
+  db.query("DELETE FROM pull_request_tasks WHERE pull_request_id = ?").run(event.recordId);
+  const insert = db.query("INSERT INTO pull_request_tasks (pull_request_id, task_id, link_source) VALUES (?, ?, ?)");
+  for (const { task_id, link_source } of links as { task_id: string; link_source: string }[]) insert.run(event.recordId, task_id, link_source);
 }
 
 /** Keeps the full-text index in step with the issue, comment, task or doc the event changed. */
@@ -463,8 +521,13 @@ export function applyEvent(db: Database, event: StoredEvent): void {
   if (RETIRED_RECORD_KINDS.includes(event.recordKind)) return;
   const shape = RECORDS[event.recordKind];
   if (!shape) throw new Error(`unknown record kind ${JSON.stringify(event.recordKind)}`);
+  if (event.type === "accounts_named") return;
   if (event.type === "created") applyCreated(db, shape, event);
   else if (event.type === "updated" && shape.updatable.length > 0) applyUpdated(db, shape, event);
   else throw new Error(`a ${event.recordKind} has no ${JSON.stringify(event.type)} event`);
+  if (event.recordKind === "pull_request") {
+    replaceCommits(db, event);
+    replaceLinkedTasks(db, event);
+  }
   if (shape.searchable) syncSearch(db, event);
 }

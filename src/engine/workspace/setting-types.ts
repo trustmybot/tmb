@@ -29,41 +29,48 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
 };
 
 /** The kinds the `sync` setting has a table for, in the file's order. */
-export const SYNC_KINDS = ["issues", "pull_requests", "labels", "milestones"] as const;
+export const SYNC_KINDS = ["issues", "pull_requests", "labels", "milestones", "releases"] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, with the values each takes; a filter is a list of them. */
 export const SYNC_VALUES = {
-  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned"] },
-  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "review-requested"] },
+  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned"] },
+  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "authored", "mentioned", "review-requested"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
+  releases: { direction: ["pull"] },
 } as const satisfies Record<SyncKind, Readonly<Record<string, readonly string[]>>>;
 
 export type SyncState = (typeof SYNC_STATES)[number];
 export type SyncFilter = (typeof SYNC_VALUES)["pull_requests"]["filter"][number];
-/** One kind's table with every key filled in; labels and milestones have no state or filter. */
+/** One kind's table with every key filled in; labels, milestones and releases have no state or filter. */
 export type SyncKindInForce = { enabled: boolean; direction: "pull" };
 export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: SyncFilter[] };
-export type SyncInForce = { issues: SyncItemsInForce; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce };
+export type SyncInForce = { issues: SyncItemsInForce; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce; releases: SyncKindInForce };
 /** What a key left out reads as. */
 export const SYNC_DEFAULTS: SyncInForce = {
   issues: { enabled: true, direction: "pull", state: "open", filter: [] },
   pull_requests: { enabled: true, direction: "pull", state: "all", filter: [] },
   labels: { enabled: true, direction: "pull" },
   milestones: { enabled: true, direction: "pull" },
+  releases: { enabled: false, direction: "pull" },
 };
 /** The `sync` setting as set: any kind and any key may be left out. */
 export type SyncSettings = { [K in SyncKind]?: Partial<SyncInForce[K]> };
 
 /**
  * `current` with the card's answer applied: off disables every kind, and open and all enable them
- * and set which issues come in. Every other key is kept.
+ * and set which issues come in. Every other key is kept. A kind off by default, as releases are, is
+ * no part of the question: open and all leave it as it is, and off disables one switched on.
  */
 export function withIssueSync(current: SyncSettings | null, mode: IssueSync): SyncSettings {
   const next: Record<string, Record<string, unknown>> = {};
   for (const kind of SYNC_KINDS) {
-    const { enabled: _, ...rest }: Record<string, unknown> = current?.[kind] ?? {};
+    const { enabled, ...rest }: Record<string, unknown> = current?.[kind] ?? {};
+    if (!SYNC_DEFAULTS[kind].enabled) {
+      if (current?.[kind] !== undefined) next[kind] = enabled === true && mode === "off" ? { ...rest, enabled: false } : { ...current[kind] };
+      continue;
+    }
     const table = mode === "off" ? { enabled: false, ...rest } : kind === "issues" ? { ...rest, state: mode } : rest;
     if (Object.keys(table).length > 0) next[kind] = table;
   }
@@ -99,6 +106,8 @@ export type PrTests = { command: string; report: string };
 
 /** A GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (trustmybot/tmb#411). */
 export const ACCOUNT_PATTERN = "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$";
+/** The user's login on the remote, or the logins of a user with several accounts. */
+export type Account = string | string[];
 /** One part of an issue remote: a git remote's name, or the owner or the name of an owner/name. */
 export const REMOTE_PART_PATTERN = "^[A-Za-z0-9._-]+$";
 /** Where issues come from: a git remote's name, such as upstream, or an owner/name (trustmybot/tmb#411). */
@@ -209,8 +218,8 @@ export type SettingValues = {
   sync: SyncSettings;
   role_models: HostRoleModels;
   labels: LabelList | FromRemote;
-  /** The user's login on the remote; unset, every issue is the user's. */
-  account: string;
+  /** Unset, every issue is the user's. */
+  account: Account;
   /** Whether posts on the remote end with an attribution line; unset, true. */
   attribution: boolean;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */

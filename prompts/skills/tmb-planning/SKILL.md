@@ -31,7 +31,7 @@ Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)
 Wait for: its text, its decisions, its `intent` and each `author`: whose decision an issue's or a parent's text carries. The goal above the issue comes from `intent`: each parent issue's body and every decision on it, nearest parent first, and the milestone's description. A decision stays in force until a later one says it replaces it, within the scope it names: an unrelated newer decision leaves an older constraint standing; an assumption a planner recorded never counts as the Human's intent. A later decision that conflicts with an earlier one without saying so is a question for the Human, never settled by date. A decision in force beats the issue's first text.
 When the goal is vague, untestable or past what the Human asked, pin it down with them first.
-Assign an unassigned issue you file or take to `account` (`settings_get`) or to whom the Human names: a remote's on the remote, a local one with `issue_update`. `account` unset: ask the Human once and store it; until then assign nobody. Change an assignee or review request only when the Human asks.
+Assign an unassigned issue you file or take to `account` (`settings_get`; any in a list is ours: assign the first) or to whom the Human names: a remote's on the remote, a local one with `issue_update`. `account` unset: ask the Human once and store it; until then assign nobody. Change an assignee or review request only when the Human asks.
 Record how issues relate as links, not prose: tmb's intent and integration order read only links. An issue that serves a larger goal gets `issue_update` with link kind `parent`; one that cannot land before another gets `blocked_by`, with its stage (implementation, validation or integration) when known. Read `intent` again before you dispatch a task and before you accept the work.
 For a new issue with required outcomes, keep them in one section of its body, the form tmb's automatic closure reads (below). Before committing substantial implementation, read `references/review-strategy.md` and pick a standard or a deep review.
 Keep provenance, quoting no chat: what the Human agreed is theirs; your reading, assumption or recommendation is marked yours. End a remote post with the session start's attribution line, if any: the Human's when they agreed the text or asked for it posted, else yours, with the `decision/needs-human` label when the decision was theirs to make. A recommendation may become a reversible default within the work you were given, never a change of scope, an acceptance threshold, a budget or anything left to the Human. A default applied when no one can answer is a note marked as your assumption, with origin, scope and reason, never a decision. A clear replacement by the Human needs no second confirmation: record what it replaces. Only the Human replaces a requirement of theirs.
@@ -133,16 +133,16 @@ Wait for: the task's state and its commit, if any.
 Call MCP tool: `run_list`
 Parameters: task_id (from Step 7)
 Wait for: the task's runs and whether each is still running
-A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
+A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill, unless you hold it as a test task. Never read the worker's files by hand.
 
 ### Phase 3: After the task
 
 #### Step 9: Verify the close
-The worker closes its own task; you close docs tasks. `task_close` passes only when every check passes on the commit.
-Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it; never put a file back yourself, since the change may be the Human's own.
+The worker closes its own task; you close docs tasks and a held test task. `task_close` passes only when every check passes on the commit.
+Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then check the review you picked against what the close showed (`references/review-strategy.md`). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. Never put a file back yourself: the change may be the Human's own.
 
 #### Step 10: Record what the code graph should learn
-When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
+When the task taught you a flow or a rule across files, or added a folder in no area: the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
 When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it; once a pass or a waiver covered a commit of it (since it was made or reopened), push only once one covers the new tip. A conflict: the tmb-recovery skill.
@@ -154,12 +154,12 @@ Parameters: feature
 Wait for: the `feature=<name>` line and `review`, the strictest review picked for its tasks
 Start the reviewer with that line at the head of its prompt; name the review there too when you changed the pick, with the reason. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
-In a deep review, run the system review now, with the tmb-system-review skill.
-Then run the product check in `references/acceptance.md`, check the pick once more, and give the Human the delivery report with the pull request.
+In a deep review, run the system review now (tmb-system-review).
+Then run the product check (`references/acceptance.md`), check the pick again, and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
 One pull request per feature branch. Unless the Human or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once a pass or the Human's waiver holds the pushed tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. Give the Human its link.
-When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account`; GitHub refuses its author, so when `account` opened it, tell the Human nobody is asked. Read back an assignee or request you wrote; tell the Human if the remote did not keep it.
+When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the Human nobody is asked. Read back an assignee or request you wrote; tell the Human if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers. After a merge, settle each issue: list its required outcomes if it has none, from its own goal, undone parts included; tick each met one, with evidence; move work left to a new issue (strike its outcome only on the Human's recorded removal), or note why it stays open. tmb closes it once every outcome is ticked or struck out.
 

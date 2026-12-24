@@ -151,6 +151,8 @@ export type IssueSearchHit = {
   title: string;
   state: IssueState;
   snippet: string;
+  /** How many more entries of this issue matched. */
+  more: number;
 };
 /** A design document found by its title, purpose or body (trustmybot/tmb#302): it names no issue, and its title and state are its own. */
 export type DocSearchHit = {
@@ -160,6 +162,8 @@ export type DocSearchHit = {
   title: string;
   state: DocState;
   snippet: string;
+  /** Always 0: an entry with no issue is its own hit. */
+  more: number;
 };
 /**
  * A comment on a pull request (trustmybot/tmb#411): it names no issue, and reads its pull
@@ -173,6 +177,8 @@ export type PullRequestCommentHit = {
   title: string;
   state: PullRequestState;
   snippet: string;
+  /** Always 0: an entry with no issue is its own hit. */
+  more: number;
 };
 export type SearchHit = IssueSearchHit | DocSearchHit | PullRequestCommentHit;
 
@@ -307,13 +313,12 @@ export function issueRefOf(remoteUrl: string | null): string | null {
 
 /**
  * The assignees of an issue that is someone else's, or null when it is the user's: it is someone
- * else's when `account` is set, it has an assignee, and none of its assignees is `account`. Logins
- * compare case-insensitively, as GitHub's do (trustmybot/tmb#411).
+ * else's when the project's account is set, it has an assignee, and none of its assignees is one of
+ * `logins`, the account's in lower case. Logins compare case-insensitively, as GitHub's do (trustmybot/tmb#411).
  */
-export function othersAssignees(assignees: readonly string[], account: string | null): string[] | null {
-  if (account === null || assignees.length === 0) return null;
-  const mine = account.toLowerCase();
-  return assignees.some((login) => login.toLowerCase() === mine) ? null : [...assignees];
+export function othersAssignees(assignees: readonly string[], logins: ReadonlySet<string> | null): string[] | null {
+  if (logins === null || assignees.length === 0) return null;
+  return assignees.some((login) => logins.has(login.toLowerCase())) ? null : [...assignees];
 }
 
 /** Flattens whitespace and cuts text to at most SNIPPET_MAX characters, marking a cut with an ellipsis. */
@@ -744,6 +749,7 @@ export class IssueRepository {
    * Ranked snippets from issue titles and bodies, comment bodies, task titles and specs, and doc
    * titles, purposes and bodies. A pull request's comment names its pull request, not an issue.
    * An entry matches any word of any phrasing; bm25 ranks them, a title match well above a body one.
+   * An issue answers one hit, its best entry, with `more` counting its other matches.
    */
   search(query: string | readonly string[], limit = SEARCH_LIMIT_DEFAULT): SearchHit[] {
     if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) {
@@ -751,17 +757,34 @@ export class IssueRepository {
     }
     const match = toMatchQuery(typeof query === "string" ? [query] : query);
     if (match === null) return [];
+    // One hit per issue: its best-ranked entry. An entry with no issue is a group of its own. The limit
+    // applies after the grouping, so it is filled whenever enough issues match. `matched` is materialized
+    // because FTS5's bm25 cannot be called from a query with window functions. snippet() is costly, so it
+    // runs only for the picked hits, which go back to `search` under the same MATCH; CROSS JOIN keeps
+    // `picked` the outer loop.
     const rows = this.log.db
       .query(
-        `SELECT search.record_kind AS kind, search.record_id AS id, search.issue_id AS issueId,
+        `WITH matched AS MATERIALIZED (
+           SELECT rowid AS entry, record_kind, record_id, issue_id, coalesce(issue_id, record_id) AS grouping,
+                  bm25(search, 0.0, 0.0, 0.0, ${TITLE_WEIGHT}, 1.0) AS score
+             FROM search WHERE search MATCH ?1
+         ), grouped AS (
+           SELECT *, row_number() OVER (PARTITION BY grouping ORDER BY score, entry) AS position,
+                  count(*) OVER (PARTITION BY grouping) - 1 AS more
+             FROM matched
+         ), picked AS MATERIALIZED (
+           SELECT * FROM grouped WHERE position = 1 ORDER BY score, entry LIMIT ?2
+         )
+         SELECT picked.record_kind AS kind, picked.record_id AS id, picked.issue_id AS issueId,
                 comments.pull_request_id AS pullRequestId, issues.remote_url AS remoteUrl,
                 coalesce(issues.title, docs.title, pull_requests.url) AS title, coalesce(issues.state, docs.state, pull_requests.state) AS state,
-                snippet(search, -1, '', '', '…', 32) AS snippet
-           FROM search LEFT JOIN issues ON issues.id = search.issue_id
-                LEFT JOIN docs ON search.record_kind = 'doc' AND docs.id = search.record_id
-                LEFT JOIN comments ON search.record_kind = 'comment' AND comments.id = search.record_id
+                snippet(search, -1, '', '', '…', 32) AS snippet, picked.more
+           FROM picked CROSS JOIN search ON search.rowid = picked.entry
+                LEFT JOIN issues ON issues.id = picked.issue_id
+                LEFT JOIN docs ON picked.record_kind = 'doc' AND docs.id = picked.record_id
+                LEFT JOIN comments ON picked.record_kind = 'comment' AND comments.id = picked.record_id
                 LEFT JOIN pull_requests ON pull_requests.id = comments.pull_request_id
-          WHERE search MATCH ? ORDER BY bm25(search, 0.0, 0.0, 0.0, ${TITLE_WEIGHT}, 1.0) LIMIT ?`,
+          WHERE search MATCH ?1 ORDER BY picked.score, picked.entry`,
       )
       .all(match, limit) as (Omit<SearchHit, "pullRequestId"> & { pullRequestId: string | null; remoteUrl: string | null })[];
     // Only a pull request's comment names its pull request, and only a hit on an issue carries the issue's reference.

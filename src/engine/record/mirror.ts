@@ -12,7 +12,7 @@ import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
-import { type LinkCandidate, LinkEvidence } from "./pull-request-links.ts";
+import { LinkEvidence, type TaskLinkCandidate } from "./pull-request-links.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
 
@@ -22,8 +22,10 @@ export type MirrorKind = "issue" | "comment" | "milestone" | "pull_request";
 /** A mirrored row as stored: its columns by name. */
 export type MirroredRow = Record<string, string | number | null> & { id: string };
 
-/** A pull request with no link, as the rule that links by evidence reads it, and the remote account that opened it. */
-export type UnlinkedPullRequest = LinkCandidate & { id: string; url: string; author: string | null };
+/** A pull request as the rule that links by evidence reads it, the remote account that opened it, and whether its commit list was read (`commits_cut` is null until then). */
+export type HeldPullRequest = TaskLinkCandidate & { url: string; author: string | null; commits_cut: number | null };
+const HELD_PULL_REQUEST = `SELECT id, url, author, repo_id, feature_id, task_id, link_source, head_commit, head_branch, head_remote, base_branch, commits_cut,
+  coalesce(remote_created_at, created_at) AS opened_at, CASE WHEN state = 'open' THEN NULL ELSE coalesce(remote_merged_at, remote_closed_at) END AS ended_at FROM pull_requests`;
 
 /** One list of one remote, as the syncer keeps it between polls. */
 export type SyncRow = {
@@ -243,29 +245,48 @@ export class MirrorRepository {
    * The issues and pull requests of one repo, not gone from their remote, whose fields that only the syncer's
    * batched ask gives were never read, the newest pull requests first and then the newest issues, each with who
    * wrote it; `ours` is a pull request of tmb's own work, whose row names no author. Every GitHub answers a pull
-   * request's commit count; an older GitHub Enterprise Server gives no pin, so there an issue asked for stays here.
+   * request's commit count and commit list; an older GitHub Enterprise Server gives no pin, so there an issue asked for stays here.
    */
   detailsUnread(repoId: string): { kind: "issue" | "pull_request"; remoteId: string; author: string | null; ours: boolean }[] {
-    const unread = (kind: "issue" | "pull_request", columns: string, unreadColumn: string) =>
+    const unread = (kind: "issue" | "pull_request", columns: string, neverRead: string) =>
       (
         this.log.db
-          .query(`SELECT remote_id AS remoteId, ${columns} FROM ${tableOf(kind)} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL AND ${unreadColumn} IS NULL ORDER BY id DESC`)
+          .query(`SELECT remote_id AS remoteId, ${columns} FROM ${tableOf(kind)} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL AND ${neverRead} ORDER BY id DESC`)
           .all(repoId) as { remoteId: string; author: string | null; ours: number }[]
       ).map((row) => ({ ...row, kind, ours: row.ours === 1 }));
     return [
-      ...unread("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours", "commit_count"),
-      ...unread("issue", "remote_author AS author, 0 AS ours", "pinned"),
+      ...unread("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours", "(commit_count IS NULL OR commits_cut IS NULL)"),
+      ...unread("issue", "remote_author AS author, 0 AS ours", "pinned IS NULL"),
     ];
   }
 
-  /** The pull requests of one repo linked to no feature branch or task and not gone from their remote, oldest first. */
-  unlinkedPullRequests(repoId: string): UnlinkedPullRequest[] {
-    return this.log.db
-      .query(
-        `SELECT id, url, author, repo_id, head_commit, head_branch, head_remote FROM pull_requests
-         WHERE repo_id = ? AND feature_id IS NULL AND task_id IS NULL AND remote_id IS NOT NULL AND remote_gone_at IS NULL ORDER BY id`,
-      )
-      .all(repoId) as UnlinkedPullRequest[];
+  /**
+   * The issues and pull requests of one repo, not gone from their remote, that hold an event the syncer wrote with no
+   * remote account and that sets one of `columns`, as `detailsUnread` gives its items.
+   */
+  changesUnnamed(repoId: string, columns: readonly string[]): ReturnType<MirrorRepository["detailsUnread"]> {
+    const unnamed = (kind: "issue" | "pull_request", who: string) => {
+      const table = tableOf(kind);
+      const rows = this.log.db
+        .query(
+          `SELECT remote_id AS remoteId, ${who} FROM ${table} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL AND EXISTS (
+             SELECT 1 FROM events WHERE events.record_id = ${table}.id AND events.type = 'updated' AND events.actor_source = 'syncer' AND events.actor_remote IS NULL
+               AND EXISTS (SELECT 1 FROM json_each(events.data) WHERE key IN (SELECT value FROM json_each(?)))) ORDER BY id DESC`,
+        )
+        .all(repoId, JSON.stringify(columns)) as { remoteId: string; author: string | null; ours: number }[];
+      return rows.map((row) => ({ ...row, kind, ours: row.ours === 1 }));
+    };
+    return [...unnamed("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours"), ...unnamed("issue", "remote_author AS author, 0 AS ours")];
+  }
+
+  /** The pull requests of one repo not gone from their remote, linked or not, oldest first. */
+  heldPullRequests(repoId: string): HeldPullRequest[] {
+    return this.log.db.query(`${HELD_PULL_REQUEST} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL ORDER BY id`).all(repoId) as HeldPullRequest[];
+  }
+
+  /** The pull request with this remote id, as the link rule reads it; null when the record holds none. */
+  heldPullRequest(remoteId: string): HeldPullRequest | null {
+    return this.log.db.query(`${HELD_PULL_REQUEST} WHERE remote_id = ? ORDER BY id LIMIT 1`).get(remoteId) as HeldPullRequest | null;
   }
 
   /** What the record holds now to link a pull request by; one is read for all the pull requests judged together. */
@@ -307,6 +328,11 @@ export class MirrorRepository {
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "comment" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
+  }
+
+  /** Names, as tmb's syncer, the remote account that made each of these earlier events of a row, by the event's id. */
+  nameAccounts(kind: MirrorKind, id: string, accounts: Readonly<Record<string, string>>): void {
+    this.log.nameAccounts(SYNCER, kind, id, accounts);
   }
 
   /**

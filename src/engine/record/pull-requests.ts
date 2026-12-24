@@ -6,6 +6,8 @@ import type { EventLog } from "./event-log.ts";
 import { type AttributionRow, authorField } from "./issues.ts";
 import { flagOf, type Given, given, jsonOf } from "./remote-fields.ts";
 import { PROJECT_FOLDER_PATH } from "./repos.ts";
+import { type LinkedTask, PullRequestTaskRepository } from "./pull-request-tasks.ts";
+import { type FirstRelease, ReleaseRepository } from "./releases.ts";
 import type { PullRequestLinkSource, PullRequestState } from "./values.ts";
 
 /** Who opened the pull request: one feature branch or one task, and the repo it was cut in. */
@@ -83,6 +85,10 @@ export type PullRequest = {
   remoteAuthor?: string | null;
   /** How its link to a feature branch or a task was made; left out with no link. */
   linkSource?: PullRequestLinkSource;
+  /** Each task it is linked to and how: `tmb` on one it delivers, `commit` on one whose commit it holds; left out with none. */
+  linkedTasks?: LinkedTask[];
+  /** The first release or tag that holds its merge commit; left out when it is not merged or the record cannot tell. */
+  firstRelease?: FirstRelease;
 } & Given<{
   title: string | null;
   body: string | null;
@@ -118,12 +124,14 @@ export type PullRequest = {
 /** Said of a pull request with more reviews, or more review threads, than the syncer reads. */
 const REVIEWS_CUT = "It has more reviews than the syncer reads: only the newest are in the record, and the older ones are at its url.";
 const THREADS_CUT = "It has more review threads or replies than the syncer reads: a review comment with no threadResolved may be in a resolved or outdated thread, which its url shows.";
+/** Said of a pull request with more commits than the syncer reads. */
+const COMMITS_CUT = "It has more commits than the syncer reads: only the first 100 are in the record, oldest first, and the newer ones are at its url.";
 
 type PullRequestRow = AttributionRow & { id: string; url: string; state: PullRequestState; link_source: PullRequestLinkSource | null } & Record<
     "title" | "body" | "base_branch" | "head_branch" | "author" | "author_association" | "requested_reviewers" | "requested_teams" | "review_decision" | "checks" | "remote_closed_at" | "remote_merged_at" | "merge_commit" | "auto_merge" | "lock_reason" | "mergeable" | "merge_state" | "reactions" | "remote_gone_at",
     string | null
   > &
-  Record<"draft" | "locked" | "commit_count" | "additions" | "deletions" | "changed_files" | "in_merge_queue" | "merge_queue_position" | "reviews_cut" | "review_threads_cut", number | null>;
+  Record<"draft" | "locked" | "commit_count" | "additions" | "deletions" | "changed_files" | "in_merge_queue" | "merge_queue_position" | "reviews_cut" | "review_threads_cut" | "commits_cut", number | null>;
 
 /**
  * The pull requests of an issue, the newest first: those of its tasks and their feature branches, and
@@ -144,7 +152,13 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
       ORDER BY coalesce(p.remote_created_at, p.created_at) DESC, p.id DESC`,
     )
     .all(issueId) as PullRequestRow[];
-  return rows.map(toPullRequest);
+  const links = new PullRequestTaskRepository(log);
+  const releases = new ReleaseRepository(log);
+  return rows.map((row) => {
+    const linkedTasks = links.list(row.id);
+    const firstRelease = releases.firstOf(row.id);
+    return { ...toPullRequest(row), ...(linkedTasks.length === 0 ? {} : { linkedTasks }), ...(firstRelease === null ? {} : { firstRelease }) };
+  });
 }
 
 function toPullRequest(row: PullRequestRow): PullRequest {
@@ -183,7 +197,7 @@ function toPullRequest(row: PullRequestRow): PullRequest {
       mergeQueuePosition: row.merge_queue_position,
       reactions: jsonOf<Record<string, number>>(row.reactions),
       remoteGoneAt: row.remote_gone_at,
-      notRead: [...(row.reviews_cut === 1 ? [REVIEWS_CUT] : []), ...(row.review_threads_cut === 1 ? [THREADS_CUT] : [])],
+      notRead: [...(row.reviews_cut === 1 ? [REVIEWS_CUT] : []), ...(row.review_threads_cut === 1 ? [THREADS_CUT] : []), ...(row.commits_cut === 1 ? [COMMITS_CUT] : [])],
     }),
   };
 }

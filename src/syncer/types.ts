@@ -1,7 +1,7 @@
 // What the syncer's reader hands back: the remote's issues, comments, pull requests and
 // milestones as plain values that name no vendor, and what the caller keeps for the next read.
 // The reader only reads. It writes nothing to the remote and nothing to the record.
-import type { RemoteReview } from "../engine/index.ts";
+import type { ReleaseLists, RemoteLabel, RemoteReview } from "../engine/index.ts";
 
 /** What every mirrored item carries, matching the record's remote columns. */
 export type RemoteItem = {
@@ -46,6 +46,8 @@ export type RemoteIssue = RemoteItem & Lock & {
   /** The kind of work, in the remote's words. */
   type: string | null;
   labels: string[];
+  /** What the same answer says of each of those labels, one it gives no color for left out. */
+  labelDetails?: RemoteLabel[];
   assignees: string[];
   /** Its issue fields by name, each value as text; null when the remote's answer holds no fields. */
   fields: Record<string, string> | null;
@@ -108,6 +110,8 @@ export type RemotePullRequest = RemoteItem & Lock & {
   baseBranch: string | null;
   headBranch: string | null;
   labels: string[];
+  /** What the same answer says of each of those labels, one it gives no color for left out. */
+  labelDetails?: RemoteLabel[];
   assignees: string[];
   /** The accounts and the teams asked to review it. */
   requestedReviewers?: string[] | null;
@@ -134,13 +138,16 @@ export type RemoteMilestone = RemoteItem & {
 };
 
 /** The lists the reader asks for, each with its own tag and since-time. */
-export const LISTS = ["issues", "comments", "review_comments", "pull_requests", "milestones"] as const;
+export const LISTS = ["issues", "comments", "review_comments", "pull_requests", "milestones", "releases", "tags"] as const;
 export type ListName = (typeof LISTS)[number];
+/** The two lists `sync.releases` switches on; GitHub names a release's commit only in the list of tags. */
+export const RELEASE_LISTS: readonly ListName[] = ["releases", "tags"];
 
 /**
  * Where one list stopped: the tag the remote gave, the time the next read asks from, and, after
  * a read cut short on a list with no "updated since", where the next read carries on. The caller
- * stores `resume` as it is and hands it back; only the reader reads it.
+ * stores `resume` as it is and hands it back; only the reader reads it. For the releases and the
+ * tags `since` is when the last read from the first page began, as neither takes "updated since".
  */
 export type ListKept = { tag: string | null; since: string | null; resume?: string | null };
 
@@ -163,6 +170,8 @@ export type Changes = {
   comments: RemoteComment[];
   pullRequests: RemotePullRequest[];
   milestones: RemoteMilestone[];
+  /** The releases and tags of `remote`; left out when neither was read or both answered "not modified". */
+  releases?: ReleaseLists & { remote: string };
 };
 
 export type ReadAnswer =
@@ -194,6 +203,9 @@ export type ReviewThread = {
   comments: { remoteId: string; minimized: boolean | null; minimizedReason: string | null }[];
 };
 
+/** One change on an item's timeline: what it did, in the remote's words such as closed or renamed_title, the login that did it, null when the remote names none, and when. */
+export type TimelineItem = { kind: string; account: string | null; at: string };
+
 /**
  * What a list leaves out of an issue or a pull request, asked for in one batched ask for the items
  * a list showed as changed. A field left out was not asked for; null is the remote naming none.
@@ -202,6 +214,8 @@ export type RemoteDetails = {
   remoteId: string;
   /** The account that closed it, or merged a pull request; null while open or when the remote names none. */
   closedBy: string | null;
+  /** Its newest changes on the remote, oldest first; left out when the remote gives no such list. */
+  timeline?: TimelineItem[];
   /** A pull request's: the numbers of the issues it closes. */
   closes?: number[];
   /** A pull request's review decision, in the remote's words, such as approved. */
@@ -210,6 +224,8 @@ export type RemoteDetails = {
   checks?: string | null;
   /** How many commits a pull request holds, so the ask for its checks is no larger than it. */
   commitCount?: number;
+  /** The ids of a pull request's first commits, oldest first; `cut` when it has more than were read. */
+  commits?: { items: string[]; cut: boolean };
   /** A pull request's size. */
   additions?: number;
   deletions?: number;
@@ -232,6 +248,8 @@ export type RemoteDetails = {
   /** An issue's: whether it is pinned in its repository, and the names of the branches linked to it. */
   pinned?: boolean;
   linkedBranches?: string[];
+  /** An issue's: the Projects it is in by title, each with its single-value fields by name, as text. */
+  projects?: Record<string, Record<string, string>>;
   /** An issue's: its parent, its blocked-by issues and the one it duplicates that are open, with what asking for one by itself needs. */
   openLinks?: { remoteId: string; number: number; repository: string }[];
 };
@@ -248,4 +266,6 @@ export type DetailsAnswer = {
   requests: number;
   failure: { cannot: Cannot; why: string; waitUntil: string | null } | null;
   rejected: { id: string; why: string }[];
+  /** Whether the sign-in lacks the scope a Project needs; left out when no answer told. */
+  lacksProjectScope?: boolean;
 };

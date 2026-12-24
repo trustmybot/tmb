@@ -129,9 +129,11 @@ test("each field of a saved answer is kept, a second fold writes nothing, and a 
 
 test("a change of each field on the remote updates its row by one event an item, and cleared ones go back to NULL", () => {
   fold(answers());
-  const events = eventCount();
+  // Accounts aside: a login an item now names is a row of its own (sync-accounts.test.ts).
+  const itemEvents = () => withStore((store) => store.recentEventKinds(10_000).filter((kind) => !kind.startsWith("account ")).length);
+  const events = itemEvents();
   expect(fold(answers(CHANGED))).toEqual({ created: 0, updated: 5, skipped: 0 });
-  expect(eventCount()).toBe(events + 5);
+  expect(itemEvents()).toBe(events + 5);
   const changed = rows();
   expect(changed).toMatchObject(KEPT_CHANGED);
   expect(fold(answers(CHANGED)).updated).toBe(0);
@@ -197,6 +199,12 @@ test("the first poll after the upgrade to version 52 reads each list again and f
     downgradeGithubFieldsToV51(db);
     runStepTo(db, 52);
     runStepTo(db, 53);
+    runStepTo(db, 54);
+    runStepTo(db, 55);
+    runStepTo(db, 56);
+    runStepTo(db, 57);
+    runStepTo(db, 58);
+    runStepTo(db, 59);
   } finally {
     db.close();
   }

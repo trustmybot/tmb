@@ -27,9 +27,9 @@ export type FailedCheckWork = {
   repeats: RepeatedFailure[];
   /** The remote account that opened its pull request; null when the record names none. */
   author: string | null;
-  /** False when its pull request has no feature branch or task: it is not tied to local work. */
+  /** False when its pull request has no feature branch or task and holds no task's commit: it is not tied to local work. */
   linked: boolean;
-  /** The tasks folded after `passedAt`, up to the failing commit, oldest fold first; a task's own pull request gives that task. */
+  /** The tasks folded after `passedAt`, up to the failing commit, oldest fold first; a task's own pull request gives that task, and one linked to no single work each task it holds a commit of. */
   mayComeFrom: CandidateTask[];
   /** The last tip up to the failing one on which this check is known to have passed, else the last before it on which all checks were; null when none is. */
   passedAt: string | null;
@@ -165,11 +165,12 @@ class WorkReader {
     const { store } = this;
     const pullRequest = store.mirror.rowOf("pull_request", check.pullRequestId)!;
     const { task_id: taskId, feature_id: featureId } = pullRequest;
-    const linked = typeof taskId === "string" || typeof featureId === "string";
     let tasks: Task[] = [];
     let passedAt: string | null = null;
     if (typeof taskId === "string") tasks = [store.getTask(taskId)!];
     else if (typeof featureId === "string") ({ tasks, passedAt } = this.candidates(featureId, check));
+    else tasks = store.pullRequestTasks.list(check.pullRequestId).map((link) => store.getTask(link.task)!);
+    const linked = typeof featureId === "string" || tasks.length > 0;
     return {
       check,
       pullRequestUrl: String(pullRequest.url),

@@ -17,7 +17,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 
 | Words in the last cell | Mean |
 |---|---|
-| The event's account | `events.actor_remote`, on the event that made or closed the row |
+| The event's account | `events.actor_remote`, on the event that made or changed the row ([how it is matched](TRAJECTORY.md#events)) |
 | The kept lists | The last read of the repo's lists, `sync_state.resume` on the `remote_lists` row ([how they are read](TRAJECTORY.md#the-read-of-a-remotes-lists)) |
 | Derived | Other fields the record keeps already say it |
 | An API address | It says where to ask GitHub next, and is built from the number |
@@ -110,6 +110,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | `statusCheckRollup.state` | Result of the checks on its head | `pull_requests.checks` |
 | Failed check runs and commit statuses | Each failed attempt of a check | A row each, tied by `failed_checks.pull_request_id` |
 | `commits` (count) | How many commits | `pull_requests.commit_count` |
+| `commits` (ids) | The id of each commit, oldest first | `pull_request_commits.commit_sha`, at its place in `pull_request_commits.position`: the first 100. `pull_requests.commits_cut` says there are more, which are never read. It costs no extra request, and about 1 rate-limit point for each 100 pull requests |
 | `additions`, `deletions`, `changed_files` | Size of the change | `pull_requests.additions`, `pull_requests.deletions`, `pull_requests.changed_files` |
 | `mergeable`, `mergeable_state`, `mergeStateStatus` | Whether it can merge, and how it stands: clean, behind, blocked | `pull_requests.mergeable`, `pull_requests.merge_state`, as last read |
 | `rebaseable` | Whether it can be rebased | Not kept: `mergeable` says whether it merges without a conflict |
@@ -121,6 +122,22 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | `files`, `commits` (the lists) | Changed files and commits | Not kept: git has both, and GitHub asks for one request per item |
 | `id`, `head.label`, `head.user`, `diff_url`, `patch_url`, `_links` and the other API addresses | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest is derived or an API address |
 | `agentMerge`, `stack`, `stackEntry`, `planningStatus`, `isArchived` | Newer fields in the schema | Not kept: no use for them is known |
+
+## Checks
+
+A check that failed is kept for every pull request that is read. One that passed is kept only for a pull request [linked to local work](TRAJECTORY.md#passed-checks-are-kept-for-the-pull-requests-of-local-work).
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `checkRuns.id`, `status.contexts.id` | GitHub's lasting id for the run or the status | `failed_checks.remote_id`, `passed_checks.remote_id` |
+| `checkRuns.name`, `status.contexts.context` | The check's name | `failed_checks.name`, `passed_checks.name` |
+| `checkRuns.conclusion`, `status.contexts.state` | How it ended | `failed_checks.conclusion`, `passed_checks.conclusion`. Canceled and stale runs are not kept |
+| `checkRuns.startedAt` | When it started | `passed_checks.started_at` |
+| `checkRuns.completedAt`, `status.contexts.createdAt` | When it ended, or was set | `failed_checks.ended_at`, `passed_checks.ended_at` |
+| `checkRuns.detailsUrl`, `status.contexts.targetUrl` | Its page address | `failed_checks.url`, `passed_checks.url` |
+| `commit.oid` | The commit it ran on | `failed_checks.head_commit`, `passed_checks.head_commit` |
+| `checkSuites.workflowRun.workflow.name`, `checkSuites.app.name` | Its workflow, and the app that made it | `failed_checks.workflow`, `passed_checks.workflow`: the workflow, else the app |
+| `checkSuites.workflowRun.runAttempt` | The newest attempt of its workflow run | `passed_checks.suite_attempt`, as it was when the check was read |
 
 ## Reviews and review threads
 
@@ -192,18 +209,51 @@ Comments on issues and pull requests, and review comments, which are on a line o
 | `progressPercentage` | Share of its issues closed | Not kept. Derived from the counts |
 | `id`, `url`, `labels_url` | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest are API addresses |
 
-## Labels, issue types and issue fields
+## Accounts
 
-The record has no table of labels. An item holds its labels by name, and the repo's own lists are the kept lists.
+Each login an item names is also a row of the record's [`accounts`](TRAJECTORY.md#accounts) table. No request asks for a user.
 
 | GitHub field | What it is | Where tmb keeps it, or why not |
 |---|---|---|
-| `name` | Label name | `issues.labels`, `pull_requests.labels`, and the kept lists |
-| `description`, `color` | What the label is for, and its color | The kept lists |
-| `node_id`, `id` | The label's lasting id | The kept lists hold the lasting id. The numeric one is not kept |
+| `login` of a `user`, `assignees`, `requested_reviewers`, `author`, `creator`, `mergedBy` or `closed_by` | The account's name | `accounts.login`, beside the item's own column |
+| `author_association` | Its role in the repo | `accounts.role`, the newest read |
+| `created_at`, `submitted_at`, `published_at`, `closed_at` of the item | When the item was written, or ended by the account | `accounts.first_seen_at`, `accounts.last_seen_at`: the oldest and the newest |
+| `name`, `avatar_url`, `type`, and a user's organizations | Its profile | Not kept. One request per user |
+
+## Releases and tags
+
+Read only while [`sync.releases`](CONFIG.md#sync) is on. A tag with no release is a row with only its name and commit.
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `node_id` (release) | GitHub's lasting id | `releases.remote_id` |
+| `tag_name`, `name` (tag) | The tag | `releases.tag_name` |
+| `name` (release) | Title | `releases.name` |
+| `commit.sha` (tag) | The commit the tag is on | `releases.commit_sha`. The list of releases does not give it, so it comes from the list of tags |
+| `target_commitish` | The branch, or the commit, the tag was made from | `releases.target_branch` |
+| `draft`, `prerelease` | Not published yet; not ready for production | `releases.draft`, `releases.prerelease` |
+| `created_at`, `published_at` | The date of the commit it is made from; when it was published | `releases.remote_created_at`, `releases.published_at` |
+| `updated_at` | Last change | `releases.remote_updated_at` |
+| `html_url` | Its page address | `releases.url` |
+| `author.login` | Who made it | `releases.remote_author` |
+| `body`, `reactions`, `discussion_url`, `mentions_count` | Its notes, and what was said of it | Not kept: the trace from a pull request to its release needs none, and they are at its `url` |
+| `assets`, `tarball_url`, `zipball_url`, `upload_url` | The files to download | Not kept, by design |
+| `immutable` | Whether it can still change | Not kept: no work depends on it |
+| `node_id` (tag) | The tag's id | Not kept: its name is the id |
+| `id`, `url`, `assets_url` | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest are API addresses |
+
+## Labels, issue types and issue fields
+
+An item holds its labels by name. The record's [`labels`](TRAJECTORY.md#labels) table keeps what the lists of issues and pull requests say of each label an item carries, and the kept lists hold all the repo's labels.
+
+| GitHub field | What it is | Where tmb keeps it, or why not |
+|---|---|---|
+| `name` | Label name | `issues.labels`, `pull_requests.labels`, `labels.name`, and the kept lists |
+| `description`, `color` | What the label is for, and its color | `labels.description`, `labels.color`, and the kept lists |
+| `node_id`, `id` | The label's lasting id | `labels.remote_id` and the kept lists hold the lasting id. The numeric one is not kept |
 | `default`, `isDefault` | One of GitHub's starting labels | Not kept: no work depends on it |
 | `archived_at`, `archived_by` | The label was archived | Not kept: the lists are read with GraphQL, which has no such field |
-| `createdAt`, `updatedAt` | When the label was made and changed | Not kept: no work depends on it |
+| `createdAt`, `updatedAt` | When the label was made and changed | Not kept: the lists do not give them, so `labels.remote_updated_at` stays empty |
 | Issue types: `name`, `description`, `color`, `isEnabled` | The repo's issue types | The kept lists, the enabled ones only |
 | Issue fields: `name`, options | The repo's issue fields | The kept lists |
 | Issue field data type, option colors and descriptions | A field's kind and its options' looks | Not kept: it is for display only |
@@ -212,13 +262,28 @@ The record has no table of labels. An item holds its labels by name, and the rep
 
 | GitHub field | What it is | Where tmb keeps it, or why not |
 |---|---|---|
-| `projectItems` | Which Projects an issue or pull request is on | Not kept: it needs the token scope `read:project`, which the user's `gh` may not have |
-| Project item field values (Status, Priority, Iteration, dates, numbers, text) | The item's fields on a board | Not kept: the same scope |
-| Project item `isArchived`, `type`, `createdAt`, `updatedAt` | How the item stands on the board | Not kept: the same scope |
-| The Project itself (title, number, fields, views) | The board | Not kept, by design: a board is a view |
+| `projectItems` | Which Projects an issue is in | `issues.fields`, under `projects` by the Project's title, the first 10 only ([how they are read](#github-projects)). A pull request's are not read |
+| Project item field values (Status, Priority, Iteration, dates, numbers, text) | The item's fields in a Project | `issues.fields`, under `projects` and the Project's title, each value as text and an iteration as its title, from the first 20 values only. The item's title is `issues.title`, and a kind that holds many values, such as labels or reviewers, is not read |
+| Project item `isArchived`, `type`, `createdAt`, `updatedAt` | How the item stands in the Project | Not kept: an archived item is read like any other |
+| The Project itself (title, number, fields, views) | The board | Not kept, by design: a board is a view. Its title is the key its values are kept under |
 | Cross-references | Issues and pull requests that mention this one | Not kept. One request per item |
+| A mention of an account, `@login`, in a text | Calls that account to the post | `issues.mentioned`, `pull_requests.mentioned` and `comments.mentioned`, for the project's own account only, read from the text ([what counts](TRAJECTORY.md#a-mention-of-the-projects-account)). Who else is mentioned is not kept: the text says it. GitHub's `mentioned` list filter is not used |
 | Reactions, who reacted | Each account and its reaction | Not kept. One request per item; the counts are kept |
 | Timeline, the close | Who closed it | The event's account |
-| Timeline, other events, such as `labeled`, `milestoned`, `issue_type_added`, assigned, renamed or force-pushed | Who changed what, and when | Not kept. One request per item. The record's own events say what changed, at the time the sync saw it, with no account |
+| Timeline: `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, renamed title, review requested or its request removed, `merged`, converted to draft, ready for review, `locked`, `unlocked`, and `pinned` and `unpinned` on an issue | Who made each change | The event's account, from the item's 30 newest. The time is not kept; `tmb sync backfill change-accounts` names older changes |
+| Timeline, other events, such as `issue_type_added`, a new base branch or force-pushed | Who changed what, and when | Not kept. One request per item. The record's own events say what changed, at the time the sync saw it, with no account |
 | Discussions | The repo's discussions and their comments | Not kept: they are another kind of item, with a list of their own, and the sync has no such kind |
 | Pinned issues of the repo | The repo's pinned issues | `issues.pinned` on each |
+
+### GitHub Projects
+
+**An issue keeps every Project it is in, as `fields.projects.<Project title>.<field name>`, beside its issue fields, and no Project's value sets `issues.priority` or `issues.status`.** The [batched ask](TRAJECTORY.md#the-remote-columns) reads them, so they cost no request of their own.
+
+- **Example.** `{"Priority": "High", "projects": {"Roadmap": {"Status": "In progress", "Sprint": "Sprint 7"}, "Launch": {"Status": "Done"}}}`: one issue field and two Projects.
+- **The scope.** A Project needs the token scope `read:project`. Without it GitHub refuses the whole query, so the sync asks again without Projects and reads the rest. The `project_scope` row of [`sync_state`](TRAJECTORY.md#sync_state) remembers it, and later polls do not ask for Projects. `tmb doctor` names the command that grants it, `gh auth refresh -s read:project`. Once the `x-oauth-scopes` header of a batched answer names the scope, that ask is sent once more with Projects.
+- **What is cut.** Past 10 Projects of an issue, or 20 values of one Project, the rest is not read and nothing marks it.
+- **When a value is replaced.** Each batched answer about the issue replaces the whole `projects` key, and an issue in no Project has none. A list's answer, or an ask that left Projects out, keeps what is held.
+- **When a value can be late.** An issue is asked for only when its `updated_at` moved; a full pass asks for no unchanged issue either. Unverified: whether editing a Project's field moves the issue's `updated_at`. If it does not, the new value comes in only when the issue itself changes. An issue held from before gets its Projects when it next changes, or from a `github-fields` backfill that still owes it.
+- **Edge case 1.** Two Projects of one issue share a title. Each key then ends with the Project's number, such as `Launch #2`.
+- **Edge case 2.** An issue field is itself named `projects`. It keeps its place, and the Projects are not kept.
+- **Edge case 3.** GitHub lists an issue's Projects but lets the token read none of them. That is no answer, and what is held stays.

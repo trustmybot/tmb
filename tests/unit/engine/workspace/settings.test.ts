@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, issueSyncAnswerOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, loginsOf, issueSyncAnswerOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, SETTING_NAMES, type SyncSettings, withIssueSync } from "../../../../src/engine/workspace/index.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -302,7 +302,7 @@ describe("settingLines", () => {
       'checks: "bun run lint", "go test ./..."',
       "shared folders: (not set)",
       "graph resolution: (not set)",
-      "sync: issues open, pull requests all, labels on, milestones on (not set)",
+      "sync: issues open, pull requests all, labels on, milestones on, releases off (not set)",
       "role models: each role on its own default (not set)",
       "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
       "account: (not set; every issue is the user's)",
@@ -322,7 +322,7 @@ describe("settingLines", () => {
       "checks: (none)",
       "shared folders: (not set)",
       "graph resolution: (not set)",
-      "sync: issues open, pull requests all, labels on, milestones on (not set)",
+      "sync: issues open, pull requests all, labels on, milestones on, releases off (not set)",
       "role models: each role on its own default (not set)",
       "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
       "account: (not set; every issue is the user's)",
@@ -383,6 +383,26 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
       expect(() => validateSetting("account", bad)).toThrow(`account must be a GitHub login`);
       expect(() => validateSetting("account", bad)).toThrow(JSON.stringify(bad));
     }
+  });
+
+  test("account also takes a list of logins, each once whatever its case, and refuses an empty list or a bad login in it", () => {
+    expect(validateSetting("account", ["octo", "Ann", "OCTO"])).toEqual(["octo", "Ann"]);
+    expect(() => validateSetting("account", [])).toThrow("a list of at least one");
+    expect(() => validateSetting("account", ["octo", "octo_cat"])).toThrow('got "octo_cat"');
+    writeSetting(store, HUMAN, "account", ["octo", "Ann"]);
+    expect(readSettings(store).account).toEqual(["octo", "Ann"]);
+    expect(settingLines(readSettings(store))).toContain("account: octo, Ann");
+    expect(loginsOf(readSettings(store).account)).toEqual(new Set(["octo", "ann"]));
+  });
+
+  test("a config file with one login reads as it did, and one with a list reads as the list", () => {
+    writeSetting(store, HUMAN, "account", "octo");
+    writeFileSync(configFilePath(dir), 'account = "Octo-Cat"\n');
+    expect(readSettings(store).account).toBe("Octo-Cat");
+    expect(loginsOf(readSettings(store).account)).toEqual(new Set(["octo-cat"]));
+    writeFileSync(configFilePath(dir), 'account = ["octo", "ann"]\n[sync.pull_requests]\nfilter = ["authored"]\n');
+    expect(readSettings(store).account).toEqual(["octo", "ann"]);
+    expect(loginsOf(null)).toBeNull();
   });
 
   test("issue remote takes a remote's name or an owner/name, and refuses anything else, naming the value and the shape", () => {
@@ -476,6 +496,7 @@ describe("sync", () => {
       pull_requests: { enabled: true, direction: "pull", state: "all", filter: [] },
       labels: { enabled: true, direction: "pull" },
       milestones: { enabled: true, direction: "pull" },
+      releases: { enabled: false, direction: "pull" },
     });
     writeSetting(store, HUMAN, "sync", { issues: { state: "closed" } });
     expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "pull", state: "closed", filter: [] });
@@ -490,19 +511,17 @@ describe("sync", () => {
 
   const refused: [unknown, string][] = [
     ["all", "sync must be a table"],
-    [{ tags: {} }, "sync takes issues, pull_requests, labels and milestones, not tags"],
+    [{ tags: {} }, "sync takes issues, pull_requests, labels, milestones and releases, not tags"],
     [{ issues: true }, "sync.issues must be a table"],
     [{ labels: { state: "all" } }, "sync.labels takes enabled and direction, not state"],
     [{ issues: { enabled: "yes" } }, "sync.issues.enabled must be true or false"],
     [{ milestones: { direction: "push" } }, "sync.milestones.direction must be pull"],
     [{ issues: { state: "merged" } }, "sync.issues.state must be open, closed or all"],
     [{ pull_requests: { state: "off" } }, "sync.pull_requests.state must be open, closed or all"],
-    [{ issues: { filter: "assigned" } }, "sync.issues.filter takes a list of assigned"],
-    [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned"],
-    [{ pull_requests: { filter: ["authored"] } }, "sync.pull_requests.filter takes a list of assigned and review-requested"],
+    [{ issues: { filter: "assigned" } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
+    [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
+    [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored, mentioned and review-requested"],
     [{ issues: { direction: "bidirectional" } }, "not built yet (trustmybot/tmb#948)"],
-    [{ issues: { filter: ["mentioned"] } }, "not built yet (trustmybot/tmb#952)"],
-    [{ pull_requests: { filter: ["mentioned"] } }, "not built yet (trustmybot/tmb#952)"],
   ];
   for (const [value, message] of refused) {
     test(`refuses ${JSON.stringify(value)}, naming what it takes`, () => {
@@ -510,6 +529,11 @@ describe("sync", () => {
       expect(() => validateSetting("sync", value)).toThrow(message);
     });
   }
+
+  test("mentioned is a filter value of issues and of pull requests, and needs account as any other", () => {
+    expect(validateSetting("sync", { issues: { filter: ["mentioned"] }, pull_requests: { filter: ["mentioned", "review-requested"] } })).toMatchObject({ issues: { filter: ["mentioned"] }, pull_requests: { filter: ["mentioned", "review-requested"] } });
+    expect(() => writeSetting(store, HUMAN, "sync", { issues: { filter: ["mentioned"] } })).toThrow("sync.issues.filter needs the account setting");
+  });
 
   test("a filter that is not empty needs account, on a write and in the file", () => {
     const filtered = { pull_requests: { filter: ["review-requested"] } };
@@ -561,7 +585,7 @@ describe("sync", () => {
     account();
     writeSetting(store, HUMAN, "sync", { issues: { enabled: true, filter: ["assigned"] }, labels: { direction: "pull" } });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-      ["[sync.issues]", "# true | false", "enabled = true", "# a list of assigned", 'filter = ["assigned"]', "", "[sync.labels]", "# pull", 'direction = "pull"'].join("\n"),
+      ["[sync.issues]", "# true | false", "enabled = true", "# a list of assigned | authored | mentioned", 'filter = ["assigned"]', "", "[sync.labels]", "# pull", 'direction = "pull"'].join("\n"),
     );
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});
@@ -582,11 +606,23 @@ describe("sync", () => {
     expect(issueSyncAnswerOf(readSettings(store))).toBeNull();
   });
 
+  test("releases are off until switched on, and the issue sync card leaves them on unless its answer is off", () => {
+    const releases = (sync: SyncSettings) => syncOf({ ...readSettings(store), sync }).releases.enabled;
+    expect(releases({})).toBe(false);
+    expect(releases(withIssueSync(null, "all"))).toBe(false);
+    const on = { releases: { enabled: true } };
+    expect(releases(withIssueSync(on, "open"))).toBe(true);
+    expect(releases(withIssueSync(on, "off"))).toBe(false);
+    writeSetting(store, HUMAN, "sync", on);
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain("[sync.releases]\n# true | false\nenabled = true");
+    expect(readSettings(store).sync).toEqual(on);
+  });
+
   test("the settings lines say each kind", () => {
     const line = () => settingLines(readSettings(store)).find((one) => one.startsWith("sync:"));
-    expect(line()).toBe("sync: issues open, pull requests all, labels on, milestones on (not set)");
+    expect(line()).toBe("sync: issues open, pull requests all, labels on, milestones on, releases off (not set)");
     writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { state: "open" } });
-    expect(line()).toBe("sync: issues off, pull requests open, labels on, milestones on");
+    expect(line()).toBe("sync: issues off, pull requests open, labels on, milestones on, releases off");
   });
 });
 

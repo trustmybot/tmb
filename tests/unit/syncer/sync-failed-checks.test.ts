@@ -163,6 +163,73 @@ describe("a poll records the failed checks", () => {
   });
 });
 
+describe("a poll records the passed checks of linked pull requests", () => {
+  const CI = { app: { name: "GitHub Actions" }, workflowRun: { runAttempt: 2, workflow: { name: "CI" } } };
+  /** One commit whose test failed and then passed, beside a neutral and a skipped run, an outside app's pass, a canceled run and two statuses. */
+  const answer = () =>
+    failedChecksAnswer([
+      commit(
+        "aaa1111",
+        [
+          { ...suite("S1", [{ id: "CR1" }, { ...run({ id: "CR2", conclusion: "SUCCESS", completedAt: "2026-12-21T11:00:00Z" }), startedAt: "2026-12-21T10:50:00Z" } as Run, { id: "CR3", name: "docs", conclusion: "SKIPPED" }, { id: "CR4", name: "size", conclusion: "NEUTRAL" }, { id: "CR5", name: "old", conclusion: "CANCELLED" }]), ...CI },
+          { ...suite("S2", [{ id: "CR6", name: "scan", conclusion: "SUCCESS" }]), app: { name: "Scanner" }, workflowRun: null },
+        ],
+        [
+          { id: "SC1", context: "deploy", state: "SUCCESS", createdAt: "2026-12-21T12:00:00Z", targetUrl: null },
+          { id: "SC2", context: "tmb/review", state: "SUCCESS", createdAt: "2026-12-21T12:00:00Z", targetUrl: null },
+        ],
+      ),
+    ]);
+  const checks = () => withStore((store) => store.passedChecks.checksOfCommit(store.mirror.repoId(PLANNER, "."), "aaa1111"));
+
+  test("a failure and the pass after it on one commit are a row each, read in one request, and the same answer again writes nothing", async () => {
+    opened(2);
+    const first = remote([pull(2)], answer, "SUCCESS");
+    expect(await poll(first.ask)).toMatchObject({ ok: true });
+    expect(first.askedFor()).toEqual(["P2"]);
+    expect(rows()).toMatchObject([{ remoteId: "CR1", name: "test", workflow: "CI", conclusion: "failure" }]);
+    expect(rows()).toHaveLength(1);
+    expect(checks().filter((check) => check.name === "test")).toMatchObject([
+      { remoteId: "CR1", passed: false, rerunOfFailure: false },
+      { remoteId: "CR2", passed: true, rerunOfFailure: true, workflow: "CI", conclusion: "success", suiteAttempt: 2, startedAt: "2026-12-21T10:50:00Z", endedAt: "2026-12-21T11:00:00Z", url: "https://ci.example/CR2" },
+    ]);
+    expect(checks().filter((check) => check.name !== "test").map((check) => [check.remoteId, check.workflow, check.conclusion, check.suiteAttempt, check.rerunOfFailure])).toEqual([
+      ["CR3", "CI", "skipped", 2, false],
+      ["CR4", "CI", "neutral", 2, false],
+      ["CR6", "Scanner", "success", null, false],
+      ["SC1", null, "success", null, false],
+    ]);
+    const before = eventCount();
+    await foldNow(remote([pull(2)], answer, "SUCCESS").ask);
+    expect(eventCount()).toBe(before);
+    const held = checks();
+    withStore((store) => store.rebuildProjections());
+    expect(checks()).toEqual(held);
+  });
+
+  test("a pull request with no link to local work keeps its failure and no pass", async () => {
+    await poll(remote([pull(2)], answer, "SUCCESS").ask);
+    expect(linked(2)).toBe(false);
+    expect(checks().map((check) => check.remoteId)).toEqual(["CR1"]);
+  });
+
+  test("the read asks for finished runs of every name with their start and workflow, and a further page keeps its suite's workflow", async () => {
+    opened(2);
+    const { ask, asked } = remote([pull(2)], (request) =>
+      request.graphql!.variables.id === "S1"
+        ? json({ data: { node: { checkRuns: page([run({ id: "CR2", conclusion: "SUCCESS" })]) } } })
+        : failedChecksAnswer([commit("aaa1111", [{ ...suite("S1", [{ id: "CR1", conclusion: "SUCCESS", name: "lint" }], "runs"), ...CI }])]),
+    );
+    await poll(ask);
+    expect(checks().map((check) => [check.remoteId, check.workflow, check.suiteAttempt])).toEqual([["CR1", "CI", 2], ["CR2", "CI", 2]]);
+    const queries = asked.flatMap((request) => (typeof request.graphql?.variables.id === "string" ? [request.graphql.query] : []));
+    expect(queries).toHaveLength(2);
+    for (const query of queries) expect(query).toContain("conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, ACTION_REQUIRED, SUCCESS, NEUTRAL, SKIPPED]");
+    for (const query of queries) expect(query).toContain("startedAt");
+    expect(queries[0]).toContain("app { name } workflowRun { runAttempt workflow { name } }");
+  });
+});
+
 /** The fold a listener runs on an event of pull request 2. */
 async function foldNow(ask: ReturnType<typeof remote>["ask"]) {
   expect(await foldPullRequest(openedStore(), ".", REPO, ask, 2, { now: () => NOW })).toMatchObject({ ok: true });

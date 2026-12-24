@@ -33,8 +33,14 @@ export type Finding = {
 /** The check of the `code-graph` command that comes with tmb. */
 export const CODE_GRAPH_COMMAND_CHECK = "code-graph command";
 
-/** Checks a session start skips: they start other programs or ask GitHub, are brought up to date at that start anyway, or the session start gives their lines itself (open tasks). */
-export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks"]);
+/** The check of the `account` setting against the login the sync signs in as. */
+export const ACCOUNT_CHECK = "account";
+
+/** The check of the token scope the issues' GitHub Projects need. */
+export const PROJECT_SCOPE_CHECK = "github projects";
+
+/** Checks a session start skips: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks), or they may name what the Human wants as it is (account, github projects). */
+export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks", ACCOUNT_CHECK, PROJECT_SCOPE_CHECK]);
 
 /** One of doctor's checks: the name its findings, a skip and its own failure go by, and its run over what it reads. */
 export interface Check<Context> {

@@ -91,6 +91,32 @@ describe("small reads", () => {
     expect(s.search(["  ", "( ) * :"])).toEqual([]);
   });
 
+  test("an issue is one hit, its best entry among its row, comments and tasks, with more counting the rest", () => {
+    const s = open();
+    const issueId = s.createIssue(HUMAN, { title: "Plan", body: "the walrus sleeps" });
+    const noteId = s.appendComment(PLANNER, { issueId, kind: "note", body: "walrus mango" });
+    const taskId = s.appendTask(PLANNER, { issueId, title: "Walrus mango kiwi", spec: "{}" });
+    for (let i = 0; i < 5; i++) s.createIssue(HUMAN, { title: `Other ${i}`, body: "unrelated text" });
+    expect(s.search("walrus mango kiwi")).toEqual([expect.objectContaining({ kind: "task", id: taskId, issueId, more: 2 })]);
+    expect(s.search("sleeps")).toEqual([expect.objectContaining({ kind: "issue", id: issueId, more: 0 })]);
+    expect(s.search("mango")).toEqual([expect.objectContaining({ id: taskId, more: 1 })]);
+    expect(s.search("walrus", 1)[0]).toMatchObject({ id: taskId, more: 2 });
+    expect(noteId).not.toBe(taskId);
+  });
+
+  test("the limit counts issues: it is filled with different issues, in the order of their best entries", () => {
+    const s = open();
+    const loud = s.createIssue(HUMAN, { title: "Walrus walrus", body: "walrus" });
+    for (let i = 0; i < 12; i++) s.appendComment(PLANNER, { issueId: loud, kind: "note", body: "walrus walrus walrus" });
+    const quiet = Array.from({ length: 4 }, (_, i) => s.createIssue(HUMAN, { title: `Quiet ${i}`, body: `one walrus among ${"other words ".repeat(20)}` }));
+    for (let i = 0; i < 40; i++) s.createIssue(HUMAN, { title: `Other ${i}`, body: "unrelated text" });
+    const hits = s.search("walrus", 3);
+    expect(hits).toHaveLength(3);
+    expect(new Set(hits.map((hit) => hit.issueId)).size).toBe(3);
+    expect(hits[0]).toMatchObject({ issueId: loud, more: 12 });
+    expect(s.search("walrus").map((hit) => hit.issueId).toSorted()).toEqual([loud, ...quiet].toSorted());
+  });
+
   test("a word repeated across phrasings, in any case or punctuation, counts once", () => {
     const s = open();
     const rare = s.createIssue(HUMAN, { title: "A", body: "walrus mango" });

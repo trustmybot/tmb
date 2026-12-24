@@ -11,6 +11,7 @@ import {
   gitFailure,
   issueRemoteOf,
   issueRepoOf,
+  loginsOf,
   syncTakesMore,
   type SyncInForce,
   syncerRuns,
@@ -32,17 +33,17 @@ import {
 import { beforeBackfillFold, countBackfills } from "./backfill.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { askFailures } from "./failures.ts";
+import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked, takeOwing } from "./late.ts";
+import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, oweMentioned, takeLinked, takeMentioned, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
-import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
+import { readDetailsInScope } from "./project-scope.ts";
+import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue, type RemotePullRequest } from "./types.ts";
 
-/** How often the issues, pull requests and milestones are read whole, to find what was deleted. */
-export const FULL_PASS_MS = 7 * 24 * 60 * 60_000;
 /** How many held items one poll asks for one by one, to learn whether each is gone. */
 export const GONE_CHECKS_MAX = 50;
 /** The lists a full pass reads from the start. Comments are found gone only with their issue. */
@@ -139,9 +140,9 @@ function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean, lis
 }
 
 /** The `sync` values and account the last poll kept; null when none were. */
-function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: string | null } | null {
+function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: Settings["account"] } | null {
   try {
-    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: string | null } | null;
+    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: Settings["account"] } | null;
     return kept?.sync == null ? null : { sync: syncOf({ ...settings, sync: kept.sync }), account: kept.account ?? null };
   } catch {
     return null;
@@ -165,9 +166,11 @@ function widening(store: Store, rows: readonly SyncRow[], settings: Settings): {
   const kept = keptSettingsOf(rows.find((row) => row.list === SETTINGS_ROW), settings);
   if (kept === null) return { items: allChosenSinceFullPass(store, rows, settings), milestones: false, labels: false };
   const sync = syncOf(settings);
+  const loginsBefore = loginsOf(kept.account);
+  const loginAdded = [...(loginsOf(settings.account) ?? [])].some((login) => !loginsBefore?.has(login));
   const filtered = sync.issues.filter.length > 0 || sync.pull_requests.filter.length > 0;
   return {
-    items: syncTakesMore(kept.sync, sync) || (filtered && kept.account?.toLowerCase() !== settings.account?.toLowerCase()),
+    items: syncTakesMore(kept.sync, sync) || (filtered && loginAdded),
     milestones: sync.milestones.enabled && !kept.sync.milestones.enabled,
     labels: sync.labels.enabled && !kept.sync.labels.enabled,
   };
@@ -182,13 +185,15 @@ function keepSettings(store: Store, remote: string, settings: Settings): void {
 
 /** The lists the `sync` setting has read: the comment lists go with the kinds their comments are on. */
 export function listsSynced(settings: Settings, lists: readonly ListName[]): ListName[] {
-  const { issues, pull_requests, milestones } = syncOf(settings);
+  const { issues, pull_requests, milestones, releases } = syncOf(settings);
   const read: Record<ListName, boolean> = {
     issues: issues.enabled,
     comments: issues.enabled || pull_requests.enabled,
     review_comments: pull_requests.enabled,
     pull_requests: pull_requests.enabled,
     milestones: milestones.enabled,
+    releases: releases.enabled,
+    tags: releases.enabled,
   };
   return lists.filter((list) => read[list]);
 }
@@ -211,6 +216,8 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   try {
     const settings = readSettings(store);
     if (!syncerRuns(settings)) return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }];
+    // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
+    store.accounts.applyOwn(syncerActor(null), loginsOf(settings.account));
     const policies = workspaceRepos(store);
     const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
     const outcomes: SyncOutcome[] = [];
@@ -333,7 +340,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // request per closed issue the widened pass brings in, and it carries on across polls by its since-time.
   const resetLists = subset ? [] : lists.filter((list) => (COMMENT_LISTS.includes(list) && wider.items && lastFullPass(rows) !== null) || (list === "milestones" && wider.milestones));
   for (const list of resetLists) delete kept.lists[list];
-  const ask = (options.askFor ?? askThroughGh)(dir);
+  const ask = keepingSignIn(store, remote, (options.askFor ?? askThroughGh)(dir));
   let answer: ReadAnswer;
   try {
     // The claim already kept the floor, so the reader is not asked to keep it again.
@@ -356,7 +363,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, or state closed, leaves an open issue out for good.
   const leavesOpenOut = sync.issues.enabled && (sync.issues.filter.length > 0 || sync.issues.state === "closed");
-  const askFor = detailsAsker(repo, ask, detailsRow, clock, leavesOpenOut);
+  const askFor = detailsAsker(store, repo, ask, detailsRow, clock, leavesOpenOut);
   const missedBefore = missedOf(detailsRow).filter((entry) => entry.details !== false && sync[entry.kind === "issue" ? "issues" : "pull_requests"].enabled);
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };
   let first: DetailsAnswer = notAsked([], null);
@@ -374,6 +381,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       folder.fold(answer, first.found);
       keepFailedChecksToAsk({ store, remote, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold]), poll: true, now: clock() });
       oweComments(store, remote, folder, kept);
+      // A read of the comment lists alone asks for no item: it keeps its place, so the next whole poll reads the comment again.
+      if (!subset) oweMentioned(store, remote, folder);
     });
     await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, lists, answer, iso(clock()), openOnly);
@@ -423,6 +432,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       if (leavesOpenOut) {
         await takeLinked(late, details, askLater);
       }
+      // Before the owed comments, so the comments of an item taken here are asked for by this poll.
+      await takeMentioned(late);
       await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
       await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     }
@@ -478,7 +489,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     const closing = held !== null && held.state !== pullRequest.state && pullRequest.state !== "open";
     const entry: DetailsWanted = { kind: "pull_request", remoteId: pullRequest.remoteId, close: closing || kept?.close === true };
     const wanted = held === null ? { beforeFold: [], afterFold: [entry] } : { beforeFold: [entry], afterFold: [] };
-    const askFor = detailsAsker(repo, ask, detailsRow, clock);
+    const askFor = detailsAsker(store, repo, ask, detailsRow, clock);
     const first = await askFor(wanted.beforeFold.map((each) => each.remoteId));
     store.transaction(() => {
       folder.fold(changes, first.found);
@@ -566,7 +577,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   });
   const entry: DetailsWanted = { kind: "issue", remoteId: issue.remoteId, close: false };
   const detailsRow = rows.find((row) => row.list === DETAILS_ROW);
-  const askDetails = detailsAsker(target, ask, detailsRow, clock);
+  const askDetails = detailsAsker(store, target, ask, detailsRow, clock);
   let linked: string[] = [];
   const askFor = async (ids: readonly string[]): Promise<DetailsAnswer> => {
     const answer = await askDetails(ids);
@@ -588,12 +599,12 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
  * while the details row keeps a wait from the remote. A wait on that row holds back only the
  * batched ask, never the lists.
  */
-function detailsAsker(repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clock: () => Date, linkState = false): (ids: readonly string[]) => Promise<DetailsAnswer> {
+function detailsAsker(store: Store, repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clock: () => Date, linkState = false): (ids: readonly string[]) => Promise<DetailsAnswer> {
   const detailsWait = detailsRow?.waitUntil != null && Date.parse(detailsRow.waitUntil) > clock().getTime() ? detailsRow.waitUntil : null;
   return async (ids) =>
     ids.length === 0 ? notAsked([], null)
     : detailsWait !== null ? notAsked(ids, { cannot: "too_soon", why: `the remote asked for a wait until ${detailsWait}`, waitUntil: detailsWait })
-    : readDetails({ repo, ask, ids, now: clock(), linkState });
+    : readDetailsInScope(store, { repo, ask, ids, now: clock(), linkState });
 }
 
 /**

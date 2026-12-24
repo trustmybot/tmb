@@ -143,6 +143,8 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
       { record_kind: "discussion", type: "updated", n: 1 },
       { record_kind: "milestone", type: "updated", n: 1 },
       { record_kind: "pull_request", type: "updated", n: 1 },
+      // The logins the mirrored rows name, from version 58.
+      { record_kind: "account", type: "created", n: 2 },
     ]);
     const before = peek(snapshot);
     const syncStateBefore = peek((db) => db.query("SELECT * FROM sync_state ORDER BY remote, list").all());
