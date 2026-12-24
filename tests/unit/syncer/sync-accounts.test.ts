@@ -4,8 +4,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, type Changes, Folder, type Request, runBackfill, syncProject } from "../../../src/syncer/index.ts";
 import type { RemoteDetails } from "../../../src/syncer/types.ts";
-import { SCHEMA_VERSION } from "../../../src/engine/record/schema.ts";
-import { runStepTo } from "../../lib/older-record.ts";
+import { runStepsFrom, runStepTo } from "../../lib/older-record.ts";
 import { downgradeAccountsToV57 } from "../engine/record/store-fixtures.ts";
 import { changes, dir, emptySyncRow, eventCount, everyList, graphqlStandIn, openedStore, pullRequestNode, queryRecord, recordedAsk, recordFile, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -163,7 +162,7 @@ test("a record upgraded holds the accounts its rows name, equal to the fresh one
     runStepTo(db, 61);
     runStepTo(db, 62);
     runStepTo(db, 63);
-    for (let version = 64; version <= SCHEMA_VERSION; version += 1) runStepTo(db, version);
+    runStepsFrom(db, 64);
   } finally {
     db.close();
   }
