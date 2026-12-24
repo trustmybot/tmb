@@ -612,7 +612,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 50` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 51` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -748,6 +748,8 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `remote_url` | TEXT | nullable | Its address on the remote. UNIQUE |  |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a local issue |  |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote, so its age is the remote's, not the time it came in. NULL for a local issue |  |
+| `decided_by` | TEXT | nullable | `human` or `planner`: whose decision the post on the remote says it is, by its attribution line ([ISSUES.md](ISSUES.md#whose-decision-a-post-carries)). NULL when no line was read |  |
+| `agent_family` | TEXT | nullable | CHECK non-blank when set. The family the planner's line names, such as Claude. NULL for `human` and when no line was read |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -863,6 +865,8 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `author_association` | TEXT | nullable | That account's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE, MANNEQUIN). Only OWNER, MEMBER and COLLABORATOR comments may be sorted into fix tasks; NULL reads as unknown, on every comment from before version 42 and where the remote names none | |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision, but one an older tmb published |  |
 | `remote_created_at` | TEXT | nullable | When a comment was written on the remote. NULL for a note and a decision |  |
+| `decided_by` | TEXT | nullable | `human` or `planner`: whose decision the post on the remote says it is, by its attribution line ([ISSUES.md](ISSUES.md#whose-decision-a-post-carries)). NULL when no line was read |  |
+| `agent_family` | TEXT | nullable | CHECK non-blank when set. The family the planner's line names, such as Claude. NULL for `human` and when no line was read |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | nullable | When a comment last changed |  |
@@ -894,6 +898,8 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 | `milestone_id` | TEXT | nullable | FK → `milestones.id`. Its milestone, read with `labels`: NULL while `labels` is NULL means not read yet, else that it has none |
 | `review_decision`, `checks` | TEXT | nullable | The remote's review decision and the result of the checks on its head commit, when last seen, in the remote's words in lowercase: such as `approved`, `changes_requested` or `review_required`, and `success`, `failure` or `pending`. NULL when the remote gives none |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
+| `decided_by` | TEXT | nullable | `human` or `planner`: whose decision the post on the remote says it is, by its attribution line ([ISSUES.md](ISSUES.md#whose-decision-a-post-carries)). NULL when no line was read |
+| `agent_family` | TEXT | nullable | CHECK non-blank when set. The family the planner's line names, such as Claude. NULL for `human` and when no line was read |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Edge case.** A contributor opens a pull request from their fork. The row has their account as `author`, their fork as `head_remote`, and no task.

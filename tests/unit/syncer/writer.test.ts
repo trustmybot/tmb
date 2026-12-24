@@ -72,7 +72,8 @@ describe("a change written to the remote", () => {
     const remote = takingRemote();
     const to = { host: "github.com", path: "repos/trustmybot/tmb/issues/1", method: "PATCH" as const };
     const closed = await writeIssue({ ask: remote.ask, send: remote.send, target: TARGET, edit: { state: "closed" }, now: NOW });
-    expect(closed).toMatchObject({ ok: true, issue: { state: "closed", stateReason: "completed" } });
+    // The author goes back too: an attribution line counts only on the account's own post.
+    expect(closed).toMatchObject({ ok: true, issue: { state: "closed", stateReason: "completed", author: "octocat" } });
     const reopened = await writeIssue({ ask: remote.ask, send: remote.send, target: TARGET, edit: { state: "open" }, now: NOW });
     expect(reopened).toMatchObject({ ok: true, issue: { state: "open", stateReason: "reopened" } });
     expect(remote.sent).toEqual([

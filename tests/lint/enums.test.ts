@@ -14,6 +14,7 @@ import { NODE_LABELS } from "../../src/engine/graph/index.ts";
 import { TMB_EVENT_TYPES } from "../../src/engine/hooks/decide.ts";
 import { CHANNELS } from "../../src/engine/platform/program.ts";
 import { ACTOR_KINDS, ROLES } from "../../src/engine/record/actor.ts";
+import { DECIDED_BY } from "../../src/engine/record/attribution.ts";
 import { RECORD_KINDS } from "../../src/engine/record/projections.ts";
 import {
   COMMENT_KINDS,
@@ -81,6 +82,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`issues.priority` — how pressing an issue is", source: ISSUE_PRIORITIES },
   { section: "`issues.status` — an issue's status, not a task's state", source: ISSUE_STATUSES },
   { section: "`issues.status_category` — the category of an issue's status", source: ISSUE_STATUS_CATEGORIES },
+  { section: "`issues.decided_by` — whose decision a post carries", source: DECIDED_BY },
   { section: "`issue_links.kind` — how one issue links to another", source: ISSUE_LINK_KINDS },
   { section: "`issue_links.stage` — what a blocked_by link blocks", source: ISSUE_LINK_STAGES },
   { section: "`comments.kind` — narrative kind in issue comments", source: COMMENT_KINDS },

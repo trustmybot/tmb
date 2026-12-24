@@ -1,0 +1,70 @@
+// The two attribution lines the planner's session start gives (trustmybot/tmb#970).
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { handleEvent, ATTRIBUTION_HEADING, type SessionStartTexts, writeSetting } from "../../../../src/engine/index.ts";
+import { readAttribution } from "../../../../src/engine/record/index.ts";
+import { HUMAN, onboarded, type Shared, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+
+setDefaultTimeout(30_000);
+
+const shared = { project: "" } satisfies Shared;
+setUpEachTest(shared);
+
+const start = (texts: Partial<SessionStartTexts>, host = "test"): string =>
+  handleEvent({ type: "session-start", projectDir: shared.project, unattended: false, host, texts: { withRole: false, ...texts } }).context;
+
+/** The lines of the answer that read as an attribution line. */
+const read = (context: string) => context.split("\n").flatMap((line) => readAttribution(line) ?? []).map(({ decidedBy, family }) => ({ decidedBy, family }));
+
+const lines = (family: string) => [
+  { decidedBy: "human" as const, family: null },
+  { decidedBy: "planner" as const, family },
+];
+
+describe("the attribution lines", () => {
+  test("both are given, unset or true, each reading back as the author it is for", () => {
+    withStore(onboarded);
+    expect(read(start({ hostFamily: "Claude" }))).toEqual(lines("Claude"));
+    withStore((store) => writeSetting(store, HUMAN, "attribution", true));
+    expect(read(start({ hostFamily: "Claude" }))).toEqual(lines("Claude"));
+  });
+
+  test.each([
+    ["claude-opus-5-5", "Gemini", "Claude"],
+    ["anthropic/claude-sonnet-5-5", "Codex", "Claude"],
+    ["openrouter/openai/gpt-6-luna", "Claude", "Codex"],
+    ["us.anthropic.claude-sonnet-5-5-v1:0", "Gemini", "Claude"],
+    ["o3-mini", "Claude", "Codex"],
+    ["gemini-helium-low", "Claude", "Gemini"],
+    ["some-new-model", "Codex", "Codex"],
+    ["", "Gemini", "Gemini"],
+    [undefined, "Codex", "Codex"],
+  ])("the planner's line for the model %p on a %s host names %s", (model, hostFamily, family) => {
+    withStore(onboarded);
+    expect(read(start({ hostFamily, model }))).toEqual(lines(family));
+  });
+
+  test("with attribution false no section is given", () => {
+    withStore(onboarded);
+    withStore((store) => writeSetting(store, HUMAN, "attribution", false));
+    const context = start({ hostFamily: "Claude" });
+    expect(context).not.toContain(ATTRIBUTION_HEADING);
+    expect(read(context)).toEqual([]);
+  });
+
+  test("a reviewer host's session start has none", () => {
+    withStore(onboarded);
+    withStore((store) => writeSetting(store, HUMAN, "host_roles", { test: "reviewer" }));
+    expect(start({ hostFamily: "Claude" })).not.toContain(ATTRIBUTION_HEADING);
+  });
+
+  test("they survive the cuts of a budget that shortens the rest", () => {
+    // Settings left unset add a section that never shortens, so the shortest text is still over the budget.
+    withStore((store) => {
+      for (let n = 0; n < 40; n += 1) store.createIssue({ kind: "agent", role: "planner", host: "test" }, { title: `an issue with a long title number ${n}` });
+    });
+    const context = start({ hostFamily: "Claude", budget: 540 });
+    expect(context.length).toBeLessThanOrEqual(540);
+    expect(context).toContain("cut to fit");
+    expect(read(context)).toEqual(lines("Claude"));
+  });
+});

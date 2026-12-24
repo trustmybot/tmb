@@ -7,6 +7,8 @@ import { type FormAnswers, FormAnswerError, formIssueBody } from "../../feedback
 import { graphDbPath, listAreas, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
 import {
   type Actor,
+  attributionColumns,
+  attributionOf,
   type Comment,
   type Issue,
   type IssueChanges,
@@ -35,7 +37,10 @@ import {
   type SearchHit,
   type Store,
   type StoredEvent,
+  readAttribution,
+  readOwnAttribution,
   ValueError,
+  writeAttribution,
   ISSUE_STATES,
 } from "../../record/index.ts";
 import {
@@ -300,7 +305,7 @@ function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: r
 
 /** A parent issue above the one asked for, with the newest decision on it. */
 /** A parent's body and every decision on it, oldest first: an earlier decision holds until a later one says it replaces it, so the newest alone is not the decision in force. */
-export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; body: string; decisions: Comment[]; newestDecision: Comment | null };
+export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; body: string; author?: string; decisions: Comment[]; newestDecision: Comment | null };
 /** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
 export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
 /** `progress` keeps the issue's delivery apart from its required outcomes (IP-4, IP-14). */
@@ -473,6 +478,7 @@ export class IssueService {
         title: parent.title,
         state: parent.state,
         body: parent.body,
+        ...(parent.author === undefined ? {} : { author: parent.author }),
         decisions: this.store.listComments(parent.id).filter((comment) => comment.kind === "decision"),
         newestDecision: this.store.newestDecision(parent.id),
       }));
@@ -775,7 +781,12 @@ export class IssueService {
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote");
-    const edit: RemoteIssueEdit = { title: changes.title, body: changes.body, state: changes.state, status: wantedStatus };
+    // The stored text lost its attribution line, so a new body carries it again, unless it ends with
+    // its own. A row holds a line only of a post by the project's account, so none with no account set.
+    const { account } = readSettings(this.store);
+    const line = account ? attributionOf(row) : null;
+    const body = changes.body === undefined || line === null || readAttribution(changes.body) !== null ? changes.body : writeAttribution(changes.body, line);
+    const edit: RemoteIssueEdit = { title: changes.title, body, state: changes.state, status: wantedStatus };
     if (changes.milestone === null) edit.milestone = null;
     else if (changes.milestone !== undefined) {
       const milestone = this.store.mirror.milestoneTitled(remote, changes.milestone);
@@ -787,7 +798,11 @@ export class IssueService {
     const held = answer.issue;
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
-    if (changes.body !== undefined) after.body = held.body;
+    if (changes.body !== undefined) {
+      const read = readOwnAttribution(held, account);
+      after.body = read?.text ?? held.body;
+      if (read !== null) Object.assign(after, attributionColumns(read));
+    }
     if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held) });
     if (changes.milestone !== undefined) {
       after.milestone_id = held.milestoneRemoteId === null ? null : (this.store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);
