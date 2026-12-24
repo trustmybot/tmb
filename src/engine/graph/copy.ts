@@ -35,6 +35,8 @@ export type CodeGraphInUse = {
   checkedBy: string;
   /** Each of its files, by its path in the folder with forward slashes, with its size in bytes. */
   files: Readonly<Record<string, number>>;
+  /** Only when `version` was chosen by name: the newest version the program takes that was released then. No look brings one that is not newer than it. */
+  newestWhenChosen?: string;
 };
 
 const inUseFile = (stateDir: string): string => path.join(codeGraphDir(stateDir), "in-use.json");
@@ -44,7 +46,8 @@ export function codeGraphInUse(stateDir: string = programStateDir(runningName())
   try {
     const kept = JSON.parse(readFileSync(inUseFile(stateDir), "utf8")) as Omit<CodeGraphInUse, "dir">;
     if (typeof kept.version !== "string" || typeof kept.files !== "object" || kept.files === null) return null;
-    return { ...kept, left: kept.left ?? {}, dir: path.join(codeGraphDir(stateDir), kept.version) };
+    const newestWhenChosen = typeof kept.newestWhenChosen === "string" ? kept.newestWhenChosen : undefined;
+    return { ...kept, newestWhenChosen, left: kept.left ?? {}, dir: path.join(codeGraphDir(stateDir), kept.version) };
   } catch {
     // Not there, or not readable: as none, so a download replaces it.
     return null;
@@ -75,8 +78,8 @@ export function putCodeGraphInUse(stateDir: string, copy: Omit<CodeGraphInUse, "
   const file = inUseFile(stateDir);
   mkdirSync(path.dirname(file), { recursive: true });
   const partial = `${file}.${process.pid}.tmp`;
-  const { version, left, checkedBy, files } = copy;
-  writeFileSync(partial, `${JSON.stringify({ version, left, checkedBy, files }, null, 2)}\n`);
+  const { version, newestWhenChosen, left, checkedBy, files } = copy;
+  writeFileSync(partial, `${JSON.stringify({ version, newestWhenChosen, left, checkedBy, files }, null, 2)}\n`);
   renameSync(partial, file);
   forgetLoadFailure();
 }

@@ -16,6 +16,11 @@ export function codeGraphUrl(env: NodeJS.ProcessEnv): string {
   return (env.TMB_CODE_GRAPH_RELEASES_URL || DEFAULT_CODE_GRAPH_URL).replace(/\/+$/, "");
 }
 
+/** The version `text` names, a release tag with or without its leading v; null when it is none. It goes into a URL and a folder's name, so nothing else passes. */
+export function versionOfTag(text: string): string | null {
+  return /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/.exec(text)?.[1] ?? null;
+}
+
 /** Every version the repo at `url` has a tag for, newest first. Read with git, since GitHub's API allows few unsigned calls. */
 export async function taggedVersions(url: string): Promise<string[]> {
   let stdout: string;

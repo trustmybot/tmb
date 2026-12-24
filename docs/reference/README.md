@@ -51,6 +51,7 @@ The examples on this page say `tmb`; use the name of the program you installed.
 |---|---|
 | `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. It also brings the newest code-graph this program takes, names the one in use and each newer one it refused, with the reason, and puts the `code-graph` command back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it. It also says when a newer code-graph is there |
+| `tmb code-graph install [<version>]` | Install the code-graph release you name, such as `0.1.0-dev.32.gh104`, older or newer than the one in use, or the newest this program takes when you name none. A running session moves to it at its next tool call. A named one stays until a release newer than all that were out when you chose it ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
@@ -59,7 +60,7 @@ Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows
 - **An update is hot.** Every tmb call runs the installed build at once, and a running session's tool server moves to it at its next tool call, whatever tasks and runs are open ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). It says so in one line, and the conversation is kept. If the move fails, it says why and to restart the host (in Claude Code: restart Claude).
 - **Old builds are kept.** tmb says how many no session uses and their size; [`tmb doctor`](#check-this-machine-and-project) deletes them on your yes.
 - **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project whose wiring calls another channel's program is left alone.
-- **`TMB_NO_UPDATE=1` turns updates off,** those of code-graph included, and the [daily price copy](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day). A tmb run from source does neither by itself.
+- **`TMB_NO_UPDATE=1` turns updates off,** those of code-graph included, but not `tmb code-graph install`, and the [daily price copy](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day). A tmb run from source does neither by itself.
 - **Each program has a state folder of its own name,** such as `~/.local/state/tmb-dev` (`$XDG_STATE_HOME/tmb-dev` when that is set; Windows: `%LOCALAPPDATA%\tmb-dev`), so one never swaps another.
 
 ## Set up a project
@@ -239,7 +240,7 @@ For more information, try 'tmb --help'.
 | Entries of sessions whose process ended | Removes them, on your yes |
 | Files an update left when it stopped half-way | Removes them, on your yes |
 | Other channels' programs installed side by side, each with its version | Shown only |
-| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) tmb brings: in place, missing or damaged, or another tmb program's or your own; a newer one this tmb refused, with the reason; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
+| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) tmb brings: in place, missing or damaged, or another tmb program's or your own; whether its version was chosen by name; a newer one this tmb refused, with the reason; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
 | The state folder can be read and written | The step that gives you access |
 
 | In this project | Fix |

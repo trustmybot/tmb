@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
 import { asksHelp, type Command, listed, type Runtime } from "../../program/index.ts";
 import { refusedCodeGraphLine } from "./code-graph-command-check.ts";
+export { otherCommandLines } from "./code-graph-command-check.ts";
 import { MACHINE_CHECKS } from "./machine.ts";
 import { projectFindings, runEach, UNFINISHED_CHECK } from "./project.ts";
 import { unfinishedCheck } from "./state-checks.ts";

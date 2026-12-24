@@ -12,7 +12,7 @@ import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
 
-const NEWER_GRAPH = /was made by a newer/;
+const NEWER_GRAPH = / was written by a code-graph newer than /;
 
 export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
   const empty = emptySettings(settings);

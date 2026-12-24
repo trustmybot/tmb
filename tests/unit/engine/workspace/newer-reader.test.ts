@@ -129,6 +129,6 @@ describe("an older reader's layer", () => {
 
 test("a graph file of a newer schema is refused by the open, not upgraded", async () => {
   withGraph((db) => db.run(`PRAGMA user_version = ${graph.GRAPH_SCHEMA_VERSION + 1}`));
-  await expect(openView(project, store)).rejects.toThrow("was made by a newer");
-  await expect(indexProject(project, store, { rebuild: true })).rejects.toThrow("was made by a newer");
+  await expect(openView(project, store)).rejects.toThrow("was written by a code-graph newer than");
+  await expect(indexProject(project, store, { rebuild: true })).rejects.toThrow("was written by a code-graph newer than");
 });

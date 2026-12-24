@@ -3,7 +3,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { HandlerError, notWritableParts, runningName, unwritableOf, DAMAGED } from "../platform/index.ts";
-import { GRAPH_SCHEMA_VERSION, graphDbPath, newerGraphRefusal, openGraphDb } from "../graph/index.ts";
+import { GRAPH_SCHEMA_VERSION, graphDbPath, loadedCodeGraph, newerGraphRefusal, openGraphDb } from "../graph/index.ts";
 
 /** The refusal of a repo whose graph cannot be built; `reason` and `fix` are its two parts, the message the whole line. */
 export class GraphUnusable extends HandlerError {
@@ -34,7 +34,7 @@ export function graphUnusable(projectDir: string, repo: string | null, error: un
   if (error instanceof GraphUnusable) return error;
   const file = graphDbPath(projectDir, repo);
   const said = oneLine(error);
-  if (NEWER_SCHEMA.test(said)) return new GraphUnusable(repo, said.replace(/;[^;]*$/, ""), `run \`${runningName()} update\``);
+  if (NEWER_SCHEMA.test(said)) return newerSchema(repo, file, said);
   if (DAMAGED.test(said)) {
     return new GraphUnusable(
       repo,
@@ -52,6 +52,18 @@ export function graphUnusable(projectDir: string, repo: string | null, error: un
 export function readFault(projectDir: string, repo: string | null, error: unknown): GraphUnusable | null {
   const said = oneLine(error);
   return DAMAGED.test(said) || DISK_FULL.test(said) || /readonly database/i.test(said) ? graphUnusable(projectDir, repo, error) : null;
+}
+
+/** A tmb update brings no newer code-graph past a version chosen by name or outside its range, so the fix is the command that does. */
+function newerSchema(repo: string | null, file: string, said: string): GraphUnusable {
+  const schema = /\(schema \d+\)/.exec(said)?.[0];
+  const inUse = loadedCodeGraph();
+  const install = `${runningName()} code-graph install`;
+  return new GraphUnusable(
+    repo,
+    `its graph file ${file}${schema === undefined ? "" : ` ${schema}`} was written by a code-graph newer than ${inUse === null ? "the one in use" : `${inUse}, the one in use`}`,
+    `run \`${install}\`; if the one it installs is still older, name the version that wrote the graph: \`${install} <version>\``,
+  );
 }
 
 function notWritable(repo: string | null, target: string, said: string): GraphUnusable {

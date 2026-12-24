@@ -337,15 +337,57 @@ describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
     expect(lease(scenario, session.pid)).toMatchObject({ codeGraph: THIRD, moveError: null });
   }, 240_000);
 
-  test("a session start looks for one once the last look is an hour old, and the session moves to it", async () => {
+  test("a session start looks for one once the last look is an hour old, and the session moves to it; to an older one chosen by name too, which only a later release replaces", async () => {
     const scenario = newestInstall();
+    const lastLook = path.join(scenario.stateDir, "code-graph", "last-look.json");
+    const lookIsDue = () => writeFileSync(lastLook, JSON.stringify({ at: new Date(Date.now() - 2 * 60 * 60_000).toISOString() }));
+    const looked = () => Date.now() - Date.parse((JSON.parse(readFileSync(lastLook, "utf8")) as { at: string }).at) < 60 * 60_000;
     await (await startSession(scenario)).end();
     publish(SECOND);
-    writeFileSync(path.join(scenario.stateDir, "code-graph", "last-look.json"), JSON.stringify({ at: new Date(Date.now() - 2 * 60 * 60_000).toISOString() }));
+    lookIsDue();
     const session = await startSession(scenario);
     await until("the new one is in use", () => readInUse(scenario).version === SECOND);
     expect(await session.call()).toContain(`to ${SECOND}.`);
-  }, 180_000);
+
+    const chosen = await runInstalled(scenario, ["code-graph", "install", `v${FIRST}`]);
+    expect(chosen).toMatchObject({ status: 0, stderr: "" });
+    expect(chosen.stdout).toContain(`code-graph ${FIRST} was chosen by name, so the newer ${SECOND} is passed over`);
+    expect(await session.call()).toContain(`tmb moved this session from code-graph ${SECOND} to ${FIRST}.`);
+    expect(lease(scenario, session.pid)).toMatchObject({ codeGraph: FIRST, moveError: null });
+    expect((await runUpdate(scenario)).output).toContain(`code-graph ${FIRST} was chosen by name`);
+    lookIsDue();
+    const other = await startSession(scenario);
+    await until("the session start has looked", looked);
+    expect(readInUse(scenario).version).toBe(FIRST);
+    await other.end();
+
+    // A graph file that a newer code-graph upgraded: the refusal names the version this program loaded.
+    gitRepo(scenario.project, { ".gitignore": ".tmb/\n", "a.md": "# A\n" });
+    writeSettings(scenario.project, { base_branch: "main" });
+    expect(await runInstalled(scenario, ["dashboard", "--build-graph"])).toMatchObject({ status: 0 });
+    const graph = path.join(scenario.project, ".code-graph", "graph.db");
+    const schema = (version?: number): number => {
+      const db = new Database(graph);
+      try {
+        if (version !== undefined) db.run(`PRAGMA user_version = ${version}`);
+        return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+      } finally {
+        db.close();
+      }
+    };
+    const own = schema();
+    schema(999);
+    const refused = await runInstalled(scenario, ["dashboard", "--build-graph"]);
+    expect(refused.stderr).toContain(`(schema 999) was written by a code-graph newer than ${FIRST}, the one in use. To fix it, run \`tmb code-graph install\``);
+    expect(schema()).toBe(999);
+    schema(own);
+
+    publish(THIRD);
+    lookIsDue();
+    await (await startSession(scenario)).end();
+    await until("the later release is in use", () => readInUse(scenario).version === THIRD);
+    expect(await session.call()).toContain(`tmb moved this session from code-graph ${FIRST} to ${THIRD}.`);
+  }, 240_000);
 
   test("with updates off a session looks for none, and the copy it loaded is not deleted by another tmb's update", async () => {
     const scenario = newestInstall({ TMB_NO_UPDATE: "1" });

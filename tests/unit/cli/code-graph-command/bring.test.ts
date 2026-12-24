@@ -6,9 +6,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type CodeGraphPorts, codeGraphStanding, type Install, isLookDue, recentFailure } from "../../../../src/cli/code-graph-command/bring.ts";
+import { type CodeGraphPorts, codeGraphStanding, type Install, isLookDue, newerCodeGraph, recentFailure } from "../../../../src/cli/code-graph-command/bring.ts";
 import { checkInOwnProcess } from "../../../../src/cli/code-graph-command/check.ts";
-import { codeGraphState, placeCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
+import { codeGraphState, installCodeGraph, placeCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
 import { codeGraphInUse, CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion, layOutCodeGraphOffering, layOutInstalledCodeGraph, madeUpCodeGraph } from "../../../lib/code-graph-release.ts";
 import { NO_CODE_GRAPH_RELEASES } from "../../../lib/values.ts";
 
@@ -303,7 +303,7 @@ describe("a refused one", () => {
     const before = readFileSync(path.join(copies(), "in-use.json"), "utf8");
     const { done, problem } = await placeCodeGraph(install(), ports(["0.1.2"]), { newest: true });
     expect({ done, problem }).toEqual({ done: null, problem: null });
-    const standing = { inUse: "0.1.1", flaw: null, refused: ["code-graph 0.1.2 is newer, but does not work with tmb-dev 1.0.0: it is broken"] };
+    const standing = { inUse: "0.1.1", flaw: null, chosen: null, refused: ["code-graph 0.1.2 is newer, but does not work with tmb-dev 1.0.0: it is broken"] };
     expect(codeGraphStanding(install(), ports())).toEqual(standing);
     expect(readFileSync(path.join(copies(), "in-use.json"), "utf8")).toBe(before);
     expect(kept()).toEqual(["0.1.1"]);
@@ -315,7 +315,7 @@ describe("a refused one", () => {
 
     await placeCodeGraph(install("tmb-dev", "1.0.1"), ports(), { newest: true });
     expect(releases.downloaded).toEqual(["0.1.2", "0.1.2"]);
-    expect(codeGraphStanding(install("tmb-dev", "1.0.1"), ports())).toEqual({ inUse: "0.1.2", flaw: null, refused: [] });
+    expect(codeGraphStanding(install("tmb-dev", "1.0.1"), ports())).toEqual({ inUse: "0.1.2", flaw: null, chosen: null, refused: [] });
   });
 
   test("in use before an update of tmb gives way to one that works, and with none is an error", async () => {
@@ -324,7 +324,7 @@ describe("a refused one", () => {
     await placeCodeGraph(updated, ports(["0.1.1"]));
     expect(inUse()).toBe("0.1.2");
     // 2.0.0 refused 0.1.1, which is older than the one in use.
-    expect(codeGraphStanding(updated, ports())).toEqual({ inUse: "0.1.2", flaw: null, refused: [] });
+    expect(codeGraphStanding(updated, ports())).toEqual({ inUse: "0.1.2", flaw: null, chosen: null, refused: [] });
     await expect(placeCodeGraph(install("tmb-dev", "3.0.0"), ports(["0.1.1", "0.1.2"]))).rejects.toThrow("no code-graph release works with tmb-dev 3.0.0 (0.1.2: it is broken; 0.1.1: it is broken)");
     // With none on disk either, each refusal is named, and none as newer.
     rmSync(path.join(copies(), "in-use.json"));
@@ -397,4 +397,148 @@ test("tmb place-code-graph downloads the real code-graph, checks it and links it
   }
   expect(await place("--newest")).toEqual({ status: 0, stdout: `tmb-dev uses code-graph ${version}.\n`, stderr: "" });
   expect(releases.downloaded).toEqual([version]);
+});
+
+describe("one chosen by name", () => {
+  const choose = (version: string | null, refuses: string[] = [], tmb = install()) => installCodeGraph(tmb, ports(refuses), version);
+  const update = (tmb = install(), refuses: string[] = []) => placeCodeGraph(tmb, ports(refuses), { newest: true });
+  const file = () => path.join(copies(), "in-use.json");
+
+  beforeEach(async () => {
+    releases.versions = ["0.1.1", "0.1.2", "0.1.3"];
+    await placeCodeGraph(install(), ports());
+  });
+
+  test("older or newer is put in use and linked", async () => {
+    const { done, problem } = await choose("0.1.1");
+    expect(problem).toBeNull();
+    expect(done).toBe(`installed code-graph 0.1.1 in ${path.join(copies(), "0.1.1")}; ${link()} now runs code-graph 0.1.1`);
+    expect(codeGraphState(install(), ports())).toMatchObject({ state: "whole", version: "0.1.1" });
+    await choose("0.1.2");
+    expect(codeGraphState(install(), ports())).toMatchObject({ state: "whole", version: "0.1.2" });
+  });
+
+  test("is not replaced by a version that was out then, in a look with or without `newest`, and is by a later release", async () => {
+    await choose("0.1.1");
+    for (const newest of [true, false]) expect(await placeCodeGraph(install(), ports(), { newest })).toEqual({ done: null, problem: null });
+    expect(await newerCodeGraph(install(), ports())).toBeNull();
+    expect(inUse()).toBe("0.1.1");
+    expect(codeGraphStanding(install(), ports()).chosen).toBe("code-graph 0.1.1 was chosen by name, so the newer 0.1.3 is passed over; `tmb-dev code-graph install` returns to the newest");
+    releases.versions.push("0.1.4");
+    expect(await newerCodeGraph(install(), ports())).toBe("0.1.4");
+    await update();
+    expect(inUse()).toBe("0.1.4");
+    expect(codeGraphStanding(install(), ports()).chosen).toBeNull();
+  });
+
+  test("a tag whose files came only after the choice counts as a later release", async () => {
+    releases.versions.push("0.1.4");
+    releases.bare.add("0.1.4");
+    await choose("0.1.1");
+    await update();
+    expect(inUse()).toBe("0.1.1");
+    releases.bare.clear();
+    await update();
+    expect(inUse()).toBe("0.1.4");
+  });
+
+  test("with no version, the newest is installed and the choice ends, also when it is the one in use", async () => {
+    await choose("0.1.1");
+    await choose(null);
+    expect(inUse()).toBe("0.1.3");
+    await choose("0.1.1");
+    releases.versions = ["0.1.1"];
+    expect(await choose(null)).toEqual({ done: null, problem: null });
+    expect(codeGraphStanding(install(), ports())).toMatchObject({ inUse: "0.1.1", chosen: null });
+    releases.versions = ["0.1.1", "0.1.2"];
+    await update();
+    expect(inUse()).toBe("0.1.2");
+  });
+
+  test("with no version and no network, the choice stays", async () => {
+    await choose("0.1.1");
+    const before = readFileSync(file(), "utf8");
+    const { problem } = await installCodeGraph(install(), { ...ports(), env: { HOME: root, TMB_CODE_GRAPH_RELEASES_URL: NO_CODE_GRAPH_RELEASES } }, null);
+    expect(problem).toStartWith("could not bring a newer code-graph, so 0.1.1 stays in use: ");
+    expect(readFileSync(file(), "utf8")).toBe(before);
+  });
+
+  test.each([["tmb-dev", "0.3.0"], ["tmb-rc", "0.1.3"], ["tmb", "0.1.3"], ["tmb-1.0.0", "0.1.3"]])("with no version %s installs %s, also with updates off", async (name, expected) => {
+    const tmb = { ...install(name), enabled: false };
+    await choose("0.1.1", [], tmb);
+    releases.versions.push("0.3.0");
+    await choose(null, [], tmb);
+    expect(inUse(name)).toBe(expected);
+  });
+
+  test("outside the range is used, until a later release inside it or the command with no version", async () => {
+    releases.versions.push("0.3.0");
+    const tmb = install("tmb");
+    await choose("0.3.0", [], tmb);
+    expect(codeGraphStanding(tmb, ports())).toEqual({ inUse: "0.3.0", flaw: null, chosen: "code-graph 0.3.0 was chosen by name; `tmb code-graph install` returns to the newest", refused: [] });
+    await update(tmb);
+    expect(inUse("tmb")).toBe("0.3.0");
+    await choose(null, [], tmb);
+    expect(inUse("tmb")).toBe("0.1.3");
+    await choose("0.3.0", [], tmb);
+    releases.versions.push("0.1.4");
+    await update(tmb);
+    expect(inUse("tmb")).toBe("0.1.4");
+  });
+
+  test("one in use already says so and changes nothing", async () => {
+    const before = readFileSync(file(), "utf8");
+    releases.requests.length = 0;
+    expect(await choose("0.1.3")).toEqual({ done: "code-graph 0.1.3 is in use already", problem: null });
+    expect(releases.requests).toEqual([]);
+    expect(readFileSync(file(), "utf8")).toBe(before);
+  });
+
+  test.each<[string, string, () => string[], string]>([
+    ["that has no release", "0.1.9", () => [], "has no code-graph release 0.1.9"],
+    ["whose release has no files for this machine", "0.1.2", () => (releases.bare.add("0.1.2"), []), "has no files for this machine"],
+    ["with a wrong checksum", "0.1.2", () => (releases.wrongSums.add("0.1.2"), []), "checksum mismatch"],
+    ["that fails its check", "0.1.2", () => ["0.1.2"], "code-graph 0.1.2 does not work with tmb-dev 1.0.0: it is broken"],
+  ])("one %s leaves the one in use and its link, and says why", async (_, version, arrange, reason) => {
+    const refuses = arrange();
+    const before = readFileSync(file(), "utf8");
+    await expect(choose(version, refuses)).rejects.toThrow(reason);
+    expect(readFileSync(file(), "utf8")).toBe(before);
+    expect(kept()).toEqual(["0.1.3"]);
+    expect(codeGraphState(install(), ports())).toMatchObject({ state: "whole", version: "0.1.3" });
+    // It is no failure of the calls that need code-graph.
+    expect(recentFailure(install())).toBeNull();
+  });
+
+  test("one refused before is tried again, and is usable once it passes", async () => {
+    await expect(choose("0.1.2", ["0.1.2"])).rejects.toThrow("it is broken");
+    await choose("0.1.2");
+    expect(codeGraphState(install(), ports())).toMatchObject({ state: "whole", version: "0.1.2" });
+  });
+
+  test("a damaged one is brought again at that version and stays chosen; one another tmb version checked stays too", async () => {
+    await choose("0.1.1");
+    for (const newest of [false, true]) {
+      writeFileSync(path.join(copies(), "0.1.1", "dist", "index.js"), "");
+      await placeCodeGraph(install(), ports(), { newest });
+      expect(codeGraphStanding(install(), ports())).toMatchObject({ inUse: "0.1.1", flaw: null, chosen: expect.any(String) });
+    }
+    const updated = install("tmb-dev", "2.0.0");
+    await update(updated);
+    expect(codeGraphStanding(updated, ports())).toMatchObject({ inUse: "0.1.1", flaw: null, chosen: expect.any(String) });
+    // One that the updated tmb refuses gives way.
+    const later = install("tmb-dev", "3.0.0");
+    await update(later, ["0.1.1"]);
+    expect(codeGraphStanding(later, ports())).toMatchObject({ inUse: "0.1.3", flaw: null, chosen: null });
+  });
+
+  test("an in-use.json from before a version could be chosen reads as not chosen", async () => {
+    const { newestWhenChosen, ...older } = JSON.parse(readFileSync(file(), "utf8")) as Record<string, unknown>;
+    expect(newestWhenChosen).toBeUndefined();
+    writeFileSync(file(), JSON.stringify(older));
+    expect(codeGraphStanding(install(), ports())).toEqual({ inUse: "0.1.3", flaw: null, chosen: null, refused: [] });
+    releases.versions.push("0.1.4");
+    await update();
+    expect(inUse()).toBe("0.1.4");
+  });
 });

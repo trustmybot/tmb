@@ -1,5 +1,5 @@
 // The machine's check of the `code-graph` command that comes with tmb: whether it is in place, whose
-// the one there is, which one the PATH finds first, what this program refused and which sessions could
+// the one there is, which one the PATH finds first, whether the one in use was chosen by name, what this program refused and which sessions could
 // not move to the one in use. Only a missing, damaged or unusable one of
 // tmb's own is put back; another program's or the user's is named and left alone.
 import { type CodeGraphStanding, codeGraphStanding, codeGraphState, type CodeGraphState, placeCodeGraph, whereItLeads } from "../../code-graph-command/index.ts";
@@ -20,7 +20,7 @@ export function codeGraphCommandCheck(env: DoctorEnv): Finding {
   const install = installOf(env);
   const found = codeGraphState(install, env.codeGraph);
   const standing = codeGraphStanding(install, env.codeGraph);
-  const lines = [...standing.refused, ...stuckSessions(env, standing)];
+  const lines = [...(standing.chosen === null ? [] : [standing.chosen]), ...standing.refused, ...stuckSessions(env, standing)];
   if (found.state !== "not-installed-by-this-tmb") lines.unshift(...otherOnPath(env, found));
   const details = lines.length === 0 ? {} : { details: lines };
   if (found.state === "not-installed-by-this-tmb" || found.state === "whole" || found.state === "another-tmbs" || found.state === "users") {
@@ -61,12 +61,18 @@ function inPlace(found: Exclude<Installed, { state: "missing" | "damaged" | "unu
   return `${found.link}${leadsTo} is a code-graph you installed${versionNote(found.version)}; tmb leaves it alone and did not link its own ${found.inUse}`;
 }
 
+/** For an install: the lines that say the `code-graph` command is not this program's own, but the user's or another tmb program's. */
+export function otherCommandLines(env: Pick<DoctorEnv, "path" | "platform">, found: CodeGraphState): string[] {
+  if (found.state === "not-installed-by-this-tmb") return [];
+  return [...(found.state === "users" || found.state === "another-tmbs" ? [inPlace(found)] : []), ...otherOnPath(env, found)];
+}
+
 function versionNote(version: string | null): string {
   return version === null ? "" : `, version ${version}`;
 }
 
 /** The line for a `code-graph` the PATH finds before the one at tmb's link; none when it is that one, or none is found. */
-function otherOnPath(env: DoctorEnv, found: Installed): string[] {
+function otherOnPath(env: Pick<DoctorEnv, "path" | "platform">, found: Installed): string[] {
   const first = whichOn("code-graph", env.path, env.platform, [".exe", ".cmd"]);
   if (first === null || found.link === null || real(first) === real(found.link)) return [];
   const tmbs = (found.state === "users" ? found.inUse : found.version) ?? "missing";

@@ -5,7 +5,7 @@ import { rmSync } from "node:fs";
 import path from "node:path";
 import { codeGraphBinaryFile, codeGraphInUse, type CodeGraphInUse } from "../../engine/index.ts";
 import { BUILDS_DIR, compareVersions, type PlacedCodeGraph } from "../updates/index.ts";
-import { bringCopy, type CodeGraphPorts, type Flaw, flawOf, type Install, keepingFailure, programNameOf, recentFailure, removeOldCopies, whileAlone } from "./bring.ts";
+import { bringCopy, bringNamed, type CodeGraphPorts, type Flaw, flawOf, type Install, keepingFailure, programNameOf, recentFailure, removeOldCopies, whileAlone } from "./bring.ts";
 import { type Link, linkFile, LOCAL_PROGRAM, newestOther, partsBelow, readLink, type Site, siteOf, writeLink } from "./link.ts";
 
 export type CodeGraphState =
@@ -59,10 +59,9 @@ export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {
   const found = look(install, ports);
   if (typeof found === "string") return { done: found === FROM_SOURCE ? FROM_SOURCE : null, problem: null };
   const newest = options.newest === true;
-  const link = (copy: CodeGraphInUse) => (isLocal(install) ? null : linkTo(found.site, copy));
   const inPlace = (): PlacedCodeGraph | null => {
     const copy = newest ? null : codeGraphInUse(install.stateDir);
-    return copy === null || flawOf(install, copy, found.site.platform) !== null ? null : { done: link(copy), problem: null };
+    return copy === null || flawOf(install, copy, found.site.platform) !== null ? null : { done: isLocal(install) ? null : linkTo(found.site, copy), problem: null };
   };
   const placed = inPlace();
   if (placed !== null) return placed;
@@ -72,12 +71,31 @@ export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {
     // What failed for the process this one waited for would fail again.
     const failure = recentFailure(install, started);
     if (failure !== null) throw new Error(failure);
-    const { done, problem } = await keepingFailure(install, () => bringCopy(install, ports, newest));
-    const linked = link(codeGraphInUse(install.stateDir)!);
-    // Only now does the link lead to no copy that goes.
-    removeOldCopies(install);
-    return { done: [done, linked].filter((line) => line !== null).join("; ") || null, problem };
+    const { done, problem } = await keepingFailure(install, () => bringCopy(install, ports, { newest }));
+    return { done: finish(install, found.site, done), problem };
   }, inPlace);
+}
+
+/**
+ * For the Human who asks for one: puts code-graph `version` in use, or with null the newest this program takes, which
+ * ends an earlier choice, and links the command as `placeCodeGraph` does. Throws, saying what failed; the one in use then stays.
+ */
+export async function installCodeGraph(install: Install, ports: CodeGraphPorts, version: string | null): Promise<PlacedCodeGraph> {
+  const found = look(install, ports);
+  if (typeof found === "string") throw new Error(found);
+  // Its failure is told here alone: no other call asked for this version.
+  return whileAlone(install, async () => {
+    const { done, problem } = version === null ? await bringCopy(install, ports, { newest: true, endChoice: true }) : { done: await bringNamed(install, ports, version), problem: null };
+    return { done: finish(install, found.site, done), problem };
+  });
+}
+
+/** Once a copy is in use: links it, deletes the old ones, and adds the link to what was `done`. */
+function finish(install: Install, site: Site, done: string | null): string | null {
+  const linked = isLocal(install) ? null : linkTo(site, codeGraphInUse(install.stateDir)!);
+  // Only now does the link lead to no copy that goes.
+  removeOldCopies(install);
+  return [done, linked].filter((line) => line !== null).join("; ") || null;
 }
 
 /** Links the command to `copy` when this program takes the link; what it did, or null. */

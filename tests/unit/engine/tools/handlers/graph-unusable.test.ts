@@ -1,7 +1,7 @@
 // A repo whose code graph cannot be built: its lookups, task_start and review briefs are refused with
 // one line, nothing is written, and issues and the work under way carry on.
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { chmodSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as graph from "../../../../../src/engine/graph/index.ts";
 import { indexProject, writeSetting } from "../../../../../src/engine/index.ts";
@@ -30,7 +30,7 @@ function newerSchema(): void {
 
 const BROKEN = [
   { kind: "damaged", make: damage, undo: () => {}, reason: /its graph file .*graph\.db is damaged/, fix: /delete .*graph\.db, .*graph\.db-wal, .*graph\.db-shm .*areas, concepts and databases written into it are lost/ },
-  { kind: "of a newer schema", make: newerSchema, undo: () => {}, reason: /made by a newer tmb \(schema 999\)/, fix: /run `tmb update`/ },
+  { kind: "of a newer schema", make: newerSchema, undo: () => {}, reason: /graph\.db \(schema 999\) was written by a code-graph newer than the one in use/, fix: /run `tmb code-graph install`; if the one it installs is still older, name the version that wrote the graph: `tmb code-graph install <version>`/ },
   { kind: "not writable", make: () => chmodSync(graphFile(), 0o444), undo: () => chmodSync(graphFile(), 0o644), reason: /graph\.db is not writable/, fix: /chmod u\+w .*graph\.db/ },
 ];
 
@@ -84,6 +84,15 @@ describe.each(BROKEN)("with the graph file $kind", ({ make, undo, reason, fix })
       undo();
     }
   });
+});
+
+test("a graph file of a newer schema is refused and not changed by a byte", async () => {
+  await indexProject(project, store, { rebuild: false });
+  newerSchema();
+  const before = readFileSync(graphFile());
+  expect((await asyncRefusal(lookup)).message).toContain("code-graph install");
+  await asyncRefusal(() => indexProject(project, store, { rebuild: true }));
+  expect(readFileSync(graphFile()).equals(before)).toBe(true);
 });
 
 describe("what refuses nothing", () => {

@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { placeCodeGraph } from "../../../src/cli/code-graph-command/index.ts";
+import { installCodeGraph, placeCodeGraph } from "../../../src/cli/code-graph-command/index.ts";
 import { runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
@@ -140,6 +140,15 @@ describe.skipIf(process.platform === "win32")("the code-graph command", () => {
       ],
     });
     expect(check({ ...doctor, isRunning: () => false }).details).toHaveLength(1);
+  });
+
+  test("one chosen by name is said in a detail, with the newer one passed over, and is no warning", async () => {
+    const doctor = installed();
+    releases.versions.push("0.1.3");
+    await place(doctor);
+    await installCodeGraph({ version: VERSION, target: doctor.installed, stateDir, program: doctor.program }, doctor.codeGraph!, "0.1.2");
+    expect(check(doctor)).toMatchObject({ status: "ok", details: ["code-graph 0.1.2 was chosen by name, so the newer 0.1.3 is passed over; `tmb code-graph install` returns to the newest"] });
+    expect(sessionStartLine(doctor)).toBeNull();
   });
 
   test("a session start's line names a refused newer one with the reason and counts it", async () => {

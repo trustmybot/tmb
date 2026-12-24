@@ -3,11 +3,11 @@
 
 /**
  * The commands that say no such line: init and remove move or unwire the project, mcp and hook
- * are the wiring's own calls, help and version are about the program, not the project, update
- * and place-code-graph change the running program itself, purge removes tmb's own data, and graph
+ * are the wiring's own calls, help and version are about the program, not the project, update,
+ * code-graph and place-code-graph change the running program itself, purge removes tmb's own data, and graph
  * and index, removed, say their one line alone. pre-push still says it.
  */
-const SILENT_COMMANDS: ReadonlySet<string> = new Set(["init", "remove", "mcp", "hook", "help", "version", "update", "purge", "graph", "index", "place-code-graph"]);
+const SILENT_COMMANDS: ReadonlySet<string> = new Set(["init", "remove", "mcp", "hook", "help", "version", "update", "purge", "graph", "index", "code-graph", "place-code-graph"]);
 
 /** Whether `command` may say the line; the silent ones never read the wiring. */
 export function mayWarnOtherProgram(command: string): boolean {
