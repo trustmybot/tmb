@@ -195,7 +195,7 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers and whether one covers the tip. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
+      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers, whether one covers the tip, and the review's checklist. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -204,7 +204,7 @@ const DEFINITIONS = {
     title: "Review a feature branch",
     permission: "review.record",
     description:
-      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding. It counts only for that commit. Use it when you finish reviewing a feature branch; for the reviewer.",
+      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding, each item of the brief's checklist marked. It counts only for that commit. Use it when you finish reviewing a feature branch; for the reviewer.",
     inputSchema: reviewInputs.reviewRecordSchema,
     run: review.reviewRecord,
     annotations: { readOnlyHint: false, openWorldHint: true },

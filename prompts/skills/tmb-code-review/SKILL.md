@@ -11,31 +11,19 @@ A review answers one question: does this diff break behaviour beyond what it mea
 
 ## Instructions
 
-Copy this list into your working notes and tick each item as you finish it. An item you could not finish goes in your report, with why.
-
-```markdown
-- [ ] Brief and every task's spec read (Steps 1-3)
-- [ ] Every file of the range read (Step 2)
-- [ ] Later round: each earlier blocking finding checked as fixed (Step 2)
-- [ ] `code_graph_diff` and `code_graph_tests_for` run, each caller read (Step 4)
-- [ ] Open questions probed (Step 5); wrong graph answers recorded (Step 6)
-- [ ] Each row of Step 7's table looked at, or not reached by the diff
-- [ ] Doc findings checked (Step 8)
-- [ ] Each finding classed (Step 9)
-- [ ] Verdict recorded (Step 10), then the report (Step 11)
-```
+The brief's `checklist` (Step 1) is yours. Copy it into your working notes, tick each item as you finish it, and pass it back in Step 10. An item the diff does not reach counts as done. One you could not finish is not done, with why.
 
 ### Phase 1: Read what you judge
 
 #### Step 1: Read the brief
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
-Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checks`, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
+Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
 
 #### Step 2: Judge the brief's reviewRange
 The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. Only when your prompt asks for the whole branch again, take the brief's `mergeBase` as `from`, and read every file that range changes, not only `reviewRange`'s. On a first round, read each task's group of commits with its spec, to know what it meant to change, then judge the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
 
-Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish, report the remaining work to the planner without recording a pass.
+Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish and no finding blocks, report what is left to the planner and record no verdict.
 
 #### Step 3: Read each task's spec
 Call MCP tool: `task_brief`
@@ -123,7 +111,7 @@ Style, naming, placement and design fit are the planner's call, not findings. A 
 #### Step 10: Record the verdict
 CRITICAL: record before you write the report, in the same turn.
 Call MCP tool: `feature_review`
-Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding)
+Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding), checklist (one entry per item of the brief's: item, its number; done, true or false; note, one line: why it is not done). A pass needs every item done; a fail keeps each undone one as a finding that does not block
 Wait for: the review's id. Where the project sets `pr_tests`, a pass also runs the full test suite before it is recorded, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated. A refusal that names failing tests is not a verdict: report it to the planner, who fixes them on the branch
 
 When the change cannot be judged, because the spec is ambiguous or evidence is missing, record nothing and say what you would need.

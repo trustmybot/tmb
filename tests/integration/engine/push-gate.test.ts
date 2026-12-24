@@ -10,7 +10,7 @@ import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
-import { closing } from "../../lib/checklist.ts";
+import { closing, briefTicks } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -101,7 +101,7 @@ describe("the push gate", () => {
       ]);
 
       expect(startSubagent(project, "reviewer", "feature=feat/greet")).toBeNull();
-      await callJson(client, "feature_review", { feature: "feat/greet", commit: tip, verdict: "pass", role: "reviewer" });
+      await callJson(client, "feature_review", { feature: "feat/greet", commit: tip, verdict: "pass", checklist: await briefTicks(client, "feat/greet"), role: "reviewer" });
       const allowed = push(project, "origin", BASE_BRANCH);
       expect(allowed.stderr).not.toContain("tmb refused");
       expect(allowed.status).toBe(0);

@@ -7,7 +7,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { writeSettings } from "../../lib/config.ts";
 import { githubStandIn } from "../../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../../lib/tmb-processes.ts";
-import { closing } from "../../lib/checklist.ts";
+import { closing, briefTicks } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -29,7 +29,7 @@ describe("the mark on GitHub, in agile mode", () => {
       const tip = commitFile(task.worktree, "src/a.txt", "a\n", "add a");
       await callJson(client, "task_close", { ...closing(task), role: "worker" });
       expect(startSubagent(project, "reviewer", "feature=feat/mark")).toBeNull();
-      const passed = await callJson(client, "feature_review", { feature: "feat/mark", commit: tip, verdict: "pass", role: "reviewer" });
+      const passed = await callJson(client, "feature_review", { feature: "feat/mark", commit: tip, verdict: "pass", checklist: await briefTicks(client, "feat/mark"), role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(passed.mark).toMatchObject({ commit: tip, state: "success", sent: true });
       expect(github.statuses(tip)).toEqual([PASSED]);
@@ -41,13 +41,13 @@ describe("the mark on GitHub, in agile mode", () => {
       await callJson(client, "task_close", { ...closing(late), role: "worker" });
       github.down(true);
       expect(startSubagent(project, "reviewer", "feature=feat/late")).toBeNull();
-      const failed = await callJson(client, "feature_review", { feature: "feat/late", commit: lateTip, verdict: "fail", blocking: ["lib/b.txt:1 b"], role: "reviewer" });
+      const failed = await callJson(client, "feature_review", { feature: "feat/late", commit: lateTip, verdict: "fail", blocking: ["lib/b.txt:1 b"], checklist: await briefTicks(client, "feat/late"), role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(failed.mark).toMatchObject({ state: "failure", sent: false });
       expect(human(["feature", "waive", "feat/late", "--reason", "The Human read it"], project)).toContain("The mark on GitHub was not sent");
       github.down(false);
       expect(startSubagent(project, "reviewer", "feature=feat/mark")).toBeNull();
-      await callJson(client, "feature_review", { feature: "feat/mark", commit: tip, verdict: "pass", role: "reviewer" });
+      await callJson(client, "feature_review", { feature: "feat/mark", commit: tip, verdict: "pass", checklist: await briefTicks(client, "feat/mark"), role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(github.statuses(lateTip)).toEqual([{ state: "success", context: "tmb/review", description: "Passed: review waived by the Human: The Human read it" }]);
     } finally {

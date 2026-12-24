@@ -7,7 +7,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeSettings } from "../lib/config.ts";
 import { githubStandIn } from "../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
-import { closing } from "../lib/checklist.ts";
+import { closing, briefTicks } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -32,7 +32,7 @@ describe("a new commit has no mark until it is reviewed", () => {
     };
     const pass = async (commit: string) => {
       expect(startSubagent(project, "reviewer", "feature=feat/greet")).toBeNull();
-      await callJson(client, "feature_review", { feature: "feat/greet", commit, verdict: "pass", role: "reviewer" });
+      await callJson(client, "feature_review", { feature: "feat/greet", commit, verdict: "pass", checklist: await briefTicks(client, "feat/greet"), role: "reviewer" });
       stopSubagent(project, "reviewer");
     };
     try {

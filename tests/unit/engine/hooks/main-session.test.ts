@@ -13,7 +13,7 @@ import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { readSessionId } from "../../../lib/session-meta.ts";
-import { allDone } from "../../../lib/checklist.ts";
+import { allDone, reviewTicks } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -148,7 +148,7 @@ describe("a main session's claim of a task", () => {
 });
 
 describe("a main session's claim of a review", () => {
-  const verdict = (tip: string) => call("feature_review", { feature: FEATURE, commit: tip, verdict: "fail", blocking: ["src/a.ts:1 a is wrong"] });
+  const verdict = (tip: string) => call("feature_review", { feature: FEATURE, commit: tip, verdict: "fail", blocking: ["src/a.ts:1 a is wrong"], checklist: reviewTicks(store, project, FEATURE, tip) });
 
   test("lets it record a verdict, and its run ends finished with the session", async () => {
     const tip = await branchToReview();
@@ -165,7 +165,7 @@ describe("a main session's claim of a review", () => {
     const tip = await branchToReview();
     start(project);
     prompt("Review the branch.", project);
-    expect(await call("feature_review", { feature: FEATURE, commit: tip, verdict: "fail", blocking: ["x"], role: "reviewer" })).toMatchObject({ isError: true, text: expect.stringContaining("no reviewer run is open") });
+    expect(await call("feature_review", { feature: FEATURE, commit: tip, verdict: "fail", blocking: ["x"], checklist: reviewTicks(store, project, FEATURE, tip), role: "reviewer" })).toMatchObject({ isError: true, text: expect.stringContaining("no reviewer run is open") });
   });
 
   test("opens no run for a branch with no work to review", () => {

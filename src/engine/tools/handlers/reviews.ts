@@ -19,6 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { numbered, reviewItemsOf, undoneFindings } from "./review-checklist.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -58,7 +59,7 @@ export class FeatureReviewService {
     if (blockedBy !== undefined) {
       const dir = featureDir(store, this.context.projectDir, found);
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
-      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, reviewRange, worktree: null, projectFolder: null };
+      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, reviewRange, checklist: numbered(reviewItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand);
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
@@ -74,7 +75,7 @@ export class FeatureReviewService {
       hostStart === null
         ? spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }
         : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, asked ?? brief.review.value) };
-    return { ...brief, ...checksOf(store, found, brief.tip), ...start, reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
+    return { ...brief, ...checksOf(store, found, brief.tip), ...start, reviewRange, ...docs, checklist: numbered(reviewItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
   }
 
   async record(input: unknown): Promise<ReviewRecordResult> {
@@ -127,7 +128,8 @@ export class FeatureReviewService {
           `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
         );
       }
-      return { feature, dir, tip, base, run };
+      const undone = undoneFindings(feature.name, given.verdict, reviewItemsOf(store, dir, feature, tip), given.checklist ?? []);
+      return { feature, dir, tip, base, run, undone };
     };
     let state = checked();
     if (given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
@@ -137,9 +139,9 @@ export class FeatureReviewService {
         throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
       }
     }
-    const { feature, dir, tip, run } = state;
+    const { feature, dir, tip, run, undone } = state;
 
-    const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
+    const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false })), ...undone];
     const id = store.transaction(() => {
       const written = store.appendReview(actor, { verdict: given.verdict, findings, featureId: feature.id, commitSha: tip, runId: run.id });
       if (run.featureId === null && run.taskId === null) store.setRunFeature(actor, run.id, feature.id);

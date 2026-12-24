@@ -8,7 +8,7 @@ import { openRunsOf } from "../../../../../src/engine/team/index.ts";
 import type { Actor, ModelUsage } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitFile, context, HUMAN, project, refusal, REVIEWER, startTask, store, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
-import { allDone } from "../../../../lib/checklist.ts";
+import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -188,8 +188,8 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const runTwo = store.appendRun(REVIEWER, { role: "reviewer", featureId: two.featureId });
     const runOne = store.appendRun(REVIEWER, { role: "reviewer", featureId: one.featureId });
 
-    await reviewRecord(store, REVIEWER, { feature: "feat/one", commit: one.tip, verdict: "pass" }, context());
-    await reviewRecord(store, REVIEWER, { feature: "feat/two", commit: two.tip, verdict: "fail", blocking: ["x.txt:1 wrong"] }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/one", commit: one.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/one", one.tip) }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/two", commit: two.tip, verdict: "fail", blocking: ["x.txt:1 wrong"], checklist: reviewTicks(store, project, "feat/two", two.tip) }, context());
 
     expect(store.listRunReviews(runOne).map((review) => review.featureId)).toEqual([one.featureId]);
     expect(store.listRunReviews(runTwo).map((review) => review.featureId)).toEqual([two.featureId]);
@@ -200,7 +200,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const stale = store.appendRun(REVIEWER, { role: "reviewer" });
     const named = store.appendRun(REVIEWER, { role: "reviewer", featureId: goal.featureId });
 
-    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/goal", goal.tip) }, context());
 
     expect(store.listRunReviews(named)).toHaveLength(1);
     expect(store.listRunReviews(stale)).toEqual([]);
@@ -213,7 +213,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const otherRun = store.appendRun(REVIEWER, { role: "reviewer", featureId: other.featureId });
     const unnamed = store.appendRun(REVIEWER, { role: "reviewer" });
 
-    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/goal", goal.tip) }, context());
 
     expect(store.listRunReviews(unnamed)).toHaveLength(1);
     expect(store.getRun(unnamed)!.featureId).toBe(goal.featureId);
@@ -224,7 +224,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const goal = await featureWithWork("feat/goal");
     const other = await featureWithWork("feat/other");
     store.appendRun(REVIEWER, { role: "reviewer", featureId: other.featureId });
-    const error = await asyncRefusal(() => reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context()));
+    const error = await asyncRefusal(() => reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/goal", goal.tip) }, context()));
     expect(error.message).toContain("feature=feat/goal");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
@@ -238,7 +238,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const older = store.appendRun(asHost, { role: "reviewer", featureId: other.featureId });
     const named = store.appendRun(asHost, { role: "reviewer", featureId: goal.featureId });
 
-    await reviewRecord(store, asHost, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, asHost, { feature: "feat/goal", commit: goal.tip, verdict: "pass", checklist: reviewTicks(store, project, "feat/goal", goal.tip) }, context());
 
     expect(store.getRun(named)).toMatchObject({ outcome: "finished", endedAt: expect.any(String) });
     expect(openRunsOf(store, reviewerHost).map((run) => run.id)).toEqual([older]);

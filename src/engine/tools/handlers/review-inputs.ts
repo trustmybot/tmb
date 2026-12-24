@@ -108,6 +108,8 @@ export type FeatureBrief = {
   docFindings?: DocFinding[];
   /** Why the doc review could not run over reviewRange; absent when it ran. */
   docReviewProblem?: string;
+  /** The review's checklist, each item led by its number, for feature_review's marks; absent where no feature_brief made the brief. */
+  checklist?: string[];
   /**
    * The worktree feature_brief hands the reviewer: detached at the tip, clean, its dependency folders
    * linked. Null on a branch that takes no review; absent where no feature_brief made the brief.
@@ -185,12 +187,25 @@ export const reviewRecordSchema: InputSchema = {
       description: "Each finding that does not block or was on the base already.",
       items: FINDING_ITEM,
     },
+    checklist: {
+      type: "array",
+      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why. A pass needs every item done.",
+      items: {
+        type: "object",
+        properties: { item: { type: "integer", minimum: 1 }, done: { type: "boolean" }, note: { type: "string", pattern: NOT_BLANK } },
+        required: ["item", "done"],
+        additionalProperties: false,
+      },
+    },
   },
   required: ["feature", "commit", "verdict"],
   additionalProperties: false,
 };
 
-export type ReviewRecordInput = { feature: string; commit: string; verdict: Verdict; blocking?: string[]; notes?: string[] };
+/** What the reviewer says of one item of the review's checklist: `item` is its number, from 1; `note` says why it is not done. */
+export type ReviewItemMark = { item: number; done: boolean; note?: string };
+
+export type ReviewRecordInput = { feature: string; commit: string; verdict: Verdict; blocking?: string[]; notes?: string[]; checklist?: ReviewItemMark[] };
 
 // --- feature_waive ------------------------------------------------------------------------
 

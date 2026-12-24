@@ -11,7 +11,7 @@ import { writeSettings } from "../lib/config.ts";
 import type { FeatureSummary, TaskCloseResult } from "../../src/engine/index.ts";
 import { callAnswer, callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
-import { closing } from "../lib/checklist.ts";
+import { closing, doneMarks } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -51,7 +51,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
       // 2. The reviewer's pass says no pull request opens.
       expect(startSubagent(project, "reviewer", `${brief.reviewLine}\nReview the branch.`)).toBeNull();
-      const passed = await callAnswer(client, "feature_review", { feature: "feat/greet", commit: brief.tip, verdict: "pass", role: "reviewer" });
+      const passed = await callAnswer(client, "feature_review", { feature: "feat/greet", commit: brief.tip, verdict: "pass", checklist: doneMarks(brief.checklist!), role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(passed.next).toContain("no remote");
       expect(passed.next).not.toContain("pull request may open");

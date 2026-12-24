@@ -33,21 +33,32 @@ export function specWithMarks(task: Task, marks: CriterionMark[]): string | unde
   return marks.length === 0 ? undefined : JSON.stringify({ ...storedSpec(task), checklist: marks });
 }
 
+/** What keeps `given` from marking each of `items` once, one line each and each item named; `list` names the list and where it ends. */
+export function markProblems(items: readonly string[], given: readonly CriterionMark[], list: string): string[] {
+  const named = (item: number) => `  ${item}. ${items[item - 1]}`;
+  const numbers = items.map((_, index) => index + 1);
+  const times = (item: number) => given.filter((mark) => mark.item === item).length;
+  const problems: string[] = [];
+  const missing = numbers.filter((item) => times(item) === 0);
+  if (missing.length > 0) problems.push("not marked:", ...missing.map(named));
+  const repeated = numbers.filter((item) => times(item) > 1);
+  if (repeated.length > 0) problems.push("marked more than once:", ...repeated.map(named));
+  const unknown = [...new Set(given.map((mark) => mark.item))].filter((item) => item > items.length);
+  if (unknown.length > 0) problems.push(`not in ${list}: ${unknown.join(", ")}`);
+  return problems;
+}
+
+/** The marks in their items' order, each note on one line. */
+export function inItemOrder(given: readonly CriterionMark[]): CriterionMark[] {
+  return given.map((mark) => ({ ...mark, note: mark.note.trim().replace(/\s*[\r\n]+\s*/gu, " ") })).sort((a, b) => a.item - b.item);
+}
+
 /**
  * The marks of a close, one per criterion in the criteria's order, each note on one line. Refuses a
  * criterion with no mark or several, and a number the criteria lack, naming each; writes nothing.
  */
 export function requireEveryMark(id: string, criteria: readonly string[], given: readonly CriterionMark[]): CriterionMark[] {
-  const named = (item: number) => `  ${item}. ${criteria[item - 1]}`;
-  const items = criteria.map((_, index) => index + 1);
-  const times = (item: number) => given.filter((mark) => mark.item === item).length;
-  const problems: string[] = [];
-  const missing = items.filter((item) => times(item) === 0);
-  if (missing.length > 0) problems.push("not marked:", ...missing.map(named));
-  const repeated = items.filter((item) => times(item) > 1);
-  if (repeated.length > 0) problems.push("marked more than once:", ...repeated.map(named));
-  const unknown = [...new Set(given.map((mark) => mark.item))].filter((item) => item > criteria.length);
-  if (unknown.length > 0) problems.push(`not in the task's criteria, which ${criteria.length === 0 ? "are none" : `end at ${criteria.length}`}: ${unknown.join(", ")}`);
+  const problems = markProblems(criteria, given, `the task's criteria, which ${criteria.length === 0 ? "are none" : `end at ${criteria.length}`}`);
   if (problems.length > 0) {
     const pass =
       criteria.length === 0
@@ -55,7 +66,7 @@ export function requireEveryMark(id: string, criteria: readonly string[], given:
         : "Pass checklist with one entry per criterion: item (its number in the brief, from 1), done (true or false) and note (one line: the test or output that proves it, or why it could not be finished)";
     throw new HandlerError("refused", `task ${id} closes only when each of its criteria is marked once, so no check ran and it stays in progress:\n${problems.join("\n")}\n${pass}, then close again.`);
   }
-  return given.map((mark) => ({ ...mark, note: mark.note.trim().replace(/\s*[\r\n]+\s*/gu, " ") })).sort((a, b) => a.item - b.item);
+  return inItemOrder(given);
 }
 
 /** Keeps the marks and refuses the close when an item is not finished: the planner, not the closer, changes or removes a criterion. */

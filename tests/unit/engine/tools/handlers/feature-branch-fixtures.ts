@@ -10,7 +10,7 @@ import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
-import { allDone } from "../../../../lib/checklist.ts";
+import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 export { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
 
@@ -90,5 +90,5 @@ export async function featureWithWork(): Promise<{ featureId: string; tip: strin
 /** The reviewer's pass of FEATURE at `commit`, from a reviewer run this host started. */
 export async function passFeature(commit: string) {
   store.appendRun(REVIEWER, { role: "reviewer" });
-  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
+  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass", checklist: reviewTicks(store, project, FEATURE, commit) }, context());
 }

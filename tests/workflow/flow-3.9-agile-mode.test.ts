@@ -9,7 +9,7 @@ import path from "node:path";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { pointGithubOrigin } from "../lib/github-stand-in.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
-import { closing } from "../lib/checklist.ts";
+import { closing, doneMarks } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -54,7 +54,7 @@ describe("the review of a feature branch", () => {
       expect(
         await callRefused(client, "feature_review", { feature: "feat/greet", commit: firstTip, verdict: "pass", blocking: ["x"], role: "reviewer" }),
       ).toContain("names no blocking finding");
-      const failed = await callJson(client, "feature_review", { ...verdict, notes: ["consider a default name"], role: "reviewer" });
+      const failed = await callJson(client, "feature_review", { ...verdict, notes: ["consider a default name"], checklist: doneMarks(brief.checklist), role: "reviewer" });
       expect(failed).toMatchObject({ covered: false, review: { verdict: "fail", commit: firstTip } });
       expect(failed.review.findings).toEqual([
         { text: verdict.blocking[0], blocking: true },
@@ -75,7 +75,7 @@ describe("the review of a feature branch", () => {
       expect(await callRefused(client, "feature_review", { feature: "feat/greet", commit: firstTip, verdict: "pass", role: "reviewer" })).toContain(
         `is at ${reworkTip}`,
       );
-      const passed = await callJson(client, "feature_review", { feature: "feat/greet", commit: reworkTip.slice(0, 10), verdict: "pass", role: "reviewer" });
+      const passed = await callJson(client, "feature_review", { feature: "feat/greet", commit: reworkTip.slice(0, 10), verdict: "pass", checklist: doneMarks(brief.checklist), role: "reviewer" });
       expect(passed).toMatchObject({ covered: true, review: { verdict: "pass", commit: reworkTip } });
       stopSubagent(project, "reviewer");
       expect(await callJson(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ covered: true, coveredBy: "review" });

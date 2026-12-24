@@ -12,7 +12,7 @@ import { type PrTests, readSettings, writeSetting } from "../../../../../src/eng
 import { git } from "../../../../lib/git.ts";
 import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER, featureWithWork } from "./feature-branch-fixtures.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
-import { allDone } from "../../../../lib/checklist.ts";
+import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -21,7 +21,7 @@ useFeatureProject();
 /** A pass at `commit` by `reviewer`, from a reviewer run that reviewer's host started. */
 async function passFeature(commit: string, reviewer: Actor = REVIEWER) {
   store.appendRun(reviewer, { role: "reviewer" });
-  return await reviewRecord(store, reviewer, { feature: FEATURE, commit, verdict: "pass" }, context());
+  return await reviewRecord(store, reviewer, { feature: FEATURE, commit, verdict: "pass", checklist: reviewTicks(store, project, FEATURE, commit) }, context());
 }
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
@@ -375,7 +375,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
   test("a fail verdict runs no suite", async () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" });
     store.appendRun(REVIEWER, { role: "reviewer" });
-    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"] }, context());
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"], checklist: reviewTicks(store, project, FEATURE, tip()) }, context());
     expect(runs()).toBe(0);
   });
 
@@ -445,7 +445,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     await passFeature(tip());
     expect(state()).toBe("approved");
     store.appendRun(REVIEWER, { role: "reviewer" });
-    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"] }, context());
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"], checklist: reviewTicks(store, project, FEATURE, tip()) }, context());
     expect(state()).toBe("open");
   });
 
@@ -472,7 +472,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
 
   const under = (limits: Record<string, number>) => {
     store.appendRun(REVIEWER, { role: "reviewer" });
-    return reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "pass" }, { ...context(), ...limits });
+    return reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "pass", checklist: reviewTicks(store, project, FEATURE, tip()) }, { ...context(), ...limits });
   };
 
   test("pr_tests time limit: the suite runs under the gate's own limit, not a close check's", async () => {

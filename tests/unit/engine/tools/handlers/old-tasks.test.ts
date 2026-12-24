@@ -17,7 +17,7 @@ import { openProjectStore, writeSetting } from "../../../../../src/engine/index.
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitOne as commit } from "../../../../lib/project.ts";
-import { allDone } from "../../../../lib/checklist.ts";
+import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -84,7 +84,7 @@ const featureOf = (id: string) => store.getFeature(store.getTask(id)!.featureId!
 
 async function passFeature(name: string, sha: string) {
   store.appendRun(REVIEWER, { role: "reviewer" });
-  return reviewRecord(store, REVIEWER, { feature: name, commit: sha, verdict: "pass" }, context());
+  return reviewRecord(store, REVIEWER, { feature: name, commit: sha, verdict: "pass", checklist: reviewTicks(store, project, name, sha) }, context());
 }
 
 describe("an old task on a branch of its own", () => {
