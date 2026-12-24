@@ -66,7 +66,7 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
 }
 
 /** The strictest review the branch's tasks pick, and each pick; an abandoned task's counts for nothing. */
-export function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
+function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
   const tasks = store
     .listFeatureTasks(feature.id)
     .filter((task) => task.state !== ABANDONED)

@@ -19,7 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
-import { numbered, reviewItemsOf, undoneFindings } from "./review-checklist.ts";
+import { judgedRangeOf, numbered, reviewItemsOf, undoneFindings } from "./review-checklist.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -128,7 +128,7 @@ export class FeatureReviewService {
           `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
         );
       }
-      const undone = undoneFindings(feature.name, given.verdict, reviewItemsOf(store, dir, feature, tip), given.checklist ?? []);
+      const undone = undoneFindings(feature.name, given.verdict, reviewItemsOf(store, dir, feature, tip), given.checklist ?? [], judgedRangeOf(store, dir, feature, tip));
       return { feature, dir, tip, base, run, undone };
     };
     let state = checked();

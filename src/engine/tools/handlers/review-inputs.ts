@@ -14,7 +14,8 @@ export type Verdict = (typeof VERDICTS)[number];
 /** The state of a feature branch once its pull request is linked. */
 export { PR_OPEN };
 
-export type Finding = { text: string; blocking: boolean };
+/** One finding of a verdict; `undone` marks one made from a checklist item a fail left undone, which the next round's checklist carries. */
+export type Finding = { text: string; blocking: boolean; undone?: true };
 
 export type ReviewSummary = {
   id: string;
@@ -144,7 +145,7 @@ export type ReviewRecordResult = {
 /** A waiver as feature_waive records it, with what became of its mark on GitHub. */
 export type WaiveResult = Waiver & { mark: MarkResult; next: string; localMerge: LocalMerge | null };
 
-function findingsOf(review: Review): Finding[] {
+export function findingsOf(review: Review): Finding[] {
   return review.findings.filter((item): item is Finding => typeof item === "object" && item !== null && typeof (item as Finding).text === "string");
 }
 

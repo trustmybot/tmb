@@ -3,38 +3,57 @@
 // hold the same list.
 import type { Feature, Store } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
-import { lastReviewBefore, reviewPicksOf } from "./review-brief.ts";
-import { type Finding, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
+import { lastReviewBefore, mergeBaseOf } from "./review-brief.ts";
+import { type Finding, findingsOf, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
 import { type CriterionMark, inItemOrder, markProblems } from "./task-checklist.ts";
 
-/** The items of a review of `feature` at `tip`, in order; `dir` is its repo's folder. */
-export function reviewItemsOf(store: Store, dir: string, feature: Feature, tip: string): string[] {
-  const laterRound = lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip) !== undefined;
-  const deep = reviewPicksOf(store, feature).value === "deep";
+/** One item of a review's checklist; `carried` is the text of the finding it carries from the last verdict, absent for an item of this round's own. */
+export type ReviewItem = { text: string; carried?: string };
+
+/**
+ * The items of a review of `feature` at `tip`, in order; `dir` is its repo's folder. They follow from
+ * the recorded reviews alone, never from the tasks, which can change while the tip stands still.
+ */
+export function reviewItemsOf(store: Store, dir: string, feature: Feature, tip: string): ReviewItem[] {
+  const last = lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip);
+  const own = (...texts: string[]): ReviewItem[] => texts.map((text) => ({ text }));
+  const leftUndone = last === undefined ? [] : findingsOf(last).filter((finding) => finding.undone === true);
   return [
-    "Every task's spec and every file of the range read",
-    ...(laterRound ? ["Each blocking finding of the last fail checked as fixed"] : []),
-    "The callers and tests of each changed symbol found through the code graph and read",
-    ...(deep ? ["How the branch's tasks meet looked at: a shape, a rule or a state one changed and another relies on"] : []),
-    "Each risk looked for where the diff reaches it: security, performance, tests, special-casing, changed expectations, edge cases, files outside the spec",
-    "The doc findings judged, and each changed doc, prompt or skill page checked for a contradiction, a gap or drift",
-    "Each open question probed, or reported as open",
-    "Each wrong graph answer recorded",
-    "Each finding given a file, a line, a scenario and a class",
+    ...own("Every task's spec and every file of the range read"),
+    ...(last === undefined ? [] : own("Each blocking finding of the last fail checked as fixed")),
+    // This round's range starts at the last verdict, so only these items reach what that round did not judge.
+    ...leftUndone.map(({ text }) => ({ text: `Left undone by the last fail, to finish over the range it names: ${text}`, carried: text })),
+    ...own(
+      "The callers and tests of each changed symbol found through the code graph and read",
+      "In a deep review: how the branch's tasks meet looked at, as a shape, a rule or a state one changed and another relies on",
+      "Each risk looked for where the diff reaches it: security, performance, tests, special-casing, changed expectations, edge cases, files outside the spec",
+      "The doc findings judged, and each changed doc, prompt or skill page checked for a contradiction, a gap or drift",
+      "Each open question probed, or reported as open",
+      "Each wrong graph answer recorded",
+      "Each finding given a file, a line, a scenario and a class",
+    ),
   ];
 }
 
+/** The commits a review of `feature` at `tip` judges, short, as from..to: the same range feature_brief's reviewRange names. */
+export function judgedRangeOf(store: Store, dir: string, feature: Feature, tip: string): string {
+  const from = lastReviewBefore(dir, store.listFeatureReviews(feature.id), tip)?.commitSha ?? mergeBaseOf(store, dir, feature, tip);
+  return `${from.slice(0, 12)}..${tip.slice(0, 12)}`;
+}
+
 /** The items as feature_brief shows them, each led by the number its mark names. */
-export function numbered(items: readonly string[]): string[] {
-  return items.map((item, index) => `${index + 1}. ${item}`);
+export function numbered(items: readonly ReviewItem[]): string[] {
+  return items.map((item, index) => `${index + 1}. ${item.text}`);
 }
 
 /**
  * Holds a verdict to its checklist: refuses a list that does not mark each item once, or gives no
  * reason for one not done, and a pass with an item not done. Returns what a fail left undone, each
- * as a finding that does not block. Writes nothing.
+ * as a finding that does not block, with why and `range`, the commits this round judged; an item
+ * carried from an earlier round keeps its finding's text and range, and adds why again. Writes nothing.
  */
-export function undoneFindings(name: string, verdict: Verdict, items: readonly string[], given: readonly ReviewItemMark[]): Finding[] {
+export function undoneFindings(name: string, verdict: Verdict, checklist: readonly ReviewItem[], given: readonly ReviewItemMark[], range: string): Finding[] {
+  const items = checklist.map((item) => item.text);
   const marks: CriterionMark[] = given.map((mark) => ({ ...mark, note: mark.note ?? "" }));
   const problems = markProblems(items, marks, `the review's checklist, which ends at ${items.length}`);
   const noReason = marks.filter((mark) => !mark.done && mark.note === "" && mark.item <= items.length);
@@ -52,5 +71,8 @@ export function undoneFindings(name: string, verdict: Verdict, items: readonly s
       `a pass on ${name} needs every item of its checklist done, so no test ran and nothing was recorded:\n${undone.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}\n     not done: ${mark.note}`).join("\n")}\nFinish each and record the verdict again, or report what is left to the planner with no verdict.`,
     );
   }
-  return undone.map((mark) => ({ text: `Checklist item ${mark.item} not done (${items[mark.item - 1]}): ${mark.note}`, blocking: false }));
+  return undone.map((mark) => {
+    const { text, carried } = checklist[mark.item - 1]!;
+    return { text: carried === undefined ? `Checklist item not done: ${text}. Why: ${mark.note}. Range: ${range}` : `${carried}. Again in ${range}: ${mark.note}`, blocking: false, undone: true };
+  });
 }

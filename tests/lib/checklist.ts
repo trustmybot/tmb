@@ -25,7 +25,7 @@ export function allDone(store: Store, id: string) {
 
 /** feature_review's checklist for a verdict on the feature branch at `commit`, every item done; `projectDir` is the branch's repo. */
 export function reviewTicks(store: Store, projectDir: string, feature: string, commit: string) {
-  return doneMarks(reviewItemsOf(store, projectDir, store.findFeature(feature)!, commit));
+  return doneMarks(reviewItemsOf(store, projectDir, store.findFeature(feature)!, commit).map((item) => item.text));
 }
 
 /** The same over the tool server: every item of the checklist feature_brief answers now. */

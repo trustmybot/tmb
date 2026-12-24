@@ -1,20 +1,21 @@
 // The review's checklist: feature_brief hands a numbered list written from the record, and
 // feature_review takes a verdict only with each item marked once. A pass needs every item done; a
-// fail keeps each undone one as a finding that does not block. Runs against a real git repository.
+// fail keeps each undone one as a finding that does not block, and the next round's list carries it. Runs against a real git repository.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { featureBrief, featureStart, reviewRecord, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
+import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
 useFeatureProject();
 
 const LATER = "Each blocking finding of the last fail checked as fixed";
-const DEEP = "How the branch's tasks meet looked at";
+const DEEP = "In a deep review: how the branch's tasks meet looked at";
 const WHY = "the probe needs a network";
 
 type Mark = { item: number; done: boolean; note?: string };
@@ -40,13 +41,12 @@ const record = (verdict: "pass" | "fail", marks: Mark[] | undefined, notes?: str
   reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict, ...(verdict === "fail" ? { blocking: ["a.txt:1 wrong"] } : {}), ...(notes ? { notes } : {}), ...(marks === undefined ? {} : { checklist: marks }) }, context());
 
 describe("feature_brief's checklist", () => {
-  test("is numbered from 1, and a first standard review has neither the later-round nor the deep item", async () => {
+  test("is numbered from 1, and a first review has no later-round item", async () => {
     const items = await underReview();
     expect(items.map((item) => item.split(". ")[0])).toEqual(items.map((_, index) => String(index + 1)));
     expect(items[0]).toBe("1. Every task's spec and every file of the range read");
-    expect(items).toHaveLength(7);
+    expect(items).toHaveLength(8);
     expect(items.join("\n")).not.toContain(LATER);
-    expect(items.join("\n")).not.toContain(DEEP);
   });
 
   test("a later round adds the item on the last fail, and the numbers still run on", async () => {
@@ -61,23 +61,79 @@ describe("feature_brief's checklist", () => {
     expect(later.at(-1)).toStartWith(`${later.length}. `);
   });
 
-  test("one task that picks a deep review adds the item on how the tasks meet; an abandoned one's pick does not", async () => {
-    await underReview();
+  test("holds the deep review's item once, and a task's pick, start or abandonment changes nothing at one tip", async () => {
+    const items = await underReview();
+    expect(items.filter((item) => item.includes(DEEP))).toHaveLength(1);
     const dropped = startTask(["c.txt"], { feature: FEATURE, review: "deep", review_reason: "a new shape" });
-    expect(checklist().join("\n")).toContain(DEEP);
+    expect(checklist()).toEqual(items);
     taskDrop(store, PLANNER, { id: dropped.id, reason: "not needed" }, context());
-    expect(checklist().join("\n")).not.toContain(DEEP);
-    await land("b.txt", { review: "deep", review_reason: "a new shape" });
-    expect(checklist().filter((item) => item.includes(DEEP))).toHaveLength(1);
+    expect(checklist()).toEqual(items);
+  });
+});
+
+describe("what a fail left undone", () => {
+  const READ = "Every task's spec and every file of the range read";
+  const undone = (items: string[], holding: string, note: string): Mark[] => doneMarks(items).map((mark) => (items[mark.item - 1]!.includes(holding) ? { item: mark.item, done: false, note } : mark));
+  const carried = (items: string[]) => items.filter((item) => item.includes("b.txt not read"));
+  const range = (from: string, to: string) => `${from.slice(0, 12)}..${to.slice(0, 12)}`;
+
+  test("comes back in the next round with its reason and range, a pass is refused until it is done, and then it is gone", async () => {
+    const base = git(project, "rev-parse", "main");
+    const first = await underReview();
+    const failedAt = tip();
+    await record("fail", undone(first, READ, "b.txt not read"), ["a note"]);
+    await land("fix.txt");
+
+    const later = checklist();
+    expect(later).toHaveLength(first.length + 2);
+    expect(carried(later)).toHaveLength(1);
+    for (const text of ["3. ", "Left undone by the last fail", READ, "b.txt not read", range(base, failedAt)]) expect(carried(later)[0]).toContain(text);
+    expect(later.join("\n")).not.toContain("a note");
+
+    const error = await asyncRefusal(() => record("pass", undone(later, "b.txt not read", "no time")));
+    expect(error.message).toContain(carried(later)[0]!);
+    expect(reviews()).toHaveLength(1);
+
+    expect((await record("pass", doneMarks(later))).covered).toBe(true);
+    await land("more.txt");
+    expect(carried(checklist())).toEqual([]);
+  });
+
+  test("again in a second round is carried once, with its first range and both reasons, its wording not nested", async () => {
+    const base = git(project, "rev-parse", "main");
+    const first = await underReview();
+    const failedAt = tip();
+    await record("fail", undone(first, READ, "b.txt not read"));
+    await land("fix.txt");
+    const second = checklist();
+    await record("fail", undone(second, "b.txt not read", "still no time"));
+    await land("fix2.txt");
+
+    const third = checklist();
+    expect(third).toHaveLength(second.length);
+    const [item, ...more] = carried(third);
+    expect(more).toEqual([]);
+    for (const text of [range(base, failedAt), "still no time"]) expect(item).toContain(text);
+    for (const once of ["left undone", READ, "not done"]) expect(item!.toLowerCase().split(once.toLowerCase())).toHaveLength(2);
+  });
+
+  test("a finding with the same wording but no mark, as in an older record, carries nothing", async () => {
+    const first = await underReview();
+    await record("fail", undone(first, READ, "b.txt not read"));
+    const [failed] = reviews();
+    const text = (failed!.findings as { text: string }[])[1]!.text;
+    await record("fail", doneMarks(first), [text]);
+    await land("fix.txt");
+    expect(checklist()).toHaveLength(first.length + 1);
   });
 });
 
 describe("a verdict whose checklist does not fit the review's", () => {
   const cases: [string, (all: Mark[]) => Mark[] | undefined, string[], string[]][] = [
-    ["no checklist", () => undefined, ["not marked:", "1. Every task's spec", "7. Each finding given"], ["more than once"]],
+    ["no checklist", () => undefined, ["not marked:", "1. Every task's spec", "8. Each finding given"], ["more than once"]],
     ["an item missing", (all) => all.slice(1), ["not marked:", "1. Every task's spec"], ["2. The callers"]],
     ["an item marked twice", (all) => [...all, all[0]!], ["marked more than once:", "1. Every task's spec"], ["not marked:"]],
-    ["a number past the list", (all) => [...all, { item: 8, done: true }], ["not in the review's checklist, which ends at 7: 8"], ["not marked:"]],
+    ["a number past the list", (all) => [...all, { item: 9, done: true }], ["not in the review's checklist, which ends at 8: 9"], ["not marked:"]],
     ["an item not done with no note", (all) => [{ item: 1, done: false }, ...all.slice(1)], ["not done, with no note saying why:", "1. Every task's spec"], ["not marked:"]],
   ];
   for (const verdict of ["pass", "fail"] as const) {
@@ -120,7 +176,7 @@ describe("a verdict with an item not done", () => {
     expect(review.findings).toEqual([
       { text: "a.txt:1 wrong", blocking: true },
       { text: "a note", blocking: false },
-      { text: `Checklist item 5 not done (${items[4]!.slice(3)}): ${WHY}, and there is none`, blocking: false },
+      { text: `Checklist item not done: ${items[4]!.slice(3)}. Why: ${WHY}, and there is none. Range: ${git(project, "rev-parse", "main").slice(0, 12)}..${tip().slice(0, 12)}`, blocking: false, undone: true },
     ]);
     expect(reviews()).toHaveLength(1);
   });
