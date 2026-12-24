@@ -167,11 +167,12 @@ export function issueRemoteOf(settings: Settings, repo: string | null): string |
 /**
  * The settings in force for a repo: the workspace's, with the repo's own `account`, `attribution` and
  * `pr_merger` in place of them and its `sync` over the workspace's key by key. A reader passes the
- * answer to syncOf, loginsOf, attributionOn and the rest. `repo` null is the project folder of a single-repo project.
+ * answer to syncOf, loginsOf, attributionOn and the rest. A repo tmb does no work in, exempt or not in
+ * `repos`, follows the workspace's. `repo` null is the project folder of a single-repo project.
  */
 export function settingsOf(settings: Settings, repo: string | null): Settings {
   const own = repo === null ? undefined : settings.repos?.[repo];
-  if (own === undefined) return settings;
+  if (own === undefined || own.exempt === true) return settings;
   return {
     ...settings,
     account: own.account ?? settings.account,

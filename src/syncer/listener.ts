@@ -15,6 +15,9 @@ import {
   NewerRecordError,
   issueRemoteOf,
   issueRepoOf,
+  reposByValue,
+  type Settings,
+  settingsOf,
   syncerRuns,
   syncOf,
   openProjectStore,
@@ -162,11 +165,14 @@ function withProjectStore<T>(projectDir: string, work: (store: Store) => T): T |
   }
 }
 
+const pullRequestsSynced = (settings: Settings): boolean => syncOf(settings).pull_requests.enabled;
+
 /** The origin remote whose sync_state keeps the listener's row, or why the project has no listener. */
 function listenerRemote(store: Store, projectDir: string): { remote: string } | { why: "off" | "not_github"; detail: string } {
   const settings = readSettings(store);
-  if (!syncerRuns(settings)) return { why: "off", detail: "sync is off" };
-  if (!syncOf(settings).pull_requests.enabled) return { why: "off", detail: "pull requests are not synced" };
+  // The one listener follows every repo's pull requests, so it is off only when no repo has them on.
+  if (!reposByValue(settings, syncerRuns).has(true)) return { why: "off", detail: "sync is off" };
+  if (!reposByValue(settings, pullRequestsSynced).has(true)) return { why: "off", detail: "pull requests are not synced" };
   const origin = githubRepoOf(projectDir);
   if (origin === null) return { why: "not_github", detail: "origin names no GitHub repository" };
   return { remote: remoteName(origin) };
@@ -326,12 +332,13 @@ const PULL_REQUEST_URL = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/(\d+)$/;
 const sameRepo = (a: Repo, b: Repo): boolean =>
   a.host.toLowerCase() === b.host.toLowerCase() && a.owner.toLowerCase() === b.owner.toLowerCase() && a.name.toLowerCase() === b.name.toLowerCase();
 
-/** The pull requests to follow: the record's open ones of tmb's own work, each with the project repo whose issue remote it is on. */
+/** The pull requests to follow: the record's open ones of tmb's own work, each with the project repo whose issue remote it is on; none of a repo whose pull requests are not synced. */
 function pullRequestsToFollow(store: Store, projectDir: string): Omit<Followed, "kill" | "asking" | "again">[] {
   const settings = readSettings(store);
   const policies = workspaceRepos(store);
   const repos = (policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }))).flatMap((each) => {
-    const repo = issueRepoOf(each.dir, issueRemoteOf(settings, policies === null ? null : each.path));
+    const name = policies === null ? null : each.path;
+    const repo = pullRequestsSynced(settingsOf(settings, name)) ? issueRepoOf(each.dir, issueRemoteOf(settings, name)) : null;
     return repo === null ? [] : [{ ...each, repo }];
   });
   const followed: Omit<Followed, "kill" | "asking" | "again">[] = [];

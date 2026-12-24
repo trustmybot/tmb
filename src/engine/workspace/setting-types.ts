@@ -139,7 +139,7 @@ export type RepoPolicy = {
 };
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
-/** The policy fields that override a workspace setting outside `[repo_defaults]`; an exempt repo takes none. */
+/** The policy fields that override a workspace setting outside `[repo_defaults]`; an exempt repo keeps them with no effect. */
 export const REPO_OVERRIDE_NAMES = ["account", "attribution", "pr_merger", "sync"] as const satisfies readonly (SettingName & keyof RepoPolicy)[];
 /** A repo policy's fields, in the order its refusals name them; the checks below keep it equal to RepoPolicy's keys. */
 export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required", ...REPO_OVERRIDE_NAMES, "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];

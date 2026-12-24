@@ -78,7 +78,7 @@ describe("what the planner is told", () => {
       expect(store.recentEventKinds(1)).toEqual([role === "NONE" ? "account created" : "account updated"]);
       expect(takeOutsideChanges(store)).toBe("");
     }
-    store.accounts.applyOwn(SYNCER, new Set(["ann"]));
+    store.accounts.applyOwn(SYNCER, () => new Set(["ann"]));
     expect(takeOutsideChanges(store)).toBe("");
   });
 

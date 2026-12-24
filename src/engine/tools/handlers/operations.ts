@@ -50,8 +50,12 @@ import {
   type LabelList,
   countedLabels,
   labelsInForce,
+  loginsByRepo,
   loginsOf,
   readSettings,
+  type Settings,
+  settingsByRepo,
+  settingsOf,
   syncOf,
   resolveRepo,
   withGraphAreas,
@@ -74,6 +78,34 @@ export const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
 const LOCAL_ONLY_FIELDS = ["priority"] as const;
 /** The fields of a mirrored issue tmb writes to its remote only under `sync.issues.direction = "bidirectional"` with `sync.issues.push` holding `fields` (trustmybot/tmb#948). */
 const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees"] as const;
+
+/**
+ * Why tmb does not send those fields of an issue of `repo`, as the start of a sentence, and the values that would have it do so; null when it
+ * sends them. Each value is named where it is in force, the repo's own table or the workspace's. Where the repo sets one of them itself,
+ * what to change is named in its own table, so no other repo changes with it.
+ */
+function fieldsNotPushed(settings: Settings, repo: string | null): { why: string; needs: string } | null {
+  const inForce = settingsOf(settings, repo);
+  // The repo's own values, when they have effect.
+  const own = inForce === settings || repo === null ? undefined : settings.repos?.[repo]?.sync;
+  // While sync is off, what the setting says once it is on, so the refusal names all there is to change.
+  const issuesOf = ({ sync }: Settings) => syncOf({ sync: sync === null ? null : { ...sync, enabled: true } }).issues;
+  const off = inForce.sync?.enabled === false;
+  const { direction, push } = issuesOf(inForce);
+  const pull = direction !== "bidirectional";
+  if (!off && !pull && push.includes("fields")) return null;
+  const at = (isOwn: boolean): string => (isOwn ? `the repo ${repo}'s ` : "");
+  const why = off
+    ? `while ${at(own?.enabled !== undefined)}sync.enabled is false`
+    : pull
+      ? `under ${at(own?.issues?.direction !== undefined)}sync.issues.direction = "pull"`
+      : `while ${at(own?.issues?.push !== undefined)}sync.issues.push does not hold "fields"`;
+  // Under pull the push in force is empty; once the direction is set, the workspace's counts again for a repo with none of its own.
+  const pushes = (own?.issues?.push ?? issuesOf(settings).push).includes("fields");
+  const needs = [...(off ? ["sync.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes ? [] : ['sync.issues.push = ["fields"]'])];
+  const inOwnTable = [own?.enabled, own?.issues?.direction, own?.issues?.push].some((value) => value !== undefined);
+  return { why, needs: `${needs.join(", ").replace(/, ([^,]*)$/, " and $1")}${inOwnTable ? ` for the repo ${repo}` : ""}` };
+}
 
 /** Whether two lists of names say the same, whatever their order and letter case, as GitHub reads a label's name and a login. */
 function sameNames(one: readonly string[], other: readonly string[]): boolean {
@@ -518,10 +550,10 @@ export class IssueService {
       ...(repoName === undefined ? {} : { repo: repoName }),
       ...(milestone === undefined ? {} : { milestone }),
     });
-    const { account } = readSettings(this.store);
+    const logins = loginsByRepo(this.store);
     const kind = `${[state === "all" ? "" : state, status ?? ""].filter((word) => word !== "").join(" ")} issues`.trim();
     const withholder = new TextWithholder(this.store);
-    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(withholder.summary(issue), othersAssignees(issue.assignees, loginsOf(account)))) };
+    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(withholder.summary(issue), othersAssignees(issue.assignees, logins(this.store.mirror.rowOf("issue", issue.id)?.repo_id)))) };
     const next = offset + page.issues.length;
     if (next >= page.total) return page;
     return { ...page, more: `${page.total - next} more ${kind} are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
@@ -693,18 +725,11 @@ export class IssueService {
     }
     const remoteOnly = BIDIRECTIONAL_FIELDS.filter((field) => changes[field] !== undefined);
     if (remoteOnly.length > 0) {
-      const { sync } = readSettings(this.store);
-      const off = sync?.enabled === false;
-      // While sync is off, what the setting says once it is on, so the refusal names all there is to change.
-      const { direction, push } = syncOf({ sync: off ? { ...sync, enabled: true } : sync }).issues;
-      const pull = direction !== "bidirectional";
-      const pushes = !pull && push.includes("fields");
-      if (off || !pushes) {
-        const why = off ? "while sync.enabled is false" : pull ? 'under sync.issues.direction = "pull"' : 'while sync.issues.push does not hold "fields"';
-        const needs = [...(off ? ["sync.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes ? [] : ['sync.issues.push = ["fields"]'])];
+      const blocked = fieldsNotPushed(readSettings(this.store), this.store.repoNameById(String(mirrored.repo_id)));
+      if (blocked !== null) {
         throw new HandlerError(
           "refused",
-          `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: ${why} tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or set ${needs.join(", ").replace(/, ([^,]*)$/, " and $1")} to change them from here. The record is unchanged.`,
+          `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: ${blocked.why} tmb does not write its ${remoteOnly.join(", ")} to the remote. Change them on the remote, or set ${blocked.needs} to change them from here. The record is unchanged.`,
         );
       }
     }
@@ -908,7 +933,7 @@ export class IssueService {
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote");
     // The stored text lost its attribution line, so a new body carries it again, unless it ends with
     // its own. A row holds a line only of a post by the project's account, so none with no account set.
-    const { account } = readSettings(this.store);
+    const { account } = settingsByRepo(this.store)(row.repo_id);
     const line = account ? attributionOf(row) : null;
     const body = changes.body === undefined || line === null || readAttribution(changes.body) !== null ? changes.body : writeAttribution(changes.body, line);
     const edit: RemoteIssueEdit = { title: changes.title, body, state: changes.state, status: wantedStatus };

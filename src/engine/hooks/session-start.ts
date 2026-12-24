@@ -11,7 +11,7 @@ import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from ".
 import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, unreadTeamsNote, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, hostRole, loginsOf, NAMED_PRESETS, readSettings, syncAnswered, syncPresetOf, type SyncSettings } from "../workspace/index.ts";
+import { attributionOn, hostRole, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type SyncSettings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -162,12 +162,14 @@ function hostNoteSection(hostNote: string | undefined): string {
 
 /**
  * The two lines a post on the remote ends with, each under what it is for; empty when the
- * `attribution` setting is off or the adapter names no family.
+ * `attribution` setting is off in every repo or the adapter names no family. Where repos differ, it names those whose posts take no line.
  */
 function attributionSection(store: Store, projectDir: string, { hostFamily, model }: SessionStartTexts): string {
-  if (hostFamily === undefined || !attributionOn(readSettings(store))) return "";
+  const by = reposByValue(readSettings(store), attributionOn);
+  if (hostFamily === undefined || !by.has(true)) return "";
+  const without = by.has(false) ? `; one posted to ${by.get(false)!.join(" or ")} ends with none` : "";
   const { human, planner } = attributionLines(model, hostFamily);
-  return `${ATTRIBUTION_HEADING}\n\nA body posted to the remote ends with one of these as its last line.\n\nThe Human agreed the text or asked for it to be posted:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
+  return `${ATTRIBUTION_HEADING}\n\nA body posted to the remote ends with one of these as its last line${without}.\n\nThe Human agreed the text or asked for it to be posted:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
@@ -320,7 +322,7 @@ function leftBehindTasks(store: Store): string {
   try {
     const byIssue = unfinishedTasksBy(store, (task) => task.issueId);
     const issues: string[] = [];
-    const logins = loginsOf(readSettings(store).account);
+    const logins = loginsByRepo(store);
     for (const [issueId, tasks] of [...byIssue].sort(([a], [b]) => a.localeCompare(b))) {
       const issue = store.getIssue(issueId);
       if (issue === null || issue.state !== CLOSED) continue;

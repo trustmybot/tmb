@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_OVERRIDE_NAMES, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
@@ -287,10 +287,6 @@ export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string,
     if (fields.types !== undefined) policy.types = ofRepo(name, [...at, "types"], () => orRemote(fields.types, issueTypes));
     if (fields.fields !== undefined) policy.fields = ofRepo(name, [...at, "fields"], () => orRemote(fields.fields, issueFields));
     if (fields.required !== undefined) policy.required = ofRepo(name, [...at, "required"], () => requiredMetadata(fields.required));
-    if (policy.exempt === true) {
-      const set = REPO_OVERRIDE_NAMES.find((field) => fields[field] !== undefined);
-      if (set !== undefined) throw new SettingError(`the repo ${name} is exempt, so it takes no ${listed(REPO_OVERRIDE_NAMES, "or")}`, [...at, set]);
-    }
     if (fields.account !== undefined) policy.account = ofRepo(name, [...at, "account"], () => account(fields.account));
     if (fields.attribution !== undefined) policy.attribution = ofRepo(name, [...at, "attribution"], () => validateSetting("attribution", fields.attribution));
     if (fields.pr_merger !== undefined) policy.pr_merger = ofRepo(name, [...at, "pr_merger"], () => validateSetting("pr_merger", fields.pr_merger));
@@ -529,12 +525,12 @@ function validateSyncPush({ issues }: SyncSettings): void {
 
 /**
  * Checks the `sync` in force for each repo that sets its own, the workspace's under it, against the
- * account in force there: neither side alone says whether the two go together. Throws SettingError
- * naming the repo.
+ * account in force there: neither side alone says whether the two go together. An exempt repo's has no
+ * effect, so it is not checked against them. Throws SettingError naming the repo.
  */
 export function validateRepoSyncs({ repos, sync, account }: Settings): void {
   for (const [name, policy] of Object.entries(repos ?? {})) {
-    if (policy.sync === undefined) continue;
+    if (policy.sync === undefined || policy.exempt === true) continue;
     const inForce = syncOverridden(sync, policy.sync);
     ofRepo(name, ["repos", name, "sync"], () => {
       validateSyncPush(inForce);

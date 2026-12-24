@@ -20,6 +20,7 @@ import {
   readSettings,
   repoOf,
   type Settings,
+  settingsOf,
   type Store,
   type SyncRow,
   syncerRuns,
@@ -335,18 +336,18 @@ const PULL_REQUESTS_OFF = "pull request sync is off (sync.pull_requests.enabled 
 
 /**
  * Opens the record for the repo `folder` is in and does `work` on it, or says why there is nothing to work on, as `refuses`
- * may for the settings. With `write` false it lists nothing in the record first.
+ * may for the settings in force there. With `write` false it lists nothing in the record first.
  */
 async function inRepo<T>(projectDir: string, folder: string, now: Date, work: (scope: BackfillScope, repo: Repo, dir: string) => T | Promise<T>, write = true, refuses: (settings: Settings) => string | null = () => null): Promise<T | BackfillRefusal> {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return { refused: opened.error.message };
   const { store } = opened;
   try {
-    const settings = readSettings(store);
+    const own = repoOf(store, projectDir, folder);
+    const settings = settingsOf(readSettings(store), own?.name ?? null);
     if (!syncerRuns(settings)) return { refused: "sync is off" };
     const why = refuses(settings);
     if (why !== null) return { refused: why };
-    const own = repoOf(store, projectDir, folder);
     if (own === null) return { refused: "this folder is in no repo tmb works in; run it in the repo's own folder" };
     const repo = issueRepoOf(own.dir, issueRemoteOf(settings, own.name));
     if (repo === null) return { refused: "this repo's issues come from no GitHub repository" };

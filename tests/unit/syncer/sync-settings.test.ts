@@ -1,8 +1,11 @@
 // What each value of the `sync` setting brings in, on a made-up remote that answers as GitHub
 // does. No network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
-import { type Answer, foldPullRequest, type Request, startListener, syncProject } from "../../../src/syncer/index.ts";
+import { spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { basename, join } from "node:path";
+import { type RepoPolicy, syncOf, type SyncSettings } from "../../../src/engine/workspace/index.ts";
+import { type Answer, foldPullRequest, remoteIssueReader, type Request, startListener, syncProject } from "../../../src/syncer/index.ts";
 import { keepRemoteLists, keptRemoteLists } from "../../../src/syncer/index.ts";
 import { annotationsAnswer, asksAnnotations, dir, emptySyncRow, failedChecksAnswer, graphqlStandIn, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { runTool, syncRowOf, unsetSetting } from "../../lib/record.ts";
@@ -584,5 +587,142 @@ describe("a list whose full pass an upgrade of the record forgot", () => {
     for (let each = 0; each < 2; each += 1) expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
     // Reading them moved no weekly full pass.
     expect(rowOf("milestones")!.fullPassAt).toBe(lastFullPass);
+  });
+});
+
+describe("two repos of one workspace, each by its own settings", () => {
+  const FOLDERS = { web: "trustmybot/tmb", api: "trustmybot/api" } as const;
+  type Name = keyof typeof FOLDERS;
+  const remoteOf = (name: Name): string => `github.com/${FOLDERS[name]}`;
+  /** A world's items as the repo `api` holds them: on its own remote, under ids of its own. */
+  const onApi = (held: World): World => JSON.parse(JSON.stringify(held).replaceAll("trustmybot/tmb", FOLDERS.api).replace(/"([IPCM])_/g, '"$1_api_')) as World;
+  const policies = (web: Partial<RepoPolicy>, api: Partial<RepoPolicy> = {}): void => {
+    tick(60_000);
+    set("repos", { web: { base_branch: "main", ...web }, api: { base_branch: "main", ...api } });
+  };
+  /** One poll of the workspace in which both remotes hold the same items; what each repo's outcome was and which lists it asked for. */
+  async function pollBoth(held: World) {
+    tick();
+    const remotes = { web: remote(held), api: remote(onApi(held)) };
+    const outcomes = await syncProject(dir, { askFor: (repoDir) => remotes[basename(repoDir) as Name].ask });
+    const lists = (name: Name) => remotes[name].asked.filter((request) => request.path !== "graphql").map((request) => listName(request.path));
+    return { outcomes, web: outcomes.find(({ repo }) => repo === "web"), api: outcomes.find(({ repo }) => repo === "api"), lists: { web: lists("web"), api: lists("api") } };
+  }
+  const heldIn = (name: Name, kind: "issue" | "pull_request", letter: string): number[] =>
+    Array.from({ length: 10 }, (_, n) => n).filter((n) => withStore((store) => store.mirror.findMirrored(kind, `${letter}_${name === "api" ? "api_" : ""}${n}`)) !== null);
+  const issuesIn = (name: Name) => heldIn(name, "issue", "I");
+  const pullsIn = (name: Name) => heldIn(name, "pull_request", "P");
+  const keptFor = (name: Name) => JSON.parse(withStore((store) => syncRowOf(store, remoteOf(name), "settings"))!.resume!) as Record<string, unknown>;
+  const isOwn = (name: Name, login: string) => withStore((store) => store.accounts.isOwn(store.findRepo(name), login, null));
+
+  beforeEach(() => {
+    for (const [name, url] of Object.entries(FOLDERS)) {
+      mkdirSync(join(dir, name));
+      spawnSync("git", ["init", "-q", join(dir, name)]);
+      spawnSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://github.com/${url}.git`]);
+    }
+    policies({});
+  });
+
+  const items = world({
+    issues: [issue(1, { assignees: ["ann"] }), issue(2, { assignees: ["zax"] }), issue(3, { state: "closed", assignees: ["zax"] }), issue(4)],
+    pulls: [pull(5, { author: "ann" }), pull(6, { author: "zax" })],
+    milestones: [milestone("M_1", 1)],
+  });
+
+  test("a filter, a state, kinds off and the account of one never reach the other in one poll", async () => {
+    set("account", "zax");
+    policies({ account: "ann", sync: { preset: "participating" } }, { sync: { issues: { state: "closed" }, pull_requests: { enabled: false }, milestones: { enabled: false } } });
+    const { web, api, lists } = await pollBoth(items);
+    expect([web, api]).toMatchObject([{ ok: true }, { ok: true }]);
+    expect({ issues: issuesIn("web"), pulls: pullsIn("web") }).toEqual({ issues: [1], pulls: [5] });
+    expect({ issues: issuesIn("api"), pulls: pullsIn("api") }).toEqual({ issues: [3], pulls: [] });
+    expect(lists.web).toEqual(expect.arrayContaining(["pulls", "milestones"]));
+    expect(lists.api.filter((list) => ["pulls", "milestones", "pulls/comments"].includes(list))).toEqual([]);
+    expect([isOwn("web", "ann"), isOwn("web", "zax"), isOwn("api", "zax"), isOwn("api", "ann")]).toEqual([true, false, true, false]);
+    expect([keptFor("web").account, keptFor("api").account]).toEqual([["ann"], ["zax"]]);
+  });
+
+  test("an account taken from one repo marks its login as own there alone, before the remote is read", async () => {
+    set("account", "ann");
+    await pollBoth(items);
+    expect([isOwn("web", "ann"), isOwn("api", "ann")]).toEqual([true, true]);
+    policies({}, { account: "zax" });
+    tick();
+    await syncProject(dir, { askFor: () => async () => ({ sent: true, status: 500, headers: {}, body: "{}" }) });
+    expect([isOwn("web", "ann"), isOwn("api", "ann"), isOwn("api", "zax"), isOwn("web", "zax")]).toEqual([true, false, true, false]);
+  });
+
+  test("sync off in one repo leaves the other polled; on again, it alone is read whole", async () => {
+    await pollBoth(items);
+    policies({ sync: { enabled: false } });
+    const off = await pollBoth(items);
+    expect(off.web).toEqual({ repo: "web", remote: null, ok: false, cannot: "off", why: "sync is off" });
+    expect(off.api).toMatchObject({ ok: true, fullPass: false });
+    expect(off.lists.web).toEqual([]);
+    policies({});
+    const on = await pollBoth(items);
+    expect([on.web, on.api]).toMatchObject([{ ok: true, fullPass: true }, { ok: true, fullPass: false }]);
+  });
+
+  test("with the workspace's sync off, a repo that turns it on is polled alone; with none on, nothing is and one outcome says so", async () => {
+    set("sync", { enabled: false });
+    expect((await pollBoth(items)).outcomes).toEqual([{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }]);
+    policies({}, { sync: { enabled: true } });
+    const { web, api, lists } = await pollBoth(items);
+    expect([web, api]).toMatchObject([{ cannot: "off" }, { ok: true }]);
+    expect(lists.web).toEqual([]);
+    expect([issuesIn("web"), issuesIn("api")]).toEqual([[], [1, 2, 4]]);
+  });
+
+  test("a repo's own change widens that repo alone", async () => {
+    await pollBoth(items);
+    policies({ sync: { issues: { state: "all" } } });
+    const { web, api } = await pollBoth(items);
+    expect([web, api]).toMatchObject([{ fullPass: true }, { fullPass: false }]);
+    expect([issuesIn("web"), issuesIn("api")]).toEqual([[1, 2, 3, 4], [1, 2, 4]]);
+    const after = await pollBoth(items);
+    expect([after.web, after.api]).toMatchObject([{ fullPass: false }, { fullPass: false }]);
+  });
+
+  test("with no repo value, what an older tmb kept of each remote is kept as it is and no poll reads whole again", async () => {
+    set("account", "zax");
+    sync({ preset: "participating" });
+    await pollBoth(items);
+    // As the tmb before repo values wrote it: the workspace's values, in this order.
+    const older = JSON.stringify({ sync: syncOf({ sync: { preset: "participating" } }), account: ["zax"] });
+    for (const name of ["web", "api"] as const) expect(JSON.stringify(keptFor(name))).toBe(older);
+    const { web, api } = await pollBoth(items);
+    expect([web, api]).toMatchObject([{ fullPass: false }, { fullPass: false }]);
+  });
+
+  test("a repo off on a remote another repo syncs keeps nothing there, so no poll of the other reads whole", async () => {
+    spawnSync("git", ["-C", join(dir, "api"), "remote", "set-url", "origin", `https://${remoteOf("web")}.git`]);
+    policies({}, { sync: { enabled: false } });
+    expect((await pollBoth(items)).web).toMatchObject({ fullPass: true });
+    for (let each = 0; each < 2; each += 1) expect((await pollBoth(items)).web).toMatchObject({ fullPass: false });
+  });
+
+  test("an exempt repo, and a repo renamed since, follow no value of their own", async () => {
+    set("account", "zax");
+    policies({ exempt: true, account: "ann", sync: { issues: { state: "all" } } }, {});
+    const { outcomes } = await pollBoth(items);
+    expect(outcomes.map(({ repo }) => repo)).toEqual(["api"]);
+    expect([issuesIn("web"), issuesIn("api")]).toEqual([[], [1, 2, 4]]);
+  });
+
+  test("an issue asked for by its number, and a pull request a listener folds, go by their repo", async () => {
+    set("account", "zax");
+    policies({ account: "ann", sync: { issues: { state: "all" }, pull_requests: { filter: ["authored"] } } }, { sync: { issues: { state: "closed" } } });
+    const target = (name: Name) => ({ host: "github.com", owner: "trustmybot", name: FOLDERS[name].split("/")[1]! });
+    const read = remoteIssueReader({ askFor: (repoDir) => remote(basename(repoDir) === "api" ? onApi(items) : items).ask });
+    const ask = (name: Name, number: number) => withStore((store) => read(store, { repo: { path: name, dir: join(dir, name) }, remote: target(name), number, openOnly: false }));
+    expect(await ask("web", 1)).toBeNull();
+    expect(await ask("api", 1)).toContain("copies closed issues only");
+    for (const name of ["web", "api"] as const) await withStore((store) => foldPullRequest(store, name, target(name), remote(name === "api" ? onApi(items) : items).ask, 5));
+    expect([pullsIn("web"), pullsIn("api")]).toEqual([[5], [5]]);
+    await withStore((store) => foldPullRequest(store, "web", target("web"), remote(items).ask, 6));
+    expect(pullsIn("web")).toEqual([5]);
+    expect([isOwn("web", "ann"), isOwn("api", "ann")]).toEqual([true, false]);
   });
 });

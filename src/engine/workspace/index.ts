@@ -23,6 +23,7 @@ export { type Account, ACCOUNT_PATTERN, type DashboardSettings, DEFAULT_HOST_ROL
 export { roleHostRefusal, SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf } from "./tmb-files.ts";
 export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, loginsOf, syncTakesMore, syncerRuns, syncOf, attributionOn, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./settings.ts";
+export { type LoginsByRepo, loginsByRepo, remoteNamed, reposByValue, setsItsOwn, type SettingsByRepo, settingsByRepo } from "./repo-settings.ts";
 export { changedSync, NAMED_PRESETS, syncAnswered, syncPresetOf } from "./sync-preset.ts";
 export { type LinkOutcome, SharedFolders, type StaleFolders, staleFoldersLine } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";

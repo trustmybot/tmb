@@ -1,7 +1,7 @@
 // What the session start and tmb doctor say while the sync cannot read which teams the project's account is in
 // (trustmybot/tmb#1042): the start once while it lasts, doctor each time.
 import type { Store } from "../record/index.ts";
-import { markTeamsTold, readSettings, type Settings, unreadTeams } from "../workspace/index.ts";
+import { markTeamsTold, readSettings, remoteNamed, type Settings, unreadTeams } from "../workspace/index.ts";
 import { quoted } from "./post-author.ts";
 
 /** One line's worth: the remotes of one host refused for one reason, what it means and what to do. */
@@ -17,7 +17,7 @@ export function unreadTeamsFound(store: Store, projectDir: string, settings: Set
     return {
       remotes,
       told: group.every((each) => each.told),
-      summary: `the sync could not read the teams the account is in for ${remotes.join(", ")}, and goes on with ${before ? "those last read" : "none, as none was read before"}: ${quoted(why)}`,
+      summary: `the sync could not read the teams the account is in for ${group.map((each) => remoteNamed(settings, each.remote, each.repos, "account", "sync")).join(", ")}, and goes on with ${before ? "those last read" : "none, as none was read before"}: ${quoted(why)}`,
       fix: `\`gh auth refresh -s read:org${host === "github.com" ? "" : ` -h ${host}`}\`, if gh's sign-in lacks the scope read:org`,
     };
   });
