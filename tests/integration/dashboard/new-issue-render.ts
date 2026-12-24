@@ -70,6 +70,9 @@ async function main(): Promise<void> {
     } else if ("tick" in action) {
       (await until(`the box ${action.tick}`, () => all("label").find((l) => text(l).startsWith(action.tick))?.querySelector("input[type=checkbox]"))).click();
     } else if ("milestoneEditedElsewhere" in action) {
+      // The page's poll for a changed record never answers again, so the page is stale at the next action every time.
+      const pageFetch = globalThis.fetch;
+      globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => (String(input).endsWith("/api/version") ? new Promise<Response>(() => {}) : pageFetch(input, init))) as typeof fetch;
       const at = `/api/milestones/${action.milestoneEditedElsewhere}`;
       const [{ token }, { milestone }] = (await Promise.all(["/api/token", at].map(async (url) => (await fetch(url)).json()))) as [{ token: string }, { milestone: { updated_at: string } }];
       const res = await fetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: milestone.updated_at, ...action.fields }) });

@@ -1,7 +1,7 @@
 // The Milestones page and a milestone's own page, over a workspace of two repos: each milestone in the
 // record with its open and closed issues and its percent complete, narrowed by the header's repo filter,
-// and one milestone's issues, open ones first. Neither page changes a milestone. Issue sync is off
-// before the server starts.
+// and one milestone's issues, open ones first; and the dock that links the Issues pages. Issue sync is
+// off before the server starts.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,10 +18,10 @@ setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
-const NOTE = "Milestones are made when an issue names a new one.";
+const NOTE = "To put an issue in one, edit the issue.";
 const CARD = "[data-milestone]";
 const TONED = (tone: string) => `main tbody tr[data-hover-highlight-tone="${tone}"]`;
-const CONTROLS = "main button, main input, main textarea, main select, main form";
+const DOCK = 'nav[aria-label="Issues pages"]';
 
 let scratch: string;
 let dashboard: RunningDashboard;
@@ -128,7 +128,7 @@ describe("the reads", () => {
 
 describe("the pages", () => {
   test("list open milestones by default and closed ones by the address, with counts and progress in words", async () => {
-    const selectors = [CARD, 'main [role="radio"]', 'main [aria-checked="true"]', '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', CONTROLS];
+    const selectors = [CARD, 'main [role="radio"]', 'main [aria-checked="true"]', '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', `${CARD} button`, `${CARD} a[href^="https:"]`];
     const [open, closed, narrowed] = await render([
       { hash: "#/milestones", texts: [NOTE, "Alpha"], selectors },
       { hash: "#/milestones?state=closed", texts: [NOTE, "Done"], selectors },
@@ -136,23 +136,24 @@ describe("the pages", () => {
     ]);
     expect(open!.found['main [role="radio"]']).toEqual(["Open 3", "Closed 1"]);
     expect(open!.found['main [aria-checked="true"]']).toEqual(["Open 3"]);
-    expect(open!.found[CARD]).toEqual(["Alphaapi0% complete1 open0 closed", "betashop66% complete1 open2 closed", "EmptyshopShip **nothing** yet.No issues"]);
+    expect(open!.found[CARD]).toEqual(["AlphaapiNo due date0% complete1 open0 closedEditClose", "betashopNo due date66% complete1 open2 closedEditClose", "EmptyshopNo due dateShip **nothing** yet.No issuesChange it on GitHub"]);
     expect(open!.labels).toEqual(expect.arrayContaining(["0 of 1 issues closed", "2 of 3 issues closed", "No issues"]));
-    // The dock keeps its six entries, with Issues marked as the page these belong to.
-    expect(open!.found['nav [aria-current="page"]']).toEqual(["Issues"]);
-    // Nothing on the page but the two tabs can be pressed or typed in.
-    expect(open!.found[CONTROLS]).toEqual(["Open 3", "Closed 1"]);
+    // The page dock keeps its six entries, with Issues marked as the page these belong to.
+    expect(open!.found['nav [aria-current="page"]']).toEqual(["Milestones", "Issues"]);
+    // The mirrored one has no button, only its link to the remote.
+    expect(open!.found[`${CARD} button`]).toEqual(["Edit", "Close", "Edit", "Close"]);
+    expect(open!.found[`${CARD} a[href^="https:"]`]).toEqual(["Change it on GitHub"]);
 
     expect(closed!.found['main [aria-checked="true"]']).toEqual(["Closed 1"]);
-    expect(closed!.found[CARD]).toEqual(["Doneshop100% complete0 open1 closed"]);
+    expect(closed!.found[CARD]).toEqual(["DoneshopNo due date100% complete0 open1 closedChange it on GitHub"]);
 
     expect(narrowed!.found['main [role="radio"]']).toEqual(["Open 1", "Closed 0"]);
-    expect(narrowed!.found[CARD]).toEqual(["Alpha0% complete1 open0 closed"]);
+    expect(narrowed!.found[CARD]).toEqual(["AlphaNo due date0% complete1 open0 closedEditClose"]);
   });
 
   test("a milestone's page shows its state, progress and issues, a way back, and not found for an unknown id", async () => {
     const [beta, empty, missing] = await render([
-      { hash: `#/milestones/${milestoneIds.beta}`, texts: ["66% complete", "beta open 1"], selectors: ["main h2", "main tbody tr", "main th", 'main a[href="#/milestones"]', "main button:not([data-sort-target])", TONED("neutral"), TONED("ok")] },
+      { hash: `#/milestones/${milestoneIds.beta}`, texts: ["66% complete", "beta open 1"], selectors: ["main h2", "main tbody tr", "main th", 'main a[href="#/milestones"]', "main button:not([data-sort-target], .tmb-dock-handle)", TONED("neutral"), TONED("ok")] },
       { hash: `#/milestones/${milestoneIds.Empty}`, texts: ["No Issues in This Milestone"], selectors: ["main h2"] },
       { hash: "#/milestones/missing", texts: ["no such record"], selectors: ['main a[href="#/milestones"]'] },
     ]);
@@ -165,9 +166,48 @@ describe("the pages", () => {
     expect(beta!.found[TONED("neutral")]).toEqual([rows[0]!]);
     expect(beta!.found[TONED("ok")]).toEqual(rows.slice(1));
     expect(beta!.found["main th"]).toEqual(["Priority", "Status", "Title", "Remote", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
-    expect(beta!.found['main a[href="#/milestones"]']).toEqual(["All milestones"]);
-    expect(beta!.found["main button:not([data-sort-target])"]).toEqual([]);
+    expect(beta!.found['main a[href="#/milestones"]']).toEqual(["Milestones", "All milestones"]);
+    expect(beta!.found["main button:not([data-sort-target], .tmb-dock-handle)"]).toEqual([]);
     expect(empty!.text).toContain("Ship **nothing** yet.No issues");
-    expect(missing!.found['main a[href="#/milestones"]']).toEqual(["All milestones"]);
+    expect(missing!.found['main a[href="#/milestones"]']).toEqual(["Milestones", "All milestones"]);
+  });
+
+  test("the Issues list, Milestones, a milestone, Labels and Types show one dock with six links, the current one marked", async () => {
+    const current = `${DOCK} [aria-current="page"]`;
+    const pages: [string, string, string][] = [
+      ["#/issues", "New issue", "Issues"],
+      ["#/issues?view=pinned", "Pinned issues", "Pinned"],
+      ["#/issues?sort=updated_at&order=desc", "New issue", "Recent activity"],
+      ["#/milestones", NOTE, "Milestones"],
+      [`#/milestones/${milestoneIds.beta}`, "beta open 1", "Milestones"],
+      ["#/labels", "Labels", "Labels"],
+      ["#/types", "Types", "Types"],
+    ];
+    const shown = await render(pages.map(([hash, text]) => ({ hash, texts: [text], selectors: [`${DOCK} a`, current] })));
+    expect(shown.map((step) => step.found[current])).toEqual(pages.map(([, , name]) => [name]));
+    for (const step of shown) expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Pinned", "Recent activity", "Milestones", "Labels", "Types"]);
+  });
+
+  test("the Issues list has no links above it but New issue, and an issue's own page has no such dock", async () => {
+    const above = 'main a[href="#/labels"], main a[href="#/types"], main a[href="#/milestones"]';
+    const [list, issue] = await render([
+      { hash: "#/issues", texts: ["New issue", "In no milestone"], selectors: [above] },
+      { hash: "#/issues/missing", texts: ["no such record"], selectors: [DOCK] },
+    ]);
+    expect(list!.found[above]).toEqual(["Milestones", "Labels", "Types"]);
+    expect(issue!.found[DOCK]).toEqual([]);
+  });
+
+  test("Pinned shows the pinned issues alone, and says how to pin one when there is none", async () => {
+    const issues = (await (await request("issues")).json()) as { id: string; title: string }[];
+    const [none] = await render([{ hash: "#/issues?view=pinned", texts: ["No Pinned Issues"] }]);
+    expect(none!.text).toContain("press the pin icon at the start of a row");
+    const { token } = (await (await request("token")).json()) as { token: string };
+    const pinned = issues.find((issue) => issue.title === "beta closed 2")!;
+    const pin = (to: string) => request(`pins/issues/${to}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ kind: "issue", id: pinned.id }) });
+    expect((await pin("pin")).status).toBe(200);
+    const [one] = await render([{ hash: "#/issues?view=pinned", texts: ["beta closed 2", "Show all issues"], selectors: ["main tbody [data-hover-highlight-row]"] }]);
+    expect(one!.found["main tbody [data-hover-highlight-row]"]).toHaveLength(1);
+    expect((await pin("unpin")).status).toBe(200);
   });
 });

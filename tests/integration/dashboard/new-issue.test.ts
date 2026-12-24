@@ -205,7 +205,7 @@ describe("the form", () => {
     ]);
     const refused = views.at(-1)!;
     expect(refused.alerts.join()).toContain("allows at most 1");
-    expect(refused).toMatchObject({ hash: "#/issues", saveDisabled: false, values: { Title: "Kept title", Body: "Kept body" } });
+    expect(refused).toMatchObject({ hash: "#/issues?new=1", saveDisabled: false, values: { Title: "Kept title", Body: "Kept body" } });
     expect(refused.text).toContain("decision/needs-human, decision/reviewed");
   });
 

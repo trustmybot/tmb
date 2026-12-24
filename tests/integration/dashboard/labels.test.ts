@@ -126,7 +126,7 @@ describe("the page", () => {
   test("shows tmb's default list by group with counts, marks the code graph's areas, and offers them no edit", async () => {
     const [view] = await page([{ wait: "theme/tech-debt" }]);
     expect(view!.title).toBe("Labels · TMB Dashboard");
-    expect(view!.dock).toEqual(["Issues"]);
+    expect(view!.dock).toEqual(["Labels", "Issues"]);
     expect(view!.text).toContain("This is tmb's default list.");
     expect(view!.rows["theme/tech-debt"]).toContain("Code that works but costs more to change than it should.2 open issues");
     expect(view!.rows["theme/regression"]).toContain("1 open issue");
