@@ -22,7 +22,7 @@ export type FieldSchema =
   | TextSchema
   | { type: "integer"; description: string; minimum: number; maximum: number }
   | { type: "boolean"; description: string }
-  | { type: "array"; description: string; items: Omit<TextSchema, "description"> | ItemObjectSchema; minItems?: number }
+  | { type: "array"; description: string; items: Omit<TextSchema, "description"> | ItemObjectSchema; minItems?: number; maxItems?: number }
   /** A map the operation checks itself; here only its shape, an object, is checked. */
   | { type: "object"; description: string; additionalProperties: Record<string, unknown> }
   /** Such a map, or a word the operation checks. */
@@ -57,7 +57,8 @@ function describeField(name: string, field: FieldSchema): string {
   if (field.type === "integer") return `${name} must be an integer from ${field.minimum} to ${field.maximum}`;
   if (field.type === "array") {
     const least = field.minItems === undefined || field.minItems === 0 ? "" : ` of at least ${field.minItems}`;
-    return `${name} must be a list${least}, each item ${describeItem(field.items)}`;
+    const most = field.maxItems === undefined ? "" : ` and at most ${field.maxItems}`;
+    return `${name} must be a list${least}${most}, each item ${describeItem(field.items)}`;
   }
   return `${name} must be ${describeText(field as TextSchema)}`;
 }
@@ -81,7 +82,7 @@ function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
     return value;
   }
   if (field.type === "array") {
-    if (!Array.isArray(value) || value.length < (field.minItems ?? 0)) throw refuse();
+    if (!Array.isArray(value) || value.length < (field.minItems ?? 0) || value.length > (field.maxItems ?? Infinity)) throw refuse();
     const items = field.items;
     return value.map((item) => {
       if (items.type === "string") {

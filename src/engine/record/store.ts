@@ -246,7 +246,7 @@ export class Store {
   listComments(issueId: string): Comment[] { return this.issues.listComments(issueId); }
   listPullRequestComments(pullRequestId: string): Comment[] { return this.issues.listPullRequestComments(pullRequestId); }
   newestDecision(issueId: string): Comment | null { return this.issues.newestDecision(issueId); }
-  search(query: string, limit?: number): SearchHit[] { return this.issues.search(query, limit); }
+  search(query: string | readonly string[], limit?: number): SearchHit[] { return this.issues.search(query, limit); }
 
   // --- repos ------------------------------------------------------------------------------
 
