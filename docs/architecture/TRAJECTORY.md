@@ -813,7 +813,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `remote_url` | TEXT | nullable | Its address on the remote. UNIQUE |  |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a local issue |  |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote, so its age is the remote's, not the time it came in. NULL for a local issue |  |
-| `remote_author`, `author_association` | TEXT | nullable | The remote account that opened it, and that account's role there, in the words `comments.author_association` has. NULL for a local issue |  |
+| `remote_author`, `author_association` | TEXT | nullable | The remote account that opened it, and that account's role there, in the words `comments.author_association` has. NULL for a local issue. Together they decide what the planner is told of it ([ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it)) |  |
 | `remote_closed_at` | TEXT | nullable | When it closed on the remote, which is before the poll that saw it. NULL while it is open and for a local issue |  |
 | `locked` | INTEGER | nullable | 1 while its conversation is locked on the remote, else 0. NULL for a local issue |  |
 | `lock_reason` | TEXT | nullable | Why it is locked, in the remote's words, such as `too heated`. NULL when the remote names no reason |  |
