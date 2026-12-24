@@ -3,7 +3,7 @@
 // holds made-up files, whose command prints the version and its arguments, unless `files` gives others.
 import { spyOn } from "bun:test";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CODE_GRAPH_MCP_NAMES, CODE_GRAPH_NAMES } from "../../src/engine/graph/names.ts";
 import * as copy from "../../src/engine/graph/copy.ts";
@@ -64,7 +64,8 @@ export async function publishInstalledCodeGraph(dir: string, target: string): Pr
 /** Lays the real code-graph in node_modules out in `dir` as a download is: one flat folder. */
 export function layOutInstalledCodeGraph(dir: string): void {
   mkdirSync(dir, { recursive: true });
-  cpSync(ownPackage(), dir, { recursive: true });
+  // A task worktree links each package to the main folder's, and cpSync copies a link as a link.
+  cpSync(realpathSync(ownPackage()), dir, { recursive: true });
   cpSync(path.join(mainPackage, "package.json"), path.join(dir, "package.json"));
   cpSync(path.join(mainPackage, "dist"), path.join(dir, "dist"), { recursive: true });
 }
@@ -85,8 +86,17 @@ export function layOutCodeGraphOffering(dir: string, body: string, without?: str
  * compiled tmb runs a downloaded one. Returns what undoes both.
  */
 export function chooseCodeGraph(chosen: string, loaded: string = chosen): () => void {
+  return useCodeGraph({ version: chosen, newestWhenChosen: "0.1.0-dev.33.gh105" }, loaded);
+}
+
+/** As `chooseCodeGraph`, with `version` in the place of a newer one instead of chosen. */
+export function replaceNewerCodeGraph(version: string): () => void {
+  return useCodeGraph({ version, replacedNewer: "0.1.0-dev.33.gh105" }, version);
+}
+
+function useCodeGraph(inUse: Pick<copy.CodeGraphInUse, "version" | "newestWhenChosen" | "replacedNewer">, loaded: string): () => void {
   const stateDir = programStateDir(runningName());
-  copy.putCodeGraphInUse(stateDir, { version: chosen, newestWhenChosen: "0.1.0-dev.33.gh105", left: {}, checkedBy: "", files: {} });
+  copy.putCodeGraphInUse(stateDir, { ...inUse, left: {}, checkedBy: "", files: {} });
   const running = spyOn(copy, "loadedCodeGraph").mockReturnValue(loaded);
   return () => {
     running.mockRestore();
