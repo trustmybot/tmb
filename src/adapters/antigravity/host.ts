@@ -63,6 +63,12 @@ export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh
 export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "pro"]]);
 
 /**
+ * `agy --print`, one prompt run to its end (`agy --help`, 1.6.2). The help does not say whether the prompt is
+ * the flag's value or a word after the flags, so the flag and the prompt come last, which reads as either.
+ */
+export const ROLE_RUN = { print: "--print", agent: "--agent", model: "--model", effort: "--effort" } as const;
+
+/**
  * An agent file's frontmatter keys. `subagent: true` and `mainAgent: false` keep the role a subagent, and
  * `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
  */

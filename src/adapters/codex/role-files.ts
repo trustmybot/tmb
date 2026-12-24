@@ -5,16 +5,16 @@
 // those come from the parent session, so the role's capabilities are not written.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import type { HostAgentFile, SubagentRole } from "../../engine/index.ts";
+import type { HostAgentFile, RoleRun, SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { tomlString } from "./config-toml.ts";
-import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, MARKERS, MODEL_COUNTERPARTS } from "./host.ts";
+import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
 /** The model the role's agent file names: the role's when it is one of `codexModels`, else its Codex counterpart; undefined, the session's word included, runs it on the parent session's model. */
-export function agentModel(role: SubagentRole, codexModels: readonly string[] = CODEX_MODELS): string | undefined {
+export function agentModel(role: RoleRun, codexModels: readonly string[] = CODEX_MODELS): string | undefined {
   if (role.model === undefined) return undefined;
   return codexModels.includes(role.model) ? role.model : MODEL_COUNTERPARTS.get(role.model);
 }
@@ -45,6 +45,21 @@ export function agentFileText(role: SubagentRole, codexModels: readonly string[]
   }
   lines.push(`${AGENT_KEYS.instructions} = ${tomlMultiline(`${role.prompt.trimEnd()}\n`)}`, "");
   return AGENT_FILE_MARK.withChecksum(lines.join("\n"));
+}
+
+/** The argv of `codex exec` as the role, on the model and effort its agent file names; with no model Codex knows, on the user's own. */
+export function roleCommand(role: RoleRun, startLine: string): string[] {
+  const model = agentModel(role);
+  const effort = model === undefined ? undefined : role.effort?.trim();
+  return [
+    HOST_COMMAND,
+    ROLE_RUN.subcommand,
+    ...(model === undefined ? [] : [ROLE_RUN.model, model]),
+    ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
+    ROLE_RUN.sandbox,
+    role.name === ROLE_RUN.reader ? ROLE_RUN.reads : ROLE_RUN.writes,
+    startLine,
+  ];
 }
 
 /** tmb's agent files in the project's .codex/agents. */

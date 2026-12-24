@@ -3,9 +3,9 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, defaultPermissions, type HostAgentFile, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, defaultPermissions, type HostAgentFile, inGitWorkTree, type RoleRun, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
-import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, MARKERS, MODELS, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { ToolServer } from "./tool-server.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
@@ -116,6 +116,21 @@ export function roleFileText(role: SubagentRole, options: RoleFileOptions = { ho
   if (role.cacheTtl !== undefined && CACHE_TTLS.includes(role.cacheTtl)) lines.push("experimental:", `  cacheTtl: ${JSON.stringify(role.cacheTtl)}`);
   lines.push("---", "", role.prompt.trimEnd(), "");
   return withTmbChecksum(lines.join("\n"));
+}
+
+/** The argv of `claude -p` as the role, on its model and effort; the session's pair names neither, so Claude Code picks its own. */
+export function roleCommand(role: RoleRun, startLine: string): string[] {
+  const onSession = role.model === SESSION_MODEL;
+  return [
+    HOST_COMMAND,
+    ROLE_RUN.print,
+    startLine,
+    ROLE_RUN.agent,
+    role.name,
+    ...(role.model && !onSession ? [ROLE_RUN.model, role.model] : []),
+    ...(role.effort && !onSession ? [ROLE_RUN.effort, role.effort] : []),
+    ...ROLE_RUN.permissions,
+  ];
 }
 
 /** tmb's agent files in the project's .claude/agents. */

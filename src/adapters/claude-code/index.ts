@@ -9,7 +9,7 @@ import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
-import { isTmbFile, RoleFiles } from "./role-files.ts";
+import { isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
@@ -95,6 +95,8 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   /** Claude Code sets CLAUDE_PROJECT_DIR for the tool server to the real project; a check runs in a task's worktree. */
   readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
+
+  readonly roleCommand = roleCommand;
 
   /** Runs `claude --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

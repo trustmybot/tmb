@@ -57,6 +57,7 @@ describe("tasks that name no repo once the project is a workspace", () => {
       detect: () => ({ installed: true }),
       setup: () => ["wired a"],
       remove: () => [],
+      roleCommand: (role, startLine) => ["host-a", role.name, startLine],
       answerHook: () => "",
     };
     const output: string[] = [];

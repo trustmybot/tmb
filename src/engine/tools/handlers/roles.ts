@@ -166,12 +166,14 @@ export function roleDelete(store: Store, actor: Actor, input: unknown, _context?
     if (agent !== null) store.markExtensionRemoved(agent.id, actor);
     // Its skills stay installed; only its name leaves their roles.
     detachRoleFromProjectSkills(store, name, actor);
-    // The role's model goes with it, so the setting names only roles that exist.
+    // The role's model and host go with it, so the settings name only roles that exist.
     const models = readSettings(store).role_models;
     if (models !== null && Object.values(models).some((pairs) => pairs[name] !== undefined)) {
       const rest = Object.fromEntries(Object.entries(models).map(([host, pairs]) => [host, Object.fromEntries(Object.entries(pairs).filter(([role]) => role !== name))]));
       writeSetting(store, actor, "role_models", rest);
     }
+    const hosts = readSettings(store).role_hosts;
+    if (hosts?.[name] !== undefined) writeSetting(store, actor, "role_hosts", Object.fromEntries(Object.entries(hosts).filter(([role]) => role !== name)));
     return { id: role.id, name, revoked: granted };
   });
 }

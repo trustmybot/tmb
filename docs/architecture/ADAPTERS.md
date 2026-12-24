@@ -188,7 +188,7 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 
 | Step | Who |
 |---|---|
-| Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`. Unset, each role is the planner's own subagent | The Human |
+| Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`. Unset, each role is the planner's own subagent | The Human; the planner writes the setting only when the Human asks |
 | Prepare the task's branch, worktree and brief. When the role's host is not the planner's, the brief carries the command to run instead of the subagent start | Engine, from the adapter of the role's host |
 | Run that command in the task's worktree, in the background, and wait for it to exit | Planner |
 | Claim the task: the session's first prompt opens with the start line, `task_id=<id>` for a worker or `feature=<name>` for a reviewer | The started host's main agent |

@@ -4,6 +4,7 @@ import type { Actor, FeatureDependency, Review } from "../../record/index.ts";
 import type { Finding as DocFinding } from "../../rules/index.ts";
 import { type LocalMerge, PR_OPEN, type ReviewPick, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
+import type { StartOn } from "./start-on.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
 
@@ -89,6 +90,8 @@ export type FeatureBrief = {
   reviewLine: string;
   /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */
   spawnName?: string;
+  /** The command that starts the reviewer on another host, in place of a subagent; absent when the reviewer is the caller's own subagent. */
+  startOn?: StartOn;
   /**
    * The open feature branches of the same repo and base branch it waits on, derived from issue links on
    * each read and never stored: one per blocked_by link, with its issues and stage (IP-13). An uncertain

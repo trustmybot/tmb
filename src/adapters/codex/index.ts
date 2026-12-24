@@ -13,7 +13,7 @@ import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RESTART_HOST, spawnNameOf } from "./host.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { CodexRoleFiles } from "./role-files.ts";
+import { CodexRoleFiles, roleCommand } from "./role-files.ts";
 import { sandboxChange } from "./sandbox.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 
@@ -79,6 +79,8 @@ export class CodexAdapter implements HostAdapter {
     this.projectSkills = { skillFile: (projectDir, name) => parts.skillFiles.filePath(projectDir, name), isTmbSkill: (file) => parts.skillFiles.isTmbFile(file) };
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
+
+  readonly roleCommand = roleCommand;
 
   /** Runs `codex --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

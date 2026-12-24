@@ -5,15 +5,15 @@
 // tools for the role's capabilities; the pre-tool hook also denies agy's edit tools to a role with no edit right.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type HostAgentFile, type SubagentRole } from "../../engine/index.ts";
+import { CAPABILITIES, type HostAgentFile, type RoleRun, type SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
-import { AGENT_KEYS, ANTIGRAVITY_MODELS, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, FALLBACK_TOOLS, FILES, INHERIT_MODEL, MARKERS, MODEL_COUNTERPARTS, SANDBOX_NOTE } from "./host.ts";
+import { AGENT_KEYS, ANTIGRAVITY_MODELS, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, FALLBACK_TOOLS, FILES, HOST_COMMAND, INHERIT_MODEL, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SANDBOX_NOTE } from "./host.ts";
 
 /** tmb's mark on agy's agent files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
 /** The model the role's agent file names: the role's when agy takes it, else its agy counterpart, else the session's, `inherit`. */
-export function agentModel(role: SubagentRole): string {
+export function agentModel(role: RoleRun): string {
   if (role.model === undefined) return INHERIT_MODEL;
   return ANTIGRAVITY_MODELS.includes(role.model) ? role.model : (MODEL_COUNTERPARTS.get(role.model) ?? INHERIT_MODEL);
 }
@@ -43,6 +43,21 @@ export function agentFileText(role: SubagentRole): string {
     "",
   ];
   return AGENT_FILE_MARK.withChecksum(lines.join("\n"));
+}
+
+/** The argv of `agy --print` as the role, on the model its agent file names and its effort; a role on the session's model names neither. */
+export function roleCommand(role: RoleRun, startLine: string): string[] {
+  const model = agentModel(role);
+  const onSession = model === INHERIT_MODEL;
+  return [
+    HOST_COMMAND,
+    ROLE_RUN.agent,
+    role.name,
+    ...(onSession ? [] : [ROLE_RUN.model, model]),
+    ...(role.effort && !onSession ? [ROLE_RUN.effort, role.effort] : []),
+    ROLE_RUN.print,
+    startLine,
+  ];
 }
 
 /** tmb's agent files in the project's .agents/agents. */

@@ -75,6 +75,7 @@ tmb_files = "private"
 # each host: planner | reviewer
 host_roles.claude-code = "planner"
 host_roles.codex = "planner"
+role_hosts.worker = "codex"
 [role_models.claude-code]
 worker = { model = "claude-sonnet-5-5", effort = "medium" }
 
@@ -170,6 +171,13 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Default:** unset: a host not in it is the `planner`
 - **Set by:** `tmb init`, which keeps a host's stored role unless `--role` names another
 - **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The retired `host` key still loads and is removed by `tmb doctor --fix` ([Retired keys](#retired-keys)); a write tmb makes for another reason also drops it, once the host is in `host_roles`.
+
+### `role_hosts`
+
+- **Type:** object: `{"<role>": "<host id>"}`, the role `worker`, `reviewer` or one the project created
+- **Default:** unset: each role is the planner's own subagent, as is a role left out, so the planner starts only its own host's agents
+- **Set by:** the planner via `settings_set` only when the Human asks for a role on another host, or the Human by hand in `config.toml`. The map given replaces the old one; `{}` names no host
+- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host, the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, the same command as a list in `argv`, and the `folder` to run it in. The command names the role's model and effort on that host, from [`role_models`](#role_models). A docs task has no worker, so its brief carries none. No brief starts a created role yet, so its host is stored and not read. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand.
 
 ### `role_models`
 

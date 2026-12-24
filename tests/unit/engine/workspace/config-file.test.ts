@@ -490,6 +490,7 @@ describe("TOML", () => {
   test("every shape tmb's settings take round-trips through the emitter and Bun's parser", () => {
     const settings: Settings = {
       host_roles: { "claude-code": "planner", "other host": "reviewer" },
+      role_hosts: { worker: "other host" },
       base_branch: "release/1.0",
       checks: ["bun run lint", 'echo "quoted" \\ back', "tab\there", "line\nbreak", "ünïcode", "del\x7f", ""],
       shared_folders: [],

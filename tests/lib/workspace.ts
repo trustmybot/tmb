@@ -49,5 +49,6 @@ export const HOST: HostAdapter = {
     return ["wired a"];
   },
   remove: () => [],
+  roleCommand: (role, startLine) => ["host-a", role.name, startLine],
   answerHook: () => "",
 };

@@ -1,0 +1,104 @@
+// A role that role_hosts gives to another host starts as that host's command, which the briefs carry in
+// place of the hints for a subagent. Runs against a real git repository, with stand-in host commands.
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
+import { configFilePath } from "../../../../../src/engine/workspace/index.ts";
+import { OPERATIONS, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, refusal, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+
+setDefaultTimeout(30_000);
+
+useTaskProject();
+
+const OTHER = "host-start-on";
+const spawnName = (kind: string, id: string) => `${kind}_${id.toLowerCase()}`;
+const hostContext = () => ({ ...context(), spawnName });
+const roleHosts = (hosts: NonNullable<Settings["role_hosts"]>) => writeSetting(store, HUMAN, "role_hosts", hosts);
+
+registerRoleCommand(OTHER, (role, startLine) => ["run it", role.name, role.model ?? "-", role.effort ?? "-", startLine]);
+
+beforeEach(() => {
+  writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", [OTHER]: "planner", "host-bare": "planner" });
+  writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "wrong" } }, [OTHER]: { worker: { model: "m1", effort: "low" }, reviewer: { model: "m2", effort: "high" } } });
+});
+
+describe("the worker on another host", () => {
+  test("task_start and task_brief answer with its command and the task's worktree, and no spawn name", () => {
+    roleHosts({ worker: OTHER });
+    const started = taskStart(store, PLANNER, spec(), hostContext());
+    const line = `task_id=${started.id}`;
+    const startOn = { host: OTHER, argv: ["run it", "worker", "m1", "low", line], command: `'run it' worker m1 low ${line}`, folder: started.worktree };
+    expect(started.brief.startOn).toEqual(startOn);
+    expect("spawnName" in started.brief).toBe(false);
+    expect(taskBrief(store, PLANNER, { id: started.id }, hostContext()).startOn).toEqual(startOn);
+  });
+
+  test("a reopen answers with the command too", () => {
+    const { id } = taskStart(store, PLANNER, spec(), hostContext());
+    roleHosts({ worker: OTHER });
+    expect(taskStart(store, PLANNER, { reopen: id, note: "again" }, hostContext()).brief.startOn?.host).toBe(OTHER);
+  });
+
+  test("unset, naming the caller's host, or naming only the reviewer's leaves the answers as they were", () => {
+    const { id, brief } = taskStart(store, PLANNER, spec(), hostContext());
+    expect("startOn" in brief).toBe(false);
+    for (const hosts of [{ worker: "host-a" }, { reviewer: OTHER }] as NonNullable<Settings["role_hosts"]>[]) {
+      roleHosts(hosts);
+      expect(taskBrief(store, PLANNER, { id }, hostContext())).toEqual(brief);
+    }
+  });
+
+  test("the worker on that host reads its brief with no command to start itself", () => {
+    roleHosts({ worker: OTHER });
+    const { id } = taskStart(store, PLANNER, spec(), context());
+    expect("startOn" in taskBrief(store, { kind: "agent", role: "worker", host: OTHER }, { id }, context())).toBe(false);
+  });
+
+  test("a docs task, which the planner writes itself, and a closed task carry none", async () => {
+    roleHosts({ worker: OTHER });
+    expect("startOn" in taskStart(store, PLANNER, spec({ kind: "docs", files: ["docs"] }), context()).brief).toBe(false);
+    const started = taskStart(store, PLANNER, spec(), context());
+    commitWork(started.worktree);
+    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    expect("startOn" in closed.brief).toBe(false);
+  });
+
+  test("a host with no adapter, or one named by hand that is not set up, refuses the start and writes nothing", () => {
+    roleHosts({ worker: "host-bare" });
+    expect(refusal(() => taskStart(store, PLANNER, spec(), context())).message).toContain('tmb has no adapter for "host-bare"');
+    expectNothingWritten();
+    const file = configFilePath(store.folder);
+    writeFileSync(file, readFileSync(file, "utf8").replace('role_hosts.worker = "host-bare"', 'role_hosts.worker = "host-gone"'));
+    expect(refusal(() => taskStart(store, PLANNER, spec(), context())).message).toContain('must be a host set up in the project');
+    expectNothingWritten();
+  });
+});
+
+describe("the reviewer on another host", () => {
+  async function landed(): Promise<void> {
+    const started = taskStart(store, PLANNER, spec(), context());
+    commitWork(started.worktree);
+    await taskClose(store, WORKER, { id: started.id }, context());
+  }
+  const featureBrief = async () => (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, hostContext())) as FeatureBrief;
+
+  test("feature_brief answers with its command and the review worktree, and no spawn name", async () => {
+    await landed();
+    roleHosts({ reviewer: OTHER });
+    const brief = await featureBrief();
+    const line = `feature=${FEATURE}`;
+    expect(brief.startOn).toEqual({ host: OTHER, argv: ["run it", "reviewer", "m2", "high", line], command: `'run it' reviewer m2 high ${line}`, folder: brief.worktree! });
+    expect("spawnName" in brief).toBe(false);
+  });
+
+  test("unset or naming the caller's host leaves the answer as it was", async () => {
+    await landed();
+    const before = await featureBrief();
+    expect("startOn" in before).toBe(false);
+    expect(before.spawnName).toBeDefined();
+    roleHosts({ reviewer: "host-a", worker: OTHER });
+    expect(await featureBrief()).toEqual(before);
+  });
+});

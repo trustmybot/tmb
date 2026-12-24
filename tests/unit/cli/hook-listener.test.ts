@@ -237,6 +237,7 @@ function stubAdapter(sessionListener?: HostAdapter["sessionListener"], overrides
     detect: () => ({ installed: true }),
     setup: () => [],
     remove: () => [],
+    roleCommand: (role, startLine) => ["stub", role.name, startLine],
     answerHook: (_event: string, _stdin: string, _run: HookRun) => "",
     sessionProject: () => project,
     sessionId: () => "stub-session",

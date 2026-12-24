@@ -29,6 +29,7 @@ export function testHost(id = "claude-code", name = "Claude Code", sharedEntry?:
     limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
     active,
     roleFile,
+    roleCommand: (role, startLine) => [id, role.name, startLine],
     detect: () => ({ installed: true }),
     setup(projectDir, command) {
       mkdirSync(path.dirname(roleFile(projectDir)), { recursive: true });

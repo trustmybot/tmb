@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -184,6 +184,11 @@ export interface HostAdapter {
    * alone. Absent when the host passes the message plain.
    */
   readonly spawnName?: SpawnNamer;
+  /**
+   * "Start a role from another host": the argv of this host's own run of one prompt as `role`, on the
+   * role's model and effort here, with `startLine` as the prompt's first line. The planner runs it in the folder of the role's work.
+   */
+  roleCommand(role: RoleRun, startLine: string): string[];
   /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null

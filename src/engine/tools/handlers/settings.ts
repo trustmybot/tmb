@@ -115,6 +115,11 @@ export const settingsSetSchema: InputSchema = {
         "Only the Human's answer: what comes in from the remote, per kind: issues, pull_requests, labels, milestones. Keys: enabled, direction (pull); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned; pull_requests also review-requested), which needs account. A kind given replaces its own table; the others stay.",
       additionalProperties: { type: "object", additionalProperties: {} },
     },
+    role_hosts: {
+      type: "object",
+      description: "Only when the Human asks: {<role>: <host id>}, the host that runs the worker, the reviewer or a created role, a host set up in the project; replaces the map. A role left out is your own subagent.",
+      additionalProperties: { type: "string", pattern: NOT_BLANK },
+    },
     role_models: {
       type: "object",
       description: "Only the Human's answer: per host id, the full model ID and effort per subagent role. A host named here has its roles replaced; the other hosts keep theirs.",
@@ -211,8 +216,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "sync" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "account", "sync", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "sync" | "role_hosts" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "account", "sync", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
 export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };

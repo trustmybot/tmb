@@ -34,7 +34,7 @@ function optionsComment(name: SettingName): string[] {
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
   { heading: "Issues", names: ["account"] },
-  { heading: "Hosts", names: ["tmb_files", "host_roles", "role_models"] },
+  { heading: "Hosts", names: ["tmb_files", "host_roles", "role_hosts", "role_models"] },
 ];
 
 /** The settings a group writes as tables after its scalar keys, so no key after them lands inside one. */

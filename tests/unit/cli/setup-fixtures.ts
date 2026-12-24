@@ -30,6 +30,7 @@ export function fakeHost(id: string, installed: boolean): HostAdapter {
       return [`wired ${id}`];
     },
     remove: () => [],
+    roleCommand: (role, startLine) => [id, role.name, startLine],
     answerHook: () => "",
   };
 }
