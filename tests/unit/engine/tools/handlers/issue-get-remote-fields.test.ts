@@ -69,14 +69,14 @@ describe("issue_get and the issue's pull requests", () => {
   test("shows each field the sync filled, with a cut read said in words", () => {
     const id = mirroredIssue();
     pullRequest(1, {
-      title: "Fix it", body: "Closes #7", base_branch: "main", head_branch: "fix-7", author: "bob", author_association: "CONTRIBUTOR", requested_reviewers: ["ann"], requested_teams: ["core"],
+      title: "Fix it", body: "Closes #7", base_branch: "main", head_branch: "fix-7", author: "bob", author_association: "COLLABORATOR", requested_reviewers: ["ann"], requested_teams: ["core"],
       remote_closed_at: "2026-12-02T00:00:00Z", remote_merged_at: "2026-12-02T00:00:00Z", merge_commit: "abc", auto_merge: "squash", locked: false, commit_count: 3, additions: 10, deletions: 0, changed_files: 2,
       mergeable: "conflicting", merge_state: "dirty", in_merge_queue: true, merge_queue_position: 2, reactions: { heart: 1 }, reviews_cut: true, review_threads_cut: true,
     });
     const detail = read(id);
     expect(detail.pullRequests).toEqual([
       expect.objectContaining({
-        url: `https://${REMOTE}/pull/1`, state: "open", draft: false, title: "Fix it", body: "Closes #7", baseBranch: "main", headBranch: "fix-7", remoteAuthor: "bob", authorAssociation: "CONTRIBUTOR",
+        url: `https://${REMOTE}/pull/1`, state: "open", draft: false, title: "Fix it", body: "Closes #7", baseBranch: "main", headBranch: "fix-7", remoteAuthor: "bob", authorAssociation: "COLLABORATOR",
         requestedReviewers: ["ann"], requestedTeams: ["core"], remoteClosedAt: "2026-12-02T00:00:00Z", remoteMergedAt: "2026-12-02T00:00:00Z", mergeCommit: "abc", autoMerge: "squash", locked: false,
         commits: 3, additions: 10, deletions: 0, changedFiles: 2, mergeAsLastRead: { mergeable: "conflicting", state: "dirty" }, inMergeQueue: true, mergeQueuePosition: 2, reactions: { heart: 1 },
         notRead: [expect.stringContaining("more reviews"), expect.stringContaining("more review threads")],
@@ -176,10 +176,10 @@ describe("issue_get and what is written on a pull request", () => {
   test("a review shows its state, text, commit, time and address, marked with its author and role", () => {
     const id = mirroredIssue();
     const pullRequestId = pullRequest(1);
-    review(pullRequestId, { state: "changes_requested", body: "Rename it", author: "stranger", authorAssociation: "NONE", commit: "abc", submittedAt: "2026-12-03T00:00:00Z", url: `https://${REMOTE}/pull/1#r1` });
+    review(pullRequestId, { state: "changes_requested", body: "Rename it", author: "mia", authorAssociation: "MEMBER", commit: "abc", submittedAt: "2026-12-03T00:00:00Z", url: `https://${REMOTE}/pull/1#r1` });
     const detail = read(id);
     expect(detail.pullRequestReviews).toEqual([
-      { id: expect.any(String), pullRequestId, state: "changes_requested", body: "Rename it", remoteAuthor: "stranger", authorAssociation: "NONE", commit: "abc", submittedAt: "2026-12-03T00:00:00Z", url: `https://${REMOTE}/pull/1#r1` },
+      { id: expect.any(String), pullRequestId, state: "changes_requested", body: "Rename it", remoteAuthor: "mia", authorAssociation: "MEMBER", commit: "abc", submittedAt: "2026-12-03T00:00:00Z", url: `https://${REMOTE}/pull/1#r1` },
     ]);
     expect(detail.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
   });
@@ -197,12 +197,12 @@ describe("issue_get and what is written on a pull request", () => {
     const id = mirroredIssue();
     const pullRequestId = pullRequest(1);
     mirrored("comment", "C1", {
-      pull_request_id: pullRequestId, body: "Here", remote_author: "stranger", url: "https://x/c1", review_comment: true, path: "src/a.ts", line: 9, start_line: 7, side: "RIGHT", start_side: "RIGHT", subject_type: "line",
+      pull_request_id: pullRequestId, body: "Here", remote_author: "mia", author_association: "MEMBER", url: "https://x/c1", review_comment: true, path: "src/a.ts", line: 9, start_line: 7, side: "RIGHT", start_side: "RIGHT", subject_type: "line",
       reply_to: "11", remote_review_id: "22", commit_sha: "abc", original_commit_sha: "def", diff_hunk: "@@ long @@", minimized: true, minimized_reason: "spam", thread_resolved: true, thread_resolved_by: "ann", thread_outdated: false,
     });
     const [comment] = read(id).pullRequestComments!;
     expect(comment).toMatchObject({
-      pullRequestId, body: "Here", remoteAuthor: "stranger", authorAssociation: "unknown", url: "https://x/c1", path: "src/a.ts", line: 9, startLine: 7, side: "RIGHT", startSide: "RIGHT", subjectType: "line",
+      pullRequestId, body: "Here", remoteAuthor: "mia", authorAssociation: "MEMBER", url: "https://x/c1", path: "src/a.ts", line: 9, startLine: 7, side: "RIGHT", startSide: "RIGHT", subjectType: "line",
       replyTo: "11", reviewId: "22", commit: "abc", originalCommit: "def", minimized: true, minimizedReason: "spam", threadResolved: true, threadResolvedBy: "ann", threadOutdated: false,
     });
     expect(comment).not.toHaveProperty("diffHunk");

@@ -8,10 +8,10 @@ import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, hostRole, NAMED_PRESETS, readSettings, syncAnswered, syncPresetOf, type SyncSettings } from "../workspace/index.ts";
+import { attributionOn, hostRole, loginsOf, NAMED_PRESETS, readSettings, syncAnswered, syncPresetOf, type SyncSettings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -320,12 +320,13 @@ function leftBehindTasks(store: Store): string {
   try {
     const byIssue = unfinishedTasksBy(store, (task) => task.issueId);
     const issues: string[] = [];
+    const logins = loginsOf(readSettings(store).account);
     for (const [issueId, tasks] of [...byIssue].sort(([a], [b]) => a.localeCompare(b))) {
       const issue = store.getIssue(issueId);
       if (issue === null || issue.state !== CLOSED) continue;
       // A mirrored issue is linked where it lives; a local one by its id, as the open work names it.
       const link = issue.remoteUrl;
-      issues.push(`issue ${issue.id} ${quoted(issue.title)}${link === null ? "" : ` (${link})`} is closed, and its tasks are not finished: ${taskList(tasks)}. Finish each one, or abandon it with task_abandon.`);
+      issues.push(`issue ${issue.id} ${titleOf(store, issue, logins, quoted)}${link === null ? "" : ` (${link})`} is closed, and its tasks are not finished: ${taskList(tasks)}. Finish each one, or abandon it with task_abandon.`);
     }
     const byFeature = unfinishedTasksBy(store, (task) => task.featureId);
     const features: string[] = [];
@@ -474,7 +475,12 @@ class SessionStart {
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${fromRemote}${backfills}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => {
+        const work = `${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}`;
+        // Before the titles it speaks of, where a cut at the budget never reaches it.
+        const withheld = hasWithheldTitle(work) ? `${TITLES_WITHHELD_LINE}\n\n` : "";
+        return `${head}${withheld}${work}${settings}${fromRemote}${backfills}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`;
+      });
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

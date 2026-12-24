@@ -78,11 +78,11 @@ describe("GH_FEEDBACK_GITHUB.createIssue", () => {
 });
 
 describe("GH_FEEDBACK_GITHUB.searchIssues", () => {
-  test("searches the repo's open issues for the text, at most the limit, and returns each link and title", () => {
-    fakeGh(`echo '[{"url":"${LINK}","title":"A crash"},{"url":"https://github.com/trustmybot/tmb/issues/951","title":"Another"}]'`);
+  test("searches the repo's open issues for the text, at most the limit, and returns each link, title and writer", () => {
+    fakeGh(`echo '[{"url":"${LINK}","title":"A crash","author":{"login":"sam"},"authorAssociation":"NONE"},{"url":"https://github.com/trustmybot/tmb/issues/951","title":"Another"}]'`);
     expect(GH_FEEDBACK_GITHUB.searchIssues(REPO, "-Error: boom", 5)).toEqual([
-      { url: LINK, title: "A crash" },
-      { url: "https://github.com/trustmybot/tmb/issues/951", title: "Another" },
+      { url: LINK, title: "A crash", login: "sam", role: "NONE" },
+      { url: "https://github.com/trustmybot/tmb/issues/951", title: "Another", login: null, role: null },
     ]);
     // The log splits calls at `--`, which this call passes too: read its arguments from the raw log.
     const made = readFileSync(path.join(bin, "calls"), "utf8").trimEnd().split("\n");
@@ -90,6 +90,7 @@ describe("GH_FEEDBACK_GITHUB.searchIssues", () => {
     expect(made[made.indexOf("--repo") + 1]).toBe("trustmybot/tmb");
     expect(made[made.indexOf("--state") + 1]).toBe("open");
     expect(made[made.indexOf("--limit") + 1]).toBe("5");
+    expect(made[made.indexOf("--json") + 1]).toBe("url,title,author,authorAssociation");
     // The text comes after `--`, so an error that starts with a dash is not read as a flag.
     expect(made.slice(-3)).toEqual(["--", "-Error: boom", "--"]);
   });
@@ -99,6 +100,9 @@ describe("GH_FEEDBACK_GITHUB.searchIssues", () => {
     expect(() => GH_FEEDBACK_GITHUB.searchIssues(REPO, "boom", 5)).toThrow(/rate limit exceeded/);
     fakeGh(`echo 'not json'`);
     expect(() => GH_FEEDBACK_GITHUB.searchIssues(REPO, "boom", 5)).toThrow(/no list of issues/);
+    // An answer cut short may hold a stranger's title, so the error quotes none of it.
+    fakeGh(`echo '[{"title":"quokka'`);
+    expect(() => GH_FEEDBACK_GITHUB.searchIssues(REPO, "boom", 5)).toThrow(/^gh search gave no list of issues$/);
   });
 });
 

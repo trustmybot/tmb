@@ -3,8 +3,11 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { homedir, platform, release } from "node:os";
 import { type Channel, channelOf, type Program, GH_TIMEOUT_MS } from "../platform/index.ts";
-import { FEEDBACK_REPO, type FeedbackRepo, fetchBugForm } from "./form.ts";
+import { FEEDBACK_REPO, type FeedbackRepo, fetchBugForm, textOrNull } from "./form.ts";
 import { feedbackStatus, type FeedbackStatus } from "./setting.ts";
+
+/** An open issue GitHub's search found, with its writer's login and role on the repo; a role left out counts as a stranger's. */
+export type FoundIssue = { url: string; title: string; login?: string | null; role?: string | null };
 
 /** The GitHub calls a report needs, through the user's own `gh`. */
 export type FeedbackGithub = {
@@ -13,7 +16,7 @@ export type FeedbackGithub = {
   /** Files the issue and returns its link; throws with GitHub's answer when it cannot. */
   createIssue(repo: FeedbackRepo, title: string, body: string): string;
   /** The open issues on `repo` GitHub's search finds for `text`, at most `limit`; throws with GitHub's answer when it cannot search. */
-  searchIssues(repo: FeedbackRepo, text: string, limit: number): { url: string; title: string }[];
+  searchIssues(repo: FeedbackRepo, text: string, limit: number): FoundIssue[];
   /** Comments on the issue at `issueUrl` and returns the comment's link; throws with GitHub's answer when it cannot. */
   commentIssue(issueUrl: string, body: string): string;
 };
@@ -102,19 +105,20 @@ export const GH_FEEDBACK_GITHUB: FeedbackGithub = {
     return url;
   },
   searchIssues(repo, text, limit) {
-    const result = gh(["search", "issues", "--repo", `${repo.owner}/${repo.name}`, "--state", "open", "--limit", String(limit), "--json", "url,title", "--", text]);
+    const result = gh(["search", "issues", "--repo", `${repo.owner}/${repo.name}`, "--state", "open", "--limit", String(limit), "--json", "url,title,author,authorAssociation", "--", text]);
     requireSuccess(result);
     let found: unknown;
     try {
       found = JSON.parse(result.stdout);
     } catch {
-      throw new Error(`gh search gave no list of issues: ${result.stdout.trim().slice(0, 200) || "an empty answer"}`);
+      // The answer itself is not quoted: it may hold a stranger's title.
+      throw new Error("gh search gave no list of issues");
     }
     if (!Array.isArray(found)) throw new Error("gh search gave no list of issues");
     return found
-      .filter((issue): issue is { url: string; title: string } => typeof issue?.url === "string" && typeof issue?.title === "string")
+      .filter((issue): issue is { url: string; title: string; author?: { login?: unknown } | null; authorAssociation?: unknown } => typeof issue?.url === "string" && typeof issue?.title === "string")
       .slice(0, limit)
-      .map((issue) => ({ url: issue.url, title: issue.title }));
+      .map((issue) => ({ url: issue.url, title: issue.title, login: textOrNull(issue.author?.login), role: textOrNull(issue.authorAssociation) }));
   },
   commentIssue(issueUrl, body) {
     const result = gh(["issue", "comment", issueUrl, "--body", body]);

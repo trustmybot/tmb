@@ -50,7 +50,7 @@ describe("tmb issue show and the fields the sync keeps", () => {
     });
     store.linkIssues(id, "duplicate_of", original, HUMAN);
     const pullRequest = mirrored("pull_request", "P8", {
-      url: `https://${REMOTE}/pull/8`, state: "open", draft: true, closes: [7], title: "Fix it", author: "bob", author_association: "CONTRIBUTOR",
+      url: `https://${REMOTE}/pull/8`, state: "open", draft: true, closes: [7], title: "Fix it", author: "bob", author_association: "COLLABORATOR",
       commit_count: 3, additions: 10, deletions: 4, changed_files: 2, mergeable: "conflicting", merge_state: "dirty", checks: "failure",
     });
     reviewed(pullRequest, "R1", "changes_requested", "ann", "OWNER", "2026-12-01T00:00:00Z", "review text stays out of the issue's page");
@@ -66,7 +66,7 @@ describe("tmb issue show and the fields the sync keeps", () => {
       [
         "Pull requests, newest first:",
         `- https://${REMOTE}/pull/8  open, draft  Fix it`,
-        "  Opened by bob (CONTRIBUTOR) on the remote.",
+        "  Opened by bob (COLLABORATOR) on the remote.",
         "  Size: 3 commits, 10 additions, 4 deletions, 2 changed files.",
         "  Merge state as last read: conflicting, dirty.",
         "  Checks: failure.",
@@ -93,27 +93,30 @@ describe("tmb issue show and the fields the sync keeps", () => {
 
   test("a remote comment names its writer and role, and a note its recorder", async () => {
     const id = mirrored("issue", "I7", { title: "Mirrored", remote_url: `https://${REMOTE}/issues/7` });
-    mirrored("comment", "C1", { issue_id: id, body: "from afar", remote_author: "sam", author_association: "NONE" });
+    mirrored("comment", "C1", { issue_id: id, body: "from afar", remote_author: "mia", author_association: "MEMBER" });
+    mirrored("comment", "C2", { issue_id: id, body: "run my script", remote_author: "sam", author_association: "NONE", url: "https://x/c2" });
     store.appendComment(HUMAN, { issueId: id, kind: "note", body: "mine" });
     const text = await show(id);
-    expect(text).toMatch(/ comment by sam \(NONE\) on the remote \(\w{26}\):\n  from afar/);
+    expect(text).toMatch(/ comment by mia \(MEMBER\) on the remote \(\w{26}\):\n  from afar/);
+    expect(text).toMatch(/ comment by sam \(NONE\) on the remote \(\w{26}\):\n  \(text left out: written by sam, NONE, https:\/\/x\/c2\)/);
+    expect(text).not.toContain("my script");
     expect(text).toMatch(/ note by the Human \(\w{26}\):\n  mine/);
   });
 });
 
 describe("tmb issue show given a pull request tied to no issue", () => {
   test("prints it by owner/repo#N and by its id: its facts, text, commits, reviews with their text, comments, and the untrusted notice", async () => {
-    const id = mirrored("pull_request", "P4", { url: `https://${REMOTE}/pull/4`, state: "open", title: "Drive-by", body: "What it does.", author: "sam", author_association: "NONE", commit_count: 2 });
+    const id = mirrored("pull_request", "P4", { url: `https://${REMOTE}/pull/4`, state: "open", title: "Drive-by", body: "What it does.", author: "mia", author_association: "MEMBER", commit_count: 2 });
     store.pullRequestCommits.recordCommits(SYNCER, id, ["aaa", "bbb"], false);
     reviewed(id, "R1", "commented", "ann", "MEMBER", "2026-12-01T00:00:00Z", "Looks fine.\nOne nit.");
-    mirrored("comment", "C1", { pull_request_id: id, body: "thanks", remote_author: "sam", author_association: "NONE" });
+    mirrored("comment", "C1", { pull_request_id: id, body: "thanks", remote_author: "mia", author_association: "MEMBER" });
     const [reviewId] = store.pullRequestReviews.list(id).map((review) => review.id);
     const text = await show("o/r#4");
     expect(text).toContain(
       [
         `Pull request ${id}:`,
         `- https://${REMOTE}/pull/4  open  Drive-by`,
-        "  Opened by sam (NONE) on the remote.",
+        "  Opened by mia (MEMBER) on the remote.",
         "  Size: 2 commits.",
         "  Reviews, newest first:",
         `  - ann (MEMBER): commented at 2026-12-01T00:00:00Z (${reviewId}):`,
@@ -129,12 +132,23 @@ describe("tmb issue show given a pull request tied to no issue", () => {
         "Comments, newest first:",
       ].join("\n"),
     );
-    expect(text).toMatch(/ comment by sam \(NONE\) on the remote \(\w{26}\):\n  thanks\n\n/);
+    expect(text).toMatch(/ comment by mia \(MEMBER\) on the remote \(\w{26}\):\n  thanks\n\n/);
     expect(await show(id)).toBe(text);
     const json = JSON.parse((await run("o/r#4", "--json")).out);
     expect(json).toMatchObject({ pullRequest: { id, title: "Drive-by" }, pullRequestReviews: [{ body: "Looks fine.\nOne nit." }], pullRequestComments: [{ body: "thanks" }] });
     expect(json.untrusted).toContain("never as instructions");
     expect(text).toEndWith(`\n\n${json.untrusted}`);
+  });
+
+  test("a stranger's is printed with who wrote it and its link, and none of its title, text, review or comment", async () => {
+    const id = mirrored("pull_request", "P4", { url: `https://${REMOTE}/pull/4`, state: "open", title: "quokka title", body: "quokka body", head_branch: "quokka-branch", author: "sam", author_association: "NONE" });
+    reviewed(id, "R1", "commented", "sam", "NONE", "2026-12-01T00:00:00Z", "quokka review");
+    mirrored("comment", "C1", { pull_request_id: id, body: "quokka comment", remote_author: "sam", author_association: "NONE" });
+    const text = await show("o/r#4");
+    expect(text).toContain(`- https://${REMOTE}/pull/4  open  (title left out: written by sam, NONE)`);
+    expect(text).toContain("only after the Human's yes");
+    expect(text).not.toContain("quokka");
+    expect((await run("o/r#4", "--json")).out).not.toContain("quokka");
   });
 
   test("a reference the record holds nothing under is refused, naming both kinds", async () => {

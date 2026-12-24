@@ -21,7 +21,7 @@ Show the Human the report word for word, say it becomes a public issue, and offe
 
 | The draft has | What you show and ask |
 |---|---|
-| Matches with a link | Each match's title and link, then ask: add this report to one of them, or send a new report |
+| Matches with a link | Each match's link and title, or who wrote it when the title is withheld, then ask: add this report to one of them, or send a new report |
 | No matches | Nothing more: ask whether to send it |
 | A search in search_skipped | That it was skipped, and why; a new report can still be sent |
 

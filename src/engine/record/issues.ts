@@ -192,9 +192,7 @@ export type PullRequestReviewHit = {
   /** The remote account that wrote it, and that account's role there; null when the remote names none. */
   remoteAuthor: string | null;
   authorAssociation: string | null;
-  /** Empty when a reader leaves its text out, which `textWithheld` then says. */
   snippet: string;
-  textWithheld?: string;
   more: number;
 } & ({ issueId: string; ref: string | null; title: string; state: IssueState } | { issueId: null; title: string; state: PullRequestState });
 export type SearchHit = IssueSearchHit | DocSearchHit | PullRequestCommentHit | PullRequestReviewHit;

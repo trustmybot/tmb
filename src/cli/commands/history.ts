@@ -1,6 +1,7 @@
 // `tmb history`: every recorded change to an issue or note.
-import type { StoredEvent } from "../../engine/index.ts";
+import type { ShownEvent } from "../../engine/index.ts";
 import { listed, only, parseWithJson } from "../program/index.ts";
+import { leftOut } from "./issue.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
 
 export class HistoryCommand extends RecordCommand {
@@ -19,6 +20,6 @@ ${JSON_NOTE}`;
   }
 }
 
-function formatHistory(events: StoredEvent[]): string {
-  return events.map((event) => `${event.at}  ${event.recordKind} ${event.type} by ${who(event.actor)}  ${JSON.stringify(event.data)}`).join("\n");
+function formatHistory(events: ShownEvent[]): string {
+  return events.map((event) => `${event.at}  ${event.recordKind} ${event.type} by ${who(event.actor)}  ${JSON.stringify(event.data)}${event.withheld === undefined ? "" : `  ${event.withheld.join(", ")} ${leftOut("text", event, event.url)}`}`).join("\n");
 }

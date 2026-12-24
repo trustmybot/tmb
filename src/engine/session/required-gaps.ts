@@ -2,9 +2,10 @@
 // planner's session start name it. Nothing is refused here.
 import path from "node:path";
 import { clip, issueRefOf, type MirroredRow, type Store } from "../record/index.ts";
-import { keptListsOf, labelsInForce, readSettings, requiredOf, type RequiredInForce, type Settings, syncerRuns } from "../workspace/index.ts";
+import { keptListsOf, labelsInForce, loginsOf, readSettings, requiredOf, type RequiredInForce, type Settings, syncerRuns } from "../workspace/index.ts";
 import { type CountedLabels, hasArea, inAreas, labelReader } from "./areas.ts";
 import { lacking, type RequiredFacts, requiredHere } from "./lacks.ts";
+import { strangerOf, titleOf, withheldTitle } from "./post-author.ts";
 import { oneLineText } from "./project-map.ts";
 
 export const MISSING_REQUIRED_HEADING = "Missing what the project requires:";
@@ -103,6 +104,7 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
   const found: Gap[] = [];
   const counted = labelReader(store, settings);
   const required = requiredReader(store, settings);
+  const logins = loginsOf(settings.account);
   const opened = (row: MirroredRow) => String(row.remote_created_at ?? row.created_at);
   const add = (row: MirroredRow, name: () => string, lacks: string[]) => {
     if (lacks.length > 0) found.push({ opened: opened(row), name: name(), lacks });
@@ -113,13 +115,13 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
     const labels = counted(String(row.repo_id), issue.labels);
     if (areas.length > 0 && hasArea(labels) && !inAreas(labels, counted(String(row.repo_id), areas))) continue;
     const link = issueRefOf(row.remote_url as string | null) === null ? issue.id : String(row.remote_url);
-    add(row, () => `${link} ${quoted(issue.title)}`, lacking(requiredFor(store, required, row), issueFacts(store, row, counted)));
+    add(row, () => `${link} ${titleOf(store, issue, logins, quoted)}`, lacking(requiredFor(store, required, row), issueFacts(store, row, counted)));
   }
   const owned = areas.length === 0 ? null : ownedNumbers(store, areas, counted);
   for (const pullRequest of store.openPullRequests()) {
     const row = store.mirror.rowOf("pull_request", pullRequest.id)!;
     if (owned !== null && !inAreas(labelsOf(row, counted) ?? [], counted(String(row.repo_id), areas)) && !(list(row.closes) ?? []).some((number) => owned.has(`${row.repo_id}#${number}`))) continue;
-    add(row, () => `${String(row.url)} ${pullRequestTitle(store, row, pullRequest.title)}`, lacking(requiredFor(store, required, row), pullRequestFacts(store, row, counted)));
+    add(row, () => `${String(row.url)} ${pullRequestTitle(store, row, pullRequest.title, logins)}`, lacking(requiredFor(store, required, row), pullRequestFacts(store, row, counted)));
   }
   return found.sort((a, b) => b.opened.localeCompare(a.opened));
 }
@@ -127,11 +129,13 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
 /** Text written by others, on one line, cut short and quoted, so it cannot forge a heading or a line of a list. */
 const quoted = (text: string): string => JSON.stringify(clip(oneLineText(text)));
 
-/** A pull request by its feature branch, else its title, else its task's title. */
-function pullRequestTitle(store: Store, row: MirroredRow, title: string | null): string {
+/** A pull request by its feature branch, else its title, else its task's title; one by a stranger by its feature branch and what stands in place of its title. */
+function pullRequestTitle(store: Store, row: MirroredRow, title: string | null, logins: ReadonlySet<string> | null): string {
   const task = typeof row.task_id === "string" ? store.getTask(row.task_id) : null;
   const featureId = typeof row.feature_id === "string" ? row.feature_id : (task?.featureId ?? null);
   const feature = featureId === null ? null : store.getFeature(featureId);
+  const stranger = strangerOf(store, "pull_request", row.id, logins);
+  if (stranger !== null) return `${feature === null ? "" : `${quoted(feature.name)} `}${withheldTitle(stranger)}`;
   return quoted(feature?.name ?? title ?? task?.title ?? "");
 }
 

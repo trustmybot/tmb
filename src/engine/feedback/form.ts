@@ -73,7 +73,7 @@ type RawItem = {
   validations?: { required?: unknown };
 };
 
-function textOrNull(value: unknown): string | null {
+export function textOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
