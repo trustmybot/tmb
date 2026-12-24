@@ -130,6 +130,3 @@ export function statusLook(value: unknown): StatusLook {
   const key = value === null || value === undefined || value === '' ? '' : String(value);
   return STATUS[key] ?? look('neutral', UNKNOWN_ICON, key ? key.replace(/_/g, ' ') : '—');
 }
-
-/** Whether a status is work under way, the one kind of status that animates. */
-export const isRunning = (value: unknown) => statusLook(value).tone === 'run';

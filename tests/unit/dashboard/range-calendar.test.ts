@@ -14,6 +14,7 @@ const SKIN = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
 // A non-literal path keeps the page, which the dashboard's own tsconfig checks, out of the root typecheck.
 const days = await import(path.join(WEB, "ui", "days.ts"));
 const picking = await import(path.join(WEB, "ui", "rangePicking.ts"));
+const { MAX_PERIODS } = (await import(path.join(WEB, "views", "insights", "period.ts"))) as { MAX_PERIODS: number };
 
 let steps: CalendarStep[];
 
@@ -113,7 +114,7 @@ describe("several periods", () => {
 
   test("a hint shows only after a click refused at the most periods, and goes with the next change", () => {
     const { days, rows } = step("complete elsewhere");
-    expect(step("click a third at the most")).toMatchObject({ days, rows, note: "Two at most." });
+    expect(step("click a third at the most")).toMatchObject({ days, rows, note: "2 periods at most." });
     expect(step("click outside both").rows).toEqual(step("fill it with last month").rows);
     const firstRefused = steps.findIndex(({ note }) => note !== "");
     expect(steps[firstRefused]!.step).toBe("click a third at the most");
@@ -149,7 +150,7 @@ describe("several periods", () => {
 
   test("six periods can be picked and saved, each with a number on the calendar and in the list", () => {
     const six = step("pick its last day");
-    expect(step("click for a seventh")).toMatchObject({ days: six.days, rows: six.rows, note: "Two at most." });
+    expect(step("click for a seventh")).toMatchObject({ days: six.days, rows: six.rows, note: `${MAX_PERIODS} periods at most.` });
     expect(six.rows.map((row) => row.split(" | ").slice(0, 2))).toEqual([1, 2, 3, 4, 5, 6].map((n) => [`${n}`, `Period ${n}`]));
     expect(six.numbers).toEqual([1, 3, 5, 7, 9, 11].map((from, i) => `2026-12-${String(from).padStart(2, "0")}: ${i + 1}`));
     expect((step("save the six").saved.at(-1) as unknown[]).length).toBe(6);

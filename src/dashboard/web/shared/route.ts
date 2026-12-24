@@ -43,10 +43,6 @@ export function readNaming(path: string, params: ParamOverrides): string {
   return named === '' ? path : `${path}${path.includes('?') ? '&' : '?'}${named}`;
 }
 
-export const go = (path: string) => {
-  window.location.hash = pageHref(path);
-};
-
 export const currentHash = () => (typeof window === 'undefined' ? '' : window.location.hash);
 export const hashParams = () => new URLSearchParams(currentHash().split('?')[1] ?? '');
 export const hashPath = () => currentHash().replace(/^#\/?/, '').split('?')[0]!;

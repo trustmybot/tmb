@@ -117,6 +117,11 @@ describe("a pair's choice is applied once, when its wheel pickers rest or its po
   const APPLIED = "#/issues?type=bug&label=area%2Fadapters";
   const REST: ListStep = { pair: PAIR, rest: true };
 
+  test("the wheel pickers count as rested 250 ms after their last turn", async () => {
+    const { SETTLE_MS } = (await import(path.join(WEB, "ui", "MonthYearWheelPicker.tsx"))) as { SETTLE_MS: number };
+    expect(SETTLE_MS).toBe(250);
+  });
+
   test("the popover has no button of its own, Done or any other", async () => {
     const opened = (await issues("#/issues", [{ pair: PAIR, open: true }])).at(-1)!;
     expect(opened.pairs[PAIR]!.buttons).toEqual([]);

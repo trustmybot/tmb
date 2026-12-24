@@ -1,4 +1,4 @@
-// The Human makes, edits, closes and reopens a milestone on the Milestones page, over a workspace of two
+// The Human makes, edits, closes and reopens a milestone on the Milestones card of the Manage drawer, over a workspace of two
 // repos, and is told when it changed elsewhere or the record refuses the change. Issue sync is off
 // before the server starts.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
@@ -130,7 +130,7 @@ test("an edit of a milestone changed elsewhere is not saved, shows the newer ver
   expect(await held(id)).toMatchObject({ title: "theirs", description: "Mine" });
 });
 
-test("a milestone changed elsewhere is not closed, and the page says so and shows it anew", async () => {
+test("a milestone changed elsewhere is not closed, and the card says so and shows it anew", async () => {
   const id = ids["stale close"]!;
   const views = await page([{ click: "Close stale close" }, { milestoneEditedElsewhere: id, fields: { title: "moved on" } }, { click: "Close milestone" }, { wait: "moved on changed elsewhere, so it was not closed." }]);
   expect(views.at(-1)!.milestones[id]).toContain("moved on");

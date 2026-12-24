@@ -1,4 +1,4 @@
-// The dashboard's shell: the floating dock and the compact tab bar that replaced the underline tabs,
+// The dashboard's shell: the floating dock and the compact tab bar,
 // the page named Code Graph on its unchanged `code` route, and the glass header.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";

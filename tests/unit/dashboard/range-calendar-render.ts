@@ -72,6 +72,7 @@ async function main(): Promise<void> {
   MotionGlobalConfig.skipAnimations = true;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ RangeCalendar, SettingsMenu }, { CalendarIcon }, { createRoot }, { act, createElement }] = await Promise.all([import(path.join(web, "ui", "index.ts")), import("@primer/octicons-react"), import("react-dom/client"), import("react")]);
+  const { MAX_PERIODS } = (await import(path.join(web, "views", "insights", "period.ts"))) as { MAX_PERIODS: number };
   const dom = globalThis as unknown as Dom;
   const { document, KeyboardEvent, PointerEvent } = dom;
   dom.IS_REACT_ACT_ENVIRONMENT = true;
@@ -102,7 +103,7 @@ async function main(): Promise<void> {
               presets: PRESET_RANGES,
               periods,
               max,
-              fullReason: "Two at most.",
+              fullReason: `${max} periods at most.`,
               onSave: (periods: unknown[]) => {
                 saved.push(periods);
                 close();
@@ -268,7 +269,7 @@ async function main(): Promise<void> {
   await run("closes October", press("Escape"), 60);
   await run("closes October's calendar", press("Escape"), 60);
   const five = [1, 3, 5, 7, 9].map((from) => ({ from: `2026-12-0${from}`, to: `2026-12-${String(from + 1).padStart(2, "0")}` }));
-  await act(async () => root.render(createElement(Page, { key: "six", max: 6, periods: five })));
+  await act(async () => root.render(createElement(Page, { key: "six", max: MAX_PERIODS, periods: five })));
   await run("opens on five", click(menu));
   await run("pick its first day", click(day("2026-12-11")));
   await run("pick its last day", click(day("2026-12-12")));

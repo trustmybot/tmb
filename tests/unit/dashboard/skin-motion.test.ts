@@ -20,7 +20,6 @@ type StatusModule = {
   STATUS: Record<string, Look>;
   TONES: readonly string[];
   statusLook(v: unknown): Look;
-  isRunning(v: unknown): boolean;
 };
 
 let status: StatusModule;
@@ -80,11 +79,12 @@ describe("the status map", () => {
       expect(html).toContain("<svg");
       expect(html).toContain(`data-status-tone="${look.tone}"`);
       expect(textOf(html)).toContain(look.word);
-      expect(html.includes("tmb-shimmer"), value).toBe(status.isRunning(value));
+      expect(html.includes("tmb-shimmer"), value).toBe(look.tone === "run");
     }
     expect(
-      Object.keys(status.STATUS)
-        .filter((v) => status.isRunning(v))
+      Object.entries(status.STATUS)
+        .filter(([, look]) => look.tone === "run")
+        .map(([value]) => value)
         .sort(),
     ).toEqual(["in_progress", "running"]);
   });

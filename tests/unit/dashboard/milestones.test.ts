@@ -1,4 +1,4 @@
-// The Milestones pages' name, the percent complete at its edges, and when a milestone is past due.
+// The name of the Milestones card and of a milestone's page, the percent complete at its edges, and when a milestone is past due.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 
@@ -17,7 +17,7 @@ test("a milestone is past due from the day after its due date, while it is open"
   expect(isPastDue({ state: "open", due_on: null }, today)).toBe(false);
 });
 
-test("the list and a milestone's own page are both named Milestones", () => {
+test("the card and a milestone's own page are both named Milestones", () => {
   expect(PAGE_NAME[helpKey("milestones", undefined)]).toBe("Milestones");
   expect(PAGE_NAME[helpKey("milestones", "01M")]).toBe("Milestones");
 });

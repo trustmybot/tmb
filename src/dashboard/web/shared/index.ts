@@ -23,7 +23,7 @@ export { ICON_BUTTON, PageHelp } from './PageHelp.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';
 export { type Stat, StatTiles } from './StatTiles.tsx';
 export { Subhead } from './Subhead.tsx';
-export { isRunning, STATUS, statusLook, type StatusLook, type Tone, TONES, toneClass } from './status.ts';
+export { STATUS, statusLook, type StatusLook, type Tone, TONES, toneClass } from './status.ts';
 export { capitalized, statusText, taskState } from './taskState.ts';
 export { hasRuns, runTokenTotal, runUsage, TaskTokens, TokenFigure, UsageBreakdown } from './usage.tsx';
 export { type PinShape, type TablePins, unpinned, useListPins } from './pins.ts';

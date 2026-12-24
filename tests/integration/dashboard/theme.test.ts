@@ -104,12 +104,12 @@ describe("the page", () => {
     await browser(first, [
       { pick: "background", choice: "Digital rain" },
       { pick: "colorMode", choice: "Dark" },
-      { pick: "docks", choice: "Always shown" },
+      { pick: "docks", choice: "Automatically hide" },
       { pick: "font", choice: "Geist" },
-      { wait: { "color-mode": "dark", docks: "shown", font: "geist" } },
-      { saved: { color_mode: "dark", background: "rain", font: "geist", docks: "shown", identity: "shown" } },
+      { wait: { "color-mode": "dark", docks: "hide", font: "geist" } },
+      { saved: { color_mode: "dark", background: "rain", font: "geist", docks: "hide", identity: "shown" } },
     ]);
-    const project = { "color-mode": "dark", background: "rain", font: "geist", docks: "shown", identity: "shown" };
+    const project = { "color-mode": "dark", background: "rain", font: "geist", docks: "hide", identity: "shown" };
     const views = await browser(second, [{ wait: project }], { "tmb-background": "aurora", "tmb-color-mode": "light" });
     expect(views[0]!.attributes).toEqual(project);
     expect(views[1]!).toEqual({ attributes: project, stored: project, alert: null, identity: expect.any(Array), accounts: null });

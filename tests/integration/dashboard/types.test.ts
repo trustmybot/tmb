@@ -1,4 +1,4 @@
-// The Types page: the project's issue types in force and the Human's edit of them, saved whole
+// The Types card of the Manage drawer: the project's issue types in force and the Human's edit of them, saved whole
 // through the engine's setting write, and the Type menus that offer them. Issue sync is off before
 // the server starts.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -92,7 +92,7 @@ describe("the route", () => {
     expect(configFile()).toBe(before);
   });
 
-  test("the engine's refusal of a draft names the type the page marks: no name, and no meaning", async () => {
+  test("the engine's refusal of a draft names the type the card marks: no name, and no meaning", async () => {
     const { refusedEntry, startDraft, withEntry, listOf } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "labels", "draft.ts"));
     const start = startDraft({ groups: { "": { labels: OWN } } });
     for (const draft of [withEntry(start, "New feature", { value: " " }), withEntry(start, "New feature", { description: "" })]) {
@@ -103,7 +103,7 @@ describe("the route", () => {
   });
 });
 
-describe("the page", () => {
+describe("the Types card", () => {
   test("with no saved list shows the types in use, each with its counts linking to the Issues list filtered by it", async () => {
     inStore((store) => store.updateIssue(HUMAN, store.createIssue(HUMAN, { title: "five", type: "Docs", repoId: store.registerRepo(HUMAN, null) }), { state: "closed" }));
     const [view] = await page([{ wait: "In use" }]);

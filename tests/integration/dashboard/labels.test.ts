@@ -1,4 +1,4 @@
-// The Labels page (trustmybot/tmb#872): the label list in force, whether it is tmb's default or the
+// The Labels card of the Manage drawer (trustmybot/tmb#872): the label list in force, whether it is tmb's default or the
 // project's own, and the Human's edit of it, saved whole through the engine's setting write. Issue
 // sync is off before the server starts.
 import { afterAll, beforeEach, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -82,7 +82,7 @@ describe("the route", () => {
     expect(JSON.parse(change!.newValue!)).toEqual(OWN);
   });
 
-  test("keeps the labels with no group through a save, and the page shows them", async () => {
+  test("keeps the labels with no group through a save, and the card shows them", async () => {
     const list: LabelList = { ...OWN, other: { "needs design": "Waits for a design." } };
     inStore((store) => writeSetting(store, HUMAN, "labels", list));
     const [view] = await page([{ wait: "needs design" }]);
@@ -104,7 +104,7 @@ describe("the route", () => {
     expect(readFileSync(configFile(), "utf8")).toBe(before);
   });
 
-  test("the engine's refusal of a draft names the entry the page marks: a bad name, a missing description and a mapped label removed", async () => {
+  test("the engine's refusal of a draft names the entry the card marks: a bad name, a missing description and a mapped label removed", async () => {
     const { refusedEntry, startDraft, withEntry, withoutEntry, listOf } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "labels", "draft.ts"));
     const start = startDraft({ groups: { theme: { labels: { "theme/a": "First.", "theme/b": "Second." } } }, mapping: { "Old A": "theme/a" } });
     const cases = [
@@ -121,7 +121,7 @@ describe("the route", () => {
   });
 });
 
-describe("the page", () => {
+describe("the Labels card", () => {
   test("shows tmb's default list by group with counts, marks the code graph's areas, and offers them no edit", async () => {
     const [view] = await page([{ wait: "theme/tech-debt" }]);
     expect(view!.title).toBe("Labels · TMB Dashboard");

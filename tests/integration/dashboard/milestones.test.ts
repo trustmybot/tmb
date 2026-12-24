@@ -1,4 +1,4 @@
-// The Milestones page and a milestone's own page, over a workspace of two repos: each milestone in the
+// The Milestones card of the Manage drawer and a milestone's own page, over a workspace of two repos: each milestone in the
 // record with its open and closed issues and its percent complete, narrowed by the header's repo filter,
 // and one milestone's issues, open ones first; and the Manage drawer that shows Milestones, Labels and Types over the Issues page. Issue sync is
 // off before the server starts.
@@ -128,7 +128,7 @@ describe("the reads", () => {
   });
 });
 
-describe("the pages", () => {
+describe("the Milestones card and a milestone's page", () => {
   test("list open milestones by default and closed ones by the address, with counts and progress in words", async () => {
     const selectors = [CARD, `${IN_MILESTONES} [role="radio"]`, `${IN_MILESTONES} [aria-checked="true"]`, '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', `${CARD} button`, `${CARD} a[href^="https:"]`, `${IN_MILESTONES} a[href="#/milestones/${milestoneIds.beta}"]`];
     const [open, closed, narrowed] = await render([

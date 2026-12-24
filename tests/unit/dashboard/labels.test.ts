@@ -1,4 +1,4 @@
-// The Labels page's draft: the whole list a save sends, which labels open issues carry it would take
+// The Labels card's draft: the whole list a save sends, which labels open issues carry it would take
 // out of the list, and which label a refusal names.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -20,7 +20,7 @@ const LIST = {
 };
 const AREAS = [{ name: "area/web", description: "The web pages.", repos: [] }];
 
-test("the page is named Labels", () => {
+test("the card is named Labels", () => {
   expect(PAGE_NAME[helpKey("labels", undefined)]).toBe("Labels");
 });
 
@@ -177,7 +177,7 @@ describe("the issue types, held as a list with no group in front of its names", 
   });
 });
 
-test("the page says whose list it does not edit, and which repos have their own", () => {
+test("the card says whose list it does not edit, and which repos have their own", () => {
   expect(readOnlyReason({ own_repos: ["api"] })).toBeNull();
   expect(readOnlyReason({ remote: "read" })).toBe("This list follows the remote, so it is read only here.");
   expect(readOnlyReason({ remote: "read", of_repo: "api" })).toBe("api's list follows the remote, so it is read only here.");
