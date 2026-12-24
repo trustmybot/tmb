@@ -4,7 +4,7 @@ import { GitBranchIcon, NumberIcon, StackIcon, TableIcon } from '@primer/octicon
 import { Sigma } from 'lucide-react';
 import { type InsightChangeImpact, type InsightExplore, type PivotDimension, useApi } from '../../api/index.ts';
 import { type Column, DataTable, goQuery, useListParams, useRepoFilter } from '../../shared/index.ts';
-import { BarList, ChoiceGroup, ColumnChart, type MenuSetting, periodColour, SettingsMenu } from '../../ui/index.ts';
+import { BarList, browserTzOffset, ChoiceGroup, ColumnChart, type MenuSetting, periodColour, SettingsMenu } from '../../ui/index.ts';
 import { periodKey, periodLabel, periodTitle } from './compare.ts';
 import {
   choicesOf,
@@ -27,7 +27,7 @@ import {
 } from './explore.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { Wide } from './ModelCards.tsx';
-import { browserTzOffset, type InsightName, insightRead, type InsightScope } from './reads.ts';
+import { type InsightName, insightRead, type InsightScope } from './reads.ts';
 import { Remarks } from './Section.tsx';
 
 const NO_SPLIT = 'none';

@@ -2598,7 +2598,7 @@ export class RecordQueries {
 
   /** The pivot over the runs the filters keep, in the period or, when `compared` is given, in each period, Period 1 first. */
   insightExplore(scope: InsightScope, pivot: Pivot, compared?: ComparedWith): InsightExplore {
-    const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period }));
+    const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period, granularity: "day" }));
     const issues = this.issuesById();
     const runs = windows.map((window) => this.exploredRuns(window, scope.repo, issues));
     return { periods: windows.map(({ buckets }) => ({ from: buckets[0]!.from, to: buckets.at(-1)!.to })), ...pivotOf(this.db, runs, pivot) };
@@ -2606,7 +2606,7 @@ export class RecordQueries {
 
   /** How the median of `measure` over the runs the filters keep moved at each tmb version's first run in the period. */
   insightChangeImpact(scope: InsightScope, measure: PivotMeasure): ChangeImpact {
-    const window = this.insightWindow({ ...scope, filters: NO_FILTERS });
+    const window = this.insightWindow({ ...scope, filters: NO_FILTERS, granularity: "day" });
     return changeImpactOf(this.db, this.exploredRuns(window, scope.repo, this.issuesById()), measure, (run) => passesFilters(run.dimensions, scope.filters));
   }
 
