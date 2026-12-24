@@ -1,6 +1,6 @@
 import { MAX_PERIODS } from '../../../compare-periods.ts';
 
-export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull';
+export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull';
 
 /** One step of a page's product tour, for a feature that is tmb's own or hard to find, never a common pattern. */
 export interface HelpStep {
@@ -39,6 +39,9 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
     },
     { target: 'needs-attention', title: 'What needs you', text: '[Needs Attention] says what went wrong and who can resolve it.' },
     { target: 'live-activity', title: 'Who is working', text: '[Live Activity] lists the agents, those still running first. Press the name beside an agent to open the task or the feature branch it works on.' },
+  ],
+  live: [
+    { target: 'live-sessions', title: 'Work in progress now', text: '[Sessions] shows each open session with its host and the agents running under it. An agent past its usual time that has gone quiet reads "No event for" and the minutes, not "Running".' },
   ],
   issues: [
     { target: 'issue-tabs', title: 'Issues in progress', text: 'The [Active] tab holds the open issues someone is working on now, in progress or in review.' },
@@ -121,6 +124,7 @@ export const DETAIL_PAGE: Record<'issue' | 'task' | 'pull', string> = { issue: '
 
 export const PAGE_NAME: Record<HelpKey, string> = {
   overview: 'Overview',
+  live: 'Live',
   issues: 'Issues',
   milestones: 'Milestones',
   labels: 'Labels',

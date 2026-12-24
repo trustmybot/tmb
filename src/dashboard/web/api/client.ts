@@ -35,6 +35,51 @@ export interface AttentionEntry {
 /** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
 export type ActivityRun = Row & { running: boolean };
 
+/** GET /api/live: a run with no end; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it. */
+export type LiveRun = {
+  id: string;
+  session_id: string | null;
+  role: string;
+  host: string | null;
+  model: string | null;
+  requested_model: string | null;
+  effort: string | null;
+  task_id: string | null;
+  task_title: string | null;
+  feature_id: string | null;
+  feature_name: string | null;
+  started_at: string;
+  stalled: boolean;
+  stalled_at: string | null;
+  last_event_at: string;
+};
+export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string };
+export type LiveTask = {
+  id: string;
+  title: string;
+  state: string;
+  issue_id: string;
+  issue_title: string;
+  feature_id: string | null;
+  feature_name: string | null;
+  repo: string | null;
+  run_id: string | null;
+  run_role: string | null;
+  run_host: string | null;
+  run_outcome: string | null;
+  run_ended_at: string | null;
+};
+export interface LiveWork {
+  project: string;
+  frozen: { reason: string; at: string } | null;
+  tasks_in_progress: number;
+  open_features: number;
+  sessions: LiveSession[];
+  runs: LiveRun[];
+  tasks: LiveTask[];
+  last_run_at: string | null;
+}
+
 /** How one issue links to another: the other is its parent, blocks it, or is the issue it duplicates. */
 export type IssueLinkKind = 'parent' | 'blocked_by' | 'duplicate_of';
 

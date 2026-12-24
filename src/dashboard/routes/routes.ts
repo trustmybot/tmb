@@ -2,6 +2,7 @@
 // changes to an issue go through the engine's own operations, acting as the Human, so a change to
 // a mirrored issue reaches its remote first, as the planner's does.
 import { hostname } from "node:os";
+import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
@@ -150,6 +151,10 @@ export class DashboardRoutes {
       "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),
       "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
+      "/api/live": this.read((req) => {
+        const { projectDir, activity } = this.context;
+        return q.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity });
+      }),
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),

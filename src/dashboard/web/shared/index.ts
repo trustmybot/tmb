@@ -19,6 +19,7 @@ export { RepoFilter } from './RepoFilter.tsx';
 export { hrefWith, pageHref, REPO_PARAM, useHashParam } from './route.ts';
 export { PageHelp } from './PageHelp.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';
+export { type Stat, StatTiles } from './StatTiles.tsx';
 export { Subhead } from './Subhead.tsx';
 export { isRunning, STATUS, statusLook, type StatusLook, type Tone, TONES, toneClass } from './status.ts';
 export { capitalized, statusText, taskState } from './taskState.ts';

@@ -1,0 +1,97 @@
+// The Live page: each session's card with its host in words and its runs, a silent run told apart in words,
+// the tasks in progress, the freeze, the empty state, and no control that changes anything.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { LiveRun, LiveSession, LiveTask, LiveWork } from "../../../src/dashboard/record/index.ts";
+import { textOf } from "./html-text.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+const { Live } = await import(path.join(WEB, "views", "live", "Live.tsx"));
+const { hostWords, runState } = await import(path.join(WEB, "views", "live", "runState.ts"));
+
+const MINUTE = 60_000;
+const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000).toISOString();
+const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
+
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], started_at: ago(180), ended_at: null, last_event_at: ago(1), ...extra });
+const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
+  id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
+  feature_id: "F1", feature_name: "feat/live", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
+});
+const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
+  id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", feature_id: "F1", feature_name: "feat/live", repo: null,
+  run_id: "1", run_role: "worker", run_host: "codex", run_outcome: null, run_ended_at: null, ...extra,
+});
+const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_progress: 1, open_features: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
+const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown }));
+
+describe("the Live page", () => {
+  const html = render(work({
+    sessions: [session("A", "claude-code"), session("B", "codex", { model: null, repos: ["api"] })],
+    runs: [run("1", "A", { host: "claude-code" }), run("2", "B", { role: "reviewer", stalled: true, stalled_at: null, last_event_at: ago(42) }), run("3", null)],
+    tasks: [task(), task({ id: "T2", title: "Task 2", state: "in_review", run_id: "2", run_role: "reviewer" }), task({ id: "T4", title: "Task 4", run_id: "4", run_outcome: "stopped", run_ended_at: ago(5) })],
+  }));
+  const text = textOf(html);
+
+  test("names each session's host and model in words, its role and its repo or project", () => {
+    for (const words of ["Claude Code · opus", "Codex · model not recorded", "Planner · shop", "Planner · api"]) expect(text).toContain(words);
+  });
+
+  test("each run has its role, host, model, effort, linked task, feature branch and hours and minutes", () => {
+    for (const words of ["Worker", "Reviewer", "Claude Code · gpt-x · high effort", "Codex · gpt-x · high effort", "feat/live", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
+    expect(html).toContain('href="#/tasks/T1"');
+  });
+
+  test("tells a silent run apart in words, and only a running one has the running highlight", () => {
+    expect(text).toContain("No event for 42 min");
+    const row = (id: string) => new RegExp(`<div data-live-run="${id}"[^>]*>`).exec(html)![0];
+    expect(row("1")).toContain('data-hover-highlight-tone="run"');
+    expect(row("2")).toContain('data-run-state="no_event"');
+    expect(row("2")).not.toContain("data-hover-highlight-tone");
+  });
+
+  test("lists a run whose session is not in the record under No session recorded", () => {
+    expect(html.indexOf('data-live-run="3"')).toBeGreaterThan(html.indexOf("No session recorded"));
+  });
+
+  test("the table gives each task its state and its latest run's role, host and state", () => {
+    const table = textOf(html.slice(html.indexOf("<table")));
+    for (const words of ["Task 1", "in review", "The issue", "Reviewer · Codex", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
+  });
+
+  test("has no control but the table's sort buttons", () => {
+    expect(html).not.toMatch(/<(form|input|select|textarea)\b/);
+    expect([...html.matchAll(/<button\b[^>]*>/g)].every(([tag]) => tag.includes("data-sort-target"))).toBe(true);
+  });
+
+  test("a frozen project shows the word and its reason", () => {
+    const frozen = render(work({ frozen: { reason: "release day", at: ago(10) } }));
+    expect(textOf(frozen)).toContain("Frozen");
+    expect(textOf(frozen)).toContain("release day");
+  });
+
+  test("with nothing live it says so, with the time of the last recorded run", () => {
+    const idle = render(work({ last_run_at: ago(120) }));
+    expect(textOf(idle)).toContain("Nothing is running now.");
+    expect(textOf(idle)).toContain("Last recorded run: 2 hours ago");
+    expect(textOf(render(work()))).toContain("No run is recorded yet.");
+  });
+});
+
+describe("a run's state", () => {
+  test("turns to no event at the time the stale rule holds it, though the page read nothing new", () => {
+    const now = Date.now();
+    const held = run("1", "A", { stalled_at: new Date(now).toISOString(), last_event_at: new Date(now - 30 * MINUTE).toISOString() });
+    expect(runState(held, now - 1).words).toBe("Running");
+    expect(runState(held, now).words).toBe("No event for 30 min");
+  });
+
+  test("a host is named in words, and one the record lacks says so", () => {
+    expect([hostWords("claude-code"), hostWords("antigravity"), hostWords(null)]).toEqual(["Claude Code", "Antigravity", "Host not recorded"]);
+  });
+});

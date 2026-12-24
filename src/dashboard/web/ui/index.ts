@@ -8,7 +8,7 @@ export { type Choice, ChoiceMenu } from './ChoiceMenu.tsx';
 export { CodeBlock } from './CodeBlock.tsx';
 export { CounterLabel } from './CounterLabel.tsx';
 export { COUNT_UP_MS, countAt, CountUp } from './CountUp.tsx';
-export { Elapsed, elapsedParts, elapsedSeconds, elapsedText, elapsedWords } from './Elapsed.tsx';
+export { Elapsed, elapsedParts, elapsedSeconds, elapsedText, elapsedWords, useMinute } from './Elapsed.tsx';
 export { addDays, addMonths, browserTzOffset, clockHour, dayWords, daysIn, type DaySpan, firstOfMonth, lastOfMonth, localToday, monthOf, quarterNumber, quarterSpan, spanWords, timeRangeWords, weekStart } from './days.ts';
 export { DescriptionList } from './DescriptionList.tsx';
 export { Disclosure } from './Disclosure.tsx';

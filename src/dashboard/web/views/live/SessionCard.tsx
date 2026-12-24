@@ -1,0 +1,85 @@
+import type { ReactNode } from 'react';
+import type { LiveRun, LiveSession } from '../../api/index.ts';
+import { Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, runModelText } from '../../shared/index.ts';
+import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
+import { hostWords, runState } from './runState.ts';
+
+const MODEL_NOT_RECORDED = 'model not recorded';
+
+function RunRow({ run, now }: { run: LiveRun; now: number }) {
+  const { status, words } = runState(run, now);
+  const ranOn = [hostWords(run.host), runModelText(run.model, run.requested_model) ?? MODEL_NOT_RECORDED, run.effort && `${run.effort} effort`].filter(Boolean).join(' · ');
+  return (
+    <BoxRow
+      data-live-run={run.id}
+      data-run-state={status}
+      data-hover-highlight-tone={status === 'running' ? 'run' : undefined}
+      className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
+    >
+      <span className="mt-0.5">
+        <Badge value={status}>{words}</Badge>
+      </span>
+      <span className="min-w-0">
+        <span className="flex min-w-0 items-center gap-1.5 font-semibold text-fg">
+          <Avatar author={run.role} size="small" />
+          <span className="shrink-0">{capitalized(run.role)}</span>
+          <span aria-hidden="true" className="font-normal text-fg-muted">·</span>
+          {run.task_id === null ? (
+            <span className="min-w-0 truncate font-normal text-fg-muted">no task</span>
+          ) : (
+            <a href={hrefFor('task', run.task_id)} className={`${ENTITY_LINK} min-w-0 truncate font-normal`}>
+              {run.task_title || run.task_id}
+            </a>
+          )}
+        </span>
+        <span className="block break-words text-xs text-fg-muted">{ranOn}</span>
+        {run.feature_id !== null && (
+          <a href={hrefFor('feature', run.feature_id)} className={`${ENTITY_LINK} block truncate font-mono text-xs`} title="Feature branch">
+            {run.feature_name ?? run.feature_id}
+          </a>
+        )}
+      </span>
+      <span className="col-start-2 text-sm text-fg sm:col-start-auto sm:mt-0.5 sm:text-right" title="Hours and minutes since it started">
+        <Elapsed since={run.started_at} />
+      </span>
+    </BoxRow>
+  );
+}
+
+function RunCard({ heading, note, runs, now }: { heading: ReactNode; note: ReactNode; runs: readonly LiveRun[]; now: number }) {
+  return (
+    <Box className="min-w-0" data-live-session="">
+      <BoxHeader className="space-y-1">
+        {heading}
+        <p className="text-xs text-fg-muted">{note}</p>
+      </BoxHeader>
+      {runs.length === 0 ? <BoxRow className="text-sm text-fg-muted">No agent is running under it.</BoxRow> : runs.map((run) => <RunRow key={run.id} run={run} now={now} />)}
+    </Box>
+  );
+}
+
+export function SessionCard({ session, project, runs, now }: { session: LiveSession; project: string; runs: readonly LiveRun[]; now: number }) {
+  const at = new Date(now);
+  return (
+    <RunCard
+      heading={
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Avatar author={session.role} size="small" />
+          <h3 className="text-sm font-semibold text-fg">{`${hostWords(session.host)} · ${session.model ?? MODEL_NOT_RECORDED}`}</h3>
+          {session.ended_at !== null && <Badge value="ended">Session ended</Badge>}
+        </div>
+      }
+      note={
+        <>
+          {capitalized(session.role)} · {session.repos.join(', ') || project} · started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
+        </>
+      }
+      runs={runs}
+      now={now}
+    />
+  );
+}
+
+export function NoSessionCard({ runs, now }: { runs: readonly LiveRun[]; now: number }) {
+  return <RunCard heading={<h3 className="text-sm font-semibold text-fg">No session recorded</h3>} note="The record names no session for these runs." runs={runs} now={now} />;
+}

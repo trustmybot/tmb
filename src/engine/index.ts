@@ -115,7 +115,7 @@ export {
 } from "./hooks/index.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { plannerTurnContext } from "./session/index.ts";
-export { type ActivityProbe, type ActivitySource, type ActivityTarget, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
+export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
 export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./record/index.ts";
 export { attributionColumns, attributionLines, attributionOf, readAttribution, readOwnAttribution, writeAttribution } from "./record/index.ts";
 export { outcomeState } from "./record/index.ts";

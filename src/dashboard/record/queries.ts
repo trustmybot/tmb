@@ -3,6 +3,7 @@
 // `created_by` parsed back into its actor and an `author` name for display.
 import type { Database } from "bun:sqlite";
 import {
+  type ActivitySource,
   type Actor,
   type Amount,
   DONE,
@@ -155,6 +156,7 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { type PullRequestCommits, pullRequestCommits } from "./pull-request-commits.ts";
+import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns } from "./live-work.ts";
 import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
@@ -319,6 +321,24 @@ const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 /** The runs of the chosen repo, for a row that names its run. */
 const RUNS_IN_REPO = `(SELECT r.id${RUN_FROM} WHERE ${RUN_IN_REPO})`;
 const GATE_IN_REPO = `g.run_id IN ${RUNS_IN_REPO}`;
+
+/** A run's host: its own, else its session's, else that of the agent that recorded it. */
+const RUN_HOST = "COALESCE(r.host, (SELECT s.host FROM sessions s WHERE s.id = r.session_id), json_extract(r.created_by, '$.host'))";
+const LIVE_RUN_SQL = `
+SELECT r.id, r.session_id, r.role, ${RUN_HOST} AS host, r.model, r.requested_model, r.effort, r.task_id, t.title AS task_title,
+  f.id AS feature_id, f.name AS feature_name, r.started_at,
+  max(r.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = r.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = r.id), '')) AS last_event_at${RUN_FROM}`;
+const LIVE_TASK_SQL = `
+SELECT t.id, t.title, t.state, t.issue_id, i.title AS issue_title, f.id AS feature_id, f.name AS feature_name, nullif(p.path, '.') AS repo,
+  r.id AS run_id, r.role AS run_role, ${RUN_HOST} AS run_host, r.outcome AS run_outcome, r.ended_at AS run_ended_at
+FROM tasks t JOIN issues i ON i.id = t.issue_id LEFT JOIN features f ON f.id = t.feature_id LEFT JOIN repos p ON p.id = t.repo_id
+LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE task_id = t.id ORDER BY started_at DESC, id DESC LIMIT 1)`;
+/** Each repo a session worked in, by the tasks it made and the work of the runs it started. */
+const SESSION_REPOS_SQL = `
+SELECT w.session_id, p.path FROM (
+  SELECT session_id, repo_id FROM tasks WHERE session_id IS NOT NULL
+  UNION SELECT r.session_id, COALESCE(t.repo_id, vt.repo_id, f.repo_id)${RUN_FROM} WHERE r.session_id IS NOT NULL
+) w JOIN repos p ON p.id = w.repo_id WHERE w.session_id IN (SELECT value FROM json_each(?)) ORDER BY p.path`;
 
 // A check run's row names no feature branch, so it is its task's.
 const CHECK_RUN_SQL = `
@@ -3052,6 +3072,41 @@ export class RecordQueries {
     const running = this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC LIMIT ?", limit);
     const ended = running.length < limit ? this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NOT NULL"], "ORDER BY r.ended_at DESC, r.id DESC LIMIT ?", limit - running.length) : [];
     return this.withAmounts([...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))]);
+  }
+
+  /**
+   * The Live page: every open session, every run with no end judged by the engine's stale rule, and the
+   * tasks in progress or in review. Narrowed to a repo, a session is kept for the work it did there.
+   */
+  liveWork(project: string, repo?: string, source?: ActivitySource): LiveWork {
+    const signsOf = runSigns(this.store, new Date(this.now()), source);
+    const runs = this.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC").map((r) => ({ ...r, ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveRun);
+    const freeze = this.store.activeFreeze();
+    return {
+      project,
+      frozen: freeze && { reason: freeze.reason, at: freeze.createdAt },
+      tasks_in_progress: this.countIn(repo, "FROM tasks t", TASK_IN_REPO, [`t.state = '${IN_PROGRESS}'`]),
+      open_features: this.countIn(repo, "FROM features f", FEATURE_IN_REPO, ["f.state = 'open'"]),
+      sessions: this.liveSessions(new Set(runs.flatMap((run) => run.session_id ?? [])), repo),
+      runs,
+      tasks: this.allIn(repo, LIVE_TASK_SQL, TASK_IN_REPO, [`t.state IN ('${IN_PROGRESS}', '${IN_REVIEW}')`], "ORDER BY t.updated_at DESC, t.id DESC") as LiveTask[],
+      last_run_at: (this.allIn(repo, `SELECT max(COALESCE(r.ended_at, r.started_at)) AS at${RUN_FROM}`, RUN_IN_REPO, [], "")[0]?.at ?? null) as string | null,
+    };
+  }
+
+  /** The open sessions and those `named` by a run without an end, newest activity first. */
+  private liveSessions(named: ReadonlySet<string>, repo?: string): LiveSession[] {
+    const rows = this.all("SELECT id, host, role, cost, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
+    const ids = JSON.stringify(rows.map((s) => s.id));
+    const lastEvents = new Map(this.all("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session", ids).map((e) => [e.id, String(e.at)]));
+    const repos = Map.groupBy(this.all(SESSION_REPOS_SQL, ids), (r) => r.session_id);
+    return rows
+      .map(({ cost, ...s }) => {
+        const worked = (repos.get(s.id) ?? []).map((r) => String(r.path)).filter((path) => path !== PROJECT_FOLDER);
+        return { ...s, model: latestModel(cost), repos: worked, last_event_at: lastEvents.get(s.id) ?? s.started_at } as LiveSession;
+      })
+      .filter((s) => repo === undefined || named.has(s.id) || s.repos.includes(repo))
+      .sort((a, b) => b.last_event_at.localeCompare(a.last_event_at));
   }
 
   summary(repo?: string): Row {

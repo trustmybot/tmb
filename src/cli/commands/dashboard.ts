@@ -1,6 +1,7 @@
 // `tmb dashboard`: serve the record as a local web page.
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { activityProbeOf, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
@@ -50,7 +51,7 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     const projectDir = projectRootOf(project ?? this.runtime.cwd());
     // The Human's change to a mirrored issue is written to its remote first, through the syncer.
     // A page's reads bring the remote's changes in first, at most once a floor, as the planner's reads do.
-    const dashboard = startDashboard({ projectDir, port, remoteIssues: remoteIssueWriter(projectDir), onRecordRead: syncTrigger() });
+    const dashboard = startDashboard({ projectDir, port, remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), onRecordRead: syncTrigger() });
     this.runtime.out(`tmb dashboard for ${projectDir}: ${dashboard.url}`);
     this.runtime.out("Press Ctrl+C to stop.");
     await this.runtime.untilStopped();

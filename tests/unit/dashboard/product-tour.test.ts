@@ -31,6 +31,7 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 /** Each page's own source and the shared pieces it draws, and the labels its code puts together from data. */
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
+  live: { source: ["views/live"] },
   issues: { source: ["shared/IssuesArea.tsx", "ui/SideNav.tsx", "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: valueNames(ISSUE_TABS) },
   issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`) },
   milestones: { source: ["views/milestones", "views/issues/issueColumns.tsx", BACK_LINK] },
