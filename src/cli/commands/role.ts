@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
-import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { hostsSetUp, readSettings, type RoleChangeResult, type RoleStartRequest, type RoleView, REVIEW_STRATEGIES, runningName, type Store, type SubagentRole, subagentRolesOf } from "../../engine/index.ts";
+import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
+import { type RoleChangeResult, type RoleStartRequest, type RoleView, REVIEW_STRATEGIES, type Store } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -48,7 +48,10 @@ export class RoleCommand extends RecordCommand {
   tmb role start <role> <start line> [--review <standard|deep>]
                             Run a role on the host role_hosts names for it, in the folder of its
                             work, and record what that host reports; prints its final answer and
-                            exits with its exit code. A brief's startOn holds the whole command
+                            exits with its exit code. A brief's startOn holds the whole command.
+                            The start line is the prompt's first line; for a role the project
+                            created, what it is to do follows on the lines after it, in that
+                            same argument
 ${JSON_NOTE}`;
   }
 
@@ -84,33 +87,24 @@ ${JSON_NOTE}`;
 
   /**
    * A grant or revoke that changed the role's permissions rewrites the agent files of each host the
-   * project is set up for, through the adapter's writeRoles, as the tool server does after
-   * team_role_change, so the host offers the role the tools its permissions now allow.
+   * project is set up for, as the tool server does after team_role_change, so the host offers the role
+   * the tools its permissions now allow.
    */
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
     if (request.operation !== "team_role_change" || !(result as RoleChangeResult).changed) return;
-    let ids: Set<string>;
-    // Each host's roles carry that host's own models.
-    const roles = new Map<string, SubagentRole[]>();
+    let writes: RoleFilesWrite[];
     try {
-      ids = new Set(hostsSetUp(readSettings(store)));
-      for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) roles.set(adapter.id, subagentRolesOf(store, adapter.id));
+      writes = writeRoleFiles(store, projectDir, this.adapters);
     } catch (error) {
       // The change is recorded and printed already, so a failed read must not fail the command.
-      const message = error instanceof Error ? error.message : String(error);
-      this.context.output.err(`tmb role: the change is recorded, but the agent files were not rewritten: ${message}. Run \`${runningName()} init\` to write them again.`);
+      this.context.output.err(`tmb role: ${roleFilesNotWritten(error instanceof Error ? error.message : String(error))}`);
       return;
     }
-    for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) {
-      try {
-        const lines = adapter.writeRoles?.(projectDir, roles.get(adapter.id)!) ?? [];
-        // Only the files the change rewrote are named; the rest already matched.
-        if (!request.json) for (const line of lines.filter((line) => !line.endsWith("nothing to change."))) this.context.output.out(line);
-      } catch (error) {
-        // The change is recorded either way; the Human learns which files did not follow it.
-        const message = error instanceof Error ? error.message : String(error);
-        this.context.output.err(`tmb role: the change is recorded, but ${adapter.name}'s agent files were not rewritten: ${message}. Run \`${runningName()} init\` to write them again.`);
-      }
+    for (const write of writes) {
+      // The change is recorded either way; the Human learns which files did not follow it.
+      if ("error" in write) this.context.output.err(`tmb role: ${roleFilesNotWritten(write.error, write.host)}`);
+      // Only the files the change rewrote are named; the rest already matched.
+      else if (!request.json) for (const line of write.lines.filter((line) => !line.endsWith("nothing to change."))) this.context.output.out(line);
     }
   }
 }

@@ -5,6 +5,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { HOST_ADAPTERS, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
+import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
 import { hostRunFile, hostRunSession } from "../../lib/host-runs/index.ts";
 import { writeSettings } from "../../lib/config.ts";
@@ -100,6 +102,58 @@ describe.skipIf(!POSIX)("a created role in the main folder", () => {
     expect(seen.cwd).toBe(project);
     expect(seen.answers[0]).toContain("You draw screens.");
     for (const planners of ["You are bro", "Open work in the record", "tmb's files in this project"]) expect(seen.answers[0]).not.toContain(planners);
+  });
+});
+
+describe.skipIf(!POSIX)("a created role and the agent files of the host that starts it", () => {
+  const COUNTER = { name: "counter", purpose: "Counts lines.", prompt: "You count lines.", permissions: [] };
+  const hostsSetUp = () => writeSettings(project, { host_roles: { codex: "planner", "claude-code": "planner" }, role_hosts: { counter: "claude-code" } });
+  /** Claude Code as it ends when it knows no agent of the name: an error, a failing exit and no hook. */
+  const noAgent = { hooks: [], output: "", exitCode: 1 };
+
+  test("created from a session on Codex, it has its agent file on Claude Code, whose start names it and is recorded", async () => {
+    withStore(() => {});
+    hostsSetUp();
+    // The same listener `tmb mcp` hands the tool server, whichever host's session it serves.
+    const session = new ToolSession(project, "codex", false, undefined, undefined, (dir, store) => roleFilesFailures(writeRoleFiles(store, dir, HOST_ADAPTERS)));
+    try {
+      const created = await session.call("team_role_create", COUNTER);
+      expect(created.isError).toBeFalsy();
+      const listed = JSON.parse(((await session.call("team_role_list", {})).content[0] as { text: string }).text) as { role: string; startOn?: { host: string; argv: string[]; instructions: string } }[];
+      const { startOn } = listed.find(({ role }) => role === "counter")!;
+      expect(startOn).toMatchObject({ host: "claude-code" });
+      expect(startOn!.argv.slice(-3)).toEqual(["start", "counter", "agent=counter"]);
+      expect(startOn!.instructions).toContain("on the lines after it");
+    } finally {
+      session.close();
+    }
+    expect(readFileSync(path.join(project, ".claude", "agents", "counter.md"), "utf8")).toContain("You count lines.");
+
+    const { status, stderr, seen } = onHost(HOSTS[0]!, ["counter", "agent=counter\nCount them."]);
+    expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+    expect(seen.args.slice(seen.args.indexOf("--agent"), seen.args.indexOf("--agent") + 2)).toEqual(["--agent", "counter"]);
+    expect(seen.args).toContain("agent=counter\nCount them.");
+  });
+
+  test("a start that fails on a host with no agent file for the role names that cause and its fix, and no hooks", () => {
+    withStore((store) => store.createRole(PLANNER, COUNTER));
+    hostsSetUp();
+    const { status, stderr } = onHost(HOSTS[0]!, ["counter", "agent=counter"], noAgent);
+    expect(status).toBe(1);
+    expect(stderr).toContain("Claude Code has no agent file for the counter in this project");
+    expect(stderr).toMatch(/Run `\S+ init` to write the agent files/u);
+    expect(stderr).not.toContain("hook");
+  });
+
+  test("a start that fails on a host that holds the role's agent file does not blame the file", () => {
+    withStore((store) => {
+      store.createRole(PLANNER, COUNTER);
+      hostsSetUp();
+      writeRoleFiles(store, project, HOST_ADAPTERS);
+    });
+    const { stderr } = onHost(HOSTS[0]!, ["counter", "agent=counter"], noAgent);
+    expect(stderr).toContain("so nothing was recorded of it");
+    expect(stderr).not.toContain("agent file");
   });
 });
 

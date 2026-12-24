@@ -198,7 +198,9 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 | End the run at each stop of the session's turn, and reopen it at the session's next prompt or tool call | Engine, asked by that host's adapter |
 | Read the host's output to its end, store what it reports on the run, print the final answer and exit with the host's exit code | `tmb role start`, through the adapter's reader |
 
-**The planner's command is `tmb role start <role> <start line>`**, with `--review standard` or `--review deep` for the reviewer. It is whole as the brief gives it: the review is the one picked at planning, or the one `feature_brief` was asked for in its `review` field. tmb reads the host from `role_hosts` and the folder from the record when it runs, and refuses, before any host starts, work that takes no start now: a task that is not in progress, a branch with no review worktree, a role that `role_hosts` leaves out. For a role the project created, what the agent is to do may follow the start line, on lines of its own.
+**The planner's command is `tmb role start <role> <start line>`**, with `--review standard` or `--review deep` for the reviewer. It is whole as the brief gives it: the review is the one picked at planning, or the one `feature_brief` was asked for in its `review` field. tmb reads the host from `role_hosts` and the folder from the record when it runs, and refuses, before any host starts, work that takes no start now: a task that is not in progress, a branch with no review worktree, a role that `role_hosts` leaves out. For a role the project created, what the agent is to do follows the start line, on lines of its own, in the same argument. The `startOn` of `team_role_list` ends at `agent=<name>` and says so in its `instructions`, as `tmb role start --help` does.
+
+**A role starts on any host the project is set up for, whichever host's session changed the team.** `team_role_create`, `team_role_change` and `team_role_delete`, and a `settings_set` or `settings_answer` that changes `role_models` or `role_hosts`, rewrite the agent files of every host set up, each with its own models, as `tmb role grant` and `tmb role revoke` do. A host whose files cannot be written is named in the tool's answer, in `notes`, and the call still succeeds. When a started host fails, no session claims the run and that host holds no agent file for the role, `tmb role start` says so and names `tmb init`, which writes the files again.
 
 **What tmb runs is the host's own run of one prompt, with its machine-readable output on.** The adapter builds it with the role's model and effort from [`role_models`](#each-role-runs-on-its-own-model), and the start line as the prompt's first line. A role on the session's own model names neither.
 
@@ -274,6 +276,7 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **Edge case 1.** The Human pastes the start line as the first prompt of a session they opened by hand in the task's worktree. The claim is the same, so that session is the worker.
 - **Edge case 2.** The prompt names a task, but the session is in the main folder. No run opens, and the session stays the planner.
 - **Edge case 3.** `role_hosts` names the planner's own host. The role is a subagent, as when it is unset.
+- **Edge case 4.** A planner on Codex creates the agent `counter` with `role_hosts` naming Claude Code for it. `.claude/agents/counter.md` is written with the create, so `claude --agent counter` finds it.
 
 ## Cold start
 

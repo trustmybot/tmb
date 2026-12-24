@@ -12,13 +12,19 @@ export function agentStartLine(name: string): string {
   return `agent=${name}`;
 }
 
+/** Where a created role's instructions go in the prompt its start opens, told with its start, since its command ends at the start line. */
+export const AGENT_INSTRUCTIONS = "The command's last word is the agent's whole prompt. Keep its start line as the first line, and put what the agent is to do on the lines after it, inside that same word.";
+
 /** The role a prompt's first line names with agentStartLine, or null when it opens with none. */
 export function agentNameInPrompt(prompt: string): string | null {
   return /^agent=([a-z0-9-]+)(?![0-9A-Za-z_-])/u.exec(prompt)?.[1] ?? null;
 }
 
-/** The command that starts a role on another host: `command` is `argv` quoted for a shell, and `folder` where it runs. */
-export type StartOn = { host: string; command: string; argv: string[]; folder: string };
+/**
+ * The command that starts a role on another host: `command` is `argv` quoted for a shell, and `folder` where it runs.
+ * `instructions`, for a role the project created, says where in the prompt what the agent is to do goes.
+ */
+export type StartOn = { host: string; command: string; argv: string[]; folder: string; instructions?: string };
 
 /** The start of one role on its own host, for the record its start line names, in `folder`, with the review picked for the reviewer. */
 export type HostStart = (startLine: string, folder: string, review?: string) => StartOn;

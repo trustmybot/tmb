@@ -34,9 +34,10 @@ beforeEach(() => {
   adapter.writeRoles(project, subagentRolesOf(store, "claude-code"));
   rewrites = 0;
   // The same listener tmb mcp hands the server for the Claude Code host, counting its calls.
-  session = new ToolSession(project, "claude-code", false, undefined, undefined, (dir, roles) => {
+  session = new ToolSession(project, "claude-code", false, undefined, undefined, (dir, record) => {
     rewrites += 1;
-    void adapter.writeRoles(dir, roles);
+    void adapter.writeRoles(dir, subagentRolesOf(record, "claude-code"));
+    return [];
   });
 });
 

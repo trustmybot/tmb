@@ -3,9 +3,9 @@
 // and the session's end may apply an update.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS } from "../../adapters/index.ts";
+import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, roleFilesFailures, writeRoleFiles } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { bringGraphTools, codeGraphInUse, type GraphToolsOptions, hasProject, loadedCodeGraph, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole, withoutHandOverVariables } from "../../engine/index.ts";
+import { bringGraphTools, codeGraphInUse, type GraphToolsOptions, hasProject, loadedCodeGraph, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
 import { type CodeGraphPorts, codeGraphState, isLookDue } from "../code-graph-command/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
@@ -190,8 +190,8 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const feedback = this.runtime.feedbackEnvironment(adapter === undefined ? [] : [adapter]);
     // A change to the shared folders reaches the host's own files, so the worktrees it makes link them too.
     const onSharedFolders = adapter?.shareFolders === undefined ? undefined : (dir: string, folders: readonly string[]) => void adapter.shareFolders!(dir, folders);
-    // A role created or deleted, a grant or revoke that changed a role's permissions, or a role's model changed, reaches the host's agent files, so the host starts the agent on it.
-    const onRoles = adapter?.writeRoles === undefined ? undefined : (dir: string, roles: readonly SubagentRole[]) => void adapter.writeRoles!(dir, roles);
+    // A role created or deleted, a grant or revoke that changed a role's permissions, or a change of role_models or role_hosts, reaches the agent files of every host the project is set up for, as `tmb role grant` does, so each of them starts the agent.
+    const onRoles = (dir: string, store: Store) => roleFilesFailures(writeRoleFiles(store, dir, HOST_ADAPTERS));
     // A change to tmb_files reaches git's view of the agent and skill files of every host the project is set up for.
     const onTmbFiles = (dir: string) => applyTmbFiles(dir, HOST_ADAPTERS);
     // The session's start and the planner's reads of the issues bring the remote's changes in, at most once a floor.

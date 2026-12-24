@@ -92,3 +92,10 @@ describe("tmb role grant and revoke, after the change is recorded", () => {
     expect(result.out).not.toContain("planner.md");
   });
 });
+
+describe("tmb role's help", () => {
+  test("says a created role's instructions follow the start line, in the same argument", () => {
+    const usage = new RoleCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }, []).usage().replace(/\s+/gu, " ");
+    expect(usage).toContain("The start line is the prompt's first line; for a role the project created, what it is to do follows on the lines after it, in that same argument");
+  });
+});

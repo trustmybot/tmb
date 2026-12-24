@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { HandlerError, type HostProcess, type HostStartPlan, hostStartPlan, openProjectStore, projectRootOf, recordHostRun, type RoleStartRequest, roleStartEnvironment, withoutHandOverVariables } from "../../engine/index.ts";
+import { HandlerError, type HostProcess, type HostStartPlan, hostStartPlan, openProjectStore, projectRootOf, recordHostRun, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -50,12 +50,22 @@ export class RoleStarter {
     if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
     try {
       const run = recordHostRun({ projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession }, reading, ended);
-      if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${adapter.name} may not run tmb's hooks here`);
+      if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${this.unclaimedCause(adapter, [plan.folder, projectDir], request.role, ended.exitCode)}`);
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
     }
     if (reading.answer !== null) this.output.out(reading.answer.trimEnd());
     return ended.exitCode;
+  }
+
+  /**
+   * Why no session claimed a run: a host that failed and holds no agent file for the role, in the folder it
+   * ran in or the project's, could not start the role at all; any other host may run none of tmb's hooks.
+   */
+  private unclaimedCause(adapter: HostAdapter, folders: readonly string[], role: string, exitCode: number): string {
+    const held = adapter.teamFiles === undefined || folders.some((folder) => adapter.teamFiles!.agentFiles(folder).some(({ name }) => name === role));
+    if (exitCode === 0 || held) return `${adapter.name} may not run tmb's hooks here`;
+    return `${adapter.name} has no agent file for the ${role} in this project, so it could not start it. Run \`${runningName()} init\` to write the agent files of every host the project is set up for, then start the ${role} again`;
   }
 
   private error(text: string): void {

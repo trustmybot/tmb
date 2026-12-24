@@ -462,7 +462,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 
 **The permission gate checks every call.** Tool visibility depends on the host. Codex role files supply instructions and model settings without a tool deny list. In Claude Code, the role's agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `task_start` or `feature_review`. The planner is the main session. For Claude Code's agent files:
 - A tool whose permission depends on its input, such as `settings_set`, stays listed when the role holds any permission it can need.
-- A grant or revoke rewrites the agent files at once, through `team_role_change` or `tmb role grant` and `tmb role revoke`. A grant or revoke that changes nothing leaves them as they are.
+- A grant or revoke rewrites the agent files at once, on every host the project is set up for, through `team_role_change` or `tmb role grant` and `tmb role revoke`. A grant or revoke that changes nothing leaves them as they are.
 
 **Each tool carries two MCP annotations.** `readOnlyHint` is true for a tool that only reads. A read that records bookkeeping still counts, such as a code graph lookup recording a miss. `openWorldHint` is true for a tool that may reach GitHub, git's remote or a model, such as `task_close` (it pushes) or `issue_get` (it waits on a poll of the remote's issues).
 

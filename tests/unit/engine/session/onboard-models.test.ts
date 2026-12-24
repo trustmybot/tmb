@@ -2,7 +2,7 @@
 // the host adapter offers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { onboardAnswer } from "../../../../src/engine/tools/handlers/index.ts";
-import { defaultAnswer, type ModelAdvice, onboardQuestionnaire, readSettings, sessionQuestions, type Settings, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
+import { defaultAnswer, type ModelAdvice, onboardQuestionnaire, readSettings, sessionQuestions, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, questions, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
 
@@ -106,7 +106,7 @@ describe("the questions on each role's model", () => {
 
   test("the tool server tells the host's adapter the roles when settings_set or settings_answer changes a role's model", async () => {
     const told: SubagentRole[][] = [];
-    const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, roles) => told.push([...roles]), undefined, undefined, undefined, ADVICE);
+    const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, record) => (told.push(subagentRolesOf(record, "host-a")), []), undefined, undefined, undefined, ADVICE);
     try {
       await session.call("settings_set", { role_models: { "host-a": { worker: { model: "model-b" } } } });
       expect(told).toHaveLength(1);
