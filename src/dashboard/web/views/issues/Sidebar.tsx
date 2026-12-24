@@ -1,5 +1,5 @@
-import { type IssueDetail, type IssueOptions, useApi, useIssueWrite } from '../../api/index.ts';
-import { actorText, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, repoRead, useRepoFilter } from '../../shared/index.ts';
+import { type IssueDetail, type IssueOptions, useIssueWrite } from '../../api/index.ts';
+import { actorText, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
@@ -39,7 +39,7 @@ export function Sidebar({ detail }: { detail: IssueDetail }) {
   const { issue, comments, tasks } = detail;
   const { repos, ready } = useRepoFilter();
   const repo = chosenRepo(detail.repo, repos);
-  const { data: options, error: optionsError } = useApi<IssueOptions>(repoRead('issues/new', repo), { enabled: ready });
+  const { data: options, error: optionsError } = useAccountRead<IssueOptions>(repoRead('issues/new', repo), { enabled: ready });
   const write = useIssueWrite(String(issue['id']), 'edit');
   const choice = { issue, changedOnRemote: detail.changed_on_remote, write };
   const milestones = issue['remote_url'] ? options?.milestones.filter((m) => m.on_remote) : options?.milestones;

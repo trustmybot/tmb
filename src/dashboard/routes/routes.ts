@@ -109,7 +109,7 @@ export class DashboardRoutes {
       "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
       // What the New issue form offers for its repo, and the issue it saves, recorded as the Human's.
       "/api/issues/new": {
-        GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req))),
+        GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
       },
       "/api/issues/:id": this.read(async (req) => {
@@ -137,7 +137,7 @@ export class DashboardRoutes {
         GET: this.read(() => themeInForce(this.store), "none"),
         POST: this.write((_, body) => saveTheme(this.store, this.actor, body), { setting: true }),
       },
-      "/api/identity": this.read(() => projectIdentity(this.store, this.machine), "none"),
+      "/api/identity": this.read((req) => projectIdentity(this.store, this.machine, param(req, "account")), "none"),
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       // The pull requests as the syncer mirrors them: read only, whatever they are tied to.

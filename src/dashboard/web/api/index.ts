@@ -7,7 +7,7 @@ export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOpti
 export { isStale, type Milestone, type MilestoneChange, type MilestoneDetail, useMilestoneCreate, useMilestoneWrite } from './client.ts';
 export { type IssueCount, type LabelList, type ListSource, type ProjectLabels, type ProjectTypes, useLabelsSave, useTypesSave } from './client.ts';
 export { readTheme, saveTheme } from './client.ts';
-export { useIdentity } from './client.ts';
+export { type Identity } from './client.ts';
 export { type InsightChangeImpact, type InsightExplore, type Pivot, type PivotAggregate, type PivotCell, type PivotDimension, type PivotMeasure } from './client.ts';
 export { type RunListPage, useApiPages } from './client.ts';
 export { AREA_GROUP } from './label-groups.ts';

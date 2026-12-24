@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { useApi, useIssueCreate, type IssueOptions } from '../../api/index.ts';
-import { FIELD, hrefFor, repoRead, showsRepoMenu, Subhead, useRepoFilter } from '../../shared/index.ts';
+import { useIssueCreate, type IssueOptions } from '../../api/index.ts';
+import { FIELD, hrefFor, repoRead, showsRepoMenu, Subhead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Button, type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { CAPTION, FormFields } from './FormFields.tsx';
@@ -67,7 +67,7 @@ export function NewIssue({ onCancel }: { onCancel: () => void }) {
   const filter = useRepoFilter();
   const severalRepos = showsRepoMenu(filter.repos);
   const [repo, setRepo] = useState(filter.chosen);
-  const q = useApi<IssueOptions>(repoRead('issues/new', repo), { enabled: filter.ready && (!severalRepos || repo !== null) });
+  const q = useAccountRead<IssueOptions>(repoRead('issues/new', repo), { enabled: filter.ready && (!severalRepos || repo !== null) });
   const options = q.data;
   const forms = options?.forms.filter((form) => form.error === undefined) ?? [];
   // Undefined until the Human picks: the repo's first form is then the one shown.

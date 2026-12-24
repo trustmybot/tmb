@@ -113,3 +113,9 @@ describe("links keep the chosen repo", () => {
     expect(report.links.choosingOnCode).toBe("#/code?repo=tools%2Flint");
   });
 });
+
+describe("links keep the selected account", () => {
+  test("page links and a page opened afresh carry it with the repo, and choosing a repo keeps it", () => {
+    expect(report.links.withAccount).toEqual({ page: "#/pulls?state=open&repo=shop&account=mona", choosingOnCode: "#/code?account=mona", fresh: "#/code/databases?repo=shop&account=mona", read: "issues/new?x=1&repo=shop" });
+  });
+});

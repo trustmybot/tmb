@@ -12,11 +12,11 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { inlineScript } from "../../unit/dashboard/html-text.ts";
 
-export type ThemeAction = { pick: string; choice: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { open: true } | { unreachable: true } | { restart: string } | { wrongToken: true };
-export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null; /** What the header says of the account and the machine, each after its label. */ identity: string[] };
+export type ThemeAction = { pick: string; choice: string } | { account: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { open: true } | { unreachable: true } | { restart: string } | { wrongToken: true };
+export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null; /** What the header says of the account and the machine, each after its label. */ identity: string[]; /** The header's menu of accounts, when it shows one: what its control says, each login it lists with whether it is checked, and the address. */ accounts: { selected: string; listed: Array<[login: string, checked: string | null]>; hash: string } | null };
 
 type El = { textContent: string | null; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void; id: string };
-type Dom = { document: { documentElement: El; head: El & { innerHTML: string }; body: El; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
+type Dom = { location: { hash: string }; document: { documentElement: El; head: El & { innerHTML: string }; body: El; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
 
 const NAMES = ["color-mode", "background", "font", "docks", "identity"];
 
@@ -26,13 +26,20 @@ async function main(): Promise<void> {
   GlobalRegistrator.register({ url: base });
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
-  const { document, localStorage } = globalThis as unknown as Dom;
+  const { document, localStorage, location } = globalThis as unknown as Dom;
   for (const [key, value] of Object.entries(JSON.parse(storedJson) as Record<string, string>)) localStorage.setItem(key, value);
   const root = document.createElement("div");
   root.id = "root";
   document.body.appendChild(root);
   const html = document.documentElement;
+  const accountControl = () => document.querySelector('[data-account-menu] button[aria-haspopup="menu"]');
+  const accountItems = () => Array.from(document.querySelectorAll('[data-account-menu] [role="menuitemradio"]'));
+  const accounts = (): ThemeView["accounts"] => {
+    const control = accountControl();
+    return control === null ? null : { selected: control.textContent ?? "", listed: accountItems().map((item) => [item.textContent ?? "", item.getAttribute("aria-checked")]), hash: location.hash };
+  };
   const view = (): ThemeView => ({
+    accounts: accounts(),
     attributes: Object.fromEntries(NAMES.map((name) => [name, html.getAttribute(`data-${name}`)])),
     stored: Object.fromEntries(NAMES.map((name) => [name, localStorage.getItem(`tmb-${name}`)])),
     alert: document.querySelector('.tmb-settings-menu-panel [role="alert"]')?.textContent ?? null,
@@ -64,6 +71,9 @@ async function main(): Promise<void> {
       (await until(`the ${action.pick} tile`, () => document.querySelector(`.tmb-settings-menu-row[data-setting="${action.pick}"] .tmb-settings-menu-sub-trigger`))).click();
       const choice = await until(`the choice ${action.choice}`, () => Array.from(document.querySelector(`.tmb-settings-menu-row[data-setting="${action.pick}"]`)!.querySelectorAll(".tmb-settings-menu-item")).find((el) => el.textContent === action.choice));
       choice.click();
+    } else if ("account" in action) {
+      (await until(`the account ${action.account}`, () => accountItems().find((el) => el.textContent === action.account))).click();
+      await until(`${action.account} selected`, () => accountControl()?.textContent === `Remote account: ${action.account}`);
     } else if ("wait" in action) await until(JSON.stringify(action.wait), () => Object.entries(action.wait).every(([name, value]) => html.getAttribute(`data-${name}`) === value));
     else if ("waitText" in action) await until(action.waitText, () => document.body.textContent?.includes(action.waitText));
     else if ("saved" in action) {

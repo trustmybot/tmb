@@ -1493,5 +1493,5 @@ export async function saveTheme(key: ThemeSettingName, value: string): Promise<v
   }
 }
 
-/** GET /api/identity: the project's `account` setting as the header shows it, its logins joined by ", " and null when none is set, those logins one by one, and the name of the machine the dashboard runs on. */
-export const useIdentity = () => useApi<{ account: string | null; logins: string[]; machine: string }>('identity');
+/** GET /api/identity: the selected account, one of the logins of the project's `account` setting and null when none is set, every login to choose from, and the name of the machine the dashboard runs on. */
+export type Identity = { account: string | null; logins: string[]; machine: string };

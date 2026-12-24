@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, GitPullRequestIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, PulseIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { HELP, helpKey, IssuesArea, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
+import { ACCOUNT_PARAM, HELP, helpKey, IssuesArea, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, LiveView, MilestonesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
 
@@ -50,8 +50,9 @@ export function App() {
   const page = PAGE_NAME[help];
   const tile = DOCK_PARENT[tab] ?? tab;
   const main = useRef<HTMLElement>(null);
-  // Read so that the dock's links follow the chosen repo.
+  // Read so that the dock's links follow the chosen repo and the selected account.
   useHashParam(REPO_PARAM);
+  useHashParam(ACCOUNT_PARAM);
   useEffect(() => {
     document.title = `${page} · ${APP_NAME}`;
   }, [page]);

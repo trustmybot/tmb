@@ -112,7 +112,7 @@ describe("the page", () => {
     const project = { "color-mode": "dark", background: "rain", font: "geist", docks: "shown", identity: "shown" };
     const views = await browser(second, [{ wait: project }], { "tmb-background": "aurora", "tmb-color-mode": "light" });
     expect(views[0]!.attributes).toEqual(project);
-    expect(views[1]!).toEqual({ attributes: project, stored: project, alert: null, identity: expect.any(Array) });
+    expect(views[1]!).toEqual({ attributes: project, stored: project, alert: null, identity: expect.any(Array), accounts: null });
   });
 
   test("the served HTML carries the values in force at each load, so a browser with empty storage first paints them", async () => {
@@ -164,8 +164,26 @@ describe("the page", () => {
     expect(again.at(-1)!.identity).toEqual(["Remote account: octo-cat", `Machine: ${machine}`]);
 
     inStore((store) => writeSetting(store, HUMAN, "account", ["octo-cat", "Mona"]));
-    expect(await (await fetch(new URL("api/identity", restarted))).json()).toEqual({ account: "octo-cat, Mona", logins: ["octo-cat", "Mona"], machine });
-    expect((await browser(restarted, [{ waitText: "octo-cat, Mona" }])).at(-1)!.identity).toEqual(["Remote account: octo-cat, Mona", `Machine: ${machine}`]);
+    expect(again.at(-1)!.accounts).toBeNull();
+  });
+
+  test("an account of several logins shows one selected login in a menu that chooses another, kept in the address, and Hidden removes the menu", async () => {
+    const machine = hostname().replace(/\.local$/i, "");
+    inStore((store) => writeSetting(store, HUMAN, "account", ["octo-cat", "Mona"]));
+    const url = await launch();
+    const identity = async (query: string) => (await fetch(new URL(`api/identity${query}`, url))).json();
+    expect(await identity("")).toEqual({ account: "octo-cat", logins: ["octo-cat", "Mona"], machine });
+    expect(await identity("?account=mona")).toEqual({ account: "Mona", logins: ["octo-cat", "Mona"], machine });
+    expect(await identity("?account=ann")).toEqual({ account: "octo-cat", logins: ["octo-cat", "Mona"], machine });
+    const assignees = async (query: string) => ((await (await fetch(new URL(`api/issues/new${query}`, url))).json()) as { assignees: string[] }).assignees;
+    expect([await assignees(""), await assignees("?account=Mona")]).toEqual([["octo-cat"], ["Mona"]]);
+
+    const views = await browser(url, [{ waitText: machine }, { account: "Mona" }, { account: "octo-cat" }, { pick: "identity", choice: "Hidden" }, { wait: { identity: "hidden" } }]);
+    expect(views[1]!.identity).toEqual([`Machine: ${machine}`]);
+    expect(views[1]!.accounts).toEqual({ selected: "Remote account: octo-cat", listed: [["octo-cat", "true"], ["Mona", "false"]], hash: "" });
+    expect(views[2]!.accounts).toEqual({ selected: "Remote account: Mona", listed: [["octo-cat", "false"], ["Mona", "true"]], hash: "#/?account=Mona" });
+    expect(views[3]!.accounts).toMatchObject({ selected: "Remote account: octo-cat", hash: "#/" });
+    expect([views.at(-1)!.accounts, views.at(-1)!.identity]).toEqual([null, []]);
   });
 
   test("a save of the Appearance that is refused names it so", async () => {
