@@ -445,13 +445,21 @@ describe("settings_set host_billing (trustmybot/tmb#838)", () => {
 
   test("refuses a host that is not set up and a value that is no answer, and repeats neither value nor name that may be a key", () => {
     twoHosts();
-    for (const host_billing of [{ "host-a": PASTED }, { [PASTED]: "api" }, { "host-a": { key: PASTED } }, PASTED]) {
+    for (const host_billing of [{ "host-a": PASTED }, { [PASTED]: "api" }, { "host-a": { key: PASTED } }, PASTED, [PASTED], [{ "host-a": PASTED }], [[PASTED]]]) {
       const error = refusal(() => settingsSet(store, PLANNER, { host_billing }, context()));
       expect(error.code).toBe("invalid_input");
       expect(error.message).not.toContain(PASTED);
     }
     expect(readSettings(store).host_billing).toBeNull();
     expect(JSON.stringify(store.listSettingChanges())).not.toContain(PASTED);
+  });
+
+  test("a value that is no object is refused with the shape it takes", () => {
+    for (const host_billing of [["api"], "api", 7, true, null]) {
+      expect(refusal(() => settingsSet(store, PLANNER, { host_billing }, context())).message).toBe(
+        "host_billing must be an object of each host's billing, {<host id>: subscription | api | unknown}; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key",
+      );
+    }
   });
 
   test("in an unattended run is refused, as only the Human knows it", () => {

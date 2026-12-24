@@ -5,6 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Question, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
+import { registerHostModels } from "../../../../src/engine/workspace/index.ts";
 import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -80,7 +81,7 @@ describe("settings_answer", () => {
       const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task", issue_sync: "ignore" } }, context({ ui: false })));
       expect(refused.code).toBe("invalid_input");
       expect(refused.message).toBe(
-        `${JSON.stringify(id)} is no question: there is nothing to choose. Nothing was stored.`,
+        `${id.split(":", 1)[0]} is no question: there is nothing to choose. Nothing was stored.`,
       );
     }
     expect(readSettings(store)).toMatchObject({ sync: null });
@@ -95,7 +96,8 @@ describe("settings_answer", () => {
   test("with one bad answer, stores none of them", () => {
     const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "sometimes" } }, context({ ui: false })));
     expect(refused.code).toBe("invalid_input");
-    expect(refused.message).toContain('"sometimes" is not an answer');
+    expect(refused.message).not.toContain("sometimes");
+    expect(refused.message).toStartWith('Issue sync: what was given is not an answer to "How much of the GitHub repo should tmb bring in?"');
     expect(refused.message).toContain("Its answers are: All activity, Participating, Ignore.");
     expect(refused.message).toEndWith("Nothing was stored.");
     expect(readSettings(store).sync).toBeNull();
@@ -335,6 +337,19 @@ describe("how each host is billed (trustmybot/tmb#838)", () => {
     expect((await onboardQuestions(store, PLANNER, {}, context({ unattended: true }))).ask).toEqual([]);
     expect(refusal(() => answer({ "host_billing:host-a": "api", issue_sync: "ignore" }, { unattended: true })).code).toBe("refused");
     expect(readSettings(store)).toMatchObject({ host_billing: null, sync: null });
+  });
+
+  test("a model the host does not know is refused with the question, its answers and the models it knows, not what was typed", () => {
+    registerHostModels("host-listing", { knownModels: ["model-a", "model-b"] });
+    const listing = { ...context({ ui: false }), host: "host-listing", modelAdvice: ADVICE };
+    for (const typed of ["sk-made-up-0000", "sk-made-up-0000:high", ":sk-made-up-", "session:sk-made-up-"]) {
+      const { message } = refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": typed } }, listing));
+      expect(message).not.toContain("sk-made-up");
+      expect(message).toContain('"Model and effort for the worker?" Its answers are: Model A, mid effort, Model B, Same as this session, or a model, or model:effort.');
+    }
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "sk-made-up-0000" } }, listing)).message).toEndWith("host-listing knows the models model-a, model-b. Nothing was stored.");
+    expect(readSettings(store).role_models).toBeNull();
+    expect(store.listSettingChanges()).toEqual([]);
   });
 
   test("a key pasted in place of an answer is refused, not repeated and not stored", () => {

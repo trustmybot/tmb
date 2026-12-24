@@ -11,7 +11,7 @@ import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.t
 import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
-import { SettingError, validateLegacyHost, validateRepoPolicies, validateSetting, validateSyncAccount } from "./setting-validation.ts";
+import { SettingError, validateBilledHosts, validateLegacyHost, validateRepoPolicies, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
 export { CONFIG_FILE_HEADER, configFileContents };
@@ -110,6 +110,20 @@ function parseErrorLine(file: string): number | null {
   return null;
 }
 
+/**
+ * Why the file does not parse, in the parser's words with none of the file's: the parser quotes the text
+ * it stopped at, which may be a key pasted without quotes. Only the punctuation it expects, such as ']', stays.
+ */
+function parseReason(message: string): string {
+  const reason = message.replace(/^TOML Parse error: /, "");
+  if (reason.startsWith("Strings must be quoted")) return "a text must be in quotes";
+  const redefined = /^Cannot redefine (key|table|array of tables)\b/.exec(reason);
+  if (redefined !== null) return `Cannot redefine ${redefined[1] === "array of tables" ? "an" : "a"} ${redefined[1]} the file already sets`;
+  const own = reason.replace(/ but found .*$/s, "").replace(/: (?:'.'|\(0x[0-9A-F]+\))$/su, "");
+  const quoted = own.replace(/'[^\w\s]{1,2}'/g, (mark) => ".".repeat(mark.length)).search(/["'`]/);
+  return (quoted === -1 ? own : own.slice(0, quoted)).replace(/[\s:]+$/, "") || "it is not valid TOML";
+}
+
 /** The old name a key read under its new one may sit at in the file. */
 const KEYS_BEFORE_RENAME: Readonly<Record<string, string>> = { graph_resolution: RESOLUTION_KEY_BEFORE_RENAME };
 
@@ -139,7 +153,9 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   const refuse = (message: string, keyPath: readonly string[]): never => {
     lineOf ??= tomlKeyLines(text);
     const line = keyLine(lineOf, keyPath);
-    throw new SettingError(line === null ? `${file}: ${keyPath.join(".")}: ${message}` : `${file}:${line}: ${message}`, [...keyPath]);
+    // A host's name under host_billing may be a key pasted by mistake, so only its line says where it is.
+    const shown = keyPath[0] === "host_billing" ? keyPath.slice(0, 1) : keyPath;
+    throw new SettingError(line === null ? `${file}: ${shown.join(".")}: ${message}` : `${file}:${line}: ${message}`, [...shown]);
   };
   const table = storedFile[REPO_DEFAULTS_KEY];
   if (REPO_DEFAULTS_KEY in storedFile && (typeof table !== "object" || table === null || Array.isArray(table))) refuse(`${REPO_DEFAULTS_KEY} must be a table, got ${JSON.stringify(table)}`, [REPO_DEFAULTS_KEY]);
@@ -178,6 +194,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   }
   try {
     if (settings.sync !== null) validateSyncAccount(settings.sync, settings.account);
+    if (settings.host_billing !== null) validateBilledHosts(settings.host_billing, Object.keys(settings.host_roles ?? {}));
   } catch (error) {
     if (!(error instanceof SettingError)) throw error;
     refuse(error.message, error.keyPath!);
@@ -198,8 +215,7 @@ export function readConfigFile(folder: string): Settings {
     stored = Bun.TOML.parse(text) as Record<string, unknown>;
   } catch (error) {
     const line = parseErrorLine(file);
-    const reason = (error as Error).message.replace(/^TOML Parse error: /, "");
-    throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${reason}; fix that line, or ask the Human to`);
+    throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${parseReason((error as Error).message)}; fix that line, or ask the Human to`);
   }
   const settings = normalisedSettings(stored);
   checkStoredSettings(file, text, stored, settings);

@@ -92,6 +92,22 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     expect(refused.stderr).toContain("pr_tests' report is a path relative to the checkout and inside it");
   }, 30_000);
 
+  test("a host_billing line that holds a key pasted by mistake is refused by its line, and tmb config does not show it", () => {
+    const project = newBunProject();
+    tmb(["init", "--host", "claude-code"], project);
+    const file = path.join(project, ".tmb", "config.toml");
+    const kept = readFileSync(file, "utf8");
+    for (const line of ['host_billing."sk-made-up-0000" = "api"', "host_billing.claude-code = sk-made-up-0000"]) {
+      writeFileSync(file, `${kept}\n${line}\n`);
+      for (const args of [["config"], ["config", "--json"]]) {
+        const refused = run(args, project);
+        expect(refused.status).not.toBe(0);
+        expect(refused.stderr).toMatch(/config\.toml(:| does not parse as TOML at line )\d+/);
+        expect(`${refused.stdout}${refused.stderr}`).not.toContain("sk-made-up");
+      }
+    }
+  }, 30_000);
+
   test("init with no host installed exits non-zero naming the supported hosts and writes nothing", () => {
     const project = newBunProject();
     const emptyPath = path.join(scratch, "empty-path");

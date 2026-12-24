@@ -148,7 +148,7 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 ## How each host is billed is asked once
 
-**For each host set up in the project with no answer, one card asks "How is <host> billed?": Subscription, API key or Not sure.** tmb recommends none, as only the Human knows. The answer goes on each run and session that host starts from then on ([TRAJECTORY.md](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)).
+**For each host set up in the project with no answer, one card asks "How is <host> billed?": Subscription, API key or Not sure.** tmb recommends none, as only the Human knows. The answer goes on each run and session that runs on that host from then on ([TRAJECTORY.md](../architecture/TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)).
 
 - **No key is asked for.** The card asks how the host is billed, not for a key, and tmb stores none ([CONFIG.md](../architecture/CONFIG.md#host_billing)).
 - **Not sure is an answer.** It is stored as `unknown` and is not asked again. The Human changes any answer by asking the planner.
@@ -188,10 +188,10 @@ flowchart TD
 
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** Issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
-- **Edge case 1.** A card that asks for consent recommends nothing.
+- **Example 1.** Issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. How each host is billed gets a card with no recommended option, as only the Human knows. The base branch, the checks and the areas get none.
+- **Edge case 1.** A card that asks for consent, or how a host is billed, recommends nothing.
 
-**tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
+**tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each but [how a host is billed](#how-each-host-is-billed-is-asked-once), and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
 
 Every card follows these rules (trustmybot/tmb#441, shortened by the Human's decision of 2026-12-18), each held by a unit test:
 

@@ -252,7 +252,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **A file with tables stays valid.** One with `[sync]` and `[sync.<kind>]` tables, as tmb wrote before, reads the same, and tmb's next write turns the tables into dotted keys with the same values. Until that write, add a key inside its table, since a dotted key for the same table is refused too.
 - **An empty value** is written as `sync = {}`, or `sync.labels = {}` for one kind, and reads back as set and empty.
-- **Edge case.** The file holds `sync.issues.state = "all"` and you add a `[sync.issues]` table below it. TOML allows a table to be defined once, so tmb refuses the file, naming the table's line, such as `config.toml does not parse as TOML at line 12: Cannot redefine table 'issues'`. Write `sync.issues.enabled = true` beside the other dotted keys instead.
+- **Edge case.** The file holds `sync.issues.state = "all"` and you add a `[sync.issues]` table below it. TOML allows a table to be defined once, so tmb refuses the file, naming the table's line, such as `config.toml does not parse as TOML at line 12: Cannot redefine a table the file already sets`. Write `sync.issues.enabled = true` beside the other dotted keys instead.
 
 #### The parts of `sync` in the file
 
@@ -359,7 +359,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Default:** unset: a host not in it is not asked about yet and reads as `unknown`
 - **Set by:** the Human's answer alone: [onboarding's card](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), or the planner via `settings_set` on the Human's word, which keeps the answers of the hosts it leaves out. An unattended run sets none
 - **Effect:** Each run and session records the answer of the host it ran on when it starts ([TRAJECTORY.md](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)); a later answer changes no earlier one. The answer `unknown` is "Not sure", and is not asked again. Only a host set up in the project, a key of [`host_roles`](#host_roles), can be named.
-- **It holds no key.** tmb asks for no API key, reads none and writes one nowhere, and it looks at no login, credential file or environment variable to find out how a host is billed. A key belongs in the operating system's credential store, such as the macOS Keychain, or in an environment variable the host reads, never in `.tmb/config.toml` or another file of the project. A value tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake.
+- **It holds no key.** tmb asks for no API key, reads none and writes one nowhere, and it looks at no login, credential file or environment variable to find out how a host is billed. A key belongs in the operating system's credential store, such as the macOS Keychain, or in an environment variable the host reads, never in `.tmb/config.toml` or another file of the project. A value or a host's name that tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake: a refusal of the file gives its line. A host tmb does not know, neither set up in the project nor one it supports, is refused when the file is read. Nor does any refusal of an answer to onboarding's cards repeat what was typed. A model typed on a role's card is another matter: a host that lists no models, such as Claude Code, takes any name as typed, so a key typed there is stored as the model's name.
 
 ### `role_hosts`
 

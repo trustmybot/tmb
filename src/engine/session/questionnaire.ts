@@ -1,6 +1,7 @@
 // A questionnaire: the questions a command needs the Human to answer, worded once, here in the
 // engine, in a shape no host owns. A host's adapter lays it out for the host's question UI; the
 // terminal walks it one question at a time. Both ask the same thing.
+import { NOT_REPEATED } from "../workspace/index.ts";
 
 /** How a question is answered: one option, any number of them, or a yes or no the Human alone gives. */
 export type QuestionKind = "pick_one" | "pick_several" | "consent";
@@ -101,17 +102,21 @@ function optionOf(question: Question, text: string): QuestionOption | undefined 
   return question.options.find((option) => option.value.toLowerCase() === wanted) ?? question.options.find((option) => option.label.toLowerCase() === wanted);
 }
 
-function notAChoice(question: Question, given: unknown): AnswerError {
+/**
+ * The refusal of an answer: `problem` with the question, then the answers it takes. It repeats nothing
+ * given, on any card, as a key can be pasted into each (trustmybot/tmb#838).
+ */
+export function refusedAnswer(question: Question, problem = "what was given is not an answer to"): AnswerError {
   const choices = question.options.map((option) => option.label).join(", ");
   const typed = question.other === null ? "" : `${choices === "" ? "" : ", or "}${question.other}`;
-  return new AnswerError(`${question.topic}: ${JSON.stringify(given)} is not an answer to "${question.question}" Its answers are: ${choices}${typed}.`);
+  return new AnswerError(`${question.topic}: ${problem} "${question.question}" Its answers are: ${choices}${typed}. ${NOT_REPEATED.charAt(0).toUpperCase()}${NOT_REPEATED.slice(1)}.`);
 }
 
 function oneValue(question: Question, given: unknown): { value: string; clears: boolean } {
-  if (typeof given !== "string" || given.trim() === "") throw notAChoice(question, given);
+  if (typeof given !== "string" || given.trim() === "") throw refusedAnswer(question);
   const option = optionOf(question, given);
   if (option !== undefined) return { value: option.value, clears: option.clears === true };
-  if (question.other === null) throw notAChoice(question, given);
+  if (question.other === null) throw refusedAnswer(question);
   return { value: given.trim(), clears: false };
 }
 
@@ -131,6 +136,6 @@ export function checkAnswer(question: Question, given: unknown): Answer {
     if (picked.length > 1) throw new AnswerError(`${question.topic}: "${question.options.find((option) => option.clears)!.label}" is picked alone, not with another answer.`);
     return [];
   }
-  if (picked.length === 0 && !question.options.some((option) => option.clears)) throw notAChoice(question, given);
+  if (picked.length === 0 && !question.options.some((option) => option.clears)) throw refusedAnswer(question);
   return [...new Set(picked.map((item) => item.value))];
 }

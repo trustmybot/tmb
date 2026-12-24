@@ -22,11 +22,13 @@ import {
   readSettings,
   renamedHint,
   type DashboardSettings,
+  HOST_BILLINGS,
   type HostBillings,
   type HostRoleModels,
   type RepoPolicies,
   type Settings,
   AREA_GROUP,
+  NOT_REPEATED,
   SettingError,
   validateSetting,
   writeSetting,
@@ -370,11 +372,10 @@ export class SettingsService {
       const keys = Object.keys(input);
       const hint = renamedHint(keys);
       if (hint !== "") throw new HandlerError("invalid_input", `settings_set does not take ${keys.filter((key) => renamedHint([key]) !== "").join(" or ")}${hint}`);
-      // The shared check repeats a value it refuses, and this one may be an API key pasted by mistake.
-      const billing = (input as Partial<Record<SetName, unknown>>).host_billing;
-      if (billing !== undefined && (typeof billing !== "object" || billing === null)) throw new HandlerError("invalid_input", "host_billing must be an object of each host's billing; tmb takes no API key");
     }
-    const values = validateInput<Partial<Record<SetName, unknown>>>("settings_set", settingsSetSchema, input);
+    const values = validateInput<Partial<Record<SetName, unknown>>>("settings_set", settingsSetSchema, input, {
+      host_billing: `host_billing must be an object of each host's billing, {<host id>: ${HOST_BILLINGS.join(" | ")}}; ${NOT_REPEATED}`,
+    });
     const named = SET_NAMES.filter((name) => values[name] !== undefined);
     if (named.length === 0) throw new HandlerError("invalid_input", `settings_set needs at least one of ${SET_NAMES.join(", ")}`);
     const repos = readSettings(this.store).repos;

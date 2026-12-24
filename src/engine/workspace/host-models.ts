@@ -24,6 +24,11 @@ export function hostNameOf(id: string): string {
   return names.get(id) ?? id;
 }
 
+/** Whether an adapter gave host `id` a name. */
+export function isNamedHost(id: string): boolean {
+  return names.has(id);
+}
+
 /** Records the rules of host `id`; a later call for the same id replaces them. */
 export function registerHostModels(id: string, rules: HostModelRules): void {
   hosts.set(id, rules);

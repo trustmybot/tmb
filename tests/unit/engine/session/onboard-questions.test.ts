@@ -138,10 +138,10 @@ describe("onboard's questionnaire", () => {
   });
 
   test("its answers hold no review mode: a workflow or review_mode id is no question of onboard's", () => {
-    expect(() => onboardAnswers({ workflow: "one-per-topic" })).toThrow('"workflow" is not one of onboard\'s questions');
-    expect(() => onboardAnswers({ "workflow:api": "one-per-task" })).toThrow('"workflow:api" is not one of onboard\'s questions');
-    expect(() => onboardAnswers({ review_mode: "agile" })).toThrow('"review_mode" is not one of onboard\'s questions');
-    expect(() => onboardAnswers({ repo_modes: ["api"] })).toThrow('"repo_modes" is not one of onboard\'s questions');
+    expect(() => onboardAnswers({ workflow: "one-per-topic" })).toThrow("an answer is under an id that is not one of onboard's questions");
+    expect(() => onboardAnswers({ "workflow:api": "one-per-task" })).toThrow("an answer is under an id that is not one of onboard's questions");
+    expect(() => onboardAnswers({ review_mode: "agile" })).toThrow("an answer is under an id that is not one of onboard's questions");
+    expect(() => onboardAnswers({ repo_modes: ["api"] })).toThrow("an answer is under an id that is not one of onboard's questions");
   });
 });
 
