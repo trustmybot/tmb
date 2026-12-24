@@ -22,6 +22,8 @@ export const TMB_HOOKS = [
   { hookEvent: "SubagentStart", name: "subagent-start" },
   { hookEvent: "SubagentStop", name: "subagent-stop" },
   { hookEvent: "SessionEnd", name: "session-end" },
+  // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
+  { hookEvent: "Stop", name: "stop" },
 ] as const;
 
 type TmbHook = (typeof TMB_HOOKS)[number];

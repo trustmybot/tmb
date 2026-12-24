@@ -208,7 +208,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const ended = new AbortController();
     const installing = bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ended: ended.signal, ...this.graphTools });
     // A check that starts tmb must not find the host's variables naming the real project.
-    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, activity: activityProbeOf(HOST_ADAPTERS), onTmbFiles });
+    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), activity: activityProbeOf(HOST_ADAPTERS), onTmbFiles });
     onEnd();
     ended.abort();
     // A download or a build still running would keep the process alive, however long it takes.

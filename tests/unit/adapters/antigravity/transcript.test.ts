@@ -1,10 +1,10 @@
-// The reader of an agy transcript: the tokens per model of its model responses, from invented lines with the
+// The reader of an agy transcript: the tokens per model of its model responses and its tool calls, from invented lines with the
 // shape of real agy 1.6.1 transcripts.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { effortOfUsage, readTranscriptUsage, usageOfTranscript } from "../../../../src/adapters/antigravity/transcript.ts";
+import { effortOfUsage, readTranscript, toolsOfTranscript, usageOfTranscript } from "../../../../src/adapters/antigravity/transcript.ts";
 
 setDefaultTimeout(30_000);
 
@@ -64,7 +64,39 @@ describe("usageOfTranscript", () => {
   });
 });
 
-describe("readTranscriptUsage", () => {
+describe("toolsOfTranscript", () => {
+  const calling = (step: number, ...calls: unknown[]) => response(step, { type: "PLANNER_RESPONSE", tool_calls: calls });
+  const result = (step: number, content: string) => JSON.stringify({ step_index: step, type: "GENERIC", content });
+  const tool = (name: string, args: Record<string, unknown> = {}) => ({ name, args });
+  const lines = (...all: string[]) => toolsOfTranscript(all.join("\n"));
+
+  test("counts each call under its tool's name, with the result steps after a response answering its calls in order", () => {
+    expect(lines(calling(1, tool("read_file"), tool("run_command")), result(2, "four"), result(3, "ok"), calling(4, tool("read_file")), result(5, "x"))).toEqual({
+      toolCalls: 3,
+      tools: { read_file: { calls: 2, resultChars: 5 }, run_command: { calls: 1, resultChars: 2 } },
+    });
+  });
+
+  test("a tool server's tool goes by its server and name; a call that names neither by agy's own tool", () => {
+    expect(lines(calling(1, tool("call_mcp_tool", { ServerName: "tmb", ToolName: "issue_get", Arguments: {} }), tool("call_mcp_tool")))).toEqual({
+      toolCalls: 2,
+      tools: { mcp__tmb__issue_get: { calls: 1, resultChars: 0 }, call_mcp_tool: { calls: 1, resultChars: 0 } },
+    });
+  });
+
+  test("a step written twice counts once, and a result left over from an unanswered response answers no later call", () => {
+    expect(lines(calling(1, tool("a")), calling(1, tool("a")), result(2, "ok"), result(2, "okay"))).toEqual({ toolCalls: 1, tools: { a: { calls: 1, resultChars: 4 } } });
+    expect(lines(calling(1, tool("a")), calling(2, tool("b")), result(3, "ok"), result(4, "more"))).toEqual({ toolCalls: 2, tools: { a: { calls: 1, resultChars: 0 }, b: { calls: 1, resultChars: 2 } } });
+  });
+
+  test("a transcript with no call counts 0, and one with no line tmb can read gives null", () => {
+    expect(lines(response(1), "not json")).toEqual({ toolCalls: 0, tools: {} });
+    expect(lines(calling(1, null, {}, { name: " " }))).toEqual({ toolCalls: 0, tools: {} });
+    for (const text of ["", "not json", "[1]"]) expect(toolsOfTranscript(text)).toBeNull();
+  });
+});
+
+describe("readTranscript", () => {
   let folder: string;
   beforeEach(() => {
     folder = mkdtempSync(path.join(tmpdir(), "tmb-agy-transcript-"));
@@ -76,12 +108,12 @@ describe("readTranscriptUsage", () => {
   test("reads the file at the path", () => {
     const file = path.join(folder, "transcript.jsonl");
     writeFileSync(file, `${response(1)}\n`);
-    expect(readTranscriptUsage(file)).toEqual([usage("m", 10, 4, 2)]);
+    expect(readTranscript(file)).toEqual({ usage: [usage("m", 10, 4, 2)], effort: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a missing path, a missing or empty file and a folder give null", () => {
     const empty = path.join(folder, "empty.jsonl");
     writeFileSync(empty, "");
-    for (const file of [undefined, path.join(folder, "absent.jsonl"), empty, folder]) expect(readTranscriptUsage(file)).toBeNull();
+    for (const file of [undefined, path.join(folder, "absent.jsonl"), empty, folder]) expect(readTranscript(file)).toEqual({ usage: null, effort: null, tools: null });
   });
 });

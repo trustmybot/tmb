@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostRunReading, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -33,8 +33,21 @@ export type SessionTextLimit = { readonly cap: number; readonly budget: number }
  */
 export type HookReply = { readonly stdout: string; readonly stderr: string; readonly exitCode: number };
 
+/**
+ * Reads what a host's run of one prompt writes on stdout, line by line, into what the record keeps of
+ * the run (trustmybot/tmb#802). An event or a field it does not know is kept in the report and never an
+ * error, and a stream that ends early gives what it held.
+ */
+export type HostRunReader = {
+  /** Takes one line; false when it is no event of the host's. */
+  read(line: string): boolean;
+  end(): HostRunReading;
+};
+
 /** What whoever started this tmb said about the run, as the command line read it. */
 export type HookRun = {
+  /** The role tmb started this host for, from the environment; absent in a session a person or a planner opened. */
+  start?: RoleStart;
   /** No one can answer in the run. */
   unattended: boolean;
   /** The feedback program's environment, so a first session can tell the Human about it once. */
@@ -184,6 +197,19 @@ export interface HostAdapter {
    * alone. Absent when the host passes the message plain.
    */
   readonly spawnName?: SpawnNamer;
+  /**
+   * "Start a role from another host": this host's own run of one prompt as `role`, on the
+   * role's model and effort here, telling its run in the host's machine-readable output, with `prompt`
+   * opening with the start line. tmb runs it in `folder`, the folder of the role's work.
+   */
+  roleCommand(role: RoleRun, prompt: string, folder: string): HostCommand;
+  /** Reads the output of one run of `roleCommand`. */
+  runReader(): HostRunReader;
+  /**
+   * What the host's own files say of the session `hostSessionId`, for a run whose stop hook never ran: a worker's
+   * close removes the folder its session runs in, and Codex runs no hook there after. Never throws. Absent when no run needs it.
+   */
+  readSession?(hostSessionId: string): SessionReading;
   /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null

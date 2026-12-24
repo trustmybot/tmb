@@ -65,7 +65,7 @@ describe("settings: setup", () => {
         PostToolUseFailure: ours.PostToolUseFailure,
         SubagentStop: [...prior.hooks.SubagentStop, ...ours.SubagentStop],
         UserPromptSubmit: ours.UserPromptSubmit,
-        Stop: prior.hooks.Stop,
+        Stop: [...prior.hooks.Stop, ...ours.Stop],
         SessionEnd: ours.SessionEnd,
       },
     });
@@ -74,9 +74,9 @@ describe("settings: setup", () => {
   test("a tmb hook under an event no version wires any more goes; the Human's hook there stays", () => {
     const file = settingsFile.path(project);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: hookCommand(BINARY, "session-end") }, { type: "command", command: "echo stop" }] }] } }));
-    expect(settingsFile.install(project, BINARY).hooksRemoved).toEqual(["Stop"]);
-    expect(JSON.parse(readFileSync(file, "utf8")).hooks.Stop).toEqual([{ hooks: [{ type: "command", command: "echo stop" }] }]);
+    writeFileSync(file, JSON.stringify({ hooks: { Notification: [{ hooks: [{ type: "command", command: hookCommand(BINARY, "session-end") }, { type: "command", command: "echo stop" }] }] } }));
+    expect(settingsFile.install(project, BINARY).hooksRemoved).toEqual(["Notification"]);
+    expect(JSON.parse(readFileSync(file, "utf8")).hooks.Notification).toEqual([{ hooks: [{ type: "command", command: "echo stop" }] }]);
     expect(settingsFile.install(project, BINARY).hooksRemoved).toEqual([]);
   });
 
@@ -138,7 +138,7 @@ describe("hook commands", () => {
   });
 
   test("recognises each of tmb's hooks from a binary and from source, quoted or not", () => {
-    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "session-end"] as const) {
+    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end"] as const) {
       expect(isTmbHookCommand(hookCommand(BINARY, name))).toBe(true);
       expect(isTmbHookCommand(hookCommand(SOURCE, name), name)).toBe(true);
       expect(isTmbHookCommand(`"/opt/bun/bin/bun" /srv/code/tmb/src/cli.ts hook ${name}`)).toBe(true);

@@ -23,10 +23,14 @@ function rolloutsIn(sessions: string): Rollout[] {
 
 const rolloutsOnce = oncePerRead(rolloutsIn);
 
+/** The rollout of the thread `threadId`; null when none is found. */
+export function rolloutOf(threadId: string, env: HostEnv = process.env): string | null {
+  if (!isFileNameId(threadId)) return null;
+  return rolloutsOnce(path.join(hostFolder(env, "CODEX_HOME", ".codex"), "sessions")).find(({ name }) => name.endsWith(`-${threadId}.jsonl`))?.file ?? null;
+}
+
 /** The time of the subagent's thread, or of the session's own thread for no subagent; null when no rollout is found. */
 export function lastActivityOf({ hostSessionId, hostAgentId }: ActivityTarget, env: HostEnv = process.env): Date | null {
-  const threadId = hostAgentId ?? hostSessionId;
-  if (!isFileNameId(threadId)) return null;
-  const rollout = rolloutsOnce(path.join(hostFolder(env, "CODEX_HOME", ".codex"), "sessions")).find(({ name }) => name.endsWith(`-${threadId}.jsonl`));
-  return rollout === undefined ? null : lastWrite([rollout.file]);
+  const rollout = rolloutOf(hostAgentId ?? hostSessionId, env);
+  return rollout === null ? null : lastWrite([rollout]);
 }

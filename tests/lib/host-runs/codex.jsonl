@@ -1,0 +1,8 @@
+{"type": "thread.started", "thread_id": "codex-session-1"}
+{"type": "turn.started"}
+{"type": "item.started", "item": {"id": "item_0", "type": "tool_call", "tool": "exec"}}
+{"type": "item.started", "item": {"id": "item_1", "type": "command_execution", "command": "<command>", "aggregated_output": "", "exit_code": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_1", "type": "command_execution", "command": "<command>", "aggregated_output": "<output>", "exit_code": -1, "status": "failed"}}
+{"type": "item.completed", "item": {"id": "item_0", "type": "tool_call", "tool": "exec"}}
+{"type": "item.completed", "item": {"id": "item_2", "type": "agent_message", "text": "<final answer>", "phase": "final_answer"}}
+{"type": "turn.completed", "usage": {"input_tokens": 32190, "cached_input_tokens": 27293, "cache_write_input_tokens": 0, "output_tokens": 72, "reasoning_output_tokens": 0}}

@@ -149,6 +149,23 @@ describe("each role's own model", () => {
     }
   });
 
+  test("team_role_delete takes the deleted role's host out of role_hosts, and leaves the others", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-hosts-"));
+    copyEmptyRecord(path.join(dir, "tmb.db"));
+    const opened = openStore(path.join(dir, "tmb.db"), { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      roleCreate(opened.store, HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs.", permissions: [] });
+      writeSetting(opened.store, HUMAN, "host_roles", { "host-b": "planner" });
+      writeSetting(opened.store, HUMAN, "role_hosts", { "docs-writer": "host-b", worker: "host-b" });
+      roleDelete(opened.store, HUMAN, { name: "docs-writer" });
+      expect(readSettings(opened.store).role_hosts).toEqual({ worker: "host-b" });
+    } finally {
+      opened.store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("team_role_delete takes the deleted role's pair out of the setting, and leaves the others", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-models-"));
     copyEmptyRecord(path.join(dir, "tmb.db"));

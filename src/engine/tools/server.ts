@@ -187,6 +187,8 @@ export class ToolSession {
     private readonly remoteLists?: RemoteListsReader,
     /** Brings an issue the record lacks in from its remote: the command line hands it the syncer's reader. */
     private readonly readRemoteIssue?: RemoteIssueReader,
+    /** The command that runs this tmb, for a start of a role on another host. */
+    private readonly tmbCommand?: readonly string[],
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -225,6 +227,11 @@ export class ToolSession {
     return id;
   }
 
+  /** The role of a call that names none: that of the run its session claimed, else the host's. */
+  private sessionRole(store: Store, session: string | null): string {
+    return (session === null ? null : store.claimedRun(session)?.role) ?? hostRole(store, this.host);
+  }
+
   /** The host session id the reader finds in a call's `meta`; null with no reader, or no id or a blank one. */
   private metaSessionId(meta: unknown): string | null {
     if (this.hostSessionOf === undefined || meta === undefined) return null;
@@ -247,7 +254,7 @@ export class ToolSession {
     try {
       const store = this.openStore();
       const session = this.session(store, meta);
-      const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
+      const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? this.sessionRole(store, session), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
       const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models?.[this.host]) : null;
       ran = true;
@@ -265,6 +272,7 @@ export class ToolSession {
         hostOwnFiles: this.hostOwnFiles,
         hostCheckVariables: this.hostCheckVariables,
         spawnName: this.spawnName,
+        tmbCommand: this.tmbCommand,
         activity: this.activity,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
@@ -425,6 +433,8 @@ export async function serveTools(options: {
   hostCheckVariables?: readonly string[];
   /** The host's `task_name` for a start of a worker or reviewer, which its adapter encodes; none when not given. */
   spawnName?: SpawnNamer;
+  /** The command that runs this tmb, for a start of a role on another host; its name alone when not given. */
+  tmbCommand?: readonly string[];
   /** When a host's agent last did something, which the adapters read; no host can tell when not given. */
   activity?: ActivityProbe;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
@@ -451,6 +461,7 @@ export async function serveTools(options: {
     options.onTmbFiles,
     options.remoteLists,
     options.readRemoteIssue,
+    options.tmbCommand,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

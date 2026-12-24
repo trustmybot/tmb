@@ -3,6 +3,7 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
+import { registerRoleCommand } from "../engine/index.ts";
 import type { ActivityProbe, EndedUsage, SplitReader } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
@@ -17,6 +18,9 @@ const registry = new HostRegistry([claudeCode, codex, antigravity], [claudeCode.
 export const HOST_ADAPTERS: readonly HostAdapter[] = registry.all;
 export const SUPPORTED_HOST_IDS: readonly string[] = registry.supportedIds;
 export const DEFAULT_HOST_ID: string = registry.defaultId;
+
+// A planner on one host asks the engine for the command of another, so every adapter registers its own.
+for (const host of HOST_ADAPTERS) registerRoleCommand(host.id, (role, startLine, folder) => host.roleCommand(role, startLine, folder));
 
 /** The adapter with the id; throws, naming the hosts tmb knows, when there is none. */
 export function adapterById(id: string): HostAdapter {
@@ -39,7 +43,7 @@ export function splitReaderOf(adapters: readonly HostAdapter[]): SplitReader {
     );
 }
 
-export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, MachineWiring, SessionTextLimit } from "./host-adapter.ts";
+export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, HostRunReader, MachineWiring, SessionTextLimit } from "./host-adapter.ts";
 // The log of the files of tmb's the Human edited, which init and the session-start refresh write and the session start reads.
 export { CONFLICT_LOG_SHOWN, conflictLogLine, readConflictLog, writeConflictLog } from "./common/index.ts";
 // Which of doctor's gap lines, and of setup's own lines, name a file that setup leaves alone.

@@ -39,6 +39,42 @@ export type ModelAdvice = {
   readonly startOn: string;
 };
 
+/** What a host's run of a role is built from: the role's name, and its model and effort on that host as its agent file is written from. */
+export type RoleRun = { readonly name: string; readonly model?: string; readonly effort?: string };
+
+/** A host's command: its argv, and what it reads on stdin, which is ended at once when there is none. */
+export type HostCommand = { readonly argv: string[]; readonly stdin?: string };
+
+/** A host's own run of one prompt as a role, `prompt` opening with the start line and `folder` where it runs. */
+export type RoleCommand = (role: RoleRun, prompt: string, folder: string) => HostCommand;
+
+/** The model and effort a host's command names for a role, each absent when it names none and the host picks its own. */
+export type CommandPair = { model?: string; effort?: string };
+
+const commandPairs = new Map<string, (role: RoleRun) => CommandPair>();
+
+/** Records which model and effort host `id`'s command names for a role; a later call for the same id replaces it. */
+export function registerCommandPair(id: string, pair: (role: RoleRun) => CommandPair): void {
+  commandPairs.set(id, pair);
+}
+
+/** The model and effort host `id`'s command names for `role`; none while no adapter registered them. */
+export function commandPairOf(id: string, role: RoleRun): CommandPair {
+  return commandPairs.get(id)?.(role) ?? {};
+}
+
+const roleCommands = new Map<string, RoleCommand>();
+
+/** Records how host `id` runs a role as a command; a later call for the same id replaces it. */
+export function registerRoleCommand(id: string, command: RoleCommand): void {
+  roleCommands.set(id, command);
+}
+
+/** How host `id` runs a role as a command, or null while no adapter registered it. */
+export function roleCommandOf(id: string): RoleCommand | null {
+  return roleCommands.get(id) ?? null;
+}
+
 /** An effort's name: a word, so a model's name that holds a colon followed by a number is kept whole. */
 const EFFORT_NAME = /^[A-Za-z][A-Za-z-]*$/;
 
