@@ -68,7 +68,7 @@ export function FilterMenu({ field, options, chosen, onChange }: FilterMenuProps
   ];
   const TriggerIcon = field.icon;
   return (
-    <div ref={root} className="relative shrink-0" data-filter-menu={field.key}>
+    <div ref={root} className="relative shrink-0" data-filter-menu={field.key} data-tour={`filter-${field.key}`}>
       <button
         ref={trigger}
         type="button"

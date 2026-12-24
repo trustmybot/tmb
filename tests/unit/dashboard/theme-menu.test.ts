@@ -110,11 +110,13 @@ describe("the Theme menu's layer", () => {
   const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
   const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
 
-  test("sits above every other layer of the page, from a portal on the body", () => {
+  test("sits above every other layer of the page but the product tour, from a portal on the body", () => {
+    const tourZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-tour"))?.[1]);
     const layerZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-settings-menu-layer"))?.[1]);
-    const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ);
+    const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ && z !== tourZ);
     expect(others.length).toBeGreaterThan(0);
     expect(layerZ).toBeGreaterThan(Math.max(...others));
+    expect(tourZ).toBeGreaterThan(layerZ);
     expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-settings-menu-layer[\s\S]*document\.body\s*,?\s*\)/);
   });
 
@@ -206,13 +208,9 @@ describe("the page's help under the open Theme menu", () => {
 
   test("returns and works again once the menu closes by Escape or an outside click", () => {
     for (const name of ["Escape", "outside click"]) expect(step(name).pageHelp).toMatchObject({ inert: false, rootMarked: false });
-    expect(step("focus the page help")).toMatchObject({ focus: "page help", pageHelp: { inert: false, expanded: "true" } });
-  });
-
-  test("keeps an open guide open under the menu: the first Escape closes the menu, the next the guide", () => {
-    expect(step("open over the open page help")).toMatchObject({ open: "true", pageHelp: { inert: true, expanded: "true" } });
-    expect(step("Escape over the open page help")).toMatchObject({ open: "false", pageHelp: { inert: false, expanded: "true" } });
-    expect(step("Escape again").pageHelp).toMatchObject({ expanded: "false" });
+    expect(step("focus the page help")).toMatchObject({ focus: "page help", pageHelp: { inert: false, expanded: "false" } });
+    expect(step("click the page help")).toMatchObject({ focus: "tour", pageHelp: { inert: false, expanded: "true" } });
+    expect(step("Escape in the tour")).toMatchObject({ focus: "page help", pageHelp: { expanded: "false" } });
   });
 
   test("stays aside while the menu's close animation runs, and returns once its tiles are gone", () => {

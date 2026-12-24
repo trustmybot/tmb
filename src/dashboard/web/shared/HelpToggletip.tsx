@@ -1,8 +1,6 @@
 // Forked from Primer CSS Popover (github.com/primer/css, MIT), rebuilt as a toggletip on tmb's glass control and popover without Primer CSS.
 import { QuestionIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
-import { useThemeMenuOpen } from '../ui/index.ts';
-import { type HelpEntry, stepParts } from './help-copy.ts';
 
 export const HOVER_OPEN_MS = 150;
 export const HOVER_GRACE_MS = 200;
@@ -50,44 +48,22 @@ export function helpTransition(state: HelpState, event: HelpEvent): HelpState {
 }
 
 const TRIGGER =
-  'tmb-control flex size-(--tmb-ctl-h) cursor-pointer items-center justify-center text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:bg-(--tmb-surface-hover) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
-
-/** A toggletip beside a word in a card, not a page's: a chip-sized trigger whose panel opens below it. */
-const TERM_TRIGGER =
   'tmb-control relative z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-chip text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 const PANEL =
   'z-20 space-y-2 rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:max-h-[60vh] max-sm:overflow-y-auto sm:absolute sm:top-full sm:mt-1 sm:w-max sm:max-w-[22rem]';
 
-const Steps = ({ steps }: { steps: readonly string[] }) => (
-  <ul className="tmb-guide-steps">
-    {steps.map((step) => (
-      <li key={step}>{stepParts(step).map(({ text, control }, i) => (control ? <strong key={i}>{text}</strong> : text))}</li>
-    ))}
-  </ul>
-);
-
 const now = () => performance.now();
 
-export function HelpToggletip({
-  page,
-  help,
-  defaultOpen = false,
-  term = false,
-}: {
-  page: string;
-  help: HelpEntry;
-  defaultOpen?: boolean;
-  /** Explains one word on a card rather than a page: a small trigger, named "About" the word. */
-  term?: boolean;
-}) {
+/** Explains one word on a card: a small trigger beside it, named "About" the word, whose panel opens below. */
+export function HelpToggletip({ term, text }: { term: string; text: string }) {
   const id = useId();
   const panelId = `${id}-panel`;
   const headingId = `${id}-heading`;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const restoring = useRef(false);
-  const [state, setState] = useState<HelpState>(() => (defaultOpen ? { ...HELP_CLOSED, open: true, pinned: true } : HELP_CLOSED));
+  const [state, setState] = useState<HelpState>(HELP_CLOSED);
   const current = useRef(state);
   const dispatch = (event: HelpEvent) => {
     const next = helpTransition(current.current, event);
@@ -113,19 +89,18 @@ export function HelpToggletip({
       if (!root.current?.contains(e.target as Node)) dispatch({ type: 'outside' });
     };
     const onKey = (e: KeyboardEvent) => {
-      // An Escape that closes a menu or a field over the page is that one's, not the guide's.
+      // An Escape that closes a menu or a field over the page is that one's, not the panel's.
       if (e.key !== 'Escape' || e.defaultPrevented || root.current?.closest('[inert]')) return;
       e.stopPropagation();
       dispatch({ type: 'escape', focusInside: !!root.current?.contains(document.activeElement) });
     };
-    // A page's guide stays open while its steps are followed on the page.
-    if (term) document.addEventListener('pointerdown', onDown);
+    document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [state.open, term]);
+  }, [state.open]);
 
   const hover = (type: 'pointerenter' | 'pointerleave') => (e: PointerEvent) => {
     if (e.pointerType === 'mouse') dispatch({ type, at: now() });
@@ -135,12 +110,12 @@ export function HelpToggletip({
   };
 
   return (
-    <div ref={root} className={term ? 'relative inline-flex' : 'relative'} onPointerEnter={hover('pointerenter')} onPointerLeave={hover('pointerleave')} onBlur={onBlur}>
+    <div ref={root} className="relative inline-flex" onPointerEnter={hover('pointerenter')} onPointerLeave={hover('pointerleave')} onBlur={onBlur}>
       <button
         ref={trigger}
         type="button"
-        className={term ? TERM_TRIGGER : TRIGGER}
-        aria-label={term ? `About ${page}` : `About this page: ${page}`}
+        className={TRIGGER}
+        aria-label={`About ${term}`}
         aria-expanded={state.open}
         aria-controls={panelId}
         onFocus={() => {
@@ -148,33 +123,22 @@ export function HelpToggletip({
         }}
         onClick={() => dispatch({ type: 'click' })}
       >
-        <QuestionIcon size={term ? 12 : 16} aria-hidden="true" />
+        <QuestionIcon size={12} aria-hidden="true" />
       </button>
       <div
         id={panelId}
         data-scrollspy-skip=""
         role="region"
         aria-labelledby={headingId}
-        // A press inside keeps the panel open: its steps are followed on the page, with the pointer outside it.
+        // A press inside keeps the panel open once the pointer leaves.
         onPointerDown={() => {
           if (!current.current.pinned) dispatch({ type: 'click' });
         }}
-        className={`${PANEL} ${help.steps ? 'tmb-guide-panel' : ''} ${term ? 'font-normal sm:left-0' : 'sm:right-0'} ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}
+        className={`${PANEL} font-normal sm:left-0 ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}
       >
-        <h2 id={headingId} className="text-sm font-semibold">{page}</h2>
-        <p className="text-fg-muted">{help.intro}</p>
-        {help.steps && <Steps steps={help.steps} />}
+        <h2 id={headingId} className="text-sm font-semibold">{term}</h2>
+        <p className="text-fg-muted">{text}</p>
       </div>
-    </div>
-  );
-}
-
-/** The page's help, which steps aside while the Theme menu, dropping over it, is open. */
-export function PageHelp({ page, help }: { page: string; help: HelpEntry }) {
-  const themeMenuOpen = useThemeMenuOpen();
-  return (
-    <div className="tmb-page-help flex" inert={themeMenuOpen}>
-      <HelpToggletip page={page} help={help} />
     </div>
   );
 }

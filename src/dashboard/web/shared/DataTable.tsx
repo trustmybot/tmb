@@ -102,6 +102,7 @@ function PinButton({ row, pinned, pins }: { row: Row; pinned: boolean; pins: Tab
   return (
     <button
       type="button"
+      data-tour="pin"
       data-pin={pinned ? 'pinned' : 'unpinned'}
       aria-label={`${pinned ? 'Unpin' : 'Pin'} ${pins.nameOf(row)}`}
       aria-pressed={pinned}

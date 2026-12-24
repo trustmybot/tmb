@@ -618,14 +618,18 @@ describe("a glass bar's visible edge is its box, in day and night mode", () => {
   });
 });
 
-describe("the help guide", () => {
-  test("keeps its plain and muted text at 4.5:1 on its panel, by day and by night", () => {
+describe("a word's help and the product tour", () => {
+  test("keep their text at 4.5:1 on their panels, in Light and Dark, whatever the dimmed page behind", () => {
     const panel = readFileSync(path.join(WEB, "shared", "HelpToggletip.tsx"), "utf8");
     expect(panel).toMatch(/const PANEL =\s*'[^']*\bbg-\(--tmb-popover\)/);
-    expect(/\.tmb-guide-steps \{[^}]*\}/.exec(SKIN)?.[0]).toContain("color: var(--fgColor-default);");
+    const popover = /\.tmb-tour-popover \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    expect(popover).toContain("background: var(--tmb-calendar-glass);");
+    expect(popover).toContain("color: var(--fgColor-default);");
+    const glass = Number(/--tmb-calendar-glass: rgb\(from var\(--tmb-popover\) r g b \/ (\d+)%\);/.exec(SKIN)![1]) / 100;
     const under = tokens().get("--tmb-popover")!;
     for (const [mode, theme] of [["day", "light"], ["night", "dark"]] as const) {
       for (const name of ["--fgColor-default", "--fgColor-muted"]) expect(contrast(primerText(name, theme), hex(under[mode]))).toBeGreaterThanOrEqual(4.5);
+      for (const behind of [[0, 0, 0], [255, 255, 255]]) expect(contrast(primerText("--fgColor-default", theme), over(hex(under[mode]), glass, behind))).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

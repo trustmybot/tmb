@@ -37,7 +37,7 @@ export function ResetToDefaults({ noun, names, isDefault, after, unsaved, busy, 
         <Confirm noun={noun} names={names} after={after} busy={busy} onConfirm={remove} onCancel={() => setStep({ at: 'idle' })} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <Button leadingVisual={HistoryIcon} disabled={busy || reason !== null} aria-describedby={reason === null ? undefined : reasonId} onClick={() => setStep({ at: 'asking' })}>
+          <Button data-tour="reset-defaults" leadingVisual={HistoryIcon} disabled={busy || reason !== null} aria-describedby={reason === null ? undefined : reasonId} onClick={() => setStep({ at: 'asking' })}>
             Back to tmb's defaults
           </Button>
           {reason !== null && (

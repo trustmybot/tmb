@@ -366,7 +366,7 @@ function RunsPage() {
         </Loading>
       </section>
       <section>
-        <Subhead>Per Session</Subhead>
+        <Subhead data-tour="per-session">Per Session</Subhead>
         {totals && <CutNote total={totals.sessions} limit={MEASURE_LIMIT} noun="sessions" filteredFirst />}
         <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(rows, 'sessions')} />}</Loading>
       </section>
@@ -375,7 +375,7 @@ function RunsPage() {
         <Loading q={days}>{(rows) => <DayList rows={rows} total={totals?.days} empty={noneMatch(rows, 'agent runs')} />}</Loading>
       </section>
       <section>
-        <Subhead>Gate Decisions</Subhead>
+        <Subhead data-tour="gate-decisions">Gate Decisions</Subhead>
         {totals && <CutNote total={totals.gateDecisions} limit={GATE_LIMIT} noun="gate decisions" filteredFirst={false} />}
         <Loading q={guards}>{(rows) => <DataTable rows={rows} columns={GATE_DECISION_COLUMNS} />}</Loading>
       </section>

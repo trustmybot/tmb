@@ -25,11 +25,10 @@ describe("the header", () => {
     expect(report.controls).toEqual(["Help", "Theme", "Repo", "Live"]);
   });
 
-  test("holds the page's help as a control of the Theme button's size and radius, its panel inside the header", () => {
-    expect(report.help?.label).toBe("About this page: Overview");
+  test("holds the page's help as a control of the Theme button's size and radius, which starts the page's tour", () => {
+    expect(report.help?.label).toBe("Start the tour of this page");
     expect(report.help?.className).toContain("tmb-control");
     expect(report.help?.className).toContain("size-(--tmb-ctl-h)");
-    expect(report.help?.panelInHeader).toBe(true);
   });
 
   test("the app puts the page's help in the header, so no page reserves a column for it", () => {

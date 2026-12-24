@@ -19,6 +19,7 @@ export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';
 export { Markdown } from './Markdown.tsx';
 export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './PageNav.tsx';
+export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
 export { type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';

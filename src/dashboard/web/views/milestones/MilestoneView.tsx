@@ -24,7 +24,7 @@ export function MilestoneView({ id }: { id: string }) {
 function MilestonePage({ detail: { milestone, issues } }: { detail: MilestoneDetail }) {
   return (
     <>
-      <div className="space-y-3 border-b border-(--borderColor-default) pb-4">
+      <div data-tour="milestones" className="space-y-3 border-b border-(--borderColor-default) pb-4">
         <h2 className="text-2xl leading-tight wrap-anywhere text-fg md:text-[32px]">{milestone.title}</h2>
         <Badge value={milestone.state} size="medium">{milestone.state === 'open' ? 'Open' : 'Closed'}</Badge>
         {milestone.description && <p className="max-w-prose text-sm wrap-anywhere whitespace-pre-line text-fg">{milestone.description}</p>}

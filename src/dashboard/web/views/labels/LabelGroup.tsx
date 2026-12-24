@@ -68,7 +68,7 @@ export function LabelGroup({ data, ...rows }: Omit<RowsProps, 'openIssuesBy' | '
         <BoxRow key={area.name} data-graph-area={area.name}>
           <LabelText
             name={area.name}
-            chips={<Label>From the code graph</Label>}
+            chips={<Label data-tour="graph-label">From the code graph</Label>}
             description={area.description}
             count={openIssues(data.open_issues[area.name] ?? 0)}
             note={area.repos.length > 0 ? `In ${area.repos.join(', ')}` : undefined}
@@ -163,7 +163,7 @@ function EntryRow({ entry, issues, busy, actions }: { entry: Entry; issues: numb
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
       <LabelText name={name} chips={chips} description={entry.description} count={openIssues(issues)} note={isRenamed(entry) ? `Was ${entry.was!.name}` : undefined} struck={entry.removed} />
-      <div className="flex shrink-0 flex-wrap gap-2">
+      <div data-tour="entry-buttons" className="flex shrink-0 flex-wrap gap-2">
         {changed && (
           <Button size="small" disabled={busy} aria-label={`Undo the change to ${entry.was!.name}`} onClick={() => actions.restore(entry)}>
             Undo

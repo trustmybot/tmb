@@ -77,7 +77,7 @@ export function IssueList({ rows, pins, action }: { rows: Row[]; pins?: TablePin
       <p className="sr-only" aria-live="polite">
         {counted} {tab} {counted === 1 ? 'issue' : 'issues'}
       </p>
-      <SegmentedControl label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />
+      <SegmentedControl data-tour="issue-tabs" label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />
       <DataTable
         rows={shown}
         columns={ISSUE_COLUMNS}

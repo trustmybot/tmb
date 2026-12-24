@@ -142,7 +142,7 @@ export const TASK_COLUMNS: Column[] = [
     hideBelow: 'md',
     sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
     cell: (r) => (
-      <span className="flex flex-col">
+      <span data-tour="task-tokens" className="flex flex-col">
         {hasRuns(r['tokens']) ? <TaskTokens tokens={r['tokens']} /> : <TokenFigure total={null} />}
       </span>
     ),

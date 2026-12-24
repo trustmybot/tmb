@@ -109,7 +109,7 @@ async function main(): Promise<void> {
   document.body.appendChild(helpRoot);
   await act(async () => {
     createRoot(root).render(react.createElement(ThemeMenu));
-    createRoot(helpRoot).render(react.createElement(PageHelp, { page: "Overview", help: HELP.overview }));
+    createRoot(helpRoot).render(react.createElement(PageHelp, { steps: HELP.overview }));
   });
   await act(() => settle());
 
@@ -126,6 +126,7 @@ async function main(): Promise<void> {
     if (el.classList.contains("tmb-settings-menu-trigger")) return "button";
     if (el.classList.contains("tmb-settings-menu-panel")) return "panel";
     if (el.closest(".tmb-page-help")) return "page help";
+    if (el.closest(".tmb-tour")) return "tour";
     if (el.classList.contains("tmb-settings-menu-sub-trigger")) return `tile:${el.closest(".tmb-settings-menu-row")?.dataset["setting"]}`;
     return el.tagName.toLowerCase();
   };
@@ -221,9 +222,7 @@ async function main(): Promise<void> {
   await run("focus leaves for the page", () => outside.focus());
   await run("focus the page help", () => helpTrigger().focus());
   await run("click the page help", () => helpTrigger().click());
-  await run("open over the open page help", () => button().click());
-  await run("Escape over the open page help", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
-  await run("Escape again", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  await run("Escape in the tour", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
 
   const report: ThemeMenuReport = { settings, steps, scrimHole, buttonClickWhileOpen: { expandedChanges } };
   process.stdout.write(JSON.stringify(report));
@@ -263,7 +262,7 @@ async function closing(variant: ClosingVariant): Promise<void> {
   (globalThis as unknown as Dom).IS_REACT_ACT_ENVIRONMENT = true;
   const root = document.createElement("div");
   document.body.appendChild(root);
-  await act(async () => createRoot(root).render(react.createElement("div", null, react.createElement(ThemeMenu), react.createElement(PageHelp, { page: "Overview", help: HELP.overview }))));
+  await act(async () => createRoot(root).render(react.createElement("div", null, react.createElement(ThemeMenu), react.createElement(PageHelp, { steps: HELP.overview }))));
   const sample = (): ClosingSample => ({
     open: document.querySelector(".tmb-settings-menu-trigger")!.getAttribute("aria-expanded"),
     rootMarked: document.documentElement.hasAttribute(THEME_MENU_OPEN_ATTRIBUTE),

@@ -73,7 +73,7 @@ function PartNav({ databases, repo }: { databases: boolean; repo: string | null 
     { label: 'Databases', icon: DatabaseIcon, current: databases, href: partHref(`code/${DATABASES}`, repo) },
   ];
   return (
-    <nav aria-label="Code page" className="flex gap-1 text-sm">
+    <nav aria-label="Code page" data-tour="code-parts" className="flex gap-1 text-sm">
       {parts.map(({ label, icon: PartIcon, current, href }) => (
         <a
           key={label}

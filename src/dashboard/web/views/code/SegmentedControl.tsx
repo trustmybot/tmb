@@ -21,11 +21,13 @@ export function SegmentedControl<T extends string>({
   segments,
   value,
   onChange,
+  'data-tour': tour,
 }: {
   label: string;
   segments: readonly Segment<T>[];
   value: T;
   onChange: (value: T) => void;
+  'data-tour'?: string;
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const onKeyDown = (index: number) => (e: KeyboardEvent) => {
@@ -36,7 +38,7 @@ export function SegmentedControl<T extends string>({
     onChange(segments[next]!.value);
   };
   return (
-    <div role="radiogroup" aria-label={label} className="tmb-control inline-flex shrink-0 gap-0.5 p-0.5">
+    <div role="radiogroup" aria-label={label} data-tour={tour} className="tmb-control inline-flex shrink-0 gap-0.5 p-0.5">
       {segments.map((segment, i) => {
         const checked = segment.value === value;
         return (

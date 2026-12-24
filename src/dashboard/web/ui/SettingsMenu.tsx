@@ -459,6 +459,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
         type="button"
         className="tmb-settings-menu-trigger tmb-control tmb-glass"
         data-summary={summary === undefined ? undefined : ''}
+        data-tour={`menu-${name}`}
         aria-label={summary === undefined ? `${name} settings` : undefined}
         title={disabledReason ?? (summary === undefined ? name : undefined)}
         aria-disabled={disabledReason === undefined ? undefined : true}

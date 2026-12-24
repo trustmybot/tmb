@@ -26,7 +26,7 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
             <span className="break-words">{String(task['issue_title'] ?? issueId)}</span>
           </a>
           {hasRuns(task['tokens']) ? (
-            <span className="inline-flex items-baseline gap-1.5" data-task-tokens>
+            <span className="inline-flex items-baseline gap-1.5" data-tour="task-tokens" data-task-tokens>
               <TaskTokens tokens={task['tokens']} named />
             </span>
           ) : null}

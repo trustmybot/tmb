@@ -12,7 +12,7 @@ export function IssuesView() {
   const pins = useListPins('issues', ISSUE_PINS);
   if (creating) return <NewIssue onCancel={() => setCreating(false)} />;
   const actions = (
-    <div className="flex flex-wrap gap-2">
+    <div data-tour="issue-pages" className="flex flex-wrap gap-2">
       <Button href={pageHref('labels')} leadingVisual={TagIcon} className="min-h-(--tmb-ctl-h)">
         Labels
       </Button>

@@ -119,7 +119,7 @@ export function InsightsView({ section }: { section?: string }) {
           <MeasureMenu measure={scope.measure} />
           <InsightFilters scope={scope} />
         </div>
-        <p className="text-sm text-fg-muted" data-period-line="">
+        <p className="text-sm text-fg-muted" data-tour="period-line" data-period-line="">
           {scope.compared.length > 0 ? `Summary compares the ${scope.compared.length === 2 ? 'two' : scope.compared.length} periods, and Models each model's ${byMeasure(scope.measure, { tokens: 'tokens', amount: 'amount' })} per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
         </p>
       </div>

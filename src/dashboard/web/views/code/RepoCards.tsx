@@ -78,7 +78,7 @@ function CardBuildButton({ card, build, busy }: { card: RepoCard; build: GraphBu
 }
 
 /** What the graph's symbol count counts, for the card's Symbols toggletip. */
-export const SYMBOLS_HELP = { intro: "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals." };
+const SYMBOLS_HELP = "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals.";
 
 export function RepoCardLink({ card, href, build }: { card: RepoCard; href: string; build?: GraphBuild }) {
   const status = useGraphStatus(graphQuery({}, card.repo));
@@ -110,7 +110,7 @@ export function RepoCardLink({ card, href, build }: { card: RepoCard; href: stri
           <>
             <div className="flex gap-8">
               <Count value={card.files} label="Files" />
-              <Count value={card.symbols} label="Symbols" help={<HelpToggletip term page="Symbols" help={SYMBOLS_HELP} />} />
+              <Count value={card.symbols} label="Symbols" help={<HelpToggletip term="Symbols" text={SYMBOLS_HELP} />} />
             </div>
             <LanguageBar counts={card.languages} />
           </>

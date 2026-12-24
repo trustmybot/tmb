@@ -48,7 +48,7 @@ export function currentSection(headingTops: readonly number[], frame: ScrollFram
   return current;
 }
 
-function visible(el: HTMLElement): boolean {
+export function visible(el: HTMLElement): boolean {
   return typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : !el.closest('[hidden]');
 }
 

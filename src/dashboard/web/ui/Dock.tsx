@@ -46,6 +46,7 @@ export function Dock({
   return (
     <nav
       aria-label={label}
+      data-tour="page-dock"
       className={className}
       style={{ height: panelHeight }}
       onMouseMove={(e) => mouseX.set(e.clientX)}

@@ -32,7 +32,7 @@ function AttentionRow({ entry }: { entry: AttentionEntry }) {
 export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Error | null } }) {
   const repo = useChosenRepo();
   return (
-    <Box className="min-w-0" role="region" aria-labelledby="needs-attention-heading">
+    <Box className="min-w-0" data-tour="needs-attention" role="region" aria-labelledby="needs-attention-heading">
       <BoxHeader className="flex items-center gap-2">
         <AlertIcon size={16} className="text-fg-muted" aria-hidden="true" />
         <h2 id="needs-attention-heading" className="text-sm font-semibold text-fg">

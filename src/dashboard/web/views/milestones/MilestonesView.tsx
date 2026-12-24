@@ -16,7 +16,7 @@ export function MilestonesView() {
   return (
     <div className="space-y-4">
       <BackToIssues />
-      <div className="space-y-1">
+      <div data-tour="milestones" className="space-y-1">
         <h2 className="text-xl font-normal text-fg">Milestones</h2>
         <p className="text-sm text-fg-muted">Milestones are made when an issue names a new one.</p>
       </div>
