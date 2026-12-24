@@ -115,6 +115,7 @@ describe("the engine's tools with the syncer", () => {
       runStepTo(db, 57);
       runStepTo(db, 58);
       runStepTo(db, 59);
+      runStepTo(db, 60);
     } finally {
       db.close();
     }

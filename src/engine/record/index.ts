@@ -125,7 +125,7 @@ export { type Amount, type AmountLine, amountOf, type MissingAmount, type PriceR
 export { issueWorkDone, tasksMergedAt } from "./issue-work.ts";
 export { type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
-export type { PullRequest, UngatedPullRequest } from "./pull-requests.ts";
+export { type PullRequest, pullRequestRefOf, type UngatedPullRequest } from "./pull-requests.ts";
 export type { EvidenceMatch, LinkEvidence } from "./pull-request-links.ts";
 export type { LinkedTask } from "./pull-request-tasks.ts";
 export type { PullRequestLinkSource } from "./values.ts";

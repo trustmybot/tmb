@@ -264,7 +264,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     columns: ["pull_request_id", "remote_id", ...REVIEW_FIELDS],
     updatable: REVIEW_FIELDS,
     hasUpdatedAt: true,
-    searchable: false,
+    // Its body is searched; the search finds its pull request's issue when it reads.
+    searchable: true,
   },
   // One label of a repo, by the name items hold it by; it follows the remote.
   label: {
@@ -459,8 +460,19 @@ function replaceLinkedTasks(db: Database, event: StoredEvent): void {
   for (const { task_id, link_source } of links as { task_id: string; link_source: string }[]) insert.run(event.recordId, task_id, link_source);
 }
 
-/** Keeps the full-text index in step with the issue, comment, task or doc the event changed. */
+/** Keeps the full-text index in step with the issue, comment, task, doc or pull request review the event changed. */
 function syncSearch(db: Database, event: StoredEvent): void {
+  if (event.recordKind === "pull_request_review") {
+    // A review names its pull request, not an issue: which issue that pull request is on can change after the review is written, so the search reads it.
+    if (event.type !== "created" && !("body" in event.data)) return;
+    const review = db.query("SELECT body FROM pull_request_reviews WHERE id = ?").get(event.recordId) as { body: string | null };
+    if (event.type === "created") {
+      db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('pull_request_review', ?, NULL, '', ?)").run(event.recordId, review.body ?? "");
+    } else {
+      db.query("UPDATE search SET body = ? WHERE record_kind = 'pull_request_review' AND record_id = ?").run(review.body ?? "", event.recordId);
+    }
+    return;
+  }
   if (event.recordKind === "doc") {
     // A doc names no issue; its purpose and body are searched as one text.
     const doc = db.query("SELECT title, purpose, body FROM docs WHERE id = ?").get(event.recordId) as { title: string; purpose: string; body: string | null };

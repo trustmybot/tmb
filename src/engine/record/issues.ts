@@ -180,7 +180,24 @@ export type PullRequestCommentHit = {
   /** Always 0: an entry with no issue is its own hit. */
   more: number;
 };
-export type SearchHit = IssueSearchHit | DocSearchHit | PullRequestCommentHit;
+/**
+ * A review of a pull request, found by its body. It names its pull request, and the issue that pull request
+ * is on, the oldest when it is on several; with none, `issueId` is null and it reads its pull request's
+ * address as its title and its pull request's state, as a pull request's comment does.
+ */
+export type PullRequestReviewHit = {
+  kind: "pull_request_review";
+  id: string;
+  pullRequestId: string;
+  /** The remote account that wrote it, and that account's role there; null when the remote names none. */
+  remoteAuthor: string | null;
+  authorAssociation: string | null;
+  /** Empty when a reader leaves its text out, which `textWithheld` then says. */
+  snippet: string;
+  textWithheld?: string;
+  more: number;
+} & ({ issueId: string; ref: string | null; title: string; state: IssueState } | { issueId: null; title: string; state: PullRequestState });
+export type SearchHit = IssueSearchHit | DocSearchHit | PullRequestCommentHit | PullRequestReviewHit;
 
 /** `id` is for a record copied from elsewhere, such as a migration, that keeps an id made for it beforehand. */
 /** The facts the record sets on an issue as well as the remote (trustmybot/tmb#402); null clears one. */
@@ -301,6 +318,17 @@ function factsData(fields: IssueFields): Record<string, unknown> {
   if (fields.repoId !== undefined) data.repo_id = fields.repoId;
   return data;
 }
+
+/**
+ * The SQL expression for the issue a review's `search` row leads to, NULL when its pull request is on none: the oldest
+ * of the issues `pullRequestsOfIssue` gives that pull request for, read when the search runs, since a pull request
+ * may be linked to its work after its review is written.
+ */
+const REVIEW_ISSUE = `(SELECT i.id FROM pull_request_reviews r JOIN pull_requests p ON p.id = r.pull_request_id JOIN issues i
+    ON p.task_id IN (SELECT t.id FROM tasks t WHERE t.issue_id = i.id)
+    OR p.feature_id IN (SELECT t.feature_id FROM tasks t WHERE t.issue_id = i.id)
+    OR (p.remote = i.remote AND EXISTS (SELECT 1 FROM json_each(p.closes) c WHERE i.remote_url LIKE '%/issues/' || c.value))
+  WHERE r.id = search.record_id ORDER BY i.id LIMIT 1)`;
 
 /** A GitHub-style issue address: https://host/owner/repo/issues/N. */
 const ISSUE_ADDRESS = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/issues\/(\d+)$/;
@@ -746,8 +774,9 @@ export class IssueRepository {
   }
 
   /**
-   * Ranked snippets from issue titles and bodies, comment bodies, task titles and specs, and doc
-   * titles, purposes and bodies. A pull request's comment names its pull request, not an issue.
+   * Ranked snippets from issue titles and bodies, comment bodies, task titles and specs, doc
+   * titles, purposes and bodies, and pull request review bodies. A pull request's comment names its
+   * pull request, not an issue; a review names both, the issue its pull request is on when it is on one.
    * An entry matches any word of any phrasing; bm25 ranks them, a title match well above a body one.
    * An issue answers one hit, its best entry, with `more` counting its other matches.
    */
@@ -765,32 +794,43 @@ export class IssueRepository {
     const rows = this.log.db
       .query(
         `WITH matched AS MATERIALIZED (
-           SELECT rowid AS entry, record_kind, record_id, issue_id, coalesce(issue_id, record_id) AS grouping,
+           SELECT rowid AS entry, record_kind, record_id,
+                  CASE WHEN record_kind = 'pull_request_review' THEN ${REVIEW_ISSUE} ELSE issue_id END AS issue_id,
                   bm25(search, 0.0, 0.0, 0.0, ${TITLE_WEIGHT}, 1.0) AS score
              FROM search WHERE search MATCH ?1
+         ), keyed AS (
+           SELECT *, coalesce(issue_id, record_id) AS grouping FROM matched
          ), grouped AS (
            SELECT *, row_number() OVER (PARTITION BY grouping ORDER BY score, entry) AS position,
                   count(*) OVER (PARTITION BY grouping) - 1 AS more
-             FROM matched
+             FROM keyed
          ), picked AS MATERIALIZED (
            SELECT * FROM grouped WHERE position = 1 ORDER BY score, entry LIMIT ?2
          )
          SELECT picked.record_kind AS kind, picked.record_id AS id, picked.issue_id AS issueId,
-                comments.pull_request_id AS pullRequestId, issues.remote_url AS remoteUrl,
+                coalesce(comments.pull_request_id, pull_request_reviews.pull_request_id) AS pullRequestId, issues.remote_url AS remoteUrl,
+                pull_request_reviews.remote_author AS remoteAuthor, pull_request_reviews.author_association AS authorAssociation,
                 coalesce(issues.title, docs.title, pull_requests.url) AS title, coalesce(issues.state, docs.state, pull_requests.state) AS state,
                 snippet(search, -1, '', '', '…', 32) AS snippet, picked.more
            FROM picked CROSS JOIN search ON search.rowid = picked.entry
                 LEFT JOIN issues ON issues.id = picked.issue_id
                 LEFT JOIN docs ON picked.record_kind = 'doc' AND docs.id = picked.record_id
                 LEFT JOIN comments ON picked.record_kind = 'comment' AND comments.id = picked.record_id
-                LEFT JOIN pull_requests ON pull_requests.id = comments.pull_request_id
+                LEFT JOIN pull_request_reviews ON picked.record_kind = 'pull_request_review' AND pull_request_reviews.id = picked.record_id
+                LEFT JOIN pull_requests ON pull_requests.id = coalesce(comments.pull_request_id, pull_request_reviews.pull_request_id)
           WHERE search MATCH ?1 ORDER BY picked.score, picked.entry`,
       )
-      .all(match, limit) as (Omit<SearchHit, "pullRequestId"> & { pullRequestId: string | null; remoteUrl: string | null })[];
-    // Only a pull request's comment names its pull request, and only a hit on an issue carries the issue's reference.
+      .all(match, limit) as (Omit<SearchHit, "pullRequestId"> & { pullRequestId: string | null; remoteUrl: string | null; remoteAuthor: string | null; authorAssociation: string | null })[];
+    // Only a pull request's comment or review names its pull request, only a review its writer, and only a hit on an issue carries the issue's reference.
     return rows.map(
-      ({ pullRequestId, remoteUrl, ...hit }) =>
-        ({ ...hit, ...(hit.issueId === null ? {} : { ref: issueRefOf(remoteUrl) }), ...(pullRequestId === null ? {} : { pullRequestId }), snippet: clip(hit.snippet) }) as SearchHit,
+      ({ pullRequestId, remoteUrl, remoteAuthor, authorAssociation, ...hit }) =>
+        ({
+          ...hit,
+          ...(hit.issueId === null ? {} : { ref: issueRefOf(remoteUrl) }),
+          ...(pullRequestId === null ? {} : { pullRequestId }),
+          ...(hit.kind === "pull_request_review" ? { remoteAuthor, authorAssociation } : {}),
+          snippet: clip(hit.snippet),
+        }) as SearchHit,
     );
   }
 }

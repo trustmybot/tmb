@@ -54,7 +54,7 @@ import { LabelRepository } from "./labels.ts";
 import { MilestoneRepository } from "./milestones.ts";
 import { MirrorRepository } from "./mirror.ts";
 import { type ExchangeDay, PriceRepository } from "./prices.ts";
-import { type PullRequest, pullRequestsOfIssue, type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
+import { type PullRequest, pullRequestById, pullRequestsOfIssue, type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
 import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
@@ -278,6 +278,8 @@ export class Store {
   listPullRequestComments(pullRequestId: string): Comment[] { return this.issues.listPullRequestComments(pullRequestId); }
   /** The issue's pull requests, the newest first. */
   pullRequestsOf(issueId: string): PullRequest[] { return pullRequestsOfIssue(this.log, issueId); }
+  /** One pull request by its id, tied to an issue or not; null when the record holds none. */
+  getPullRequest(id: string): PullRequest | null { return pullRequestById(this.log, id); }
   newestDecision(issueId: string): Comment | null { return this.issues.newestDecision(issueId); }
   search(query: string | readonly string[], limit?: number): SearchHit[] { return this.issues.search(query, limit); }
 

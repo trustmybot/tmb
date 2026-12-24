@@ -159,6 +159,7 @@ test("a record upgraded holds the accounts its rows name, equal to the fresh one
     downgradeAccountsToV57(db);
     runStepTo(db, 58);
     runStepTo(db, 59);
+    runStepTo(db, 60);
   } finally {
     db.close();
   }
