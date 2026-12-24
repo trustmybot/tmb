@@ -93,6 +93,7 @@ describe("events", () => {
     const pullRequestId = s.mirror.createMirrored(synced, "pull_request", { url: "https://github.com/o/r/pull/2", repo_id: repoId, author: "octocat", state: "open", draft: false, remote_id: "P2", ...remote });
     s.recordFailedChecks(synced, pullRequestId, [{ remoteId: "CR1", name: "test", headCommit: "abc1234", conclusion: "failure", endedAt: "2026-11-18T00:00:00Z", url: null }]);
     s.pullRequestReviews.recordReviews(synced, pullRequestId, [{ remoteId: "R1", state: "approved", body: "", author: "ann", authorAssociation: "MEMBER", commit: "abc1234", submittedAt: null, url: null }], true, () => synced);
+    s.labels.recordLabels(synced, repoId, s.mirror.remoteOf(synced, remote.remote), [{ remoteId: "LA_1", name: "bug", color: "d73a4a", description: null }]);
     s.pullRequestCommits.recordCommits(synced, pullRequestId, ["abc1234", "def5678"], false);
     s.pullRequestTasks.recordTasks(synced, pullRequestId, [{ task: taskId, linkSource: "commit" }]);
     s.linkIssues(issueId, "blocked_by", other, PLANNER);

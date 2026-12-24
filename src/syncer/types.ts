@@ -1,7 +1,7 @@
 // What the syncer's reader hands back: the remote's issues, comments, pull requests and
 // milestones as plain values that name no vendor, and what the caller keeps for the next read.
 // The reader only reads. It writes nothing to the remote and nothing to the record.
-import type { RemoteReview } from "../engine/index.ts";
+import type { RemoteLabel, RemoteReview } from "../engine/index.ts";
 
 /** What every mirrored item carries, matching the record's remote columns. */
 export type RemoteItem = {
@@ -46,6 +46,8 @@ export type RemoteIssue = RemoteItem & Lock & {
   /** The kind of work, in the remote's words. */
   type: string | null;
   labels: string[];
+  /** What the same answer says of each of those labels, one it gives no color for left out. */
+  labelDetails?: RemoteLabel[];
   assignees: string[];
   /** Its issue fields by name, each value as text; null when the remote's answer holds no fields. */
   fields: Record<string, string> | null;
@@ -108,6 +110,8 @@ export type RemotePullRequest = RemoteItem & Lock & {
   baseBranch: string | null;
   headBranch: string | null;
   labels: string[];
+  /** What the same answer says of each of those labels, one it gives no color for left out. */
+  labelDetails?: RemoteLabel[];
   assignees: string[];
   /** The accounts and the teams asked to review it. */
   requestedReviewers?: string[] | null;

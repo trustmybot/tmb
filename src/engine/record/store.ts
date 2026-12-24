@@ -47,6 +47,7 @@ import {
   type NewIssue,
   type SearchHit,
 } from "./issues.ts";
+import { LabelRepository } from "./labels.ts";
 import { MilestoneRepository } from "./milestones.ts";
 import { MirrorRepository } from "./mirror.ts";
 import { type ExchangeDay, PriceRepository } from "./prices.ts";
@@ -72,6 +73,7 @@ export * from "./failed-checks.ts";
 export * from "./pull-request-reviews.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
+export * from "./labels.ts";
 export * from "./milestones.ts";
 export * from "./mirror.ts";
 export * from "./prices.ts";
@@ -97,6 +99,8 @@ export class Store {
   readonly issues: IssueRepository;
   /** Milestones the record itself makes and changes; `mirror` writes those of the remote. */
   readonly milestones: MilestoneRepository;
+  /** The labels of each repo on the remote, with their colors: the syncer writes them. */
+  readonly labels: LabelRepository;
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
   readonly runs: RunRepository;
@@ -130,6 +134,7 @@ export class Store {
     this.prices = new PriceRepository(this.log);
     this.issues = new IssueRepository(this.log);
     this.milestones = new MilestoneRepository(this.log);
+    this.labels = new LabelRepository(this.log);
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
     this.runs = new RunRepository(this.log, this.prices);

@@ -1,6 +1,6 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
-import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type RemoteReview } from "../engine/index.ts";
+import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type RemoteLabel, type RemoteReview } from "../engine/index.ts";
 import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread } from "./types.ts";
 
 type Json = Record<string, any>;
@@ -161,6 +161,14 @@ function fieldValues(values: unknown): Record<string, string> | null {
   return Object.fromEntries(read.filter(([name, value]) => name !== "" && value.trim() !== "").sort(([a], [b]) => a.localeCompare(b)));
 }
 
+/** What an item's answer says of its labels; GitHub gives an empty description for none. */
+const labelsOf = (raw: unknown): RemoteLabel[] =>
+  (Array.isArray(raw) ? (raw as (Json | string | null)[]) : []).flatMap((label) =>
+    label === null || typeof label !== "object" || text(label.name) === "" || text(label.color) === ""
+      ? []
+      : [{ remoteId: textOrNull(label.node_id), name: text(label.name), color: text(label.color), description: textOrNull(label.description) }],
+  );
+
 export function toIssue(raw: Json, remote: string): RemoteIssue {
   return {
     ...base(raw, remote, raw.user),
@@ -172,6 +180,7 @@ export function toIssue(raw: Json, remote: string): RemoteIssue {
     ...statusOf(raw.status),
     type: textOrNull(raw.type?.name),
     labels: Array.isArray(raw.labels) ? raw.labels.map((label: unknown) => (typeof label === "string" ? label : text((label as Json)?.name))).filter((name: string) => name !== "") : [],
+    labelDetails: labelsOf(raw.labels),
     assignees: names(raw.assignees, "login"),
     fields: fieldValues(raw.issue_field_values),
     milestoneRemoteId: textOrNull(raw.milestone?.node_id),
@@ -200,6 +209,7 @@ export function toPullRequest(raw: Json, remote: string): RemotePullRequest {
     baseBranch: textOrNull(raw.base?.ref),
     headBranch: textOrNull(raw.head?.ref),
     labels: names(raw.labels, "name"),
+    labelDetails: labelsOf(raw.labels),
     assignees: names(raw.assignees, "login"),
     requestedReviewers: namesOrNull(raw.requested_reviewers, "login"),
     requestedTeams: namesOrNull(raw.requested_teams, "slug"),

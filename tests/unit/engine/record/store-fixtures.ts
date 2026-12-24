@@ -127,6 +127,9 @@ const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 /** What the upgrade to version 54 adds to a record of the version before: no commit of a pull request read, and none linked to a task. */
 export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [] };
 
+/** What the upgrade to version 55 adds to a record of the version before: no label read. */
+export const NO_LABELS = { labels: [] };
+
 /** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`, and as version 54 does, its commits not read. */
 export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]): Record<string, unknown>[] {
   const added = Object.fromEntries((kind === "pull_request" ? [...V52_COLUMNS[kind], ...V52_FROM_EVENTS] : V52_COLUMNS[kind]).map((column) => [column, null]));
@@ -137,8 +140,15 @@ export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]):
   }));
 }
 
+/** Turns a current database back into what version 54 stored: no labels of a repo, in rows or in events. The caller sets the user_version. */
+export function downgradeLabelsToV54(db: Database): void {
+  db.run("DROP TABLE labels");
+  rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'label'"));
+}
+
 /** Turns a current database back into what version 53 stored: no commits of pull requests and no links to tasks, in rows or in events. The caller sets the user_version. */
 export function downgradeCommitsToV53(db: Database): void {
+  downgradeLabelsToV54(db);
   db.run("DROP TABLE pull_request_commits");
   db.run("DROP TABLE pull_request_tasks");
   db.run("ALTER TABLE pull_requests DROP COLUMN commits_cut");

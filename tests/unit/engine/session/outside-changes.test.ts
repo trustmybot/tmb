@@ -470,6 +470,13 @@ describe("the fields the syncer keeps of GitHub's lists and batched ask", () => 
   });
 });
 
+test("a new or changed label of a repo is not told", () => {
+  const see = (color: string) => store.labels.recordLabels(SYNCER, store.mirror.repoId(SYNCER, "."), store.mirror.remoteOf(SYNCER, "github.com/o/r"), [{ remoteId: "LA_1", name: "bug", color, description: null }]);
+  takeOutsideChanges(store);
+  expect([see("d73a4a"), see("ffffff")]).toEqual([{ created: 1, updated: 0 }, { created: 0, updated: 1 }]);
+  expect(takeOutsideChanges(store)).toBe("");
+});
+
 describe("finished checks on tmb's pull requests", () => {
   const REMOTE = "github.com/o/r";
   /** A pull request the syncer holds, linked to what opened it. */

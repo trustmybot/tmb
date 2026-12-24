@@ -673,14 +673,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 54` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 55` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -703,7 +703,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `pull_request_reviews`, `remotes`, `sync_state`) stay empty without one.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `pull_request_reviews`, `labels`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -724,6 +724,7 @@ erDiagram
     reviews |o--o{ reviews : "carried from"
     milestones |o..o{ issues : "groups"
     repos ||..o{ milestones : "holds"
+    repos ||--o{ labels : "holds"
     repos |o--o{ issues : "holds"
     repos ||..o{ pull_requests : "holds"
     repos ||--o{ docs : "describes"
@@ -735,6 +736,7 @@ erDiagram
     remotes |o--o{ comments : "mirrors"
     remotes |o--o{ pull_requests : "mirrors"
     remotes |o--o{ milestones : "mirrors"
+    remotes |o--o{ labels : "mirrors"
     remotes ||--o{ sync_state : "polled as"
     extensions |o--o{ runs : "ran"
     issues ||--o{ issue_links : "from"
@@ -772,7 +774,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -877,6 +879,25 @@ One row per milestone. The syncer makes and changes the mirrored ones. A local o
 - **Edge case.** A new title is one another milestone of the repo has, local, mirrored or gone from its remote. The change is refused, naming the title.
 - **Edge case.** An upgrade finds issues that name a milestone by text. It makes one row per name and repo and points each issue at it.
 - **Edge case.** The remote has a milestone with the exact title of a row with no remote in the same repo. The syncer adopts that row, filling its remote columns, so its id and its issues stay. When GitHub instead renames a milestone the record already holds to that title, the local row becomes `<title> (local)`, or `<title> (local <short id>)` when that is taken, and keeps all else. Nothing is merged: one title need not mean one goal, and the Human can move the issues.
+
+#### `labels`
+
+**One row per label of a repo, by its name, with its color and description**, so a page can show a label as the remote does. The syncer writes it from the lists of issues and pull requests, which say this of each label an item carries, so it costs no request of its own. Rows are never removed. Record kind `label`. An issue and a pull request still hold their labels as names, in `issues.labels` and `pull_requests.labels`, and no tool reads this table yet. The planner is not told of a new or changed label. With the `labels` kind of [the `sync` setting](#each-kind) off, the rows still come, as an item's own labels do.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `repo_id` | TEXT | NOT NULL | FK → `repos.id` |
+| `name` | TEXT | NOT NULL | UNIQUE with `repo_id`. The name the items carry |
+| `color` | TEXT | NOT NULL | As GitHub gives it: six hex digits with no `#`, such as `d73a4a` |
+| `description` | TEXT | nullable | What it is for. NULL when it has none |
+| `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). The last two stay NULL: the lists give a label no time, and one no item carries may still exist |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
+
+- **Example.** An issue carries `bug` and `ui`. The poll that reads the issue writes two rows. When `bug` gets a new color, the next answer that holds an item with it changes its row by one event.
+- **Edge case.** `bug` is renamed `defect` on GitHub. The next item read with it makes a `defect` row with the same `remote_id`. The `bug` row stays, since items not read again still hold that name.
+- **Edge case.** A label no item carries has no row. [The kept lists](#the-read-of-a-remotes-lists) have it.
+- **The upgrade to version 55** made the table empty and asked the remote for nothing. Rows come as items change, and at the latest with the next weekly full pass.
 
 #### `repos`
 
@@ -1499,6 +1520,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_issues_milestone` | `issues` | `milestone_id, id` | no |
 | `idx_issues_remote_url` | `issues` | `remote_url` | yes |
 | `idx_milestones_title` | `milestones` | `repo_id, title` | yes |
+| `idx_labels_name` | `labels` | `repo_id, name` | yes |
 | `idx_remotes_repo` | `remotes` | `repo_id, id` | no |
 | `idx_pull_requests_repo`, `idx_pull_requests_feature`, `idx_pull_requests_task` | `pull_requests` | the column, then `id` | no |
 | `idx_failed_checks_pull_request` | `failed_checks` | `pull_request_id, id` | no |

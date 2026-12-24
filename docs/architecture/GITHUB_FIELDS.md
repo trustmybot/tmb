@@ -195,16 +195,16 @@ Comments on issues and pull requests, and review comments, which are on a line o
 
 ## Labels, issue types and issue fields
 
-The record has no table of labels. An item holds its labels by name, and the repo's own lists are the kept lists.
+An item holds its labels by name. The record's [`labels`](TRAJECTORY.md#labels) table keeps what the lists of issues and pull requests say of each label an item carries, and the kept lists hold all the repo's labels.
 
 | GitHub field | What it is | Where tmb keeps it, or why not |
 |---|---|---|
-| `name` | Label name | `issues.labels`, `pull_requests.labels`, and the kept lists |
-| `description`, `color` | What the label is for, and its color | The kept lists |
-| `node_id`, `id` | The label's lasting id | The kept lists hold the lasting id. The numeric one is not kept |
+| `name` | Label name | `issues.labels`, `pull_requests.labels`, `labels.name`, and the kept lists |
+| `description`, `color` | What the label is for, and its color | `labels.description`, `labels.color`, and the kept lists |
+| `node_id`, `id` | The label's lasting id | `labels.remote_id` and the kept lists hold the lasting id. The numeric one is not kept |
 | `default`, `isDefault` | One of GitHub's starting labels | Not kept: no work depends on it |
 | `archived_at`, `archived_by` | The label was archived | Not kept: the lists are read with GraphQL, which has no such field |
-| `createdAt`, `updatedAt` | When the label was made and changed | Not kept: no work depends on it |
+| `createdAt`, `updatedAt` | When the label was made and changed | Not kept: the lists do not give them, so `labels.remote_updated_at` stays empty |
 | Issue types: `name`, `description`, `color`, `isEnabled` | The repo's issue types | The kept lists, the enabled ones only |
 | Issue fields: `name`, options | The repo's issue fields | The kept lists |
 | Issue field data type, option colors and descriptions | A field's kind and its options' looks | Not kept: it is for display only |

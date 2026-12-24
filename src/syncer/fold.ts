@@ -332,6 +332,7 @@ export class Folder {
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
       for (const comment of changes.comments) this.comment(comment);
       for (const pullRequest of changes.pullRequests) this.reviewsAndThreads(pullRequest.remoteId, details.get(pullRequest.remoteId));
+      this.labels([...changes.issues, ...changes.pullRequests]);
       this.linkToTasks();
       for (const remote of new Set(changes.pullRequests.map((pullRequest) => pullRequest.remote))) keepJudged(this.store, remote, this.judged);
     });
@@ -457,13 +458,13 @@ export class Folder {
   replaced(kind: "issue" | "pull_request", id: string, item: RemoteItem, at: string): void {
     this.store.transaction(() => {
       this.markGone(kind, id, at);
-      // The old row was held, so its new one is too, whatever the state and filter.
+      // The old row was held, so its new one is too, whatever the state and filter. Its labels' details are the other repository's, so they are left out.
       this.takeAnyway(item.remoteId);
       if (kind === "pull_request") {
-        this.fold({ issues: [], comments: [], pullRequests: [item as RemotePullRequest], milestones: [] });
+        this.fold({ issues: [], comments: [], pullRequests: [{ ...(item as RemotePullRequest), labelDetails: [] }], milestones: [] });
         return;
       }
-      this.fold({ issues: [item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
+      this.fold({ issues: [{ ...(item as RemoteIssue), labelDetails: [] }], comments: [], pullRequests: [], milestones: [] });
       const next = this.store.mirror.findMirrored("issue", item.remoteId);
       if (next === null) return;
       const linked = (this.store.getIssue(next.id)?.links ?? []).some((link) => link.issueId === next.id && link.kind === "duplicate_of" && link.targetId === id);
@@ -612,6 +613,17 @@ export class Folder {
     const title = titleStoodInFor(String(this.store.mirror.rowOf("milestone", id)?.title ?? ""), id);
     if (title === null) return null;
     return this.store.mirror.milestoneOfRepoTitled(this.repo(), title) === null ? title : this.titleAside(title, "gone", id);
+  }
+
+  /** Keeps what these items say of their repo's labels, whether or not the record takes the item. With `sync`'s labels off too: that leaves out the read of the repo's own list alone. */
+  private labels(items: readonly (RemoteIssue | RemotePullRequest)[]): void {
+    for (const remote of new Set(items.map((item) => item.remote))) {
+      const seen = new Map(items.filter((item) => item.remote === remote).flatMap((item) => item.labelDetails ?? []).map((label) => [label.name, label]));
+      if (seen.size === 0) continue;
+      const { created, updated } = this.store.labels.recordLabels(syncerActor(null), this.repo(), this.store.mirror.remoteOf(syncerActor(null), remote), [...seen.values()]);
+      this.count.created += created;
+      this.count.updated += updated;
+    }
   }
 
   private issue(issue: RemoteIssue): void {

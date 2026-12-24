@@ -48,6 +48,7 @@ A vocabulary is owned in one of three places:
 | `extension` | `extensions` |
 | `failed_check` | `failed_checks` |
 | `pull_request_review` | `pull_request_reviews` |
+| `label` | `labels` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 

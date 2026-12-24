@@ -9,7 +9,7 @@ import { ABANDONED, type Actor, type FailedCheck, type RecordKind, type StoredEv
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
 export const OUTSIDE_CHANGES_MAX = 20;
-/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request, and each new failed check. A review on the remote, `pull_request_review`, is not told yet. */
+/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request, and each new failed check. A review on the remote, `pull_request_review`, is not told yet. A label of a repo, `label`, is quiet: its color and description say nothing of the work. */
 const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request", "failed_check"];
 /** The fields that are no news, by record kind. An updated event that changes only these tells the planner nothing, and a line never names them; a field not listed is told. */
 const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {

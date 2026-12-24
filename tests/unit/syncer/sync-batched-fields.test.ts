@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { toDetails } from "../../../src/syncer/github.ts";
+import { toDetails, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type Changes, Folder, readDetails, type RemoteComment, type RemoteDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, item, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -249,6 +249,94 @@ test("a hidden issue comment keeps the reason its list gives", () => {
   expect(comment(id)).toMatchObject({ minimized: 1, minimized_reason: "spam" });
   hide(null);
   expect(comment(id)).toMatchObject({ minimized: null, minimized_reason: null });
+});
+
+describe("the labels of a repo", () => {
+  const label = (name: string, over: Raw = {}): Raw => ({ id: 7, node_id: `LA_${name}`, url: `https://api.github.com/repos/trustmybot/tmb/labels/${name}`, name, color: "d73a4a", default: false, description: `What ${name} means.`, ...over });
+  const rawItem = (node: Raw, kind: "issues" | "pull", labels: Raw[]): Raw => ({ node_id: node.id, number: kind === "issues" ? 525 : 964, html_url: `https://${REMOTE}/${kind}/${kind === "issues" ? 525 : 964}`, title: "t", body: "", state: "open", user: { login: "ann" }, labels, assignees: [], created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-21T00:00:00Z" });
+  /** What the lists give of the saved issue and pull request with these labels. */
+  const labelled = (issue: Raw[], pull: Raw[] = []): Changes => changes({ issues: [toIssue(rawItem(SAVED.issue, "issues", issue), REMOTE)], pullRequests: [toPullRequest(rawItem(SAVED.pull_request, "pull", pull), REMOTE)], comments: [] });
+  const labels = (): Raw[] => queryRecord("SELECT * FROM labels ORDER BY name");
+  const said = () => labels().map((row) => [row.name, row.color, row.description]);
+
+  /** Polls a remote whose one issue has `given`; returns the addresses asked, a batched ask by its query. */
+  async function poll(given: Raw[]): Promise<string[]> {
+    const list = (items: Raw[]): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(items) });
+    const { ask, asked } = recordedAsk([
+      ["graphql", graphqlStandIn({ [ISSUE]: SAVED.issue })],
+      ["comments", list([])],
+      ["/issues?", list([rawItem(SAVED.issue, "issues", given)])],
+      ["/pulls?", list([])],
+      ["/milestones", list([])],
+    ]);
+    const [outcome] = await syncProject(dir, { askFor: () => ask, force: true });
+    expect(outcome).toMatchObject({ ok: true });
+    return asked.map((request) => `${request.path} ${request.graphql?.query ?? ""}`);
+  }
+
+  test("a synced issue with two leaves two rows, sends only the requests the sync always sends, and a rebuild gives the same rows", async () => {
+    const bug = label("bug");
+    const plain = label("theme/x", { color: "0e8a16", description: null });
+    const asked = await poll([bug, plain]);
+    const held = labels();
+    expect(held).toMatchObject([
+      { name: "bug", color: "d73a4a", description: "What bug means.", remote_id: "LA_bug", remote_updated_at: null, remote_gone_at: null },
+      { name: "theme/x", color: "0e8a16", description: null, remote_id: "LA_theme/x" },
+    ]);
+    const issue = rows().issue;
+    expect(held.map((row) => [row.repo_id, row.remote])).toEqual(Array(2).fill([issue.repo_id, queryRecord("SELECT id FROM remotes")[0]!.id]));
+    expect(issue.labels).toBe('["bug","theme/x"]');
+    withStore((store) => store.rebuildProjections());
+    expect(labels()).toEqual(held);
+    // The five lists and the one batched ask, which does not ask for labels.
+    expect(asked.map((one) => /^graphql query\(\$ids|(?<=\/tmb\/)[a-z/]+(?=\?)/.exec(one)?.[0])).toEqual(["issues", "issues/comments", "pulls/comments", "pulls", "milestones", "graphql query($ids"]);
+    expect(asked.at(-1)).not.toContain("labels");
+  });
+
+  test("one on an issue and a pull request is one row, the same answer again writes nothing, and the name lists stay lists of names", () => {
+    fold(nodes(), labelled([label("bug")], [label("bug"), label("ui")]));
+    expect(labels().map((row) => row.name)).toEqual(["bug", "ui"]);
+    expect(rows()).toMatchObject({ issue: { labels: '["bug"]' }, pull_request: { labels: '["bug","ui"]' } });
+    const events = eventCount();
+    fold(nodes(), labelled([label("bug")], [label("bug"), label("ui")]));
+    expect(eventCount()).toBe(events);
+  });
+
+  test("a new colour or description changes its row by one event, though the item did not change", () => {
+    fold(nodes(), labelled([label("bug")]));
+    const [first] = labels();
+    const events = eventCount();
+    fold(nodes(), labelled([label("bug", { color: "ffffff", description: "" })]));
+    expect(eventCount()).toBe(events + 1);
+    expect(labels()).toMatchObject([{ id: first!.id, color: "ffffff", description: null }]);
+    withStore((store) => expect(store.history(first!.id).at(-1)!.data).toEqual({ color: "ffffff", description: null }));
+  });
+
+  test("a rename on the remote is a new row, and the old one stays and is not marked gone", () => {
+    fold(nodes(), labelled([label("bug")]));
+    fold(nodes(), labelled([label("defect", { node_id: "LA_bug" })]));
+    expect(labels()).toMatchObject([{ name: "bug", remote_id: "LA_bug", remote_gone_at: null }, { name: "defect", remote_id: "LA_bug" }]);
+  });
+
+  test("an answer that names a label with no colour writes no row", () => {
+    fold(nodes(), labelled([{ name: "bug" }]));
+    expect(rows().issue.labels).toBe('["bug"]');
+    expect(said()).toEqual([]);
+  });
+
+  test("with the read of the repo's own label list off, an item's labels still come in", async () => {
+    set("sync", { labels: { enabled: false } });
+    await poll([label("bug")]);
+    expect(rows().issue.labels).toBe('["bug"]');
+    expect(said()).toEqual([["bug", "d73a4a", "What bug means."]]);
+  });
+
+  test("the labels of an issue moved to another repository under a new id are not taken as this repo's", () => {
+    fold(nodes(), labelled([label("bug")]));
+    const moved = toIssue({ ...rawItem(SAVED.issue, "issues", [label("bug", { color: "000000" })]), node_id: "I_new", html_url: "https://github.com/other/repo/issues/3" }, "github.com/other/repo");
+    withStore((store) => new Folder(store, ".").replaced("issue", store.mirror.findMirrored("issue", ISSUE)!.id, moved, LATER));
+    expect(said()).toEqual([["bug", "d73a4a", "What bug means."]]);
+  });
 });
 
 describe("the requests", () => {

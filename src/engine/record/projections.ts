@@ -32,6 +32,7 @@ export const RECORD_KINDS = [
   "extension",
   "failed_check",
   "pull_request_review",
+  "label",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -245,6 +246,14 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     table: "pull_request_reviews",
     columns: ["pull_request_id", "remote_id", ...REVIEW_FIELDS],
     updatable: REVIEW_FIELDS,
+    hasUpdatedAt: true,
+    searchable: false,
+  },
+  // One label of a repo, by the name items hold it by; it follows the remote.
+  label: {
+    table: "labels",
+    columns: ["repo_id", "name", "color", "description", ...REMOTE_COLUMNS],
+    updatable: ["color", "description", ...REMOTE_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
   },
