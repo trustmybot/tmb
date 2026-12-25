@@ -278,9 +278,39 @@ describe("concepts", () => {
       expect(await conceptGaps(store, PLANNER, { gaps: "files", limit: 1, offset: 1 }, context())).toMatchObject({ files: ["README.md"], total: 3, more: 1, nextOffset: 2 });
     });
 
+    test("gaps with skip_areas leaves out the files of those areas and the ones nested in them, and pages what is left", async () => {
+      commit(project, { "src/pricing/rates/eu.md": "# EU\n", "src/pricing/rates/us.md": "# US\n", "src/zone.md": "# Zone\n" });
+      await graphAreaUpsert(store, PLANNER, { name: "rates", purpose: "Rates by country.", include: ["src/pricing/rates"], parent: "pricing" }, context());
+      const gaps = (input: object) => conceptGaps(store, PLANNER, { gaps: "files", ...input }, context());
+      const filesOf = async (input: object) => (await gaps(input)).files;
+      const outsidePricing = [".gitignore", "README.md", "src/zone.md"];
+      expect(await gaps({ skip_areas: ["pricing"] })).toMatchObject({ files: outsidePricing, total: 3, offset: 0, limit: 200, more: 0 });
+      expect(await filesOf({ skip_areas: ["rates"] })).toEqual([".gitignore", "README.md", "src/pricing/README.md", "src/zone.md"]);
+      expect(await filesOf({ skip_areas: ["rates"], area: "pricing" })).toEqual(["src/pricing/README.md"]);
+      expect(await filesOf({ skip_areas: ["pricing", "cart"], path: "src" })).toEqual(["src/zone.md"]);
+      expect(await gaps({ skip_areas: [] })).toMatchObject({ total: 6 });
+
+      const first = await gaps({ skip_areas: ["pricing"], limit: 2 });
+      expect(first).toMatchObject({ files: outsidePricing.slice(0, 2), total: 3, offset: 0, limit: 2, more: 1, nextOffset: 2 });
+      const last = await gaps({ skip_areas: ["pricing"], limit: 2, offset: 2 });
+      expect(last).toMatchObject({ files: outsidePricing.slice(2), total: 3, offset: 2, more: 0 });
+      expect(last).not.toHaveProperty("nextOffset");
+      expect(await gaps({ skip_areas: ["pricing"], offset: 9 })).toMatchObject({ files: [], total: 3, more: 0 });
+    });
+
+    test("gaps with skip_areas fills a page past the first 200 files the skipped area takes", async () => {
+      commit(project, Object.fromEntries(Array.from({ length: 205 }, (_, i) => [`src/pricing/${i}.md`, "# Rate\n"])));
+      expect(await conceptGaps(store, PLANNER, { gaps: "files", skip_areas: ["cart"], offset: 200 }, context())).toMatchObject({ total: 208, offset: 200, more: 0, files: { length: 8 } });
+      commit(project, { "src/zone.md": "# Zone\n" });
+      expect(await conceptGaps(store, PLANNER, { gaps: "files", skip_areas: ["pricing"] }, context())).toMatchObject({ files: [".gitignore", "README.md", "src/zone.md"], total: 3, more: 0 });
+    });
+
     test.each([
       ["a path the graph lacks", { path: "src/ghost.ts" }, "invalid_input", "no file or folder src/ghost.ts in the code graph; give its path from the repo's top"],
       ["an unknown area", { area: "billing" }, "not_found", "no area billing in the code graph; the areas are tests, cart, pricing"],
+      ["an unknown skipped area", { gaps: "files", skip_areas: ["cart", "billing"] }, "not_found", "no area billing in the code graph; the areas are tests, cart, pricing"],
+      ["skip_areas without gaps", { skip_areas: ["cart"] }, "invalid_input", "skip_areas goes with gaps"],
+      ["gaps with skip_areas and names_only", { gaps: "files", skip_areas: ["cart"], names_only: true }, "invalid_input", "gaps lists what no concept covers"],
       ["gaps with a query", { gaps: "files", query: "tax" }, "invalid_input", "gaps lists what no concept covers"],
       ["gaps with names_only", { gaps: "files", names_only: true }, "invalid_input", "gaps lists what no concept covers"],
       ["a name with a filter", { name: "Tax rule", path: "src", limit: 2 }, "invalid_input", "takes no path, limit with it; leave out name to list concepts"],
