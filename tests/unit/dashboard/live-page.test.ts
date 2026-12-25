@@ -2,6 +2,7 @@
 // the tasks in progress, the freeze, the empty state, and no control that changes anything.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LiveRun, LiveSession, LiveTask, LiveWork } from "../../../src/dashboard/record/index.ts";
@@ -12,6 +13,7 @@ setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { Live } = await import(path.join(WEB, "views", "live", "Live.tsx"));
+const { LiveView } = await import(path.join(WEB, "views", "live", "LiveView.tsx"));
 const { hostWords, runState } = await import(path.join(WEB, "views", "live", "runState.ts"));
 
 const MINUTE = 60_000;
@@ -19,7 +21,7 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE - 5_000)
 const ahead = () => new Date(Date.now() + 30 * MINUTE).toISOString();
 
 const NOT_LIVE = { live: false, live_by: null } as const;
-const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
+const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], launch_folder: null, started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
   issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
@@ -29,7 +31,7 @@ const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
   run_id: "1", run_role: "worker", run_host: "codex", run_outcome: null, run_ended_at: null, ...extra,
 });
 const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
-const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown }));
+const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown, inWorkspace: false }));
 
 describe("the Live page", () => {
   const html = render(work({
@@ -144,6 +146,32 @@ describe("the Live page's sessions", () => {
     expect(card("Codex · opus")).toContain("Recent event");
     expect(card("Codex · opus")).not.toContain("Connected");
     expect(card("Antigravity · opus")).not.toMatch(/Connected|Recent event/);
+  });
+
+  /** A session's line on the page as the browser draws it, in a project whose workspace has `workspaceRepos`, none for a project of one repo. */
+  const note = (workspaceRepos: string[], extra: Partial<LiveSession>): string => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
+    client.setQueryData(["graph/repos"], { repos: workspaceRepos });
+    client.setQueryData(["live"], work({ sessions: [session("A", "codex", extra)] }));
+    return textOf(renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(LiveView))));
+  };
+
+  test("in a workspace, shows where a session was launched before its repos", () => {
+    const line = (extra: Partial<LiveSession>) => note(["api", "shop"], extra);
+    expect(line({ launch_folder: "." })).toContain("Planner · Whole workspace · started");
+    expect(line({ launch_folder: ".", repos: ["api", "shop"] })).toContain("Planner · Whole workspace · api, shop · started");
+    expect(line({ launch_folder: "shop/web" })).toContain("Planner · Folder shop/web · started");
+    expect(line({ launch_folder: "shop/web", repos: ["shop"] })).toContain("Planner · Folder shop/web · shop · started");
+  });
+
+  test("in a project of one repo, names a folder below the root and says nothing for the root", () => {
+    expect(note([], { launch_folder: "." })).toContain("Planner · started");
+    expect(note([], { launch_folder: "src/web" })).toContain("Planner · Folder src/web · started");
+  });
+
+  test("a session whose folder is not in the record reads as before in both", () => {
+    for (const repos of [[], ["api", "shop"]]) expect(note(repos, {})).toContain("Planner · No repo · started");
+    expect(note(["api", "shop"], { repos: ["api"] })).toContain("Planner · api · started");
   });
 
   test("a session with no recent event keeps the time of its last event", () => {

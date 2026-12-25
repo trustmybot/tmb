@@ -36,9 +36,10 @@ export type ConnectionReader = () => Connections | null;
 
 /**
  * An open host session, or an ended one that a run without an end still names; `repos` are those of its tasks and runs, none in a
- * project of one repo. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
+ * project of one repo. `launch_folder` is the folder it was launched in, relative to the project root, `.` for the root,
+ * null when the record has none. `live_by` is the signal that made it live, null for one that is not; `live` says the same as a flag.
  */
-export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: LiveSignal | null };
+export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; launch_folder: string | null; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: LiveSignal | null };
 
 /** A task in progress or in review with its latest run; `run_open` tells whether that run is among the live ones. */
 export type LiveTask = {
