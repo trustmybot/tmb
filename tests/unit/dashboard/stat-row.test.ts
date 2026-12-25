@@ -10,15 +10,15 @@ setDefaultTimeout(30_000);
 
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
 const STAT_ROW = path.join(VIEWS, "overview", "StatRow.tsx");
-const SUMMARY = { issues: { open: 448, closed: 3 }, tasks_by_state: [{ state: "in_progress", count: 2 }], open_features: 2, open_runs: 2, recent_runs: [] };
-const LABELS = ["Open Issues", "Tasks in Progress", "Open Feature Branches", "Agents Running"];
+const SUMMARY = { issues: { open: 448, closed: 3 }, tasks_by_state: [{ state: "in_progress", count: 2 }], tasks_in_no_pull_request: 2, open_runs: 2, recent_runs: [] };
+const LABELS = ["Open Issues", "Tasks in Progress", "Tasks not in a pull request yet", "Agents Running"];
 const NO_WRAP = /(^|\s)(truncate|text-ellipsis|whitespace-nowrap|line-clamp-\d+|overflow-hidden)(\s|$)/;
 
 const MINUTE = 60_000;
 const at = (minutes: number) => new Date(Date.now() + minutes * MINUTE).toISOString();
 const run = (id: string, signs: Pick<LiveRun, "stalled" | "stalled_at">): LiveRun => ({
   id, session_id: null, role: "worker", host: "codex", model: null, requested_model: null, effort: null, task_id: null, task_title: null,
-  feature_id: null, feature_name: null, started_at: at(-60), last_event_at: at(-5), ...signs,
+  issue_id: null, issue_title: null, started_at: at(-60), last_event_at: at(-5), ...signs,
 });
 const RUNS = [
   run("running", { stalled: false, stalled_at: at(30) }),
@@ -48,7 +48,7 @@ describe("the Overview's stat labels", () => {
   });
 
   test("Agents Running counts the runs the Live page counts as running, not every run with no end", () => {
-    const work: LiveWork = { project: "shop", frozen: null, open_features: 0, sessions: [], runs: RUNS, tasks: [], last_run_at: null };
+    const work: LiveWork = { project: "shop", frozen: null, tasks_in_no_pull_request: 0, sessions: [], runs: RUNS, tasks: [], last_run_at: null };
     const live = tile(renderToStaticMarkup(createElement(Live, { work })), "Runs Running");
     expect(live).toBe("2");
     expect(tile(renderToStaticMarkup(createElement(StatRow, { summary: { ...SUMMARY, open_runs: RUNS.length }, runs: RUNS })), "Agents Running")).toBe(live);

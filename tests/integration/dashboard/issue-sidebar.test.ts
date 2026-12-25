@@ -118,7 +118,7 @@ describe("what the sidebar shows", () => {
     expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Sync", "Recorded By", "Id"]);
     expect(view!.sections["Sync"]).toBe("SyncLocal");
     expect(view!.sections).toMatchObject({ Relationships: "RelationshipsAddNone" });
-    expect(view!.sections["Development"]).toBe("DevelopmentFeature BranchesNoneTasksNonePull RequestsNone");
+    expect(view!.sections["Development"]).toBe("DevelopmentTasksNonePull RequestsNone");
     for (const field of ["Assignees", "Labels", "Type", "Priority", "Milestone"]) expect(view!.sections[field]).toContain(`${field}: `);
     expect(view!.selects).toBe(0);
   });

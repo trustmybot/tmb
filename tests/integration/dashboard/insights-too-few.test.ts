@@ -72,7 +72,9 @@ beforeAll(async () => {
     review({ featureId }, "fail", 69, run(REVIEWER, store.listTasks()[0]!.id, 70));
     review({ featureId }, "pass", 68, run(REVIEWER, store.listTasks()[0]!.id, 69));
     store.backdated(hoursAgo(67), () => store.updateFeature(PLANNER, featureId, { state: "pr_open", prUrl: PR, prHeadCommit: COMMIT }));
-    store.recordFailedChecks(SYNCER, String(store.mirror.pullRequestAt(PR)!.id), [{ remoteId: "lint", name: "lint", headCommit: COMMIT, conclusion: "failure", endedAt: hoursAgo(65), url: "https://github.com/o/r/runs/1" }]);
+    const pullRequest = String(store.mirror.pullRequestAt(PR)!.id);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pullRequest, { title: "Charts", remote_id: "PR_12" });
+    store.recordFailedChecks(SYNCER, pullRequest, [{ remoteId: "lint", name: "lint", headCommit: COMMIT, conclusion: "failure", endedAt: hoursAgo(65), url: "https://github.com/o/r/runs/1" }]);
     store.backdated(hoursAgo(64), () => store.updateFeature(PLANNER, featureId, { state: "merged" }));
   } finally {
     store.close();
@@ -139,7 +141,7 @@ test("Escapes to CI lists the pull requests it counts, each with its link, our v
   expect(page!.found[CARD]![0]).toContain("Escapes to CI: 1 pull request");
   expect(page!.found[`${CARD} [data-escape]`]).toHaveLength(1);
   expect(page!.found[`${CARD} [data-escape]`]![0]).toMatch(/Local review: pass/);
-  expect(page!.found[`${CARD} [data-escape] a[href^="#/pulls/"]`]).toEqual(["feat/charts #12"]);
+  expect(page!.found[`${CARD} [data-escape] a[href^="#/pulls/"]`]).toEqual(["Charts #12"]);
   expect(page!.found[`${CARD} a[href="https://github.com/o/r/runs/1"]`]).toEqual(["lint"]);
 });
 
@@ -150,7 +152,7 @@ test("the control on the failed remote checks card has its rate count only the f
     { hash: "#/insights/quality?days=7", texts: ["Escapes to CI"], selectors: [CARD] },
     { hash: "#/insights/quality?days=7", press: [`${CARD} [role="radio"][aria-checked="false"]`], texts: [PASSED], selectors: [CARD] },
   ]);
-  expect(all!.found[CARD]![0]).toContain("1 of 1 passed branch review");
+  expect(all!.found[CARD]![0]).toContain("1 of 1 passed pull request review");
   expect(all!.found[CARD]![0]).not.toContain(PASSED);
   expect(passed!.found[CARD]![0]).toContain("1 failed remote check our review had passed");
 });

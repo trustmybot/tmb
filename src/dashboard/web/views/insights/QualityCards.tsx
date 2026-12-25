@@ -104,7 +104,7 @@ export function ReviewsPassedCard({ scope }: { scope: InsightScope }) {
 export function PassRatesCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
-    <InsightCard title="Pass rates" subtitle="Reviewed branches and tasks that passed their first review, and check runs that passed" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.checkPassRate} model={qualityRates}>
+    <InsightCard title="Pass rates" subtitle="Reviewed pull requests and tasks that passed their first review, and check runs that passed" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.checkPassRate} model={qualityRates}>
       {(m) => (
         <div role="img" aria-label={m.label} className="grid min-w-0 gap-3 sm:grid-cols-2">
           <RateTile {...RATE_WORDS.firstPass} {...m.firstPass} />
@@ -118,7 +118,7 @@ export function PassRatesCard({ scope }: { scope: InsightScope }) {
 export function ReviewAttemptsCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
-    <InsightCard title="Reviews until first pass" subtitle="Reviews of each feature branch and task until its first pass" q={q} scope={scope} model={reviewAttempts}>
+    <InsightCard title="Reviews until first pass" subtitle="Reviews of each pull request and task until its first pass" q={q} scope={scope} model={reviewAttempts}>
       {(m) => <BarList label={m.label} items={m.items} series={{ key: 'reviews', label: 'reviews' }} format={reviewCount} />}
     </InsightCard>
   );

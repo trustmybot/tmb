@@ -22,13 +22,13 @@ const NOT_LIVE = { live: false, live_by: null } as const;
 const session = (id: string, host: string, extra: Partial<LiveSession> = {}): LiveSession => ({ id, host, role: "planner", model: "opus", repos: [], started_at: ago(180), ended_at: null, last_event_at: ago(1), live: true, live_by: "connection", ...extra });
 const run = (id: string, session_id: string | null, extra: Partial<LiveRun> = {}): LiveRun => ({
   id, session_id, role: "worker", host: "codex", model: "gpt-x", requested_model: null, effort: "high", task_id: `T${id}`, task_title: `Task ${id}`,
-  feature_id: "F1", feature_name: "feat/live", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
+  issue_id: "I1", issue_title: "The issue", started_at: ago(67), stalled: false, stalled_at: ahead(), last_event_at: ago(3), ...extra,
 });
 const task = (extra: Partial<LiveTask> = {}): LiveTask => ({
-  id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", feature_id: "F1", feature_name: "feat/live", repo: null,
+  id: "T1", title: "Task 1", state: "in_progress", issue_id: "I1", issue_title: "The issue", pull_request: null, repo: null,
   run_id: "1", run_role: "worker", run_host: "codex", run_outcome: null, run_ended_at: null, ...extra,
 });
-const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, open_features: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
+const work = (extra: Partial<LiveWork> = {}): LiveWork => ({ project: "shop", frozen: null, tasks_in_no_pull_request: 1, sessions: [], runs: [], tasks: [], last_run_at: null, ...extra });
 const render = (shown: LiveWork): string => renderToStaticMarkup(createElement(Live, { work: shown }));
 
 describe("the Live page", () => {
@@ -44,9 +44,18 @@ describe("the Live page", () => {
     expect(text).not.toContain("Planner · shop");
   });
 
-  test("each run has its role, host, model, effort, linked task, feature branch and hours and minutes", () => {
-    for (const words of ["Worker", "Reviewer", "Claude Code · gpt-x · high effort", "Codex · gpt-x · high effort", "feat/live", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
+  test("each run has its role, host, model, effort, linked task, its issue and hours and minutes", () => {
+    for (const words of ["Worker", "Reviewer", "Claude Code · gpt-x · high effort", "Codex · gpt-x · high effort", "The issue", "running for 1 hour 7 minutes"]) expect(text).toContain(words);
     expect(html).toContain('href="#/tasks/T1"');
+    expect(html.slice(0, html.indexOf("<table"))).toContain('href="#/issues/I1"');
+  });
+
+  test("a review of a whole branch says how many tasks it covers and links to their first issue while they are in no pull request", () => {
+    const review = { ...run("9", null, { role: "reviewer", task_id: null, task_title: null, issue_id: null, issue_title: null }), delivery: { pull_request: null, issues: [{ id: "I7", title: "The goal" }], tasks: 3 } };
+    const shown = render(work({ runs: [review] }));
+    expect(textOf(shown)).toContain("review covering 3 tasks for The goal · Not in a pull request yet");
+    expect(shown).toContain('href="#/issues/I7"');
+    expect(textOf(shown)).not.toContain("no task");
   });
 
   test("tells a silent run apart in words, and only a running one has the running highlight", () => {
@@ -64,6 +73,20 @@ describe("the Live page", () => {
   test("the table gives each task its state and its latest run's role, host and state", () => {
     const table = textOf(html.slice(html.indexOf("<table")));
     for (const words of ["Task 1", "in review", "The issue", "Reviewer · Codex", "No event for 42 min", "Stopped"]) expect(table).toContain(words);
+  });
+
+  test("the table gives each task its pull request by number and state in words, or says it is in none yet", () => {
+    const bound = { id: "P1", number: 7, title: null, state: "merged", url: "https://github.com/o/r/pull/7", draft: false, merged: true, opened_at: ago(60), merged_at: ago(5) };
+    const table = render(work({ tasks: [task({ pull_request: bound }), task({ id: "T2", title: "Task 2" })] }));
+    expect(textOf(table, "|")).toMatch(/#7\|+merged\|/);
+    expect(table).toContain('href="#/pulls/P1"');
+    expect(textOf(table)).toContain("Not in a pull request yet");
+  });
+
+  test("the tile counts the tasks not in a pull request yet, leads to them on Tasks, and nothing names a feature branch", () => {
+    expect(text).toContain("1Tasks not in a pull request yet");
+    expect(html).toContain('href="#/tasks?delivery=none"');
+    expect(html).not.toMatch(/feature/i);
   });
 
   test("the tasks tile and the tasks table share the name Open Tasks and the count of tasks in progress and in review", () => {

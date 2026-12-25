@@ -1,10 +1,10 @@
 // Each Insights read's answer as the props its charts draw, with the rows of each card's table and
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
-import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, ToolUses, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
+import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, ReviewedThing, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, ToolUses, UsageAmount, WaitingGroup, WaitingItem, WaitingWork } from '../../api/index.ts';
 import { hrefFor, pageHref, runModelText, statusLook } from '../../shared/index.ts';
 import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
-import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS } from './format.ts';
+import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS, PULL_REQUESTS } from './format.ts';
 import { closedTasksLink, type DrillScope, runsLink } from './drill.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
@@ -63,6 +63,9 @@ export interface RatesModel extends CardModel {
 
 export const noDataText = (period: InsightPeriod) => `No data ${periodPhrase(period)}`;
 
+/** The reviews a card's figures by pull request leave out; undefined when there is none. */
+export const unboundReviewsNote = (count: number) => (count > 0 ? `${plural(count, 'review')} of work not in a pull request yet, left out` : undefined);
+
 export const notMeasuredNote = (count: number, noun = 'run', many = `${noun}s`) => (count > 0 ? `${plural(count, noun, many)} not measured` : undefined);
 
 /** "<n> runs and <m> main sessions not measured"; undefined when every one was measured. */
@@ -80,12 +83,11 @@ const REVIEWS: BasisWords = { one: 'review', many: 'reviews', few: TOO_FEW };
 const COMMAND_RUNS: BasisWords = { one: 'command run', many: 'command runs', few: TOO_FEW };
 const MEASURED_TASKS: BasisWords = { one: 'task with measured runs', many: 'tasks with measured runs', few: TOO_FEW };
 const REFUSALS: BasisWords = { one: 'refusal', many: 'refusals', few: TOO_FEW };
-const FEATURE_BRANCHES: BasisWords = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
 const WAITING_ITEMS: BasisWords = { one: 'item waiting now', many: 'items waiting now', few: TOO_FEW };
 const ISSUES_CHANGED: BasisWords = { one: 'issue opened or closed', many: 'issues opened or closed', few: TOO_FEW };
 const MEASURED_ISSUES: BasisWords = { one: 'closed issue with measured runs', many: 'closed issues with measured runs', few: TOO_FEW };
 const PRICED_ISSUES: BasisWords = { one: 'closed issue with priced runs', many: 'closed issues with priced runs', few: TOO_FEW };
-const REVIEWED_THINGS: BasisWords = { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: TOO_FEW };
+const REVIEWED_THINGS: BasisWords = { one: 'reviewed pull request or task', many: 'reviewed pull requests and tasks', few: TOO_FEW };
 const CHECK_RUNS: BasisWords = { one: 'check run', many: 'check runs', few: TOO_FEW };
 
 /** A column's links by its series, without those that lead nowhere. */
@@ -461,7 +463,7 @@ export function roleMeasureBars(read: InsightTime, measure: RoleMeasure, format:
 }
 
 export const RATE_WORDS = {
-  firstPass: { title: 'First-pass rate', of: 'reviewed branches and tasks', did: 'passed their first review' },
+  firstPass: { title: 'First-pass rate', of: 'reviewed pull requests and tasks', did: 'passed their first review' },
   checks: { title: 'Check pass rate', of: 'check runs', did: 'passed' },
 } as const;
 
@@ -487,7 +489,7 @@ export function qualityRates(read: InsightQuality): RatesModel {
       ],
     },
     basis: `${measuredWords(read.reviewed, REVIEWED_THINGS, read.minSample)}; ${measuredWords(read.checkRuns, CHECK_RUNS, read.minSample)}`,
-    note: notMeasuredNote(read.notMeasured, 'review or check run', 'reviews and check runs'),
+    note: joined(notMeasuredNote(read.notMeasured, 'review or check run', 'reviews and check runs'), unboundReviewsNote(read.notInPullRequest)),
   };
 }
 
@@ -598,6 +600,7 @@ export interface StoppedRunsModel extends CardModel {
 /** Where one run opens: its task, or itself on Runs & Gates when it has none. */
 export const runHref = ({ key, taskId }: { key: string; taskId: string | null }) => (taskId === null ? pageHref('runs', { q: key }) : hrefFor('task', taskId));
 export const TASK_LINK_NAME = 'Opens the task';
+export const pullRequestRowLink = ({ id }: { id: string }) => ({ href: hrefFor('pull_request', id), name: 'Opens the pull request' });
 
 /** The stopped runs, newest first, each measure it lacks said in words; without a scope the list of them all is every period's. */
 export function stoppedRunList(read: InsightQuality, scope?: DrillScope): StoppedRunsModel {
@@ -652,40 +655,43 @@ export interface LeadTimeModel extends ListedModel {
   medians: { title: string; value: string; basis: string; interval?: string }[];
 }
 
-/** Each feature branch's time from its first task to its pull request, longest first, linked to its tasks, and the medians of that stretch and of the one to the merge. */
+/** Each pull request's time from its first task to its opening, longest first, linked to its page, and the medians of that stretch and of the one to the merge. */
 export function leadTimes(read: InsightFlow): LeadTimeModel {
-  const { branches, count, lead, merge, notMeasured, mergeNotRecorded } = read.leadTime;
-  const median = (title: string, { medianMs, measured, interval }: typeof lead) => ({ title, ...(interval === null ? {} : { interval: intervalWords(interval, durationWords) }), value: medianMs === null ? NOT_MEASURED : `${durationWords(medianMs)} median`, basis: `on ${measuredWords(measured, FEATURE_BRANCHES, read.minSample)}` });
-  const mergeWords = (b: (typeof branches.rows)[number]) => (b.mergeMs !== null ? `${durationWords(b.mergeMs)} to the merge` : b.merged ? 'merged, time not recorded' : 'not merged');
+  const { pullRequests, count, lead, merge, notMeasured, mergeNotRecorded, notInPullRequest } = read.leadTime;
+  const median = (title: string, { medianMs, measured, interval }: typeof lead) => ({ title, ...(interval === null ? {} : { interval: intervalWords(interval, durationWords) }), value: medianMs === null ? NOT_MEASURED : `${durationWords(medianMs)} median`, basis: `on ${measuredWords(measured, PULL_REQUESTS, read.minSample)}` });
+  const mergeWords = (p: (typeof pullRequests.rows)[number]) => (p.mergeMs !== null ? `${durationWords(p.mergeMs)} to the merge` : p.merged ? 'merged, time not recorded' : 'not merged');
   const medians = [median('First task to pull request', lead), median('Pull request to merge', merge)];
   return {
     medians,
-    items: branches.rows.map((b) => ({ key: b.id, label: b.name, value: b.leadMs!, href: hrefFor('feature', b.id), basis: mergeWords(b) })),
-    more: moreWords(branches.more, 'feature branch', 'feature branches'),
+    items: pullRequests.rows.map((p) => ({ key: p.id, label: pullRequestName(p.name, p.url), value: p.leadMs!, href: hrefFor('pull_request', p.id), basis: mergeWords(p) })),
+    more: moreWords(pullRequests.more, 'pull request'),
     empty: count === 0,
-    label: count === 0 ? 'No feature branch opened a pull request or merged' : `${medians.map((m) => `${m.title}: ${m.value}, ${m.basis}`).join('. ')}.`,
-    table: { columns: ['Feature branch', 'First task to pull request', 'Pull request to merge'], rows: branches.rows.map((b) => [b.name, durationWords(b.leadMs!), mergeWords(b)]) },
-    basis: measuredWords(count, FEATURE_BRANCHES, read.minSample),
+    label: count === 0 ? 'No pull request opened or merged' : `${medians.map((m) => `${m.title}: ${m.value}, ${m.basis}`).join('. ')}.`,
+    table: { columns: ['Pull request', 'First task to pull request', 'Pull request to merge'], rows: pullRequests.rows.map((p) => [pullRequestName(p.name, p.url), durationWords(p.leadMs!), mergeWords(p)]), rowLinks: pullRequests.rows.map(pullRequestRowLink) },
+    basis: measuredWords(count, PULL_REQUESTS, read.minSample),
     note: joined(
-      notMeasured > 0 ? `${plural(notMeasured, 'feature branch', 'feature branches')} with no recorded start or opening not measured` : undefined,
-      mergeNotRecorded > 0 ? `${plural(mergeNotRecorded, 'merge time')} not measured: the record holds the time of a merge only when tmb made it` : undefined,
+      notMeasured > 0 ? `${plural(notMeasured, 'pull request')} with no recorded start or opening not measured` : undefined,
+      mergeNotRecorded > 0 ? `${plural(mergeNotRecorded, 'merge time')} not measured: the record holds the merge but not when it was` : undefined,
+      notInPullRequest > 0 ? `${plural(notInPullRequest, 'task')} started in this period not in a pull request yet, left out` : undefined,
     ),
   };
 }
 
 export interface WaitingModel extends CardModel {
-  groups: { key: string; title: string; count: number; more?: string; items: { key: string; name: string; href: string; since: string; waited: string; review?: string }[] }[];
+  groups: { key: string; title: string; count: number; more?: string; items: { key: string; name: string; /** Undefined for work whose tasks serve no issue. */ href?: string; since: string; waited: string; review?: string }[] }[];
 }
 
-const waitingHref = ({ kind, id }: WaitingItem) => (kind === 'pull_request' ? id : hrefFor(kind, id));
-
-/** A pull request as the page names it, by its feature branch or task and its number: "feat/charts #12". */
+/** A pull request as the page names it, by its title and its number: "Add charts #12"; by its address until its title is read. */
 export const pullRequestName = (name: string, url: string) => (name === url ? url : `${name} #${url.slice(url.lastIndexOf('/') + 1)}`);
+
+/** Work by the first issue its tasks serve and how many more. */
+const workName = ({ issues: [first, ...others] }: WaitingWork) =>
+  first === undefined ? { name: 'No task or issue recorded' } : { name: `${first.title}${others.length > 0 ? ` and ${plural(others.length, 'more issue')}` : ''}`, href: hrefFor('issue', first.id) };
 
 /** What waits on the Human now by kind, oldest first, each kind with how many wait. */
 export function waitingOnHuman(read: InsightFlow): WaitingModel {
-  const { pullRequests, tasks, branches, issues, notMeasured } = read.waiting;
-  const itemOf = (item: WaitingItem): WaitingModel['groups'][number]['items'][number] => ({ key: `${item.kind}:${item.id}`, name: item.name, href: waitingHref(item), since: item.since, waited: `${item.atLeast ? 'at least ' : ''}${durationWords(item.waitedMs)}` });
+  const { pullRequests, tasks, work, issues, notMeasured } = read.waiting;
+  const itemOf = (item: WaitingItem): WaitingModel['groups'][number]['items'][number] => ({ key: `${item.kind}:${item.id}`, name: item.name, ...(item.kind === 'work' ? {} : { href: hrefFor(item.kind, item.id) }), since: item.since, waited: `${item.atLeast ? 'at least ' : ''}${durationWords(item.waitedMs)}` });
   const group = (key: string, title: string, noun: string, many: string, { rows, more, count }: WaitingGroup) => ({
     key,
     title,
@@ -696,10 +702,13 @@ export function waitingOnHuman(read: InsightFlow): WaitingModel {
   const groups = [
     {
       ...group('pull-requests', 'Open pull requests', 'pull request', 'pull requests', pullRequests),
-      items: pullRequests.rows.map((pull) => ({ ...itemOf(pull), key: pull.url, name: pullRequestName(pull.name, pull.url), review: pull.reviewed ? 'review passed' : 'no passed review yet' })),
+      items: pullRequests.rows.map((pull) => ({ ...itemOf(pull), name: pullRequestName(pull.name, pull.url), review: pull.reviewed ? 'review passed' : 'no passed review yet' })),
     },
     group('tasks', 'Tasks in review', 'task', 'tasks', tasks),
-    group('branches', 'Feature branches that passed review, with no pull request yet', 'feature branch', 'feature branches', branches),
+    {
+      ...group('work', 'Work that passed review, not in a pull request yet', 'piece of work', 'pieces of work', work),
+      items: work.rows.map((held) => ({ ...itemOf(held), ...workName(held) })),
+    },
     group('issues', 'Issues marked for triage', 'issue', 'issues', issues),
   ].filter((g) => g.count > 0);
   const total = sum(groups.map((g) => g.count));
@@ -840,17 +849,19 @@ export function issueTokens(read: InsightFlow, measure: UsageMeasure = DEFAULT_M
   };
 }
 
-const KIND_WORD = { feature: 'feature branch', task: 'task' } as const;
+const KIND_WORD = { pull_request: 'pull request', task: 'task' } as const;
+const reviewedName = ({ name, url }: ReviewedThing) => (url === null ? name : pullRequestName(name, url));
 
 export function reviewAttempts(read: InsightQuality): BarListModel {
-  const items = read.attempts.map((a) => ({ key: `${a.kind}:${a.id}`, label: a.passed ? a.name : `${a.name} (no pass yet)`, value: a.attempts }));
+  const items = read.attempts.map((a) => ({ key: `${a.kind}:${a.id}`, label: a.passed ? reviewedName(a) : `${reviewedName(a)} (no pass yet)`, value: a.attempts, href: hrefFor(a.kind, a.id) }));
   const first = read.attempts.filter((a) => a.passed && a.attempts === 1).length;
   return {
     items,
     empty: items.length === 0,
-    label: items.length === 0 ? 'No reviews' : `${exactCount(first)} of ${plural(items.length, 'reviewed branch or task', 'reviewed branches and tasks')} passed on the first review.`,
-    table: { columns: ['Kind', 'Name', 'Reviews until first pass', 'Passed'], rows: read.attempts.map((a) => [KIND_WORD[a.kind], a.name, a.attempts, a.passed ? 'yes' : 'no']) },
+    label: items.length === 0 ? 'No reviews' : `${exactCount(first)} of ${plural(items.length, 'reviewed pull request or task', 'reviewed pull requests and tasks')} passed on the first review.`,
+    table: { columns: ['Kind', 'Name', 'Reviews until first pass', 'Passed'], rows: read.attempts.map((a) => [KIND_WORD[a.kind], reviewedName(a), a.attempts, a.passed ? 'yes' : 'no']), rowLinks: read.attempts.map((a) => (a.kind === 'task' ? { href: hrefFor('task', a.id), name: TASK_LINK_NAME } : pullRequestRowLink(a))) },
     basis: sampleWords(items.length, REVIEWED_THINGS, read.minSample),
+    note: unboundReviewsNote(read.notInPullRequest),
   };
 }
 

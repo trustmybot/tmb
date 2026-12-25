@@ -125,6 +125,7 @@ export const withoutFullStop = (title: string) => title.replace(/[.:]+$/, '');
 /** The units a figure's sample is counted in. */
 export const RUNS: BasisWords = { one: 'run', many: 'runs', few: TOO_FEW };
 export const TASKS: BasisWords = { one: 'task', many: 'tasks', few: TOO_FEW };
+export const PULL_REQUESTS: BasisWords = { one: 'pull request', many: 'pull requests', few: TOO_FEW };
 export const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks with a check run', few: TOO_FEW };
 
 /** What a figure's place says when it has no value. */

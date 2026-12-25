@@ -42,7 +42,7 @@ const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
   )}. When it is hidden, move the pointer to the left edge of the window to bring it out.`,
 });
 
-const TASK_USE = 'the work on a task, its reviews and the reviews of its feature branch that covered it. A branch review is counted in each task it covered, so the tasks of a branch add up to more than the branch used.';
+const TASK_USE = 'the work on a task and every review that covered it. A review covering several tasks is counted in each of them, so their totals add up to more than was used.';
 
 /** The pages with no product tour of their own: the lists the Manage drawer shows over the Issues page, and one milestone's page. */
 type UntouredPage = 'milestones' | 'labels' | 'types';
@@ -56,7 +56,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
       text: 'This dock opens the other pages. When it is hidden, move the pointer to the bottom edge of the window to bring it out, or open the Theme menu and set [Docks] to [Always shown].',
     },
     { target: 'needs-attention', title: 'What needs you', text: '[Needs Attention] says what went wrong and who can resolve it.' },
-    { target: 'live-activity', title: 'Who is working', text: '[Live Activity] lists the agents, those still running first. Press the name beside an agent to open the task or the feature branch it works on.' },
+    { target: 'live-activity', title: 'Who is working', text: '[Live Activity] lists the agents, those still running first. Press the name beside an agent to open the task or the issue it works on.' },
   ],
   live: [
     { target: 'live-sessions', title: 'Work in progress now', text: '[Sessions] shows each live session with its host and the agents running under it: live means its connection to tmb is open on this machine, marked [Connected], or, for a host that cannot tell that, an event in the record lately, marked [Recent event]; a session with no end in the record that is neither is under [Not live]. An agent past its usual time that has gone quiet reads "No event for" and the minutes, not "Running".' },
@@ -74,7 +74,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'A name in this column with this link is changed on GitHub, where the issue comes from. Press the link to change it there.' },
   ],
   pulls: [
-    { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, of a feature branch, and those that only close an issue. [Nothing] finds the ones tied to no work in this record.' },
+    { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, those of an issue, and those not read yet. [Nothing] finds the ones tied to no work in this record.' },
     { target: 'filter-failed_check', title: 'Failed checks', text: '[Has a failed check] finds every pull request a check failed on, even when the check passed later.' },
     trajectoryStep('pulls'),
   ],

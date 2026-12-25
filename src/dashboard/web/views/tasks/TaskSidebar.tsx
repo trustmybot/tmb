@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import type { TaskDetail, TaskPullRequest } from '../../api/index.ts';
-import { Badge, actorText, ENTITY_LINK, hrefFor, PullRequestLink, pullRequestStatus, Sha, statusText } from '../../shared/index.ts';
+import type { BoundPullRequest, Row, TaskDetail } from '../../api/index.ts';
+import { Badge, actorText, Sha, statusText, TaskPullRequest } from '../../shared/index.ts';
 import { DescriptionList, RelativeTime } from '../../ui/index.ts';
 
 const DASH = <span className="text-fg-muted">—</span>;
@@ -8,44 +8,23 @@ const DASH = <span className="text-fg-muted">—</span>;
 const text = (v: unknown): ReactNode => (v === null || v === undefined || v === '' ? DASH : statusText(v));
 const mono = (v: unknown): ReactNode => (v === null || v === undefined || v === '' ? DASH : <code className="font-mono break-all">{String(v)}</code>);
 
-/** Whose pull request a task shows, in words. */
-export const PULL_REQUEST_OF = { task: 'Task pull request', feature: 'Feature branch pull request' } as const;
+/** Why the push was skipped or failed, with the branch it pushes not named; a push that worked needs no words. */
+function pushNote(task: Row): string | null {
+  if (task['push_result'] === 'pushed' || !task['push_detail']) return null;
+  const branch = task['feature_name'];
+  const detail = String(task['push_detail']);
+  return branch ? detail.replaceAll(String(branch), 'its branch') : detail;
+}
 
 export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
-  const pullRequest = task['pull_request'] as TaskPullRequest | null | undefined;
+  const push = pushNote(task);
   return (
     <aside aria-label="Task details" className="min-w-0 space-y-4 md:order-last">
       <DescriptionList
         items={[
           { term: 'State', detail: <Badge value={task['state']} /> },
           { term: 'Kind', detail: text(task['kind']) },
-          {
-            term: 'Feature',
-            detail: task['feature_id'] ? (
-              <span className="inline-flex flex-wrap items-center gap-1.5">
-                <a href={hrefFor('feature', task['feature_id'])} className={ENTITY_LINK}>
-                  {mono(task['feature_name'] ?? task['feature_id'])}
-                </a>
-                {task['feature_state'] ? <Badge value={task['feature_state']} /> : null}
-              </span>
-            ) : (
-              DASH
-            ),
-          },
-          { term: 'Branch', detail: mono(task['branch']) },
-          ...(pullRequest
-            ? [
-                {
-                  term: PULL_REQUEST_OF[pullRequest.of],
-                  detail: (
-                    <span className="inline-flex flex-wrap items-center gap-1.5" data-task-pull-request={pullRequest.of}>
-                      <PullRequestLink id={pullRequest.id} url={pullRequest.url} />
-                      <Badge value={pullRequestStatus(pullRequest)} />
-                    </span>
-                  ),
-                },
-              ]
-            : []),
+          { term: 'Pull request', detail: <TaskPullRequest pullRequest={(task['pull_request'] ?? null) as BoundPullRequest | null} /> },
           { term: 'Worktree', detail: mono(task['worktree']) },
           { term: 'Base Commit', detail: <Sha sha={task['base_commit']} /> },
           { term: 'Commit', detail: <Sha sha={task['commit_sha']} /> },
@@ -54,7 +33,7 @@ export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
             detail: task['push_result'] ? (
               <span className="space-y-1">
                 <Badge value={task['push_result']} />
-                {task['push_detail'] ? <span className="block break-words text-fg-muted">{String(task['push_detail'])}</span> : null}
+                {push ? <span className="block break-words text-fg-muted">{push}</span> : null}
               </span>
             ) : (
               DASH

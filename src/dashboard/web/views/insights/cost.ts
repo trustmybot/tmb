@@ -5,14 +5,13 @@ import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, Usage
 import { hrefFor, moneyFormat } from '../../shared/index.ts';
 import type { BarListItem, BoxPlotRow, ColumnPanel, ScatterPoint } from '../../ui/index.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop, TASKS, NOT_PRICED } from './format.ts';
-import { type BarListModel, bucketColumn, type CardModel, perWords } from './mappings.ts';
+import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop, TASKS, NOT_PRICED, PULL_REQUESTS } from './format.ts';
+import { type BarListModel, bucketColumn, type CardModel, joined, perWords, pullRequestRowLink } from './mappings.ts';
 import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT, restsOn } from './measure.ts';
 import { FIGURE_NAMES, FIGURES, figureCell, modelName } from './models.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 import { labelName, typeName } from './workMix.ts';
 
-const PULL_REQUESTS = { one: 'pull request', many: 'pull requests', few: TOO_FEW };
 
 interface CostCard extends CardModel {
   format: (value: number) => string;
@@ -82,7 +81,7 @@ export function taskTokensAmount(read: InsightCost): TaskPointsModel {
         })),
     label: top === undefined ? NO_WHOLE_TASK : `${plural(tasks.length, 'task')} with every run priced; ${top.title} cost the most, ${format(lowOf(top.amount)!)}.`,
     table: { columns: ['Task', 'Tokens', ...AMOUNT_COLUMNS], rows: tasks.map((task) => [task.title, task.totalTokens, ...amountCells(task.amount)]) },
-    remarks: ["A task's tokens of every kind and its amount are those of all its own runs, whenever they ran; reviews of its whole feature branch are not its own."],
+    remarks: ["A task's tokens of every kind and its amount are those of all its own runs, whenever they ran; reviews of the whole pull request it is in are not its own."],
     format,
     emptyText: tasks.length === 0 ? NO_WHOLE_TASK : undefined,
     ...state,
@@ -174,7 +173,7 @@ export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBo
     label: top === undefined ? `No ${words} has enough priced tasks to compare.` : `${nameOf(top.name)} has ${drawn.length > 1 ? 'the highest median amount per task of those with enough tasks' : 'a median amount per task of'}, ${format(top.amount.median!)}, over ${plural(top.amount.count, 'task')}.`,
     table: { columns: [COST_BY_CHOICES.find((choice) => choice.value === by)!.label, ...figureColumns('Tasks')], rows: groups[by].map((group) => [nameOf(group.name), ...figureCells(group.amount, format)]) },
     remarks: remarksOf(
-      `${rule} Its amount is that of all its own runs, whenever they ran; reviews of its whole feature branch are not its own.`,
+      `${rule} Its amount is that of all its own runs, whenever they ran; reviews of the whole pull request it is in are not its own.`,
       several[by] > 0 && `${plural(several[by], 'task')} with several ${many} ${several[by] === 1 ? 'counts' : 'count'} under each.`,
       drawn.length > 0 && none.length > 0 && `No task with every run priced: ${none.join(', ')}.`,
     ),
@@ -191,7 +190,7 @@ export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBo
 const medianTokensOfEveryKind = (median: number | null) => medianTokensTip(median).replace('output tokens', 'tokens of every kind');
 
 export function amountPerPullRequest(read: InsightCost): AmountBoxModel {
-  const { amount, pullRequests, withoutRuns } = read.pullRequests;
+  const { amount, pullRequests, withoutRuns, notInPullRequest } = read.pullRequests;
   const { format, ...state } = costState(amount.tally, read.minSample);
   return {
     rows: amount.count === 0 ? [] : [boxOf('merged', 'Merged pull requests', amount, plural(amount.count, 'pull request'))],
@@ -199,9 +198,10 @@ export function amountPerPullRequest(read: InsightCost): AmountBoxModel {
     table: {
       columns: ['Pull request', 'Address', 'Merged', 'Tasks', ...AMOUNT_COLUMNS],
       rows: pullRequests.map((pull) => [pull.name, pull.url, pull.mergedOn, pull.tasks, ...amountCells(pull.amount)]),
+      rowLinks: pullRequests.map(pullRequestRowLink),
     },
     remarks: remarksOf(
-      'The amount of every own run of the tasks a pull request merged in this period carried, whenever they ran. When a feature branch had several, a task counts in the first one merged after it was done.',
+      'The amount of every own run of the tasks of each pull request merged in this period, whenever they ran. Each task counts in the one pull request it belongs to.',
       withoutRuns > 0 && `${plural(withoutRuns, 'merged pull request')} whose tasks have no run left out.`,
     ),
     format,
@@ -209,7 +209,10 @@ export function amountPerPullRequest(read: InsightCost): AmountBoxModel {
     ...state,
     empty: state.empty || amount.count === 0,
     basis: measuredWords(amount.count, PULL_REQUESTS, read.minSample),
-    note: amount.notMeasured > 0 ? `${plural(amount.notMeasured, 'pull request')} with a run that has no price left out` : undefined,
+    note: joined(
+      amount.notMeasured > 0 ? `${plural(amount.notMeasured, 'pull request')} with a run that has no price left out` : undefined,
+      notInPullRequest > 0 ? `${plural(notInPullRequest, 'task')} with a run in this period not in a pull request yet, left out` : undefined,
+    ),
   };
 }
 
@@ -235,7 +238,7 @@ export function reworkAmount(read: InsightCost): CostBarsModel {
     table: { columns: ['Runs', 'Share of the priced amount', 'Tokens', ...AMOUNT_COLUMNS], rows: parts.map((part) => [part.name, shareCell(part.share), part.totalTokens ?? 'not measured', ...amountCells(part.amount)]) },
     remarks: remarksOf(
       'Rework is each run that started after its task was closed and went back to work, or after a review of the task failed; every other run of a task is its first attempt.',
-      withoutTask > 0 && `${plural(withoutTask, 'run')} of no one task, such as reviews of a whole feature branch, ${withoutTask === 1 ? 'is' : 'are'} in neither.`,
+      withoutTask > 0 && `${plural(withoutTask, 'run')} of no one task, such as reviews of a whole pull request, ${withoutTask === 1 ? 'is' : 'are'} in neither.`,
     ),
     format,
     ...state,

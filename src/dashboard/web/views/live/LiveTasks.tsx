@@ -1,5 +1,5 @@
 import type { LiveRun, LiveTask, Row } from '../../api/index.ts';
-import { Avatar, Badge, badge, capitalized, type Column, DataTable, entityLink, MUTED_DASH } from '../../shared/index.ts';
+import { Avatar, Badge, badge, capitalized, type Column, DataTable, entityLink, MUTED_DASH, PULL_REQUEST_COLUMN } from '../../shared/index.ts';
 import { hostWords, runState } from './runState.ts';
 
 const REPO_COLUMN: Column = { key: 'repo', header: 'Repo' };
@@ -27,7 +27,7 @@ function columns(open: ReadonlyMap<string, LiveRun>, now: number, withRepo: bool
     { key: 'title', header: 'Task', main: true, truncate: true, cell: entityLink('task', 'id', 'title') },
     { key: 'state', header: 'State', cell: badge('state') },
     { key: 'issue_title', header: 'Issue', truncate: true, cell: entityLink('issue', 'issue_id', 'issue_title'), hideBelow: 'lg' },
-    { key: 'feature_name', header: 'Feature branch', truncate: true, cell: entityLink('feature', 'feature_id', 'feature_name'), hideBelow: 'md' },
+    PULL_REQUEST_COLUMN,
     ...(withRepo ? [REPO_COLUMN] : []),
     { key: 'run_role', header: 'Latest run', cell: latestRun, hideBelow: 'sm' },
     {

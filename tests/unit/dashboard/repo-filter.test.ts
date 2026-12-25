@@ -103,7 +103,7 @@ describe("links keep the chosen repo", () => {
 
   test("page and record links carry it", () => {
     expect(report.links.page).toBe("#/issues?repo=shop");
-    expect(report.links.entity).toBe("#/tasks?feature=F1&repo=shop");
+    expect(report.links.entity).toBe("#/pulls/P1?repo=shop");
   });
 
   test("choosing keeps a page's own filters, and opens the Code Graph on the chosen repo's graph", () => {

@@ -340,9 +340,14 @@ describe("where the popover stands", () => {
   });
 });
 
-test.each(["tasks", "task"])("the %s step on what a task used says a branch review is counted in each task it covered", (page) => {
+test.each(["tasks", "task"])("the %s step on what a task used says a review of several tasks is counted in each", (page) => {
   const step = textsOf(page).find((text) => /add up the work/.test(text));
-  expect(step).toContain("the reviews of its feature branch that covered it");
-  expect(step).toContain("A branch review is counted in each task it covered");
+  expect(step).toContain("every review that covered it");
+  expect(step).toContain("A review covering several tasks is counted in each of them");
+  expect(step).not.toMatch(/branch/);
   expect(step).not.toMatch(/not added in|alone/);
+});
+
+test("no step on the pages that tell delivery by pull request names a feature branch", () => {
+  for (const page of ["overview", "live", "issues", "issue", "pulls", "pull", "tasks", "task", "runs"]) for (const text of textsOf(page)) expect(text).not.toMatch(/feature branch|branch review/i);
 });

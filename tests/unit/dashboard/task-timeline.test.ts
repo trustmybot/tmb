@@ -125,10 +125,10 @@ describe("the Timeline section", () => {
     for (const text of ["Review 1", "passed", "failed"]) expect(summary).not.toContain(text);
   });
 
-  test("marks a branch review with how many tasks share it, and not so a review of the task", () => {
-    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain("branch review, shared with 3 tasks");
-    expect(html({ reviews: [review("v1", "11:10", null, { shared_with: 1 })] })).toContain("branch review, shared with 1 task<");
-    expect(html({ reviews: [review("v1", "11:10", null, { feature_id: null, task_id: "t", shared_with: null })] })).not.toContain("branch review");
+  test("marks a review of several tasks with how many tasks share it, and not so a review of the task", () => {
+    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain("review covering 3 tasks");
+    expect(html({ reviews: [review("v1", "11:10", null, { shared_with: 1 })] })).toContain("review covering 1 task<");
+    expect(html({ reviews: [review("v1", "11:10", null, { feature_id: null, task_id: "t", shared_with: null })] })).not.toContain("review covering");
   });
 
   test("tells a failed check from a passed one by word and icon, and keeps its commands' output and its link", () => {
