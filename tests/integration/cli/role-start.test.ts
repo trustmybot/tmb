@@ -819,18 +819,23 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     const runnerScript = path.join(binDir, "stand-in.ts");
     const outputFile = hostRunFile("codex");
     const session = hostRunSession("codex");
+    const rolloutFile = path.join(project, "codex-local-rollout.jsonl");
     writeFileSync(
       runnerScript,
       `
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 const cwd = process.cwd();
+const args = process.argv.slice(2);
+const providerEntry = args.find((arg, i) => i > 0 && args[i - 1] === "-c" && arg.startsWith("model_provider="));
+const providerId = providerEntry?.match(/^model_provider="([^"]+)"$/)?.[1] ?? null;
+writeFileSync(${JSON.stringify(rolloutFile)}, JSON.stringify({ type: "session_meta", payload: { id: ${JSON.stringify(session)}, model_provider: providerId } }) + "\\n");
 const hook = (name: string, payload: Record<string, unknown>) =>
   spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(CLI_ENTRY)}, "hook", name, "--host", "codex"], { cwd, input: JSON.stringify(payload), encoding: "utf8" });
-hook("session-start", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionStart", transcript_path: "/none", source: "startup" });
-hook("stop", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "Stop", transcript_path: "/none" });
+hook("session-start", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionStart", transcript_path: ${JSON.stringify(rolloutFile)}, source: "startup" });
+hook("stop", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "Stop", transcript_path: ${JSON.stringify(rolloutFile)} });
 writeFileSync(${JSON.stringify(seenFile)}, JSON.stringify({
-  args: process.argv.slice(2),
+  args,
   stdin: readFileSync(0, "utf8"),
 }));
 process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
@@ -866,8 +871,11 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     const overrides: string[] = [];
     for (let i = 0; i < seen.args.length - 1; i++) if (seen.args[i] === "-c") overrides.push(seen.args[i + 1]!);
     expect(overrides).toContain("model_reasoning_effort=low");
-    expect(overrides).toContain('model_provider="tmb_local"');
-    expect(overrides).toContain(`model_providers.tmb_local={name="tmb local",base_url="${serverUrl()}/v1",wire_api="responses"}`);
+    const providerMatch = overrides.map((o) => /^model_provider="([^"]+)"$/.exec(o)).find((m) => m !== null);
+    expect(providerMatch).toBeDefined();
+    const providerId = providerMatch![1]!;
+    expect(providerId).toMatch(/^tmb_local_[A-Za-z0-9_]+$/);
+    expect(overrides).toContain(`model_providers.${providerId}={name="tmb local",base_url="${serverUrl()}/v1",wire_api="responses"}`);
     expect(overrides).toContain("features.multi_agent=false");
     expect(overrides).toContain("features.goals=false");
     expect(overrides).toContain('web_search="disabled"');
@@ -877,6 +885,7 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     withStore((store) => {
       const [run] = store.listTaskRuns(task);
       expect(run).toMatchObject({ role: "worker", host: "codex", requestedModel: "qwen3:8b", model: "qwen3:8b", effort: "low", provider: "local" });
+      expect(store.sessionOf("codex", session)?.provider).toBe("local");
     });
   });
 

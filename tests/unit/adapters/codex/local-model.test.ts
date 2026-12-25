@@ -66,9 +66,12 @@ describe("a role on a local model server on Codex", () => {
 
     const overrides = configOverrides(argv);
     expect(overrides).toContain("model_reasoning_effort=low");
-    expect(overrides).toContain(`model_provider="${LOCAL_RUN.provider}"`);
-    const provider = overrides.find((o) => o.startsWith(`model_providers.${LOCAL_RUN.provider}=`));
-    expect(provider).toBe(`model_providers.tmb_local={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
+    const providerIdMatch = overrides.map((o) => /^model_provider="([^"]+)"$/.exec(o)).find((m) => m !== null);
+    expect(providerIdMatch).toBeDefined();
+    const providerId = providerIdMatch![1]!;
+    expect(providerId).toMatch(new RegExp(`^${LOCAL_RUN.providerPrefix}_[A-Za-z0-9_]+$`));
+    const provider = overrides.find((o) => o.startsWith(`model_providers.${providerId}=`));
+    expect(provider).toBe(`model_providers.${providerId}={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
     expect(provider).not.toMatch(/api_key|env_key|requires_openai_auth/);
     expect(overrides).toContain("features.multi_agent=false");
     expect(overrides).toContain("features.goals=false");
@@ -78,6 +81,28 @@ describe("a role on a local model server on Codex", () => {
     expect(overrides).toContain('approval_policy="never"');
     expect(overrides).toContain('project_root_markers=[".tmb"]');
     expect(overrides.some((o) => o.startsWith("sandbox_workspace_write.writable_roots="))).toBe(true);
+  });
+
+  test("two local starts name two different provider ids, each matching in both overrides and valid as a bare TOML key", () => {
+    const role = { name: "worker", model: "gpt-oss:20b", server: SERVER };
+    const first = configOverrides(adapter.roleCommand(role, LINE, worktree, project).argv);
+    const second = configOverrides(adapter.roleCommand(role, LINE, worktree, project).argv);
+
+    const providerIdOf = (overrides: readonly string[]) => {
+      const entry = overrides.find((o) => o.startsWith("model_provider="));
+      expect(entry).toBeDefined();
+      const match = /^model_provider="([^"]+)"$/.exec(entry!);
+      expect(match).not.toBeNull();
+      return match![1]!;
+    };
+
+    const firstId = providerIdOf(first);
+    const secondId = providerIdOf(second);
+    expect(firstId).not.toBe(secondId);
+    for (const [id, overrides] of [[firstId, first], [secondId, second]] as const) {
+      expect(id).toMatch(/^tmb_local_[A-Za-z0-9_]+$/);
+      expect(overrides).toContain(`model_providers.${id}={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
+    }
   });
 
   test("for a reviewer with a server and no effort, omits effort, uses read-only sandbox and reviewer tools, and keeps the model name as given", () => {

@@ -172,8 +172,13 @@ export const ROLE_RUN = {
  * Everything is passed on the command line so the user's own config files are never written.
  */
 export const LOCAL_RUN = {
-  /** The inline provider's id in `model_provider` and `model_providers.<id>`. */
-  provider: "tmb_local",
+  /**
+   * Fixed prefix of the inline provider's id in `model_provider` and `model_providers.<id>`.
+   * Each start appends a random suffix because Codex merges `-c model_providers.<id>={...}` key by key
+   * with a provider of the same id in the user's own config (measured on codex-cli 0.179.0: `http_headers`
+   * on a user provider with the same id reached the local server).
+   */
+  providerPrefix: "tmb_local",
   /** Display name on the inline provider table. */
   providerName: "tmb local",
   /** Wire protocol for OpenAI-compatible local servers; no key and no `requires_openai_auth`, so Codex sends no sign-in. */

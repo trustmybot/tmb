@@ -3,6 +3,7 @@
 // it as its own with a TOML comment, and never touches an agent file it did not write, nor one of its own
 // the Human edited since. An agent file cannot set the sandbox, the approval policy or the tool servers:
 // those come from the parent session, so the role's capabilities are not written.
+import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, localRoleInstruction, type RoleRun, type SubagentRole } from "../../engine/index.ts";
@@ -74,10 +75,11 @@ function localOverrides(
   projectRoot: string | null,
 ): string[] {
   const base = role.server.replace(/\/+$/, "");
+  const providerId = `${LOCAL_RUN.providerPrefix}_${randomBytes(8).toString("hex")}`;
   const provider = `{name=${tomlString(LOCAL_RUN.providerName)},base_url=${tomlString(`${base}/v1`)},wire_api=${tomlString(LOCAL_RUN.wireApi)}}`;
   const overrides: string[] = [
-    `model_provider=${tomlString(LOCAL_RUN.provider)}`,
-    `model_providers.${LOCAL_RUN.provider}=${provider}`,
+    `model_provider=${tomlString(providerId)}`,
+    `model_providers.${providerId}=${provider}`,
     ...LOCAL_RUN.shortPrompt,
     `model_context_window=${LOCAL_RUN.contextWindow}`,
   ];
