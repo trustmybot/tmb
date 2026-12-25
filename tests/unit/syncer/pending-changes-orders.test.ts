@@ -8,6 +8,7 @@
 //
 // Orders that lead to the same state are run on from there once: two states are the same when GitHub, the record, the kept changes and the
 // account are, with each time replaced by its place among the others, as the code only asks which of two times is later.
+import { Database } from "bun:sqlite";
 import { beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
@@ -16,7 +17,9 @@ import { runTool, sendPendingChanges } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
 
-setDefaultTimeout(120_000);
+setDefaultTimeout(30_000);
+// Bun keeps 20 prepared statements by default, fewer than an event runs, so most of the time went into preparing them again.
+Database.MAX_QUERY_CACHE_SIZE = 1_000;
 setUpEachTest();
 beforeEach(() => set("sync", { issues: { direction: "bidirectional", push: ["fields"] } }));
 
@@ -514,4 +517,4 @@ test.each(UNITS)("every short order of events on $name keeps the rule", async (u
   } finally {
     setSystemTime();
   }
-});
+}, 120_000);

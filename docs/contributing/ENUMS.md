@@ -180,8 +180,8 @@ The engine checks it.
 
 | Value | Meaning |
 |---|---|
-| `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again |
-| `conflict` | The remote holds another value, refused this one on a later try, or cannot say whether an earlier send of it was changed back. Only the Human settles it |
+| `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
+| `conflict` | The remote holds another value, or refused this one on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the Human settles it |
 | `applied` | The remote took it, or already held the value |
 | `superseded` | The remote's own change is the newer one, so its value stands |
 | `discarded` | The Human kept the remote's value, or took the change back |

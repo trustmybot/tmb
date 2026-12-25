@@ -186,6 +186,24 @@ describe("on a terminal", () => {
     expect(rows()).toEqual([["title", "Mine", "waiting"]]);
   });
 
+  test("keeping one's own of a guarded value meets the guard as any other send: GitHub's value is shown first, and its token sends it", async () => {
+    keep({ field: "title", value: "Mine", why: "GitHub does not show this issue to your account" });
+    withStore((store) => store.remoteGuards.set(issueId, "title", { setAt: ASKED, sent: true, read: false }));
+    const held: unknown[] = [];
+    // GitHub holds the record's value, and "t2" is its token.
+    const writer: RemoteIssueWriter = async (target, edit, beforeSend) => {
+      const check = sendCheck(target, edit);
+      const inConflict = beforeSend!(target.shown?.title === "t2" ? { ...check, differing: [{ field: "title", over: "token" }] } : check);
+      held.push(inConflict);
+      return inConflict === false || inConflict.length > 0 ? { ok: false, why: "not shown", conflicts: [conflict("title", "Old", "t2")] } : github().writer(target, edit);
+    };
+    const { out, questions } = await pending(["m", "m"], writer);
+    expect(held).toEqual([["title"], []]);
+    expect(out).toContain("GitHub's value is not the one shown here, so nothing was sent.");
+    expect(questions).toHaveLength(2);
+    expect(rows()).toEqual([["title", "Mine", "applied"]]);
+  });
+
   test("taking back a change whose send is in doubt says that GitHub may already hold it, not that its value stays", async () => {
     keep({ field: "title", value: "Mine", why: "the answer was lost" }, "waiting");
     withStore((store) => store.remoteGuards.set(issueId, "title", { setAt: ASKED, sent: true, read: false }));
