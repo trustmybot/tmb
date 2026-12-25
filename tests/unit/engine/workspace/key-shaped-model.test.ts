@@ -361,6 +361,14 @@ describe("a key in any setting", () => {
     expect(readSettings(store).checks).toEqual(["bun test"]);
   });
 
+  test("in a comment of config.toml stops no read and no write", () => {
+    writeFileSync(configFilePath(store.folder), `# old: ${KEY}\nbase_branch = "main" # ${KEY}\n`);
+    expect(readSettings(store).base_branch).toBe("main");
+    expect(readProjectSettings(project).base_branch).toBe("main");
+    writeSetting(store, HUMAN, "pr_merger", "human");
+    expect(readSettings(store).pr_merger).toBe("human");
+  });
+
   test("in a row from before config.toml is not copied into the file by another setting's write", () => {
     const old = mkdtempSync(path.join(tmpdir(), "tmb-key-row-"));
     const opened = openCopiedProjectStore(old);

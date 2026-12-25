@@ -4,7 +4,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
-import { readProjectSettings } from "../../../src/engine/index.ts";
 import { answering, env, io, of, project, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -91,7 +90,7 @@ describe("retired and unknown config keys", () => {
     }
   });
 
-  test("a comment with a key's shape is named by its line, not repeated, and the settings are still read", async () => {
+  test("a comment with a key's shape is named by its line, and not repeated", async () => {
     const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
     const header = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
     const before = readFileSync(file(), "utf8");
@@ -111,7 +110,6 @@ describe("retired and unknown config keys", () => {
     const last = above.length + rest.split("\n").length + 1;
     const findings = keysFindings();
     expect(findings.map((finding) => [finding.status, finding.summary])).toEqual([1, 2, 4, 6, last].map((line) => ["warn", `${file()}:${line}: a comment has the shape of an API key or a private key`]));
-    expect(readProjectSettings(project).account).toEqual(["octo"]);
     for (const args of [[], ["--json"], ["--fix"]]) {
       const run = io(null);
       await runDoctorCommand(args, env(), run.io);
