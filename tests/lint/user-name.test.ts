@@ -8,7 +8,7 @@ import { filesUnder } from "./files-under.ts";
 
 setDefaultTimeout(30_000);
 
-const SCANNED = ["prompts", "src", "docs", "tests", "scripts", ".github"];
+const SCANNED = ["prompts", "src", "docs", "tests", "scripts", ".github", "packaging"];
 const HIGH_LEVEL_PAGES = ["docs/architecture/PRINCIPLES.md", "docs/architecture/ROLES.md"];
 const EXCEPT = [
   ...HIGH_LEVEL_PAGES,
@@ -55,7 +55,7 @@ describe("the person tmb works for is the user", () => {
   });
 
   test("the scan sees the files it guards, and each former text it lets through is still there", () => {
-    for (const file of ["prompts/roles/planner/ROLE.md", "src/engine/tools/handlers/operation-table.ts", "docs/flows/FLOWS.md", "tests/README.md", ".github/labels.toml", "README.md"]) expect(scanned).toContain(file);
+    for (const file of ["prompts/roles/planner/ROLE.md", "src/engine/tools/handlers/operation-table.ts", "docs/flows/FLOWS.md", "tests/README.md", ".github/labels.toml", "packaging/README.md", "README.md"]) expect(scanned).toContain(file);
     for (const [file, texts] of Object.entries(FORMER_TEXT)) for (const text of texts) expect(read(file)).toContain(text);
   });
 

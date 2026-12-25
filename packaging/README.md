@@ -19,7 +19,7 @@ curl -fsSL https://github.com/trustmybot/tmb-releases/releases/download/dev/SHA2
 bun scripts/package-managers.ts render "$(curl -fsSL https://github.com/trustmybot/tmb-releases/releases/download/dev/VERSION)" /tmp/SHA256SUMS /tmp/tmb-manifests
 ```
 
-## What the Human sets up
+## What the user sets up
 
 Only the Homebrew tap exists. While the token or a repo is missing, the workflow skips the push with a notice and the release still succeeds.
 
