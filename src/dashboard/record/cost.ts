@@ -8,7 +8,7 @@ export const COST_TOKENS = 1_000_000;
 /** The role main sessions count under: the planner runs in them. */
 export const MAIN_SESSION_ROLE = "planner";
 
-/** A run as the cost read counts it: `taskId` its own task's, null for a branch review or a run of no task; `usage` its tokens and amount by the model that used them, null when not measured. */
+/** A run as the cost read counts it: `taskId` its own task's, null for a review of a whole pull request or a run of no task; `usage` its tokens and amount by the model that used them, null when not measured. */
 export type CostRun = {
   startedAt: string;
   role: string;
@@ -102,7 +102,7 @@ export function taskCostsOf(tasks: readonly CostTask[], runs: ReadonlyMap<string
   };
 }
 
-/** A pull request merged on `mergedOn`, of the feature branch or the task `name`, and the tasks it carried. */
+/** A pull request merged on `mergedOn`, and the tasks that belong to it; `name` is its title, its url until that is read. */
 export type MergedPullRequest = { id: string; url: string; name: string; mergedOn: string; taskIds: readonly string[] };
 export type PullRequestCost = Omit<MergedPullRequest, "taskIds"> & { tasks: number; amount: UsageAmount };
 export type PullRequestCosts = {
@@ -110,7 +110,7 @@ export type PullRequestCosts = {
   amount: WithTally<Summary>;
   /** The pull requests in that spread, newest merge first. */
   pullRequests: PullRequestCost[];
-  /** Merged pull requests that carried no recorded task, or none with a run. */
+  /** Merged pull requests that hold no recorded task, or none with a run. */
   withoutRuns: number;
 };
 

@@ -15,7 +15,7 @@ export const time = (key: string) => (r: Row) => <span className="text-fg-muted"
 export const ENTITY_LINK =
   'rounded-sm text-inherit hover:text-accent hover:underline focus-visible:text-accent focus-visible:underline focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:outline-offset-1';
 
-export type EntityKind = 'task' | 'issue' | 'feature' | 'pull_request';
+export type EntityKind = 'task' | 'issue' | 'pull_request';
 
 export function hrefFor(kind: EntityKind, id: unknown): string {
   const value = String(id);
@@ -23,7 +23,6 @@ export function hrefFor(kind: EntityKind, id: unknown): string {
     case 'task': return pageHref(`tasks/${encodeURIComponent(value)}`);
     case 'issue': return pageHref(`issues/${encodeURIComponent(value)}`);
     case 'pull_request': return pageHref(`pulls/${encodeURIComponent(value)}`);
-    case 'feature': return pageHref('tasks', { feature: value });
   }
 }
 

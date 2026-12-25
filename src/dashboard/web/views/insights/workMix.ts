@@ -11,7 +11,7 @@ import { type InsightPeriod, periodPhrase } from './period.ts';
 
 const UNMEASURED_SHORT = 'n/m';
 const UNPRICED_SHORT = 'n/p';
-const BRANCH_REVIEW = 'branch review';
+const PULL_REQUEST_REVIEW = 'pull request review';
 const NO_ISSUE = 'no issue';
 const NO_TYPE = 'no type';
 /** The key of the group that has no name: no label or type is empty. */
@@ -58,20 +58,21 @@ const tallyCells = (tally: WorkTally) => [
 ];
 
 const apartGroups = (read: InsightWorkMix) => [
-  { key: 'apart:branch-review', name: BRANCH_REVIEW, tally: read.branchReviews },
+  { key: 'apart:pull-request-review', name: PULL_REQUEST_REVIEW, tally: read.pullRequestReviews },
   { key: 'apart:no-issue', name: NO_ISSUE, tally: read.withoutIssue },
 ].filter(({ tally }) => tally.runs > 0);
 
 /** What the runs counted apart from every issue are and used, in a sentence each. */
 const apartWords = (read: InsightWorkMix, view: UsageView): string[] => {
-  const { branchReviews: reviews, withoutIssue: none } = read;
+  const { pullRequestReviews: reviews, withoutIssue: none } = read;
   const used = (tally: WorkTally) => {
     const value = view.valueOf(tally);
     if (view.measure === 'amount') return value === null ? `, ${NOT_PRICED}` : `, ${view.format(value)}${shareWords(view, tally)}, ${pricedWords(tally.amount)}`;
     return value === null ? `, tokens ${NOT_MEASURED}` : `, ${view.format(value)} tokens${shareWords(view, tally)}`;
   };
   return [
-    ...(reviews.runs > 0 ? [`Counted apart: ${plural(reviews.runs, 'review')} of whole feature branches, with ${plural(reviews.issues, 'issue')} on them${used(reviews)}.`] : []),
+    ...(reviews.runs > 0 ? [`Counted apart: ${plural(reviews.runs, 'review')} of whole pull requests, with ${plural(reviews.issues, 'issue')} on them${used(reviews)}.`] : []),
+    ...(reviews.notInPullRequest > 0 ? [`${exactCount(reviews.notInPullRequest)} of those reviews judged work not in a pull request yet.`] : []),
     ...(none.runs > 0 ? [`${plural(none.runs, 'run')} with no issue${used(none)}.`] : []),
   ];
 };
@@ -87,9 +88,9 @@ const severalWords = (count: number, group: string, parts: string) =>
 
 const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
 
-const nothingRan = (read: InsightWorkMix) => read.taskRuns.runs + read.branchReviews.runs + read.withoutIssue.runs === 0;
+const nothingRan = (read: InsightWorkMix) => read.taskRuns.runs + read.pullRequestReviews.runs + read.withoutIssue.runs === 0;
 const noneMeasured = (read: InsightWorkMix) => (nothingRan(read) ? undefined : 'No run in this period has its tokens measured');
-const allNotMeasured = (read: InsightWorkMix) => notMeasuredNote(read.taskRuns.notMeasured + read.branchReviews.notMeasured + read.withoutIssue.notMeasured);
+const allNotMeasured = (read: InsightWorkMix) => notMeasuredNote(read.taskRuns.notMeasured + read.pullRequestReviews.notMeasured + read.withoutIssue.notMeasured);
 
 /** Every sentence a card says under its chart. */
 export interface WorkMixModel extends CardModel, Viewed {

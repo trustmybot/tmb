@@ -208,7 +208,7 @@ const HELD_COMMITS_SQL = "SELECT pull_request_id, commit_sha FROM pull_request_c
 
 type StoredBranchPullRequest = StoredBoundPullRequest & { task_id: string | null; feature_id: string | null; head_commit: string | null; commits_cut: number | null; last_at: string };
 
-/** The pull request each task given is bound to, by pullRequestOfTask over its feature branch's pull requests, else its own; null for a task none takes. Two reads, whatever the number of tasks. */
+/** The pull request each task given is bound to, by pullRequestOfTask over its feature branch's pull requests, else its own; null for a task none takes. A review of a whole branch is bound the same way, by the commit it judged and its time as the time it closed. Two reads, whatever the number of tasks. */
 export function taskBindings(db: Database, tasks: readonly BindableTask[]): Map<string, BoundPullRequest | null> {
   const json = (values: Array<string | null>) => JSON.stringify([...new Set(values.filter((value) => value !== null))]);
   const stored = db.query(BRANCH_PULL_REQUESTS_SQL).all(json(tasks.map((task) => task.id)), json(tasks.map((task) => task.feature_id))) as StoredBranchPullRequest[];

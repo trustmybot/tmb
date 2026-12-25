@@ -141,7 +141,7 @@ async function main(): Promise<void> {
   const links = {
     withAccount,
     page: shared.pageHref("issues"),
-    entity: shared.hrefFor("feature", "F1"),
+    entity: shared.hrefFor("pull_request", "P1"),
     choosingOnTasks: shared.hrefChoosing("tools/lint"),
     choosingOnCode,
     choosingAll: shared.hrefChoosing(null),

@@ -44,9 +44,9 @@ function report(host: string, model: string): void {
 
 function figures() {
   const { verdicts, reviewed, passedFirst, attempts, notMeasured, rework, reviewFailures } = queries.insightQuality(SCOPE);
-  return { verdicts, reviewed, passedFirst, attempts: attempts.map((held) => held.attempts), notMeasured, branches: rework.branches, reviewFailures };
+  return { verdicts, reviewed, passedFirst, attempts: attempts.map((held) => held.attempts), notMeasured, pullRequests: rework.pullRequests, notInPullRequest: rework.notInPullRequest, reviewFailures };
 }
-const waiting = () => queries.insightFlow(record.dir, SCOPE).waiting.branches.rows;
+const waiting = () => queries.insightFlow(record.dir, SCOPE).waiting.work.rows;
 
 test("a task's page gives each report of its branch with its findings and its run's host and model", () => {
   report("claude-code", "opus");
@@ -58,6 +58,7 @@ test("a task's page gives each report of its branch with its findings and its ru
 });
 
 test("no pass or fail figure counts a report, alone or beside a verdict", () => {
+  store.updateFeature(PLANNER, featureId, { prUrl: "https://github.com/o/r/pull/1", state: "pr_open" });
   const none = figures();
   report("codex", "gpt");
   expect(figures()).toEqual(none);

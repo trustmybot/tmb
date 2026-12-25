@@ -1,4 +1,4 @@
-// The Quality section's tasks with the most worker runs and why branch reviews fail, run as
+// The Quality section's tasks with the most worker runs and why reviews fail, run as
 // `tmb dashboard` over a workspace of two repos: the ranks, what each card rests on, the period, the
 // repo and the run filters, and both cards in words on the page, each bar with its name and number.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -65,9 +65,12 @@ beforeAll(async () => {
     run("worker", 2, { taskId: ids.lint });
     run("worker", 2, { taskId: ids.lint });
 
+    let pulls = 0;
     const branch = (name: string, issueLabels: string[][], repo: "shop" | "lint" = "shop") => {
       const featureId = store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT, repo });
       issueLabels.forEach((labels, i) => task(`${name} ${i}`, { repo, labels, featureId }));
+      pulls += 1;
+      store.updateFeature(PLANNER, featureId, { state: "pr_open", prUrl: `https://github.com/o/${repo}/pull/${pulls}`, prHeadCommit: COMMIT });
       return featureId;
     };
     const review = (of: { featureId?: string; taskId?: string }, verdict: string, blocking: number, { days = 2, model = "opus", notes = 0 } = {}) => {
@@ -83,6 +86,8 @@ beforeAll(async () => {
     store.backdated(ago(1), () => store.appendReview({ kind: "tmb", source: "lifecycle" }, { featureId: engine, commitSha: COMMIT, verdict: "pass", carriedFrom: passed }));
     const wide = branch("feat/wide", [["area/engine"], ["area/dashboard"]]);
     review({ featureId: wide }, "fail", 2);
+    const unopened = store.createFeature(PLANNER, { name: "feat/unopened", baseBranch: "main", baseCommit: COMMIT, repo: "shop" });
+    review({ featureId: unopened }, "fail", 4);
     const bare = branch("feat/bare", [["size/small"], []], "lint");
     review({ featureId: bare }, "fail", 2);
     review({ featureId: bare }, "fail", 0, { notes: 1 });
@@ -122,8 +127,8 @@ describe("the tasks with the most worker runs", () => {
   });
 });
 
-describe("why branch reviews fail", () => {
-  test("blocking findings alone count, by the area labels of the branch's issues, under each area of a branch in several", async () => {
+describe("why reviews fail", () => {
+  test("blocking findings alone count, by the area labels of the issues of the pull request's tasks, under each area of one in several, and a review in no pull request apart", async () => {
     expect((await quality()).reviewFailures).toEqual({
       reviews: 6,
       failed: 5,
@@ -135,6 +140,7 @@ describe("why branch reviews fail", () => {
       ],
       severalAreas: 1,
       withoutBlocking: 1,
+      notInPullRequest: 1,
     });
   });
 
@@ -149,17 +155,17 @@ test("the page draws both cards after the rework cards, each bar with its name a
   const RERUN = '[data-insights-card="rerun-tasks"]';
   const FAILURES = '[data-insights-card="review-failures"]';
   const steps: RenderStep[] = [
-    { hash: "#/insights/quality?days=7&role=reviewer", texts: ["Tasks with the most runs", "Why branch reviews fail"], selectors: ["[data-insights-card] h3", RERUN, `${RERUN} [data-item]`, `${RERUN} a[href="#/tasks/${ids.most}"]`, `${RERUN} button`, FAILURES, `${FAILURES} [data-item]`, `${FAILURES} button`] },
+    { hash: "#/insights/quality?days=7&role=reviewer", texts: ["Tasks with the most runs", "Why reviews fail"], selectors: ["[data-insights-card] h3", RERUN, `${RERUN} [data-item]`, `${RERUN} a[href="#/tasks/${ids.most}"]`, `${RERUN} button`, FAILURES, `${FAILURES} [data-item]`, `${FAILURES} button`] },
   ];
   const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(import.meta.dir, "render-page.ts"), dashboard.url, JSON.stringify(steps)], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000 });
   if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
   const { found } = (JSON.parse(result.stdout) as RenderedStep[])[0]!;
   const titles = found["[data-insights-card] h3"]!;
-  expect(titles.slice(titles.indexOf("Runs and tokens per task") + 1).slice(0, 2)).toEqual(["Tasks with the most runs", "Why branch reviews fail"]);
+  expect(titles.slice(titles.indexOf("Runs and tokens per task") + 1).slice(0, 2)).toEqual(["Tasks with the most runs", "Why reviews fail"]);
   expect(found[`${RERUN} [data-item]`]![0]).toBe("Most runs4 runs");
   expect(found[`${RERUN} a[href="#/tasks/${ids.most}"]`]).toEqual(["Most runs"]);
   for (const words of ["On 12 tasks with more than one run, of 14 tasks with a worker run", "and 2 more tasks", "The role filter does not apply here: only worker runs are counted."]) expect(found[RERUN]![0]).toContain(words);
   expect(found[`${FAILURES} [data-item]`]![0]).toBe("area/engineblocking 6on 3 failed reviews, too few to compare");
-  for (const words of ["On 5 failed reviews, too few to compare, of 6 feature branch reviews", "1 failed review with no blocking finding", "The record stores no category for a finding"]) expect(found[FAILURES]![0]).toContain(words);
+  for (const words of ["On 5 failed reviews, too few to compare, of 6 pull request reviews", "1 failed review with no blocking finding", "1 review of work not in a pull request yet, left out", "The record stores no category for a finding"]) expect(found[FAILURES]![0]).toContain(words);
   for (const card of [RERUN, FAILURES]) expect(found[`${card} button`]!.join(" ")).toContain("View as table Download CSV");
 });

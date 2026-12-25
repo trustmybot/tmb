@@ -21,7 +21,7 @@ const PANELS: Record<PromptMeasure, { title: string; subtitle: string; max?: num
   outputTokens: { title: 'Output tokens per run by version', subtitle: 'Median output tokens of an agent run' },
   amount: { title: 'Amount per run by version', subtitle: 'Median amount of an agent run' },
   durationMs: { title: 'Run time by version', subtitle: 'Median time from a run\'s start to its end', steps: ROUND_DURATIONS },
-  reviews: { title: 'Reviews until first pass by version', subtitle: 'Average over the branches and tasks a version began' },
+  reviews: { title: 'Reviews until first pass by version', subtitle: 'Average over the pull requests and tasks a version began' },
 };
 
 export function PromptCard({ scope, measure }: { scope: InsightScope; measure: PromptMeasure }) {

@@ -50,9 +50,13 @@ export function WaitingList({ model }: { model: WaitingModel }) {
           <ul className="space-y-2">
             {group.items.map((item) => (
               <li key={item.key} className="min-w-0">
-                <a href={item.href} className={`${ENTITY_LINK} break-words text-sm`}>
-                  {item.name}
-                </a>
+                {item.href === undefined ? (
+                  <span className="break-words text-sm text-fg-muted">{item.name}</span>
+                ) : (
+                  <a href={item.href} className={`${ENTITY_LINK} break-words text-sm`}>
+                    {item.name}
+                  </a>
+                )}
                 <p className="text-fg-muted tabular-nums">
                   {item.review && `${item.review} · `}waiting {item.waited}, since {dayWords(localToday(new Date(item.since)))}
                 </p>
@@ -69,7 +73,7 @@ export function WaitingList({ model }: { model: WaitingModel }) {
 export function LeadTimeCard({ scope }: { scope: InsightScope }) {
   const q = useFlow(scope);
   return (
-    <InsightCard title="Lead time per feature branch" subtitle="First task started to pull request opened, longest first, then to the merge" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.leadTime} model={leadTimes} footer={(m) => <More words={m.more} />}>
+    <InsightCard title="Lead time per pull request" subtitle="First task started to pull request opened, longest first, then to the merge" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.leadTime} model={leadTimes} footer={(m) => <More words={m.more} />}>
       {(m) => (
         <div className="space-y-3">
           <Medians medians={m.medians} />

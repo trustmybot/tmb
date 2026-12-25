@@ -1,16 +1,16 @@
-// The quality read's rework fields as the props their cards draw: how tasks and feature branches held
+// The quality read's rework fields as the props their cards draw: how tasks and pull requests held
 // up, why tasks went back to work, each task's runs against its tokens, the tasks with the most worker
-// runs, and where failed branch reviews found what blocks.
+// runs, and where failed pull request reviews found what blocks.
 import type { InsightQuality, ReworkRates, TaskOutcome } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
 import { exactCount, intervalWords, measuredWords, NOT_MEASURED, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop, TASKS } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
-import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TASK_LINK_NAME } from './mappings.ts';
+import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TASK_LINK_NAME, unboundReviewsNote } from './mappings.ts';
 
 export const taskRowLink = ({ id }: { id: string }) => ({ href: hrefFor('task', id), name: TASK_LINK_NAME });
 
-const BRANCHES = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
+const PULL_REQUESTS = { one: 'pull request', many: 'pull requests', few: TOO_FEW };
 
 type RateKey = keyof ReworkRates;
 const RATE_NAMES: Record<RateKey, string> = { passedFirst: 'passed first time', reopened: 'reopened' };
@@ -18,7 +18,7 @@ const RATE_KEYS = Object.keys(RATE_NAMES) as RateKey[];
 const isMeasured = (rate: ReworkRates[RateKey]): rate is ReworkRates['passedFirst'] => rate.total > 0 && rate.count !== null;
 
 export interface RateStrip {
-  key: 'tasks' | 'branches';
+  key: 'tasks' | 'pullRequests';
   title: string;
   label: string;
   items: BarListItem[];
@@ -32,7 +32,7 @@ export interface ReworkModel extends CardModel {
 export function reworkRates(read: InsightQuality): ReworkModel {
   const strips = [
     { key: 'tasks' as const, title: 'Tasks', rates: read.rework.tasks, words: TASKS, short: 'tasks' },
-    { key: 'branches' as const, title: 'Feature branches', rates: read.rework.branches, words: BRANCHES, short: 'branches' },
+    { key: 'pullRequests' as const, title: 'Pull requests', rates: read.rework.pullRequests, words: PULL_REQUESTS, short: 'pull requests' },
   ];
   const rated = strips.flatMap(({ title, rates, words }) => RATE_KEYS.map((key) => ({ title, name: RATE_NAMES[key], words, ...rates[key] })));
   return {
@@ -56,14 +56,16 @@ export function reworkRates(read: InsightQuality): ReworkModel {
       })
       .filter(({ items }) => items.length > 0),
     empty: !rated.some(isMeasured),
-    label: 'How often tasks and feature branches passed first time and were reopened',
+    label: 'How often tasks and pull requests passed first time and were reopened',
     table: {
       columns: ['Work', 'Rate', 'Count', 'Of', 'Percent', '95% interval'],
       rows: rated.map(({ title, name, count, total, interval }) => [title, name, count ?? NOT_MEASURED, total, count === null || total === 0 ? NOT_MEASURED : percentWords(count / total), intervalCell(interval)]),
     },
-    basis: `${sampleWords(read.rework.tasks.reopened.total, TASKS, read.minSample)}; ${sampleWords(read.rework.branches.reopened.total, BRANCHES, read.minSample)}`,
+    basis: `${sampleWords(read.rework.tasks.reopened.total, TASKS, read.minSample)}; ${sampleWords(read.rework.pullRequests.reopened.total, PULL_REQUESTS, read.minSample)}`,
+    note: unboundReviewsNote(read.rework.notInPullRequest),
     remarks: [
-      'A task passes first time by its first check run, a feature branch by its first review, so the two are not compared.',
+      'A task passes first time by its first check run, a pull request by its first review, so the two are not compared.',
+      'A pull request counts as reopened when one of its tasks went back to work.',
       ...rated.filter((rate) => !isMeasured(rate)).map(({ title, name }) => `${title}, ${name}: not measured in this period.`),
     ],
   };
@@ -166,19 +168,19 @@ export interface ReviewFailuresModel extends BarListModel {
 }
 
 export function reviewFailures(read: InsightQuality): ReviewFailuresModel {
-  const { reviews, failed, findings, areas, severalAreas, withoutBlocking } = read.reviewFailures;
+  const { reviews, failed, findings, areas, severalAreas, withoutBlocking, notInPullRequest } = read.reviewFailures;
   const top = areas[0];
   return {
     items: areas.map((held) => ({ key: held.area ?? '', label: areaName(held.area), value: held.findings, basis: `on ${sampleWords(held.reviews, FAILED_REVIEWS, read.minSample)}` })),
     empty: top === undefined,
-    emptyText: failed > 0 ? 'No failed review names a blocking finding' : reviews > 0 ? 'No feature branch review failed' : undefined,
-    label: top === undefined ? 'No blocking finding' : `${plural(findings, 'blocking finding')} in ${plural(failed, 'failed review')}${failed < read.minSample ? `, ${TOO_FEW}` : `; most on branches with ${areaName(top.area)}, ${exactCount(top.findings)}`}.`,
+    emptyText: failed > 0 ? 'No failed review names a blocking finding' : reviews > 0 ? 'No pull request review failed' : undefined,
+    label: top === undefined ? 'No blocking finding' : `${plural(findings, 'blocking finding')} in ${plural(failed, 'failed review')}${failed < read.minSample ? `, ${TOO_FEW}` : `; most on pull requests with ${areaName(top.area)}, ${exactCount(top.findings)}`}.`,
     table: { columns: ['Area', 'Blocking findings', 'Failed reviews'], rows: areas.map((held) => [areaName(held.area), held.findings, held.reviews]) },
-    basis: `${measuredWords(failed, FAILED_REVIEWS, read.minSample)}, of ${plural(reviews, 'feature branch review')}`,
-    note: withoutBlocking > 0 ? `${plural(withoutBlocking, 'failed review')} with no blocking finding` : undefined,
+    basis: `${measuredWords(failed, FAILED_REVIEWS, read.minSample)}, of ${plural(reviews, 'pull request review')}`,
+    note: joined(withoutBlocking > 0 ? `${plural(withoutBlocking, 'failed review')} with no blocking finding` : undefined, unboundReviewsNote(notInPullRequest)),
     remarks: [
-      "The record stores no category for a finding, so findings are grouped by the area labels of the issues on the reviewed branch.",
-      ...(severalAreas > 0 ? [`${plural(severalAreas, 'failed review')} of a branch in several areas ${severalAreas === 1 ? 'counts' : 'count'} under each, so the bars add up to more than ${plural(findings, 'finding')}.`] : []),
+      "The record stores no category for a finding, so findings are grouped by the area labels of the issues of the pull request's tasks.",
+      ...(severalAreas > 0 ? [`${plural(severalAreas, 'failed review')} of a pull request in several areas ${severalAreas === 1 ? 'counts' : 'count'} under each, so the bars add up to more than ${plural(findings, 'finding')}.`] : []),
     ],
   };
 }

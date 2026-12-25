@@ -1,7 +1,7 @@
 // The Prompts tab and the rework of the Quality tab over `tmb dashboard`: GET /api/insights/prompts
-// groups each role's runs by tmb version, counts a task and a reviewed branch once under the version
+// groups each role's runs by tmb version, counts a task and a reviewed pull request once under the version
 // that began it, and follows the period and every filter; GET /api/insights/quality rates tasks and
-// feature branches apart; and both tabs draw them with their intervals in words.
+// pull requests apart; and both tabs draw them with their intervals in words.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -146,11 +146,11 @@ describe("the prompts read", () => {
 });
 
 describe("the rework of the quality read", () => {
-  test("tasks and feature branches apart, and no failed remote check inferred from a pull request's result or a fix of it", async () => {
+  test("tasks and pull requests apart, and no failed remote check inferred from a pull request's result or a fix of it", async () => {
     const { rework, remoteFailures, intervals, firstChecks } = await read<InsightQuality>("quality");
     expect(rework.tasks).toMatchObject({ passedFirst: { count: 13, total: 25 }, reopened: { count: 2, total: 25 } });
     expect(remoteFailures).toMatchObject({ passedReview: { count: 0, total: 0, interval: null }, endings: [], tasks: { failedAfter: { count: 0 } } });
-    expect(rework.branches).toMatchObject({ passedFirst: { count: 1, total: 2 }, reopened: { count: null, total: 2, interval: null } });
+    expect(rework.pullRequests).toMatchObject({ passedFirst: { count: 1, total: 2 }, reopened: { count: 0, total: 2 } });
     expect(rework.tasks.passedFirst.interval).toEqual(intervals.firstChecks);
     expect(rework.tasks.passedFirst.count).toBe(firstChecks.passed);
     expect(rework).toMatchObject({ causes: [{ cause: "pull_request_fix", count: 1 }, { cause: "reopened", count: 1 }], tasksReopened: 2 });
@@ -189,9 +189,9 @@ test("both tabs draw them: a panel per measure and role with the change in words
   expect(prompts!.found[VERDICTS]).toEqual([`${NEW} against ${OLD}: up 100 pp, better.`]);
   expect(prompts!.found[JOINS] ?? []).toEqual([]);
   expect(prompts!.text).toContain("Host and model changed over the same time");
-  expect(prompts!.labels.join("\n")).toContain("reviews until first pass 2, 95% interval 1 to 3, on 2 reviewed branches and tasks, too few to compare, of 14 runs; against the version before: too few to compare");
-  expect(quality!.found[STRIPS]).toEqual(["Tasks", "Feature branches"]);
+  expect(prompts!.labels.join("\n")).toContain("reviews until first pass 2, 95% interval 1 to 3, on 2 reviewed pull requests and tasks, too few to compare, of 14 runs; against the version before: too few to compare");
+  expect(quality!.found[STRIPS]).toEqual(["Tasks", "Pull requests"]);
   expect(quality!.text).toContain("13 of 25 tasks · 95% interval 33% to 70%");
-  expect(quality!.text).toContain("a task or a feature branch has no one role, model or effort");
+  expect(quality!.text).toContain("a task or a pull request has no one role, model or effort");
   expect(quality!.labels.join("\n")).toContain("New 0: 2 runs, 105 output tokens, failed its first check or was reopened");
 });
