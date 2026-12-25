@@ -19,10 +19,10 @@ export const graphAreaUpsertSchema: InputSchema = {
     search_terms: { type: "string", description: `The everyday words, separated by commas, that someone who does not know the code would search it by, at most ${SEARCH_TERMS_WORDS_MAX} words; found, never shown in its purpose. Left out, an existing area keeps its words; empty removes them.` },
     include: {
       type: "array",
-      description: "Path patterns: a folder (src/billing) or glob; ** crosses folders, * stays in one. Needed unless placements are given.",
+      description: "Path patterns: a folder (src/billing) or glob; ** crosses folders, * stays in one. Needed unless symbols are given.",
       items: { type: "string", pattern: NOT_BLANK },
     },
-    placements: {
+    symbols: {
       type: "array",
       description: "Functions and classes it holds by name: the file's path and the qualified name, as code_graph_find prints them. A method follows its class unless placed itself.",
       items: {
@@ -40,8 +40,8 @@ export const graphAreaUpsertSchema: InputSchema = {
   additionalProperties: false,
 };
 
-/** The start of upsertArea's refusal of a placement that names no symbol; the tool adds how to find the name. */
-const NO_SYMBOL_REFUSAL = "these placements name no symbol";
+/** The start of upsertArea's refusal of a symbol the code does not have; the tool adds how to find the name. */
+const NO_SYMBOL_REFUSAL = "these symbols are not in ";
 
 export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ area: AreaAnswer }>> {
   const {
@@ -50,10 +50,10 @@ export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown
     search_terms: searchTerms,
     include = [],
     exclude = [],
-    placements = [],
+    symbols = [],
     parent,
     repo,
-  } = validateInput<{ name: string; purpose: string; search_terms?: string; include?: string[]; exclude?: string[]; placements?: { path: string; name: string }[]; parent?: string; repo?: string }>(
+  } = validateInput<{ name: string; purpose: string; search_terms?: string; include?: string[]; exclude?: string[]; symbols?: { path: string; name: string }[]; parent?: string; repo?: string }>(
     "code_graph_area_set",
     graphAreaUpsertSchema,
     input,
@@ -61,10 +61,10 @@ export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown
   if (holdsAskedAs(purpose)) throw new HandlerError("invalid_input", 'the purpose holds "Also asked as:"; give those words in search_terms, which keeps them out of the purpose');
   if (searchTerms !== undefined) requireWordsWithin("search_terms", searchTerms, SEARCH_TERMS_WORDS_MAX);
   const given = searchTerms === undefined ? undefined : withSearchWords(purpose, searchTerms);
-  const placed = placements.map((p) => ({ path: p.path.trim().replace(/^\.\//, ""), qualifiedName: p.name.trim() }));
+  const placed = symbols.map((p) => ({ path: p.path.trim().replace(/^\.\//, ""), qualifiedName: p.name.trim() }));
   return withView(store, actor, context, { repo }, (view) => {
     const stored = given ?? withSearchWords(purpose, listAreas(view.db).find((area) => area.name === name.trim() || area.id === name.trim())?.searchTerms ?? "");
-    const result = upsertArea(view.db, graphActor(actor), { name: name.trim(), purpose: stored, include, exclude, parent, placements: placed }, view.freshness.commit);
+    const result = upsertArea(view.db, graphActor(actor), { name: name.trim(), purpose: stored, include, exclude, parent, symbols: placed }, view.freshness.commit);
     if ("reason" in result) {
       const next = result.reason.startsWith(NO_SYMBOL_REFUSAL) ? "; look each name up with code_graph_find and pass the path and qualified name it prints" : "";
       throw new HandlerError("refused", `${result.reason}${next}`);
@@ -74,14 +74,14 @@ export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown
 }
 
 /**
- * An area as the area tools answer it: each placement as code_graph_area_set takes it, marked gone
- * when the last re-check did not find its symbol, and how many symbols it places by name.
+ * An area as the area tools answer it: each symbol it holds by name as code_graph_area_set takes it, marked gone
+ * when the last re-check did not find it, and how many they are.
  */
-export type AreaAnswer = Omit<Area, "placements"> & { placements: { path: string; name: string; gone?: true }[]; placed: number };
+export type AreaAnswer = Omit<Area, "symbols"> & { symbols: { path: string; name: string; gone?: true }[]; placed: number };
 
 function areaAnswer(area: Area): AreaAnswer {
-  const placements = area.placements.map((p) => ({ path: p.path, name: p.qualifiedName, ...(p.present ? {} : { gone: true as const }) }));
-  return { ...area, placements, placed: placements.length };
+  const symbols = area.symbols.map((p) => ({ path: p.path, name: p.qualifiedName, ...(p.present ? {} : { gone: true as const }) }));
+  return { ...area, symbols, placed: symbols.length };
 }
 
 // --- code_graph_area_remove --------------------------------------------------------------------

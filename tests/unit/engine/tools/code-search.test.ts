@@ -151,13 +151,13 @@ describe("a search by topic", () => {
   });
 
   test("the dashboard's options keep to symbols and put product code before test code", () => {
-    expect(search({ words: "discount" }).code?.[0]).toMatchObject({ kind: "symbol", lane: "test" });
+    expect(search({ words: "discount" }).code?.[0]).toMatchObject({ kind: "symbol", codeType: "test" });
     const symbols = search({ words: "discount", symbolsOnly: true }).code!;
     expect(new Set(symbols.map(({ kind }) => kind))).toEqual(new Set(["symbol"]));
-    const ordered = search({ words: "discount", productFirst: true }).code!.map((hit) => (hit.kind === "dir" ? "product" : hit.lane));
+    const ordered = search({ words: "discount", productFirst: true }).code!.map((hit) => (hit.kind === "dir" ? "product" : hit.codeType));
     expect(ordered).toContain("test");
     expect(ordered.lastIndexOf("product")).toBeLessThan(ordered.indexOf("test"));
-    expect(search({ words: "discount", symbolsOnly: true, productFirst: true, limit: 1 }).code).toMatchObject([{ name: "applyDiscount", lane: "product" }]);
+    expect(search({ words: "discount", symbolsOnly: true, productFirst: true, limit: 1 }).code).toMatchObject([{ name: "applyDiscount", codeType: "product" }]);
   });
 });
 

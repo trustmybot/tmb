@@ -1,6 +1,6 @@
-// Every name src/engine/graph/index.ts takes from code-graph, by the file it comes from: a downloaded
+// Every name index.ts and former-field-names.ts here take from code-graph, by the file it comes from: a downloaded
 // code-graph is used only when it offers them all (check-copy.ts). tests/unit/engine/graph/copy.test.ts
-// fails when index.ts takes a name this list lacks.
+// fails when they take a name this list lacks.
 import type * as CodeGraph from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 

@@ -119,7 +119,7 @@ function findCode(db: Database, layer: string, { words, area, limit = CODE_DEFAU
     return find(db, layer, words, k, path === null || symbol === null ? null : { path, symbol });
   };
   if (!symbolsOnly && !productFirst) return hitsWithout([], limit);
-  const isTest = (hit: Hit) => hit.kind !== "dir" && hit.lane === "test";
+  const isTest = (hit: Hit) => hit.kind !== "dir" && hit.codeType === "test";
   const all = hitsWithout([], LIMIT_MAX);
   // Test code can fill all of find's hits, so product code is looked for on its own.
   const ordered = productFirst ? [...hitsWithout([TESTS_AREA], LIMIT_MAX).filter((hit) => !isTest(hit)), ...all.filter(isTest)] : all;

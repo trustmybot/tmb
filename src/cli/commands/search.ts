@@ -126,7 +126,7 @@ function topicText(topic: NonNullable<CodeSearchAnswer["topics"]>[number]): stri
 
 function codeLine(hit: NonNullable<CodeSearchAnswer["code"]>[number]): string {
   if (hit.kind === "dir") return `folder  ${hit.path}`;
-  const test = hit.lane === "test" ? "  (test)" : "";
+  const test = hit.codeType === "test" ? "  (test)" : "";
   if (hit.kind === "file") return `file  ${hit.path}${test}`;
   return `${hit.symbolKind}  ${hit.qualifiedName}  ${hit.path}${hit.line === null ? "" : `:${hit.line}`}${test}`;
 }

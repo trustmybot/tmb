@@ -306,6 +306,9 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:cheatcode | special-cased code, special-casing, special-case |  |
 | term:area | code graph area |  |
 | term:concept |  |  |
+| term:area_symbols | symbols an area holds by name | placements |
+| term:code_type | code type, codeType, from_code_type, to_code_type | lane, from_lane, to_lane |
+| term:possible_caller | possible caller, possible callers, possibleCallers, possibleCallees, include_possible | may caller, may callers, may edge, may edges, mayCallers, mayCallees |
 | term:search_terms | search terms, searchTerms | asked_as, askedAs |
 | term:reporting-guideline | reporting guideline, reporting guidelines | reporting norm, reporting norms |
 | term:automated-check-finding | automated check finding, automated check findings | mechanical defect, mechanical defects |

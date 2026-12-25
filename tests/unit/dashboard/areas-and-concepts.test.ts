@@ -344,7 +344,7 @@ describe("the Areas view", () => {
 
   test("lists the functions an area holds by name when it has no pattern", () => {
     seed();
-    const result = upsertArea(db, PLANNER, { name: "totals", purpose: "Totals.", include: [], exclude: [], placements: [{ path: "src/shop/cart.ts", qualifiedName: "Cart.total" }] }, commit);
+    const result = upsertArea(db, PLANNER, { name: "totals", purpose: "Totals.", include: [], exclude: [], symbols: [{ path: "src/shop/cart.ts", qualifiedName: "Cart.total" }] }, commit);
     expect(result).toHaveProperty("area");
     expect(hrefsIn(areaOf(areasPage(), "totals"))).toContain("#/code?file=src/shop/cart.ts&fn=Cart.total");
   });

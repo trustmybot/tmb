@@ -4,12 +4,12 @@
 The code graph calls code test code when the tests area holds it, or when the language marks it, which it reads in Rust only: a function with a test attribute such as `#[test]`, and what stands inside an item under `#[cfg(test)]`, unless it is placed by name in another area. Everything else is production code. The area starts with the files the built-in rule matches, such as `tests/` folders and `*.test.*` files. Compare it with the map and judge three things:
 - A folder of tests the rule misses, such as `qa/`: add its pattern to include.
 - A file the rule matches that production code runs, such as fixtures a server loads: add it to exclude.
-- Tests written inside a production file with no such mark, such as a Python test class beside the code: place each by name. Its file stays production code. Rust's marked tests need no placement; the helpers in a file that `#[cfg(test)] mod checks;` loads do, or add that file to include.
+- Tests written inside a production file with no such mark, such as a Python test class beside the code: place each by name. Its file stays production code. Rust's marked tests need not be placed; the helpers in a file that `#[cfg(test)] mod checks;` loads do, or add that file to include.
 
 Stop when the three are answered; a project whose tests the rule already finds needs no write.
 Call MCP tool: `code_graph_area_set`
-Parameters: name `tests`, purpose, include and exclude (all the patterns to add and to leave out: the write replaces the earlier ones), placements (each in-file test's path and qualified name, as `code_graph_find` prints them)
-Wait for: the area as written. Each file's and each function's answer then says its lane, `test` or `product`.
+Parameters: name `tests`, purpose, include and exclude (all the patterns to add and to leave out: the write replaces the earlier ones), symbols (each in-file test's path and qualified name, as `code_graph_find` prints them)
+Wait for: the area as written. Each file's and each function's answer then says its codeType, `test` or `product`.
 
 ## Name the databases
 A database is named by where the statements creating its tables are written, and each named database gets its own entity-relationship diagram. Until one is named, one diagram holds every table.
@@ -38,8 +38,8 @@ Result: `code_graph_database_diagram` answers each database's own diagram.
 
 Example 2: tests the rule misses
 User says: "the qa folder is tests too, and our Python tests live next to the code"
-Actions: `code_graph_find` "TestMoney" lists the class `TestMoney` in `src/money.py` → `code_graph_area_set` name `tests`, include `qa/**`, placements `src/money.py` with `TestMoney`.
-Result: the files in `qa/` and the methods of that class answer lane `test`; `src/money.py` and its other functions answer `product`.
+Actions: `code_graph_find` "TestMoney" lists the class `TestMoney` in `src/money.py` → `code_graph_area_set` name `tests`, include `qa/**`, symbols `src/money.py` with `TestMoney`.
+Result: the files in `qa/` and the methods of that class answer codeType `test`; `src/money.py` and its other functions answer `product`.
 
 ## Troubleshooting
 

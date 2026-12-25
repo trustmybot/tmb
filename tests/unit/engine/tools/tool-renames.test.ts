@@ -81,7 +81,7 @@ describe("the former names a call may still use", () => {
       for (const [old, now] of Object.entries(inputs)) expect([fields.includes(old), fields.includes(now)]).toEqual([false, true]);
     }
     const listing = JSON.stringify([...tools.values()]);
-    for (const old of ["team_role_change", "asked_as", "askedAs"]) expect(listing).not.toContain(old);
+    for (const old of ["team_role_change", "asked_as", "askedAs", "placements"]) expect(listing).not.toContain(old);
   });
 
   test("a call to a former tool name answers as the new one does, and reaches the agent files", async () => {
@@ -112,6 +112,8 @@ describe("the former names a call may still use", () => {
       expect(both.isError).toBe(true);
       expect(JSON.stringify(both.content)).toContain("asked_as is the former name of search_terms: give search_terms alone");
     }
+    const placed = await session.call("code_graph_area_set", { name: "billing", placements: [], symbols: [] });
+    expect(JSON.stringify(placed.content)).toContain("placements is the former name of symbols: give symbols alone");
     const other = await session.call("issue_list", { asked_as: "charge" });
     expect(other.isError).toBe(true);
     expect(JSON.stringify(other.content)).toContain("asked_as");

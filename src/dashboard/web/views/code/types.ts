@@ -5,7 +5,7 @@ export type Base = { commit: string; baseBranch: string };
 export type PassingConcept = { name: string; kind: ConceptKind; status: string; steps: number[]; of: number };
 export type TreeChild =
   | { kind: 'dir'; path: string; name: string; files: number; functions: number; area: string | null }
-  | { kind: 'file'; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null; concepts: PassingConcept[] };
+  | { kind: 'file'; path: string; name: string; lang: string | null; codeType: string; functions: number; notParsed: string | null; area: string | null; concepts: PassingConcept[] };
 export type TreeArea = { name: string; purpose: string; parent: string | null; status: string };
 export type TreeData = Base & {
   path: string;
@@ -45,7 +45,7 @@ export type CallCounts = { resolved: number; external: number; unresolved: numbe
 export type FileData = Base & {
   path: string;
   lang: string | null;
-  lane: string;
+  codeType: string;
   notParsed: string | null;
   areas: string[];
   concepts: PassingConcept[];
@@ -127,7 +127,7 @@ export type Area = {
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];
-  placements: CodeAnchor[];
+  symbols: CodeAnchor[];
   builtin: boolean;
   status: string;
   statusReason: string | null;

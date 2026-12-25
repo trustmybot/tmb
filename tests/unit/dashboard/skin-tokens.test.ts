@@ -171,7 +171,7 @@ describe("the code graph's colours come from one named palette with a day and a 
       path: "",
       children: [
         { kind: "dir", path: "src", name: "src", files: 3, functions: 10, area: null },
-        { kind: "file", path: "main.ts", name: "main.ts", lang: "TypeScript", lane: "code", functions: 4, notParsed: null, area: null },
+        { kind: "file", path: "main.ts", name: "main.ts", lang: "TypeScript", codeType: "code", functions: 4, notParsed: null, area: null },
       ],
     };
     const html = renderToStaticMarkup(createElement(FolderTreemap, { data, repo: null }));

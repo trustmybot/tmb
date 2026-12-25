@@ -126,10 +126,10 @@ function AreaContents({ area, areas }: { area: Area; areas: readonly Area[] }) {
           </ul>
         </Part>
       ) : null}
-      {area.placements.length > 0 ? (
+      {area.symbols.length > 0 ? (
         <Part title="Functions and classes">
           <ul className={LIST}>
-            {area.placements.map((anchor) => <li key={`${anchor.path}#${anchor.qualifiedName}`}><AnchoredCode anchor={anchor} /></li>)}
+            {area.symbols.map((anchor) => <li key={`${anchor.path}#${anchor.qualifiedName}`}><AnchoredCode anchor={anchor} /></li>)}
           </ul>
         </Part>
       ) : null}

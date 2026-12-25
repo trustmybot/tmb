@@ -8,7 +8,7 @@ export const FORMER_TOOLS: Readonly<Record<string, string>> = { team_role_change
 
 /** By the tool's name now, each former input name with the name the input has now. */
 export const FORMER_INPUTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  code_graph_area_set: { asked_as: "search_terms" },
+  code_graph_area_set: { asked_as: "search_terms", placements: "symbols" },
   code_graph_concept_set: { asked_as: "search_terms" },
 };
 
