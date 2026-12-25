@@ -4,7 +4,7 @@
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, type PrTests, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { FROM_REMOTE, HOST_BILLINGS, HOST_ROLES, PR_MERGERS, PR_TESTS_PARTS, type PrTests, type PrTestsPart, type TestSuite, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type RepoPolicy, type SettingName, type Settings, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { presetCovers } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
@@ -58,11 +58,28 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   git: "false",
 };
 
-/** The same for the two keys of `pr_tests`. */
-export const PR_TESTS_COMMENTS: Readonly<Record<keyof PrTests, string>> = {
-  command: "the command that runs the full test suite",
-  report: "the path of the JUnit XML report it writes",
+/** The same for the keys of `pr_tests`, by their path in it. */
+const REPORT_COMMENT = "the path of the JUnit XML report it writes";
+export const PR_TESTS_COMMENTS: Readonly<Record<keyof TestSuite | `${PrTestsPart}.${keyof TestSuite}`, string>> = {
+  command: "the command that runs the tests of every review",
+  report: REPORT_COMMENT,
+  "deep.command": "the command that runs the tests a deep review adds",
+  "deep.report": REPORT_COMMENT,
+  "panel.command": "the command that runs the tests a panel adds",
+  "panel.report": REPORT_COMMENT,
 };
+
+/** `pr_tests` as dotted keys: its own command and report, then each part's. */
+function prTestsLines(tests: PrTests): string[] {
+  const suiteLines = (suite: Partial<TestSuite> | undefined, part?: PrTestsPart): string[] =>
+    (["command", "report"] as const).flatMap((key) => {
+      const text = suite?.[key];
+      if (text === undefined) return [];
+      const table = { [key]: text };
+      return commented(PR_TESTS_COMMENTS[part === undefined ? key : (`${part}.${key}` as const)], tomlLines({ pr_tests: part === undefined ? table : { [part]: table } }));
+    });
+  return [...suiteLines(tests), ...PR_TESTS_PARTS.flatMap((part) => suiteLines(tests[part], part))];
+}
 
 /** What stands above `attribution`: what it does and the risk of turning it off. */
 const ATTRIBUTION_RISK = [
@@ -121,9 +138,9 @@ function syncLines(sync: SyncSettings): string[] {
   return parts.flatMap((part) => ["", ...part]);
 }
 
-/** The lines of one setting or repo policy field with its comment; `pr_tests` has one for each of its two keys. */
+/** The lines of one setting or repo policy field with its comment; `pr_tests` has one for each of its keys. */
 function keyLines(name: Exclude<SettingName | keyof RepoPolicy, "sync" | "dashboard" | "repos">, value: unknown): string[] {
-  if (name === "pr_tests") return (Object.keys(PR_TESTS_COMMENTS) as (keyof PrTests)[]).flatMap((key) => commented(PR_TESTS_COMMENTS[key], tomlLines({ pr_tests: { [key]: (value as PrTests)[key] } })));
+  if (name === "pr_tests") return prTestsLines(value as PrTests);
   return [...(name === "attribution" ? ATTRIBUTION_RISK : []), ...commented(VALUE_COMMENTS[name], tomlLines({ [name]: asToml(value) }))];
 }
 

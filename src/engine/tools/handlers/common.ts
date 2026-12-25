@@ -329,6 +329,8 @@ export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
 export const PANEL_REVIEW = "panel";
 /** A review as the planner opens it. */
 export type AskedReview = ReviewStrategy | typeof PANEL_REVIEW;
+/** Every review strategy in order of strictness; each runs its own tests and those of the ones before it. */
+export const ASKED_REVIEWS = [...REVIEW_STRATEGIES, PANEL_REVIEW] as const satisfies readonly AskedReview[];
 
 /** A task's picked review, one of REVIEW_STRATEGIES, as its stored spec holds it. */
 export type ReviewPick = { value: string; reason: string };

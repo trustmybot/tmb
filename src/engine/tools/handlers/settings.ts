@@ -184,8 +184,8 @@ export const settingsSetSchema: InputSchema = {
     pr_tests: {
       type: "object",
       description:
-        "Only on the user's word: {command, report}, the full test suite run on the feature tip and the base when a review opens, and when a pass or a waiver is recorded with no result kept, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
-      additionalProperties: { type: "string", pattern: NOT_BLANK },
+        "Only on the user's word: {command, report, deep, panel}, a review's tests, run on the feature tip and the base when it opens, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout; {base} and {tip} in it become the two commits. deep and panel, each its own {command, report}, are what those reviews add; with one, the first two may be left out.",
+      additionalProperties: { type: ["string", "object"], pattern: NOT_BLANK, additionalProperties: { type: "string", pattern: NOT_BLANK } },
     },
     types: {
       type: ["object", "string"],
@@ -221,7 +221,7 @@ export const settingsSetSchema: InputSchema = {
           pr_tests: {
             type: "object",
             description: "Only on the user's word: as pr_tests, for this repo's feature branches alone; it wins over the workspace's. Left out, it follows the workspace's.",
-            additionalProperties: { type: "string", pattern: NOT_BLANK },
+            additionalProperties: { type: ["string", "object"], pattern: NOT_BLANK, additionalProperties: { type: "string", pattern: NOT_BLANK } },
           },
           labels: { type: ["object", "string"], description: "As labels, for this repo.", additionalProperties: { type: "object" } },
           types: { type: ["object", "string"], description: "As types, for this repo.", additionalProperties: { type: "string", pattern: NOT_BLANK } },

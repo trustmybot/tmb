@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, missingTests, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
+import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, missingTests, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -199,6 +199,26 @@ describe("comparePrTests", () => {
     const otherBase = runner(outcomes);
     await comparePrTests(PR_TESTS, "tip", "other", folder, otherBase.runAt);
     expect(otherBase.ran).toEqual(["tip", "other"]);
+  });
+
+  test("a command that names {base} and {tip} runs with both commits at each, and is kept for that pair only", async () => {
+    const named = { command: "t {base} {tip} {base} ${base}", report: "out.xml" };
+    const ran: string[] = [];
+    const runAt = async (commit: string, { command }: { command: string }): Promise<SuiteRun> => (ran.push(`${commit}: ${command}`), { outcomes: { a: "passed" } });
+    const compare = (tip: string) => comparePrTests(named, tip, "b", folder, runAt);
+    await compare("t1");
+    // ${base} is the shell's own variable.
+    expect(ran.splice(0)).toEqual(["t1: t b t1 b ${base}", "b: t b t1 b ${base}"]);
+    expect(keptCleanResult(named, "t1", "b", folder)).toMatchObject({ command: "t b t1 b ${base}", passed: 1 });
+    await compare("t1");
+    expect(ran).toEqual([]);
+    await compare("t2");
+    expect(ran).toEqual(["t2: t b t2 b ${base}", "b: t b t2 b ${base}"]);
+  });
+
+  test("a clean result names apart the tests failing on both and those skipped on the base", async () => {
+    await comparePrTests(PR_TESTS, "tip", "base", folder, runner({ tip: { outcomes: { a: "failed", b: "failed", c: "passed" } }, base: { outcomes: { a: "failed", b: "skipped", c: "failed" } } }).runAt);
+    expect(keptCleanResult(PR_TESTS, "tip", "base", folder)).toEqual({ command: PR_TESTS.command, passed: 1, failingOnBoth: ["a"], skippedOnBase: ["b"] });
   });
 
   test("a run tmb cannot read names its commit, and a base it cannot read is not kept", async () => {

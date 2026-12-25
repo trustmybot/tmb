@@ -4,19 +4,27 @@ import path from "node:path";
 import { runGit } from "../../platform/index.ts";
 import { keptCleanResult } from "../../gates/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
-import { type PrTests, prTestsOf, readSettings, type Settings } from "../../workspace/index.ts";
-import { type AskedReview, PANEL_REVIEW } from "./common.ts";
-import type { ReviewTests } from "./review-inputs.ts";
+import { prTestsOf, readSettings, type TestSuite } from "../../workspace/index.ts";
+import { ASKED_REVIEWS, type AskedReview, REVIEW_STRATEGIES } from "./common.ts";
+import type { ReviewTests, SuiteResult } from "./review-inputs.ts";
 
-/** The tests each review strategy runs; null when the project sets none. */
-const TESTS_OF: Readonly<Record<AskedReview, (settings: Settings, repo: string | null) => PrTests | null>> = {
-  standard: prTestsOf,
-  deep: prTestsOf,
-  [PANEL_REVIEW]: prTestsOf,
-};
+/** A suite of the project's `pr_tests`, with the strategy that adds it. */
+export type ReviewSuite = TestSuite & { strategy: AskedReview };
 
-/** The tests a `strategy` review of `feature` runs, or null when the project sets none. The one place that says so. */
-export const testsOfReview = (store: Store, feature: Feature, strategy: AskedReview): PrTests | null => TESTS_OF[strategy](readSettings(store), feature.repo);
+/** The strategy that runs the setting's own command, so every review does. */
+export const LOWEST_REVIEW = REVIEW_STRATEGIES[0];
+
+/** The stricter of two strategies. */
+export const stricterReview = (a: AskedReview, b: AskedReview): AskedReview => (ASKED_REVIEWS.indexOf(a) >= ASKED_REVIEWS.indexOf(b) ? a : b);
+
+/** The suites a `strategy` review of `feature` runs, in order: its own and those of each strategy below it, as far as the project sets them. The one place that says so. */
+export function suitesOfReview(store: Store, feature: Feature, strategy: AskedReview): ReviewSuite[] {
+  const set = prTestsOf(readSettings(store), feature.repo);
+  return ASKED_REVIEWS.slice(0, ASKED_REVIEWS.indexOf(strategy) + 1).flatMap((each) => {
+    const { command, report } = (each === LOWEST_REVIEW ? set : set?.[each]) ?? {};
+    return command === undefined || report === undefined ? [] : [{ strategy: each, command, report }];
+  });
+}
 
 /** The most tests the brief names of those that fail on both commits, and the most characters of each name. */
 const FAILING_NAMED = 10;
@@ -27,6 +35,8 @@ const TREE_OUTPUT_BYTES = 256 * 1024 * 1024;
 
 const RAN = "tmb ran these tests once, when the review was opened. A reviewer does not run them again: with a doubt it runs that one test and says why in its report.";
 const NO_SUITE = "The project names no full suite (its setting pr_tests), so none ran.";
+const NONE_FOR_THIS = "The project names no tests for this review in its setting pr_tests, so none ran for it.";
+const SKIPPED_ON_BASE = " Those in failingSkippedOnBase fail at the tip and were skipped on the base, so the comparison cannot say whether the branch broke them.";
 const NOT_OPENED =
   "The review's tests have no clean result at this tip, so no reviewer starts and there is nothing to review yet: the planner opens the review by calling feature_brief with review standard, deep or panel, which runs them. A reviewer stops here and tells the planner so.";
 
@@ -39,14 +49,43 @@ export function pathsAt(dir: string, commit: string): (file: string) => boolean 
   };
 }
 
-/** The tests of a `strategy` review as the brief shows them at `tip`, against `base`, the commit of the base branch the tip holds; `open` is whether a reviewer may start. */
+/** The first of `names`, each cut to length, and how many are left out. */
+function capped(names: readonly string[]): { named: string[]; leftOut: number } {
+  const named = names.slice(0, FAILING_NAMED).map((name) => (name.length <= FAILING_NAME_MAX ? name : `${name.slice(0, FAILING_NAME_MAX - 1)}…`));
+  return { named, leftOut: names.length - named.length };
+}
+
+/**
+ * The review's tests as the brief shows them at `tip`, against `base`, the commit of the base branch the tip holds: every
+ * suite clean there. `open` is whether a `strategy` review's reviewer may start: each suite of that review is clean.
+ */
 export function reviewTestsAt(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string, base: string): { open: boolean; tests: ReviewTests } {
-  const suite = testsOfReview(store, feature, strategy);
-  if (suite === null) return { open: true, tests: { result: null, means: NO_SUITE } };
-  const clean = keptCleanResult(suite, tip, base, store.folder, pathsAt(dir, tip));
-  if (clean === null) return { open: false, tests: { result: null, means: NOT_OPENED } };
-  const { passed, failingOnBoth } = clean;
-  const named = failingOnBoth.slice(0, FAILING_NAMED).map((name) => (name.length <= FAILING_NAME_MAX ? name : `${name.slice(0, FAILING_NAME_MAX - 1)}…`));
-  const leftOut = failingOnBoth.length - named.length;
-  return { open: true, tests: { result: { command: suite.command, commit: tip, base, passed, failingOnBoth: named, ...(leftOut > 0 ? { failingOnBothLeftOut: leftOut } : {}) }, means: RAN } };
+  const suites = suitesOfReview(store, feature, ASKED_REVIEWS.at(-1)!);
+  if (suites.length === 0) return { open: true, tests: { results: [], notRun: [], means: NO_SUITE } };
+  const atTip = pathsAt(dir, tip);
+  const results: SuiteResult[] = [];
+  const notRun: AskedReview[] = [];
+  for (const suite of suites) {
+    const clean = keptCleanResult(suite, tip, base, store.folder, atTip);
+    if (clean === null) {
+      notRun.push(suite.strategy);
+      continue;
+    }
+    const both = capped(clean.failingOnBoth);
+    const skipped = capped(clean.skippedOnBase);
+    results.push({
+      strategy: suite.strategy,
+      command: clean.command,
+      commit: tip,
+      base,
+      passed: clean.passed,
+      failingOnBoth: both.named,
+      ...(both.leftOut > 0 ? { failingOnBothLeftOut: both.leftOut } : {}),
+      ...(skipped.named.length > 0 ? { failingSkippedOnBase: skipped.named } : {}),
+      ...(skipped.leftOut > 0 ? { failingSkippedOnBaseLeftOut: skipped.leftOut } : {}),
+    });
+  }
+  const open = notRun.every((each) => each !== strategy && stricterReview(each, strategy) === each);
+  const means = !open ? NOT_OPENED : results.length === 0 ? NONE_FOR_THIS : `${RAN}${results.some((result) => result.failingSkippedOnBase !== undefined) ? SKIPPED_ON_BASE : ""}`;
+  return { open, tests: { results, notRun, means } };
 }

@@ -21,7 +21,7 @@ import { markReviewed } from "./marks.ts";
 import { behindBase, checksOf, docReviewOf, featureBriefOf, heldBaseOf, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
-import { pathsAt, reviewTestsAt, testsOfReview } from "./review-tests.ts";
+import { LOWEST_REVIEW, pathsAt, type ReviewSuite, reviewTestsAt, stricterReview, suitesOfReview } from "./review-tests.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -41,7 +41,7 @@ import {
 } from "./review-inputs.ts";
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
-import { graphFault, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
+import { graphFault, readSettings, repoOfRow, sharedFoldersOf, type TestSuite } from "../../workspace/index.ts";
 import { PANEL_REPORT, panelAt, PLANNER_ROLE } from "../../record/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
@@ -54,7 +54,7 @@ export class FeatureReviewService {
 
   /**
    * Runs the review's tests when the call opens a review, which only the planner's or the user's with a `review` does,
-   * and the tip has no clean result yet. The call's checks are made before the suite runs and again after it. Refuses when a
+   * and one of its suites has no clean result at the tip yet. They are those of the stricter of the review asked for and the one picked. The call's checks are made before the suite runs and again after it. Refuses when a
    * test regressed, so brief(), which reads the result, hands out no start. Returns whether the tests ran.
    */
   async openReview(input: unknown): Promise<boolean> {
@@ -81,9 +81,10 @@ export class FeatureReviewService {
       return { feature, dir, tip, base: requireTipHoldsBase(store, dir, feature, tip, REVIEW_NOT_OPENED.notDone) };
     };
     const now = read();
-    if (reviewTestsAt(store, now.dir, now.feature, review, now.tip, mergeBaseOf(store, now.dir, now.feature, now.tip)).open) return false;
+    const strategy = stricterReview(review, reviewPicksOf(store, now.feature).value);
+    if (reviewTestsAt(store, now.dir, now.feature, strategy, now.tip, mergeBaseOf(store, now.dir, now.feature, now.tip)).open) return false;
     const before = checked();
-    await this.runPrTests(testsOfReview(store, before.feature, review), before.feature, before.dir, before.tip, before.base, REVIEW_NOT_OPENED);
+    await this.runPrTests(suitesOfReview(store, before.feature, strategy), before.feature, before.dir, before.tip, before.base, REVIEW_NOT_OPENED);
     const after = checked();
     if (after.tip !== before.tip || after.base !== before.base) {
       const what = after.tip !== before.tip ? tipMoved(before.feature, before.tip, after.tip) : baseMoved(before.feature, before.base, after.base);
@@ -104,8 +105,10 @@ export class FeatureReviewService {
     const change = panelChangeOf(store, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
     const featureRepo = featureDir(store, this.context.projectDir, named);
     const testsOf = (strategy: AskedReview) => reviewTestsAt(store, featureRepo, named, strategy, brief.tip, brief.mergeBase);
+    // A reviewer opens nothing, so what it asks for counts for no tests: its brief goes by the recorded strategy.
+    const strategy = asked.review !== undefined && opensReviews(actor) ? stricterReview(asked.review, brief.review.value) : brief.review.value;
     // Only openReview's clean result opens a review, so none is opened by a call that ran past it.
-    if (asked.review !== undefined && opensReviews(actor) && takesReview(named) && blockedBy === undefined && !testsOf(asked.review).open) {
+    if (asked.review !== undefined && opensReviews(actor) && takesReview(named) && blockedBy === undefined && !testsOf(strategy).open) {
       throw new HandlerError("refused", `the tests of ${named.name} have no clean result at ${brief.tip}, so ${REVIEW_NOT_OPENED.notDone}. The planner opens the review again`);
     }
     if (change !== undefined) store.updateFeature(actor, named.id, { panel: change });
@@ -118,7 +121,7 @@ export class FeatureReviewService {
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, dir, panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
-    const { open, tests } = testsOf(panel === null ? (asked.review ?? brief.review.value) : PANEL_REVIEW);
+    const { open, tests } = testsOf(panel === null ? strategy : PANEL_REVIEW);
     if (panel !== null) return this.panelBrief(found, open ? brief : unopened(brief), panel, open, tests);
     if (!open && takesReview(found)) {
       const range = reviewRangeOf(featureRepo, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
@@ -245,8 +248,8 @@ export class FeatureReviewService {
     };
     let state = checked();
     // A ruling settles a panel; any other verdict is on the review picked, whose tests ran when it was opened.
-    const testsOf = () => testsOfReview(store, state.feature, state.panel === null ? reviewPicksOf(store, state.feature).value : PANEL_REVIEW);
-    if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(testsOf(), state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
+    const suitesOf = () => suitesOfReview(store, state.feature, state.panel === null ? reviewPicksOf(store, state.feature).value : PANEL_REVIEW);
+    if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(suitesOf(), state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
       const compared = state.base;
       state = checked(state);
       if (state.base !== compared) {
@@ -310,15 +313,15 @@ export class FeatureReviewService {
       const dir = featureDir(store, this.context.projectDir, feature);
       const commit = featureTip(dir, feature);
       requireTipTmbMade(store, dir, feature, commit, WAIVER_NOT_RECORDED);
-      // The suite compares the tip with the base it holds.
-      const prTests = prTestsOf(readSettings(store), feature.repo);
-      const base = prTests === null ? null : requireTipHoldsBase(store, dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
+      // A waived review drops what its strategy adds, so only the tests every review runs count; they compare the tip with the base it holds.
+      const suites = suitesOfReview(store, feature, LOWEST_REVIEW);
+      const base = suites.length === 0 ? null : requireTipHoldsBase(store, dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
       const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED).map((task) => task.id);
-      return { feature, dir, commit, prTests, base, open };
+      return { feature, dir, commit, suites, base, open };
     };
     const before = checked();
     const { feature, dir, commit } = before;
-    if (before.base !== null && (await this.runPrTests(before.prTests, feature, dir, commit, before.base, WAIVER_NOT_RECORDED))) {
+    if (before.base !== null && (await this.runPrTests(before.suites, feature, dir, commit, before.base, WAIVER_NOT_RECORDED))) {
       const after = checked();
       const started = after.open.filter((id) => !before.open.includes(id));
       if (after.commit !== commit || after.base !== before.base || started.length > 0) {
@@ -346,46 +349,53 @@ export class FeatureReviewService {
   }
 
   /**
-   * The pr_tests gate, before a review of `tip` opens and before a pass or a waiver of it is recorded: the test suite `prTests`
+   * The pr_tests gate, before a review of `tip` opens and before a pass or a waiver of it is recorded: each of `suites`, in order,
    * runs in throwaway worktrees at the tip and at the base commit it holds (the outcomes kept for
    * either reused), and a test that fails on the tip and passed on the base, or is new, refuses
-   * the call. A report tmb cannot read refuses too. Returns false when `prTests` is null, as with none set.
+   * the call, so no later suite runs. A report tmb cannot read refuses too. Returns false when there is no suite.
    */
-  private async runPrTests(prTests: PrTests | null, feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
-    if (prTests === null) return false;
+  private async runPrTests(suites: readonly ReviewSuite[], feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
+    for (const suite of suites) await this.runSuite(suite, feature, dir, tip, base, refusal);
+    return suites.length > 0;
+  }
+
+  /** Compares one suite at the tip and at the base, and refuses the call when a test regressed. */
+  private async runSuite(suite: ReviewSuite, feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<void> {
+    const setting = suite.strategy === LOWEST_REVIEW ? "pr_tests" : `pr_tests.${suite.strategy}`;
+    // A part's own failure is named by its key; the setting's own command needs no word, as every review runs it.
+    const which = suite.strategy === LOWEST_REVIEW ? "" : ` (${setting}, which a ${suite.strategy} review adds)`;
     const shared = sharedFoldersOf(readSettings(this.store), feature.repo);
-    const runAt = async (commit: string): Promise<SuiteRun> => {
+    const runAt = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
       const added = addDetachedWorktree(dir, worktree, commit, shared);
       if ("problem" in added) return { problem: `git could not add a worktree at ${commit}: ${added.problem}` };
       try {
-        return await runTestSuite(prTests, added.projectFolder, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables);
+        return await runTestSuite(named, added.projectFolder, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables);
       } finally {
         removeDetachedWorktree(dir, worktree, shared);
       }
     };
-    const compared = await comparePrTests(prTests, tip, base, this.store.folder, runAt, pathsAt(dir, tip));
+    const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip));
     if ("problem" in compared) {
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: tmb cannot compare the tests of ${feature.name}, since at ${compared.commit} ${compared.problem}\nThe planner fixes it in a task on ${feature.name}, or asks the user when the pr_tests command or report is what is wrong.`,
+        `${refusal.notDone}: tmb cannot compare the tests of ${feature.name}${which}, since at ${compared.commit} ${compared.problem}\nThe planner fixes it in a task on ${feature.name}, or asks the user when the ${setting} command or report is what is wrong.`,
       );
     }
     if (compared.regressions.length > 0) {
       const count = compared.regressions.length;
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on the tip ${tip} of ${feature.name} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there: ${regressionsText(compared.regressions)}. The planner fixes them in a task on ${feature.name}.`,
+        `${refusal.notDone}: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on the tip ${tip} of ${feature.name} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there${which}: ${regressionsText(compared.regressions)}. The planner fixes them in a task on ${feature.name}.`,
       );
     }
     if (compared.missing.length > 0) {
       const count = compared.missing.length;
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report): ${regressionsText(compared.missing)}. The planner fixes them in a task on ${feature.name}; the user can unset pr_tests to get past this gate.`,
+        `${refusal.notDone}: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report)${which}: ${regressionsText(compared.missing)}. The planner fixes them in a task on ${feature.name}; the user can unset ${setting} to get past this gate.`,
       );
     }
-    return true;
   }
 
   private requireFeature(name: string): Feature {

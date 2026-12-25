@@ -1,6 +1,7 @@
 // The tests of the modules a change touches, for a pull request and for a lane:
 //
 //   bun run test:changed <base ref>
+//   bun run test:changed <base> <tip> [--report <path>]
 //
 // Takes the files changed since the merge base with <base ref>, committed or not, and runs
 // tests/lint whole and the unit tests of each changed module. A module is a folder under src/,
@@ -10,9 +11,16 @@
 // tests/lib also runs the unit tests of any module that use it. It never runs
 // tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's number of workers on a
 // busy machine.
+//
+// With both commits, for tmb's comparison of a branch's tip with its base (pr_tests), it picks the
+// tests that the change from the merge base to <tip> reaches from <tip>'s own files, whatever is checked
+// out, and runs those that exist in the checkout, all of them, whether one fails or not: so a
+// checkout of either commit reports the same tests. --report writes their JUnit XML report.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseArgs } from "node:util";
 
 const UNIT = "tests/unit";
 /** Its tests build the paths they import as they run, so `--changed` cannot narrow them. */
@@ -31,8 +39,8 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-function git(args: string[], cwd: string): string {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+function git(args: string[], cwd: string, env = process.env): string {
+  const result = spawnSync("git", args, { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) fail(`git ${args.join(" ")} failed: ${result.stderr?.trim() || result.error?.message}`);
   return result.stdout;
 }
@@ -42,12 +50,18 @@ interface Change {
   deleted: boolean;
 }
 
-/** The files that differ from `commit` in the working folder, untracked ones included. */
-function changesSince(commit: string, root: string): Change[] {
+/** The files that differ between two commits, or between one and the working folder's tracked files. */
+function changesBetween(commits: string[], root: string): Change[] {
   // A rename is listed as a delete and an add, so the old path is seen.
-  const fields = git(["diff", "--name-status", "--no-renames", "-z", commit], root).split("\0");
+  const fields = git(["diff", "--name-status", "--no-renames", "-z", ...commits], root).split("\0");
   const changes: Change[] = [];
   for (let i = 0; i + 1 < fields.length; i += 2) changes.push({ file: fields[i + 1]!, deleted: fields[i] === "D" });
+  return changes;
+}
+
+/** The files that differ from `commit` in the working folder, untracked ones included. */
+function changesSince(commit: string, root: string): Change[] {
+  const changes = changesBetween([commit], root);
   for (const file of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0")) {
     if (file) changes.push({ file, deleted: false });
   }
@@ -85,15 +99,20 @@ const transpilers = {
   tsx: new Bun.Transpiler({ loader: "tsx", trimUnusedImports: true }),
 };
 
-/** The files `file` imports by a relative path, as absolute paths. */
-function importsOf(file: string): string[] {
+/** The relative paths `file` imports, as written. Throws when it does not parse. */
+function relativeImports(file: string): string[] {
   const loader = /\.tsx?$/.exec(file)?.[0].slice(1) as "ts" | "tsx" | undefined;
   if (!loader) return [];
+  return transpilers[loader]
+    .scanImports(readFileSync(file, "utf8"))
+    .map((found) => found.path)
+    .filter((found) => found.startsWith("."));
+}
+
+/** The files `file` imports by a relative path, as absolute paths. */
+function importsOf(file: string): string[] {
   try {
-    return transpilers[loader]
-      .scanImports(readFileSync(file, "utf8"))
-      .filter((found) => found.path.startsWith("."))
-      .map((found) => Bun.resolveSync(found.path, path.dirname(file)));
+    return relativeImports(file).map((found) => Bun.resolveSync(found, path.dirname(file)));
   } catch {
     // A file that does not parse, or names a missing file: its test runs, and bun reports why.
     return [];
@@ -214,6 +233,66 @@ function select(changes: Change[], root: string): Selection {
   };
 }
 
+/** Whether `test` is one of the changed files or imports one, through any files: what `bun test --changed` asks. */
+function reachesChange(test: string, changed: ReadonlySet<string>, imports: (file: string) => string[]): boolean {
+  const reached = new Set([test]);
+  for (const file of reached) {
+    if (changed.has(file)) return true;
+    for (const used of imports(file)) reached.add(used);
+  }
+  return false;
+}
+
+/** The files `file` imports, leaving out each that is not there, as one a build makes: the others still count. */
+function importsThere(file: string): string[] {
+  let found: string[];
+  try {
+    found = relativeImports(file);
+  } catch {
+    return [];
+  }
+  return found.flatMap((each) => {
+    try {
+      return [Bun.resolveSync(each, path.dirname(file))];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** The test files that `changes` reach, tests/lint's included, read from `tree`, a checkout of the tip. `--changed` compares with the checked-out files, so the narrowing is done here. */
+function testsReached(changes: Change[], tree: string): string[] {
+  const lint = testFiles("tests/lint", tree);
+  const reason = reasonForAll(changes, tree);
+  if (reason) {
+    console.log(`test:changed: running all of ${UNIT}: ${reason}.`);
+    return [...lint, ...testFiles(UNIT, tree)];
+  }
+  const { narrowed, byPath, whole } = select(changes, tree);
+  const changed = new Set(changes.map(({ file }) => path.join(tree, file)));
+  const read = new Map<string, string[]>();
+  const imports = (file: string) => read.get(file) ?? read.set(file, importsThere(file)).get(file)!;
+  const near = narrowed.flatMap((folder) => testFiles(folder, tree)).filter((test) => !byPath.includes(test) && reachesChange(path.join(tree, test), changed, imports));
+  const all = whole.flatMap((target) => (TEST_FILE.test(target) ? [target] : testFiles(target, tree)));
+  return [...new Set([...lint, ...near, ...all])];
+}
+
+/** The tests that the change from `base` to `tip` reaches, picked from the files of `tip` whatever is checked out. */
+function testsBetween(base: string, tip: string, root: string): string[] {
+  // The real path, as imports resolve to it.
+  const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-test-changed-tip-")));
+  try {
+    const tree = path.join(scratch, "tree");
+    // An index of its own, so the checkout's is not touched.
+    const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, "index") };
+    git(["read-tree", tip], root, env);
+    git(["checkout-index", "--all", `--prefix=${tree}/`], root, env);
+    return testsReached(changesBetween([base, tip], root), tree).sort();
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 function bunTest(args: string[], root: string): boolean {
   const workers = process.env.TMB_TEST_PARALLEL;
   const command = ["test", workers ? `--parallel=${workers}` : "--parallel", ...args];
@@ -221,11 +300,41 @@ function bunTest(args: string[], root: string): boolean {
   return spawnSync(process.execPath, command, { cwd: root, stdio: "inherit" }).status === 0;
 }
 
-const [base] = process.argv.slice(2);
+function options(): { commits: string[]; report?: string } {
+  try {
+    const { values, positionals } = parseArgs({ args: process.argv.slice(2), options: { report: { type: "string" } }, allowPositionals: true });
+    return { commits: positionals, report: values.report };
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+}
+
+function requireCommit(ref: string, what: string, root: string): void {
+  const resolved = spawnSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`], { cwd: root });
+  if (resolved.status !== 0) fail(`the ${what} ref '${ref}' does not resolve to a commit; fetch it, or name one that exists`);
+}
+
+const { commits, report } = options();
+const [base, tip] = commits;
 if (!base) fail("name the base ref, such as: bun run test:changed origin/dev");
+if (commits.length > 2) fail("name at most two commits, the base and the tip");
+if (report !== undefined && (!tip || !report)) fail("--report takes both commits and a path, such as: bun run test:changed <base> <tip> --report .tmb-pr-tests.xml");
 const root = git(["rev-parse", "--show-toplevel"], process.cwd()).trim();
-const resolved = spawnSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], { cwd: root });
-if (resolved.status !== 0) fail(`the base ref '${base}' does not resolve to a commit; fetch it, or name one that exists`);
+requireCommit(base, "base", root);
+if (tip) {
+  requireCommit(tip, "tip", root);
+  const reached = testsBetween(git(["merge-base", base, tip], root).trim(), tip, root);
+  const there = reached.filter((file) => existsSync(path.join(root, file)));
+  console.log(`test:changed: the change from ${base} to ${tip} reaches ${reached.length} test files, and ${there.length} of them are in this checkout.`);
+  const target = report && path.resolve(root, report);
+  // Without a file named, bun would run the whole suite.
+  if (there.length > 0) process.exit(bunTest([...(target ? ["--reporter=junit", `--reporter-outfile=${target}`] : []), ...there.map((file) => `./${file}`)], root) ? 0 : 1);
+  if (target) {
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, "<testsuites></testsuites>\n");
+  }
+  process.exit(0);
+}
 const mergeBase = git(["merge-base", base, "HEAD"], root).trim();
 const changes = changesSince(mergeBase, root);
 

@@ -180,10 +180,21 @@ describe("settings_set: pr_tests", () => {
     expect(settingsSet(store, PLANNER, { pr_tests: PR_TESTS }, context()).changed).toEqual([]);
   });
 
+  test("a deep and a panel part are written to config.toml under it, each with its comment, and read back", () => {
+    const parts = { deep: { command: "bun run test:deep {base} {tip}", report: "deep.xml" }, panel: { command: "bun test", report: "panel.xml" } };
+    settingsSet(store, PLANNER, { pr_tests: { ...PR_TESTS, ...parts } }, context());
+    expect(settingsGet(store, PLANNER, {}, context()).settings.pr_tests).toEqual({ ...PR_TESTS, ...parts });
+    const file = readFileSync(path.join(project, ".tmb", "config.toml"), "utf8");
+    expect(file).toContain('# the command that runs the tests a deep review adds\npr_tests.deep.command = "bun run test:deep {base} {tip}"\npr_tests.deep.report = "deep.xml" # the path of the JUnit XML report it writes\n');
+    expect(file).toContain('pr_tests.panel.command = "bun test"');
+    settingsSet(store, PLANNER, { pr_tests: { panel: parts.panel } }, context());
+    expect(readSettings(store).pr_tests).toEqual({ panel: parts.panel });
+  });
+
   test("refuses a table without its report, with another key, or with a report outside the checkout, writing nothing", () => {
     for (const [given, says] of [
       [{ command: "bun test" }, "pr_tests' report must be a non-empty text"],
-      [{ ...PR_TESTS, format: "junit" }, "pr_tests takes command and report, not format"],
+      [{ ...PR_TESTS, format: "junit" }, "pr_tests takes command, report, deep and panel, not format"],
       [{ ...PR_TESTS, report: "../out.xml" }, "relative to the checkout and inside it"],
       [{ ...PR_TESTS, report: "/tmp/out.xml" }, "relative to the checkout and inside it"],
     ] as const) {
@@ -215,7 +226,7 @@ describe("settings_set: per-repo pr_tests", () => {
     for (const [given, says] of [
       [{ ...PR_TESTS, report: "../out.xml" }, "the repo tmb's pr_tests' report is a path relative to the checkout and inside it"],
       [{ ...PR_TESTS, report: "/tmp/out.xml" }, "the repo tmb's pr_tests' report is a path relative to the checkout and inside it"],
-      [{ ...PR_TESTS, format: "junit" }, "the repo tmb's pr_tests takes command and report, not format"],
+      [{ ...PR_TESTS, format: "junit" }, "the repo tmb's pr_tests takes command, report, deep and panel, not format"],
       [{ command: "bun test" }, "the repo tmb's pr_tests' report must be a non-empty text"],
     ] as const) {
       const error = refusal(() => settingsSet(store, PLANNER, { repos: { tmb: { base_branch: "main", pr_tests: given } } }, context()));

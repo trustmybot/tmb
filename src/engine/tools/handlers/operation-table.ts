@@ -196,7 +196,7 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature branch's review brief: base, tip, each task's commits, reviews, waivers, whether one covers the tip, the tests' result and the checklist. With review, the planner opens the review: tmb first runs the project's pr_tests, which can take many minutes, and a new failure refuses; when the call gives up, make it again, as a clean run is kept. panel, with the user's approval, takes a reviewer per host, then the planner's ruling. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks.",
+      "Read a feature branch's review brief: base, tip, each task's commits, reviews, waivers, whether one covers the tip, the tests' result and the checklist. With review, the planner opens the review: tmb first runs that strategy's tests (pr_tests), which can take many minutes, and a new failure refuses; when the call gives up, make it again, as a clean run is kept. panel, with the user's approval, takes a reviewer per host, then the planner's ruling. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
     // It opens a review, running its tests, and ends a panel.
