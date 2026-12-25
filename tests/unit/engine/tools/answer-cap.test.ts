@@ -134,6 +134,14 @@ describe("capAnswer", () => {
     expect(answer.nextOffset).toBe(answer.items.length);
   });
 
+  test("a number more becomes the count of the total left after a cut page", () => {
+    const items = Array.from({ length: 1_000 }, (_, index) => item(index));
+    const capped = capAnswer(JSON.stringify({ items, total: 1_300, more: 100, nextOffset: 1_200 }), ["offset"], TOOL_ANSWER_CAP, { offset: 200 });
+    const answer = JSON.parse(capped) as { items: unknown[]; more: number; nextOffset: number };
+    expect(answer.nextOffset).toBe(200 + answer.items.length);
+    expect(answer.more).toBe(1_300 - answer.nextOffset);
+  });
+
   test("a tool with no offset input keeps its answer's fields as the handler wrote them", () => {
     const items = Array.from({ length: 1_000 }, (_, index) => item(index));
     const capped = capAnswer(JSON.stringify({ items, more: 3 }), ["query", "k"], TOOL_ANSWER_CAP, { k: 5 });

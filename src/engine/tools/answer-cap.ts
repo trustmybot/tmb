@@ -131,15 +131,17 @@ function isPageList(root: Json, path: readonly Step[]): boolean {
 
 /**
  * The object answer's paging fields corrected for a page that now ends at `next`: nextOffset is set,
- * a boolean more becomes true, and a string more names the new offset and, with a total, the count left.
+ * a boolean more becomes true, a number more becomes the count left of a total, and a string more
+ * names the new offset and, with a total, the count left.
  */
 function correctPaging(root: Json, next: number): Json {
   if (root === null || typeof root !== "object" || Array.isArray(root)) return root;
   const corrected: { [key: string]: Json } = { ...root, [NEXT_OFFSET_FIELD]: next };
   const more = root[MORE_FIELD];
+  const total = root.total;
   if (typeof more === "boolean") corrected[MORE_FIELD] = true;
+  if (typeof more === "number" && typeof total === "number") corrected[MORE_FIELD] = Math.max(0, total - next);
   if (typeof more === "string") {
-    const total = root.total;
     const counted = typeof total === "number" ? more.replace(/^\d+(?= more\b)/, String(total - next)) : more;
     corrected[MORE_FIELD] = counted.replace(/\boffset \d+/g, `offset ${next}`);
   }

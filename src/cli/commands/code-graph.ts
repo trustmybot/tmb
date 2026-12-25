@@ -26,7 +26,7 @@ export class CodeGraphCommand extends ParsedCommand<CodeGraphOptions> {
   usage(): string {
     return `  tmb code-graph install [<version>]
                             Install the code-graph release <version>, such as
-                            0.1.0-dev.32.gh104, older or newer than the one in use; a
+                            0.1.0-dev.41.gh114, older or newer than the one in use; a
                             running session moves to it at its next tool call. It stays
                             until a release newer than all that are out now, also when
                             you name the one in use, which downloads nothing. With no
@@ -42,7 +42,7 @@ export class CodeGraphCommand extends ParsedCommand<CodeGraphOptions> {
     if (more.length > 0) throw new UsageError(`${this.name} ${INSTALL} takes one version, got ${positionals.length - 1}`);
     if (named === undefined) return { version: null };
     const version = versionOfTag(named);
-    if (version === null) throw new UsageError(`'${named}' is no code-graph version; name a release such as 0.1.0-dev.32.gh104`);
+    if (version === null) throw new UsageError(`'${named}' is no code-graph version; name a release such as 0.1.0-dev.41.gh114`);
     return { version };
   }
 

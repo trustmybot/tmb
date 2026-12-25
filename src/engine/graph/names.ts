@@ -30,6 +30,7 @@ export const CODE_GRAPH_NAMES: readonly (keyof typeof CodeGraph)[] = [
   "baseLanguages",
   "buildLayer",
   "callerFilesOf",
+  "conceptPage",
   "countsOf",
   "databaseDiagram",
   "databaseOverview",
