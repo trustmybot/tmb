@@ -10,7 +10,7 @@ import { rmSync } from "node:fs";
 import { withoutCredentials } from "../platform/index.ts";
 import { type Actor, type Extension, ROLES, type Store, ValueError } from "../record/index.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
-import { copyFolder, dropExcludeLine, hashOnDisk, isThere, type ProjectSkillHost, type SkillTarget, skillTargets } from "./skill-copies.ts";
+import { contentsHash, copyFolder, dropExcludeLine, hashOnDisk, isThere, type ProjectSkillHost, type SkillTarget, skillTargets } from "./skill-copies.ts";
 
 /** The source an installed project skill is recorded under: written in the project, not published. */
 export const PROJECT_SKILL_SOURCE = "project";
@@ -81,14 +81,17 @@ function copiesOf(extension: Extension): string[] | null {
 /**
  * The folders the record holds copies of `extension` in. An older build's row names none: it placed
  * one, for the first host set up. A host added since can come first, so a target with the approved
- * files, then one that is there at all, is taken before the first.
+ * files is taken before one that is only there. With a hash, and several there of which none has the
+ * approved files, nothing tells the edited copy from a folder of the user's own, so none is held.
  */
 export function heldFolders(extension: Extension, targets: readonly SkillTarget[]): string[] {
   const copies = copiesOf(extension);
   if (copies !== null) return copies;
   const there = targets.filter((target) => isThere(target.folder));
   const approved = sha256Of(extension);
-  const placed = there.find((target) => approved !== null && hashOnDisk(target.folder) === approved) ?? there[0] ?? targets[0];
+  const intact = approved === null ? undefined : there.find((target) => hashOnDisk(target.folder) === approved);
+  if (intact === undefined && approved !== null && there.length > 1) return [];
+  const placed = intact ?? there[0] ?? targets[0];
   return placed === undefined ? [] : [placed.relative];
 }
 
@@ -195,41 +198,75 @@ export function skillInForce(store: Store, name: string): Extension | undefined 
   return store.listExtensions({ kind: "skill" }).find((extension) => extension.name === name && extension.state !== "removed");
 }
 
+/** What a remove would do, from one reading of the record and the disk: the lines before the user's yes are made from it. */
+export type SkillRemovalReading = {
+  action: "remove";
+  name: string;
+  /** The row removed. */
+  id: string;
+  published: boolean;
+  /** Whether the record holds the approved hash; with none, nothing tells whether a copy was edited, so it is deleted as it is. */
+  hashed: boolean;
+  /** The folders deleted, each with the hash of all it holds; null for one that is not there. */
+  deletes: { folder: string; contents: string | null }[];
+  /** The folders kept. */
+  keeps: KeptSkillCopy[];
+};
+
 /**
- * Removes the installed skill `name`, written in the project or published: deletes each copy the
- * record holds whose files are still the approved ones, with a published one's exclude line, then
- * marks its row removed. A copy edited since, and a folder of `hosts` the record does not hold, are
- * kept and named. An older build's row, which names no copies, loses its one folder as it is. A failed
- * delete marks the row broken. Refuses a name no skill in force holds.
+ * Reads what a remove of `name` deletes and keeps: a copy the record holds is deleted when its files are
+ * still the approved ones, or when no hash was recorded; an edited copy, and a folder of `hosts` the
+ * record does not hold, are kept. Refuses a name no skill in force holds.
  */
-export function removeSkill(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, actor: Actor): ProjectSkillRemoval {
+export function readSkillRemoval(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string): SkillRemovalReading {
   const skill = skillNameOf(name);
   const held = skillInForce(store, skill);
   if (held === undefined) throw new ValueError(`no project skill ${skill} is installed; \`skill list\` lists the installed ones`);
   const targets = skillTargets(hosts, projectDir, skill);
   const holding = heldFolders(held, targets);
   const approved = sha256Of(held);
-  const hashed = copiesOf(held) !== null;
+  const deletes: SkillRemovalReading["deletes"] = [];
+  const keeps: KeptSkillCopy[] = [];
+  for (const relative of withFolders(holding, targets.map((target) => target.relative))) {
+    const folder = copyFolder(projectDir, relative);
+    const reason = !holding.includes(relative) ? "not_held" : approved !== null && hashOnDisk(folder) !== approved ? "edited" : null;
+    if (reason !== null && isThere(folder)) keeps.push({ folder: relative, reason, delete: `rm -rf ${shellWord(relative)}` });
+    else if (reason !== "not_held") deletes.push({ folder: relative, contents: contentsHash(folder) });
+  }
+  return { action: "remove", name: skill, id: held.id, published: held.source !== PROJECT_SKILL_SOURCE, hashed: approved !== null, deletes, keeps };
+}
+
+/** The refusal of a yes given to something else than what is there now, or to nothing shown. */
+export function notAsShown(name: string, what: string | null): ValueError {
+  const why = what === null ? `${name}: what would be done was not shown before the yes` : `${name}: ${what} changed after you were shown what the yes covers`;
+  return new ValueError(`${why}, so nothing was changed; run the command again, which shows it as it is now`);
+}
+
+/**
+ * Removes the installed skill `name`, written in the project or published, as `shown` said before the
+ * user's yes: deletes each folder it names, with a published one's exclude line, then marks its row
+ * removed. Refuses, with nothing changed, when anything differs from `shown` by now, or when nothing
+ * was shown. A failed delete marks the row broken.
+ */
+export function removeSkill(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, shown: SkillRemovalReading | null, actor: Actor): ProjectSkillRemoval {
   // Every folder is judged before the first is deleted: one may be a link to another.
-  const there = withFolders(holding, targets.map(({ relative }) => relative)).filter((relative) => isThere(copyFolder(projectDir, relative)));
-  const stays = there.flatMap((relative): KeptSkillCopy[] => {
-    const reason = !holding.includes(relative) ? "not_held" : hashed && (approved === null || hashOnDisk(copyFolder(projectDir, relative)) !== approved) ? "edited" : null;
-    return reason === null ? [] : [{ folder: relative, reason, delete: `rm -rf ${shellWord(relative)}` }];
-  });
-  const kept = () => stays.filter((copy) => isThere(copyFolder(projectDir, copy.folder)));
+  const now = readSkillRemoval(store, hosts, projectDir, name);
+  if (shown === null) throw notAsShown(now.name, null);
+  if (JSON.stringify(now) !== JSON.stringify(shown)) throw notAsShown(now.name, now.id === shown.id ? "a folder" : "the record");
+  const kept = () => now.keeps.filter((copy) => isThere(copyFolder(projectDir, copy.folder)));
   const folders: string[] = [];
-  for (const relative of holding.filter((each) => !stays.some((copy) => copy.folder === each))) {
+  for (const { folder: relative, contents } of now.deletes) {
     const folder = copyFolder(projectDir, relative);
     try {
       rmSync(folder, { recursive: true, force: true });
-      if (there.includes(relative)) folders.push(relative);
-      if (held.source !== PROJECT_SKILL_SOURCE) dropExcludeLine(projectDir, folder);
+      if (contents !== null) folders.push(relative);
+      if (now.published) dropExcludeLine(projectDir, folder);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      store.markExtensionBroken(held.id, `deleting ${folder} failed: ${message}`, actor);
+      store.markExtensionBroken(now.id, `deleting ${folder} failed: ${message}`, actor);
       return { removed: false, folder, folders, kept: kept(), error: message };
     }
   }
-  store.markExtensionRemoved(held.id, actor);
+  store.markExtensionRemoved(now.id, actor);
   return { removed: true, folders, kept: kept() };
 }

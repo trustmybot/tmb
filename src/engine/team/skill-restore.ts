@@ -3,7 +3,7 @@
 // the recorded hash, so it asks no yes, and it changes no folder that is there.
 import { type Actor, type Store, ValueError } from "../record/index.ts";
 import { brokenDetail, heldFolders, PROJECT_SKILL_SOURCE, recordInstalled, sha256Of, shownSource, withAttachment, withFolders } from "./project-skills.ts";
-import { copyFolder, hashOnDisk, isThere, placeCopies, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
+import { copyFolder, hashOnDisk, isFile, isThere, placeCopies, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
 
 /** How the detail of a row marked broken for its missing skill file opens, in this build and older ones. */
 export const MISSING_DETAIL = "its skill file ";
@@ -12,7 +12,7 @@ export const MISSING_DETAIL = "its skill file ";
 export type SkillRestoreResult = {
   /** Skills copied, and whether a row broken for its missing file is installed again. */
   restored: { name: string; copied: string[]; reinstalled: boolean }[];
-  /** Folders there with other files than the approved ones, left as they are. */
+  /** Folders there with other files than the approved ones, or without their skill file, left as they are. */
   left: { name: string; folder: string }[];
   /** Skills not copied: no hash was recorded, no copy has the approved files, or the copying failed with `error`. */
   unrestorable: { name: string; source: string | null; reason: "no_hash" | "no_intact_copy" | "failed"; error?: string }[];
@@ -34,8 +34,10 @@ export function restoreSkills(store: Store, hosts: readonly ProjectSkillHost[], 
     const lacking = targets.filter(({ folder }) => !isThere(folder));
     const there = targets.filter(({ folder }) => isThere(folder));
     const intact = there.filter(({ folder }) => approved !== null && hashOnDisk(folder) === approved);
-    if (approved !== null) result.left.push(...there.filter((target) => !intact.includes(target)).map(({ relative }) => ({ name, folder: relative })));
-    if (lacking.length === 0 && (!missing || (approved !== null && intact.length === 0))) continue;
+    // With no hash, only a folder without its skill file is known not to hold the skill.
+    const left = there.filter((target) => !intact.includes(target) && (approved !== null || !isFile(target.file)));
+    result.left.push(...left.map(({ relative }) => ({ name, folder: relative })));
+    if (lacking.length === 0 && (!missing || (left.length > 0 && intact.length === 0))) continue;
 
     const refuse = (reason: "no_hash" | "no_intact_copy" | "failed", error?: string) => result.unrestorable.push({ name, source: shownSource(row), reason, ...(error === undefined ? {} : { error }) });
     if (approved === null) {
@@ -51,7 +53,7 @@ export function restoreSkills(store: Store, hosts: readonly ProjectSkillHost[], 
     const copied = lacking.map(({ relative }) => relative);
     const attachments = withAttachment(row, { copies: withFolders(holding, copied) });
     try {
-      placeCopies({ projectDir, from, add: lacking.map(({ folder }) => folder), keepOutOfGit: row.source !== PROJECT_SKILL_SOURCE }, () => recordInstalled(store, row, { name, source: row.source, attachments }, actor));
+      placeCopies({ projectDir, from, hash: approved, add: lacking.map(({ folder }) => folder), keepOutOfGit: row.source !== PROJECT_SKILL_SOURCE }, () => recordInstalled(store, row, { name, source: row.source, attachments }, actor));
       result.restored.push({ name, copied, reinstalled: missing });
     } catch (error) {
       if (!(error instanceof ValueError)) throw error;

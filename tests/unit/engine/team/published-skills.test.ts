@@ -11,19 +11,18 @@ import { openProjectStore, runningName, type Store, subagentRolesOf, writeSettin
 import {
   draftPublishedSkill,
   extensionDrift,
-  installSkill,
   listProjectSkills,
   markMissingProjectSkills,
   type ProjectSkillHost,
   projectSkillsOf,
   type PublishedSkillSource,
-  removeSkill,
   type TeamFilesHost,
   vetPublishedSkill,
 } from "../../../../src/engine/team/index.ts";
 import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
 import { git } from "../../../lib/git.ts";
 import { addTestCase, filesHashOf } from "../../../lib/skill-folder.ts";
+import { installSkill, removeSkill } from "../../../lib/skill-yes.ts";
 
 const HUMAN = { kind: "human" } as const;
 
@@ -380,7 +379,7 @@ describe("a published skill is one of the role's skills, and the drift check hol
     expect(drift().missingSkills).toEqual([]);
     unlinkSync(path.join(skillFolder("pdf-forms"), "SKILL.md"));
     expect(drift().missingSkills).toEqual([{ name: "pdf-forms", file: path.join(skillFolder("pdf-forms"), "SKILL.md") }]);
-    expect(withStore((store) => markMissingProjectSkills(store, project, [host], HUMAN))).toEqual({ marked: ["pdf-forms"], incomplete: [] });
+    expect(withStore((store) => markMissingProjectSkills(store, project, [host], HUMAN))).toEqual({ marked: ["pdf-forms"], incomplete: [], withoutFile: [{ name: "pdf-forms", folder: "host-skills/pdf-forms" }] });
     expect(skillRows()[0]!.state).toBe("broken");
   });
 });

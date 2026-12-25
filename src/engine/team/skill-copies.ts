@@ -2,7 +2,7 @@
 // files are compared by, and placing copies so that a failed step leaves nothing behind. The record's
 // rows are project-skills.ts's; nothing here reads or writes them.
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, type Stats, statSync } from "node:fs";
+import { copyFileSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addExcludeLine, ExcludeError, excludeFileOf, excludeLineOf, removeExcludeLine } from "../platform/index.ts";
@@ -109,6 +109,37 @@ export function hashOnDisk(folder: string): string | null {
   }
 }
 
+/**
+ * Everything at `folder` as one hash, links, git's own folder and empty folders included, so that any change
+ * shows; null when nothing is there. Unlike `filesHash` it is for a folder to delete, never for one to copy.
+ */
+export function contentsHash(folder: string): string | null {
+  if (!isThere(folder)) return null;
+  const hash = createHash("sha256");
+  const add = (...parts: (string | Buffer)[]) => {
+    for (const part of parts) hash.update(`${part.length}\0`).update(part);
+  };
+  const walk = (full: string, shown: string) => {
+    const stat = lstatSync(full);
+    try {
+      if (stat.isSymbolicLink()) add("link", shown, readlinkSync(full));
+      // The folder itself may be a link: what it points at is what its hosts read.
+      if (stat.isDirectory() || (shown === "" && isFolder(full))) {
+        add("folder", shown);
+        for (const entry of readdirSync(full).sort()) walk(path.join(full, entry), `${shown}/${entry}`);
+      } else if (stat.isFile()) add("file", shown, readFileSync(full));
+      else if (!stat.isSymbolicLink()) add("other", shown);
+    } catch (error) {
+      // What cannot be read is told apart by when it last changed.
+      add("unreadable", shown, String(stat.ctimeMs), error instanceof Error ? error.name : "");
+    }
+  };
+  walk(folder, "");
+  return hash.digest("hex");
+}
+
+const isFolder = (file: string) => statSync(file, { throwIfNoEntry: false })?.isDirectory() === true;
+
 /** Runs a step of the shared exclude code, refusing when the project is in no git repository or the folder is outside it. */
 function inExcludeFile<T>(step: () => T): T {
   try {
@@ -127,12 +158,14 @@ export function dropExcludeLine(projectDir: string, folder: string): void {
   removeExcludeLine(file, line);
 }
 
-function copyFiles(from: string, to: string, files: readonly SkillFileEntry[]): void {
+/** Copies `files` of `from` into `to`; refuses when what landed there does not have the hash `expected`. */
+function copyFiles(from: string, to: string, files: readonly SkillFileEntry[], expected: string | undefined): void {
   for (const file of files) {
     const target = path.join(to, ...file.path.split("/"));
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(path.join(from, ...file.path.split("/")), target);
   }
+  if (expected !== undefined && filesHash(to) !== expected) throw new ValueError(`the files in ${from} changed while they were copied, so nothing was changed; run the command again`);
 }
 
 /** Deletes `folder` and each parent folder from `topmost` down that was made for it and is empty again. */
@@ -150,11 +183,15 @@ export type Placing = {
   projectDir: string;
   /** The folder that holds the approved files. */
   from: string;
+  /** The hash its files must have; each copy made is checked against it. Left out, any files are copied. */
+  hash?: string;
   /** Folders to make; one that is there by then is refused. */
   add: readonly string[];
   /** Unedited copies whose files make way for those of `from`. */
   replace?: readonly string[];
-  /** Whether each folder made gets its line in `.git/info/exclude`, as a published skill's does. */
+  /** Folders that hold the files already and are held from now on. */
+  joined?: readonly string[];
+  /** Whether each folder made or joined gets its line in `.git/info/exclude`, as a published skill's does. */
   keepOutOfGit: boolean;
 };
 
@@ -163,12 +200,12 @@ export type Placing = {
  * included, every folder and exclude line made here is taken back and every replaced copy is put
  * back, before the error is thrown.
  */
-export function placeCopies<T>({ projectDir, from, add, replace = [], keepOutOfGit }: Placing, record: () => T): T {
+export function placeCopies<T>({ projectDir, from, hash, add, replace = [], joined = [], keepOutOfGit }: Placing, record: () => T): T {
   const undo: (() => void)[] = [];
   let backups: string | null = null;
   try {
     const files = filesOf(from);
-    const excludes = new Map(keepOutOfGit ? add.map((folder) => [folder, excludeEntry(projectDir, folder)]) : []);
+    const excludes = new Map(keepOutOfGit ? [...add, ...joined].map((folder) => [folder, excludeEntry(projectDir, folder)]) : []);
     const made = new Set<string>();
     for (const folder of add) {
       // Two hosts' skill folders may be one through a link: the copy just made is then this one too.
@@ -177,10 +214,11 @@ export function placeCopies<T>({ projectDir, from, add, replace = [], keepOutOfG
         const topmost = mkdirSync(folder, { recursive: true }) ?? folder;
         undo.push(() => takeBack(folder, topmost));
         made.add(realpathSync(folder));
-        copyFiles(from, folder, files);
+        copyFiles(from, folder, files, hash);
       }
-      const exclude = excludes.get(folder);
-      if (exclude !== undefined && addExcludeLine(exclude.file, exclude.line)) undo.push(() => void removeExcludeLine(exclude.file, exclude.line));
+    }
+    for (const { file, line } of excludes.values()) {
+      if (addExcludeLine(file, line)) undo.push(() => void removeExcludeLine(file, line));
     }
     for (const [index, folder] of replace.entries()) {
       backups ??= mkdtempSync(path.join(tmpdir(), "tmb-skill-backup-"));
@@ -191,7 +229,7 @@ export function placeCopies<T>({ projectDir, from, add, replace = [], keepOutOfG
         cpSync(backup, folder, { recursive: true });
       });
       rmSync(folder, { recursive: true, force: true });
-      copyFiles(from, folder, files);
+      copyFiles(from, folder, files, hash);
     }
     const recorded = record();
     if (backups !== null) rmSync(backups, { recursive: true, force: true });

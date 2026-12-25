@@ -202,13 +202,13 @@ describe("tmb skill install and remove are the Human's steps on a terminal", () 
   test("run only after a typed yes; with no terminal or another answer they are refused; list asks nothing", async () => {
     for (const args of [["skill", "install", "tidy-css", "--role", "worker"], ["skill", "remove", "tidy-css"]]) {
       const asked: string[] = [];
-      expect(await new HumanGate(runtime(true, "yes", asked)).allows(args)).toBe(true);
+      expect((await new HumanGate(runtime(true, "yes", asked)).ask(args)).allowed).toBe(true);
       expect(asked).toHaveLength(1);
-      expect(await new HumanGate(runtime(true, "no", [])).allows(args)).toBe(false);
-      expect(await new HumanGate(runtime(false, "yes", [])).allows(args)).toBe(false);
+      expect((await new HumanGate(runtime(true, "no", [])).ask(args)).allowed).toBe(false);
+      expect((await new HumanGate(runtime(false, "yes", [])).ask(args)).allowed).toBe(false);
     }
     const asked: string[] = [];
-    expect(await new HumanGate(runtime(false, "", asked)).allows(["skill", "list"])).toBe(true);
+    expect((await new HumanGate(runtime(false, "", asked)).ask(["skill", "list"])).allowed).toBe(true);
     expect(asked).toEqual([]);
   });
 
@@ -216,13 +216,13 @@ describe("tmb skill install and remove are the Human's steps on a terminal", () 
     const asked: string[] = [];
     // Made up and put together here, so no secret scanner reads one in the file.
     const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
-    expect(await new HumanGate(runtime(true, "no", asked)).allows(["skill", "install", key, "--role", "worker"])).toBe(false);
+    expect((await new HumanGate(runtime(true, "no", asked)).ask(["skill", "install", key, "--role", "worker"])).allowed).toBe(false);
     expect(asked[0]).toContain("skill install <removed> --role worker");
   });
 
   test("restore asks no yes and runs with no terminal", async () => {
     const asked: string[] = [];
-    expect(await new HumanGate(runtime(false, "", asked)).allows(["skill", "restore"])).toBe(true);
+    expect((await new HumanGate(runtime(false, "", asked)).ask(["skill", "restore"])).allowed).toBe(true);
     expect(asked).toEqual([]);
   });
 
@@ -243,13 +243,13 @@ describe("tmb skill install and remove are the Human's steps on a terminal", () 
     writeFileSync(skillFile, "---\nname: tidy-css\ndescription: Tidies CSS.\n---\n");
     addTestCase(path.dirname(skillFile));
     const remove = ["skill", "remove", "tidy-css"];
-    expect(await new HumanGate(gateRuntime).allows(remove)).toBe(true);
+    expect((await new HumanGate(gateRuntime).ask(remove)).allowed).toBe(true);
     expect(events.filter((entry) => entry.startsWith("out:"))).toEqual([]);
 
     for (const args of [["skill", "install", "--role", "worker", "tidy-css"], remove]) {
       if (args === remove) expect((await skill(["install", "tidy-css", "--role", "worker"], "every host")).code).toBe(0);
       events.length = 0;
-      expect(await new HumanGate(gateRuntime).allows(args)).toBe(true);
+      expect((await new HumanGate(gateRuntime).ask(args)).allowed).toBe(true);
       const askIndex = events.findIndex((entry) => entry.startsWith("ask:"));
       expect(askIndex).toBeGreaterThan(0);
       const planText = events.slice(0, askIndex).join("\n");
@@ -269,7 +269,7 @@ describe("tmb skill install and remove are the Human's steps on a terminal", () 
       hookRun: () => ({ unattended: false }),
       openTerminal: () => ({ ask: async () => "yes", close: () => {} }),
     } as unknown as Runtime;
-    expect(await new HumanGate(gateRuntime).allows(["skill", "install", "tidy-css", "--role", "worker"])).toBe(true);
+    expect((await new HumanGate(gateRuntime).ask(["skill", "install", "tidy-css", "--role", "worker"])).allowed).toBe(true);
     expect(out).toEqual([]);
   });
 });

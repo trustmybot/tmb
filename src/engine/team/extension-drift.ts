@@ -6,8 +6,9 @@
 // file names no host path.
 import path from "node:path";
 import type { Actor, ExtensionKind, Store } from "../record/index.ts";
-import { brokenDetail, listProjectSkills, sha256Of } from "./project-skills.ts";
-import { hashOnDisk, isFile, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
+import { brokenDetail, heldFolders, listProjectSkills, sha256Of, shownSource, skillInForce, withFolders } from "./project-skills.ts";
+import { copyFolder, hashOnDisk, isFile, isThere, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
+import { publishedSourceOf, type SkillOrigin } from "./published-skills.ts";
 import { MISSING_DETAIL } from "./skill-restore.ts";
 
 /** An agent file in the host's agent folder: the role it names, its path, and whether tmb wrote it. */
@@ -48,8 +49,10 @@ export type ExtensionDrift = {
 export type MissingProjectSkills = {
   /** In no host's folder, so marked broken. */
   marked: string[];
-  /** In some hosts' folders and not in others, so only named. */
+  /** In some hosts' folders, with no folder at all for another host, so only named. */
   incomplete: string[];
+  /** The hosts' folders that are there without their skill file, from the project. */
+  withoutFile: { name: string; folder: string }[];
 };
 
 /** True when the drift holds nothing: the record and the disk agree. */
@@ -94,21 +97,63 @@ export function extensionDrift(store: Store, projectDir: string, host: Extension
 
 /**
  * Marks broken each installed skill whose skill file no folder of `hosts` holds, as a session start
- * does, and names those only some of the folders hold. A row broken already is left alone.
+ * does, and names those only some of the folders hold and each folder without its skill file. A row broken already is left alone.
  */
 export function markMissingProjectSkills(store: Store, projectDir: string, hosts: readonly ProjectSkillHost[], actor: Actor): MissingProjectSkills {
-  const found: MissingProjectSkills = { marked: [], incomplete: [] };
+  const found: MissingProjectSkills = { marked: [], incomplete: [], withoutFile: [] };
   for (const { id, name, state } of listProjectSkills(store)) {
     if (state !== "installed") continue;
-    const files = skillTargets(hosts, projectDir, name).map(({ file }) => file);
-    const missing = files.filter((file) => !isFile(file));
+    const targets = skillTargets(hosts, projectDir, name);
+    const missing = targets.filter(({ file }) => !isFile(file));
     if (missing.length === 0) continue;
-    if (missing.length < files.length) {
-      found.incomplete.push(name);
+    const withoutFile = missing.filter(({ folder }) => isThere(folder));
+    found.withoutFile.push(...withoutFile.map(({ relative }) => ({ name, folder: relative })));
+    if (missing.length < targets.length) {
+      if (withoutFile.length < missing.length) found.incomplete.push(name);
       continue;
     }
-    store.markExtensionBroken(id, `${MISSING_DETAIL}${missing.join(" or ")} is missing`, actor);
+    store.markExtensionBroken(id, `${MISSING_DETAIL}${missing.map(({ file }) => file).join(" or ")} is missing`, actor);
     found.marked.push(name);
   }
   return found;
 }
+
+/** A folder of a skill in force whose files are not the approved ones, with what else could put them back. */
+export type SkillFolderStanding = {
+  /** Whether it holds a SKILL.md. */
+  skillFile: boolean;
+  /** Whether the record holds it as a copy. */
+  held: boolean;
+  /** Whether another folder has the approved files. */
+  intactElsewhere: boolean;
+  /** Whether another copy the record holds was edited, which the user may approve. */
+  editedElsewhere: boolean;
+  /** Where a published skill came from; null for one written in the project. */
+  origin: SkillOrigin | null;
+};
+
+/** How the folder `relative` of the skill `name` stands. Reads only. */
+export function skillFolderStanding(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, relative: string): SkillFolderStanding {
+  const row = skillInForce(store, name);
+  const targets = skillTargets(hosts, projectDir, name);
+  const holding = row === undefined ? [] : heldFolders(row, targets);
+  const approved = row === undefined ? null : sha256Of(row);
+  const intact = (folder: string) => approved !== null && hashOnDisk(copyFolder(projectDir, folder)) === approved;
+  const others = withFolders(holding, targets.map((target) => target.relative)).filter((each) => each !== relative);
+  const hasFile = (folder: string) => isFile(path.join(copyFolder(projectDir, folder), "SKILL.md"));
+  return {
+    skillFile: hasFile(relative),
+    held: holding.includes(relative),
+    intactElsewhere: others.some(intact),
+    editedElsewhere: targets.some((target) => target.relative !== relative && holding.includes(target.relative) && hasFile(target.relative) && !intact(target.relative)),
+    origin: publishedSourceOf((row === undefined ? null : shownSource(row)) ?? ""),
+  };
+}
+
+/** The folders of `hosts` that are there without the skill file of the skill `name`, from the project. */
+export function foldersWithoutSkillFile(hosts: readonly ProjectSkillHost[], projectDir: string, name: string): string[] {
+  return skillTargets(hosts, projectDir, name).filter(({ folder, file }) => isThere(folder) && !isFile(file)).map(({ relative }) => relative);
+}
+
+/** Whether a broken skill's row was marked so only because no host's folder had its skill file, which a restore settles. */
+export const isMissingDetail = (detail: string | null): boolean => detail?.startsWith(MISSING_DETAIL) === true;

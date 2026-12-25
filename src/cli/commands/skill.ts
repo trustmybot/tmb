@@ -6,33 +6,31 @@
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import {
   draftCommandOf,
+  draftInstalledSkill,
   draftPublishedSkill,
-  hashOnDisk,
-  heldFolders,
   hostsSetUp,
   installSkill,
-  isSkillName,
   listProjectSkills,
   openProjectStore,
   type ProjectSkill,
   type ProjectSkillHost,
   type ProjectSkillRemoval,
-  PROJECT_SKILL_SOURCE,
   projectRootOf,
   publishedSkillSource,
   type PublishedSkillSource,
   type PublishedSkillVet,
   publishedSourceOf,
   readSettings,
+  readSkillInstall,
+  readSkillRemoval,
   removeSkill,
   restoreSkills,
   runningName,
   SKILL_DRAFTS_DIR,
   type SkillDraft,
   type SkillEvalScores,
-  skillInForce,
-  skillInstallSource,
-  type SkillInstallSource,
+  type SkillInstallReading,
+  type SkillRemovalReading,
   type SkillRestoreResult,
   skillTargets,
   type Store,
@@ -40,16 +38,16 @@ import {
   subagentRolesOf,
   ValueError,
   vetPublishedSkill,
-  withFolders,
 } from "../../engine/index.ts";
-import { HUMAN, listed, parseWithJson, ParsedCommand, UsageError } from "../program/index.ts";
+import { type Approved, HUMAN, listed, parseWithJson, ParsedCommand, UsageError } from "../program/index.ts";
 import { cannotOpenLine, JSON_NOTE, type RecordContext } from "./record.ts";
+import { installCommandOf, skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
 
 type SkillRequest =
   | { readonly action: "list"; readonly json: boolean }
   | { readonly action: "vet"; readonly url: string; readonly path?: string; readonly ref?: string; readonly json: boolean }
-  | { readonly action: "draft"; readonly from: PublishedSkillSource; readonly json: boolean }
+  | { readonly action: "draft"; readonly from: PublishedSkillSource | { readonly installed: string }; readonly json: boolean }
   | { readonly action: "install"; readonly name: string; readonly roles: readonly string[]; readonly json: boolean }
   | { readonly action: "restore"; readonly json: boolean }
   | { readonly action: "remove"; readonly name: string; readonly json: boolean };
@@ -59,8 +57,6 @@ function skillLine(skill: ProjectSkill): string {
   const state = skill.state === "installed" ? "" : `  (${skill.state})`;
   return `${skill.name}${state}\n  source: ${skill.source ?? "(none)"}\n  roles: ${skill.roles.length > 0 ? skill.roles.join(" ") : "(none)"}`;
 }
-
-const installCommandOf = (name: string) => `${runningName()} skill install ${name} --role <role>`;
 
 /** What a vet found, ending with the draft command pinned to its commit. */
 function vetLines(vet: PublishedSkillVet): string {
@@ -87,10 +83,10 @@ function draftLines({ name, relative, origin }: SkillDraft): string {
 }
 
 /** What a restore copied, and what it left with what settles it. */
-function restoreLines({ restored, left, unrestorable }: SkillRestoreResult): string {
+function restoreLines({ restored, left, unrestorable }: SkillRestoreResult, adviceFor: (name: string, folder: string) => string): string {
   const lines = [
     ...restored.map(({ name, copied, reinstalled }) => `Restored ${name}${copied.length === 0 ? "" : ` into ${copied.join(", ")}`}${reinstalled ? " (installed again)" : ""}.`),
-    ...left.map(({ name, folder }) => `Left ${folder}: its files are not the approved ones of ${name}; \`${runningName()} doctor\` says what settles it.`),
+    ...left.map(({ name, folder }) => `Left ${folder}: its files are not the approved ones of ${name}; ${adviceFor(name, folder)}.`),
     ...unrestorable.map(({ name, source, reason, error }) => {
       if (reason === "failed") return `Could not restore ${name}: ${error}`;
       const why = reason === "no_hash" ? "an older tmb installed it and recorded no hash of its files" : "no copy has the approved files";
@@ -136,57 +132,73 @@ function lastScores(projectDir: string, name: string): SkillEvalScores | null {
 }
 
 /** What the user approves beside the folders: where the files come from, the roles and the last evaluation. */
-function installPlanLines(projectDir: string, name: string, roles: readonly string[], { relative, folder, draft, origin }: SkillInstallSource): string[] {
+function installPlanLines(projectDir: string, { name, roles, from, draft, hash, origin }: SkillInstallReading): string[] {
   const scores = lastScores(projectDir, name);
-  const changed = scores !== null && scores.sha256 !== null && scores.sha256 !== hashOnDisk(folder);
+  const changed = scores !== null && scores.sha256 !== null && scores.sha256 !== hash;
   const evaluated =
     scores === null
       ? "none, so it has no scores"
       : `${scores.withSkill.toFixed(2)} with the skill, ${scores.withoutSkill.toFixed(2)} without it, in the run of ${scores.startedAt}${changed ? "; the files have changed since that run" : ""}`;
   return [
-    `Files: ${draft ? "the draft in " : ""}${relative}`,
+    `Files: ${draft ? "the draft in " : ""}${from}`,
     `Origin: ${origin === null ? "written in the project" : publishedSkillSource(origin.url, origin.path, origin.commit)}`,
-    `Roles: ${roles.length === 0 ? "(none)" : [...new Set(roles)].join(", ")}`,
+    `Roles: ${roles.join(", ")}`,
     `Last evaluation: ${evaluated}`,
   ];
 }
 
+/** What a remove deletes and what it keeps, each folder on its line. */
+function removalPlanLines({ name, hashed, deletes, keeps }: SkillRemovalReading, folderLine: (relative: string) => string): string[] {
+  const there = deletes.filter(({ contents }) => contents !== null).map(({ folder }) => folderLine(folder));
+  const heading = hashed
+    ? `Removing ${name} deletes each of these folders, whose files are as you approved them:`
+    : `Removing ${name} deletes each of these folders as it is: an older tmb recorded no hash of the files, so nothing tells whether they were edited since:`;
+  return [
+    ...(there.length === 0 ? [`Removing ${name} deletes no folder.`] : [heading, ...there]),
+    ...(keeps.length === 0 ? [] : ["It keeps:", ...keeps.map(({ folder, reason }) => `${folderLine(folder)}: ${reason === "edited" ? "edited since you approved it" : "tmb's record does not hold it"}`)]),
+  ];
+}
+
+/** The lines before the user's yes to `skill install` or `skill remove`, with the one reading they are made from, which the yes covers. */
+export type SkillPlan = { lines: string[]; approved: Approved; published: boolean };
+
 /**
- * The lines before the user's yes to `skill install` or `skill remove`: each folder it writes to or
- * deletes, with the hosts that read it, and for an install what is approved. Empty when there is no
- * such plan, as with no record, no host or no skill to take: the command then refuses in its own words.
+ * What the call `argv`, a `skill install` or `skill remove`, would do: each folder it writes to, deletes
+ * or keeps, with the hosts that read it, and for an install what is approved. Null when there is no such
+ * plan, as with no record, no host, no skill to take or files that fail the check: the command then
+ * refuses in its own words.
  */
-export function skillPlanLines(cwd: string, argv: readonly string[]): string[] {
+export function skillPlan(cwd: string, argv: readonly string[], adapters: readonly HostAdapter[] = HOST_ADAPTERS): SkillPlan | null {
   const [, action, ...rest] = argv;
   try {
     const { values, positionals } = parseWithJson(rest, action === "install" ? INSTALL_OPTIONS : {});
     const [name] = positionals;
-    if (name === undefined || !isSkillName(name)) return [];
+    if (name === undefined) return null;
     const projectDir = projectRootOf(cwd);
     const opened = openProjectStore(projectDir, { create: false });
-    if (!opened.ok) return [];
+    if (!opened.ok) return null;
     try {
-      const readers = skillReaders(opened.store, HOST_ADAPTERS);
+      const readers = skillReaders(opened.store, adapters);
+      if (readers.length === 0) return null;
       const hosts = readers.map(({ skills }) => skills);
       const targets = skillTargets(hosts, projectDir, name);
-      const held = skillInForce(opened.store, name);
-      if (targets.length === 0 || (action === "remove" && held === undefined)) return [];
-      const holding = held === undefined ? [] : heldFolders(held, targets);
-      const readBy = (relative: string) => {
+      const folderLine = (relative: string) => {
         const reading = targets.find((target) => target.relative === relative)?.hosts ?? [];
         const names = readers.filter(({ skills }) => reading.includes(skills)).map((reader) => reader.name);
-        return names.length === 0 ? "read by no host set up" : `read by ${names.join(", ")}`;
+        return `  ${relative}  (${names.length === 0 ? "read by no host set up" : `read by ${names.join(", ")}`})`;
       };
-      const folderLines = (folders: readonly string[]) => folders.map((relative) => `  ${relative}  (${readBy(relative)})`);
-      if (action === "remove") return [`Removing ${name} deletes its copy in each of these folders; a copy edited since you approved it is kept:`, ...folderLines(holding)];
-      const source = skillInstallSource(opened.store, hosts, projectDir, name);
+      if (action === "remove") {
+        const approved = readSkillRemoval(opened.store, hosts, projectDir, name);
+        return { lines: removalPlanLines(approved, folderLine), approved, published: approved.published };
+      }
       const roles = "role" in values && Array.isArray(values.role) ? values.role : [];
-      return [`Installing ${name} puts the same files in each of these folders:`, ...folderLines(withFolders(targets.map(({ relative }) => relative), holding)), ...installPlanLines(projectDir, name, roles, source)];
+      const approved = readSkillInstall(opened.store, hosts, projectDir, name, roles);
+      return { lines: [`Installing ${name} puts the same files in each of these folders:`, ...approved.folders.map(folderLine), ...installPlanLines(projectDir, approved)], approved, published: approved.origin !== null };
     } finally {
       opened.store.close();
     }
   } catch (error) {
-    if (error instanceof ValueError || error instanceof UsageError) return [];
+    if (error instanceof ValueError || error instanceof UsageError) return null;
     throw error;
   }
 }
@@ -215,18 +227,23 @@ export class SkillCommand extends ParsedCommand<SkillRequest> {
   tmb skill draft --from <git url> [--path <folder>] --commit <sha>
                             Copy a published skill at that commit into ${SKILL_DRAFTS_DIR}/<name>,
                             which no host reads, for the planner to fit; records nothing
+  tmb skill draft <name>    Copy an installed skill's approved files into ${SKILL_DRAFTS_DIR}/<name>, a
+                            published one's with its origin, to change it there and install it
+                            again; records nothing
   tmb skill install <name> --role <role> [--role <role>...]
                             Check the skill's draft in ${SKILL_DRAFTS_DIR}/<name>, copy it into the
                             skill folder of every host set up, attach it to the roles and delete
                             the draft; a published skill is kept out of git. With no draft, an
                             installed skill's roles are replaced, and an edit made to one copy is
-                            approved and copied to the others (the user only, on a terminal)
+                            approved and copied to the others. Refused when anything it showed
+                            changed before the yes (the user only, on a terminal)
   tmb skill restore         Copy each installed skill into the skill folders that lack it, as
                             after a host is added; copies only files the user approved, so it
                             asks no yes, and changes no folder that is there
   tmb skill remove <name>   Delete each copy tmb holds and mark the skill removed; a copy edited
-                            since it was approved is kept and named (the user only, on a
-                            terminal)
+                            since it was approved is kept and named. The copy of an older tmb
+                            that recorded no hash is deleted as it is, which the lines before
+                            the yes say (the user only, on a terminal)
 ${JSON_NOTE}`;
   }
 
@@ -246,8 +263,13 @@ ${JSON_NOTE}`;
       }
       case "draft": {
         const { values, positionals } = parseWithJson(rest, { from: { type: "string" }, path: { type: "string" }, commit: { type: "string" } });
-        if (positionals.length > 0) throw new UsageError("skill draft takes no skill name; it reads the name from the source's SKILL.md");
-        if (values.from === undefined) throw new UsageError("skill draft needs --from <git url>; a skill written in the project is drafted by writing its folder");
+        const [name, ...extra] = positionals;
+        if (values.from === undefined) {
+          if (name === undefined || extra.length > 0) throw new UsageError("skill draft needs the name of one installed skill, or --from <git url> for a published one; a new skill is drafted by writing its folder");
+          if (values.path !== undefined || values.commit !== undefined) throw new UsageError("skill draft takes --path and --commit with --from <git url> only; an installed skill's draft is made from its approved copy");
+          return { action, from: { installed: name }, json: values.json === true };
+        }
+        if (name !== undefined) throw new UsageError("skill draft takes no skill name with --from; it reads the name from the source's SKILL.md");
         if (values.commit === undefined) throw new UsageError("skill draft needs --commit <sha>, the commit `skill vet` printed, so the draft is pinned to what was vetted");
         return { action, from: { url: values.from, commit: values.commit, ...(values.path === undefined ? {} : { path: values.path }) }, json: values.json === true };
       }
@@ -280,7 +302,7 @@ ${JSON_NOTE}`;
     }
   }
 
-  protected execute(request: SkillRequest): number {
+  protected execute(request: SkillRequest, approved: Approved | null): number {
     const projectDir = projectRootOf(this.context.cwd());
     const { output } = this.context;
     const opened = openProjectStore(projectDir, { create: false });
@@ -289,7 +311,7 @@ ${JSON_NOTE}`;
       return 1;
     }
     try {
-      return this.respond(opened.store, projectDir, request);
+      return this.respond(opened.store, projectDir, request, approved);
     } catch (error) {
       if (!(error instanceof ValueError)) throw error;
       output.err(`tmb skill: ${error.message}`);
@@ -299,7 +321,7 @@ ${JSON_NOTE}`;
     }
   }
 
-  private respond(store: Store, projectDir: string, request: SkillRequest): number {
+  private respond(store: Store, projectDir: string, request: SkillRequest, approved: Approved | null): number {
     const { output } = this.context;
     const print = (value: unknown, text: string) => output.out(request.json ? JSON.stringify(value, null, 2) : text);
     if (request.action === "list") {
@@ -314,27 +336,27 @@ ${JSON_NOTE}`;
       return 0;
     }
     if (request.action === "draft") {
-      const draft = draftPublishedSkill(hosts, projectDir, request.from);
+      const draft = "installed" in request.from ? draftInstalledSkill(store, hosts, projectDir, request.from.installed) : draftPublishedSkill(hosts, projectDir, request.from);
       print({ name: draft.name, folder: draft.relative, origin: draft.origin }, draftLines(draft));
       return 0;
     }
     if (request.action === "restore") {
       const result = restoreSkills(store, hosts, projectDir, HUMAN);
-      print(result, restoreLines(result));
+      print(result, restoreLines(result, (name, folder) => skillFolderAdvice(store, hosts, projectDir, name, folder)));
       this.writeAgentFiles(store, projectDir, request.json);
       return result.left.length === 0 && result.unrestorable.length === 0 ? 0 : 1;
     }
     if (request.action === "install") {
-      const { skill, draftLeft } = installSkill(store, hosts, projectDir, request.name, request.roles, HUMAN);
+      const { skill, draftLeft } = installSkill(store, hosts, projectDir, request.name, request.roles, approved?.action === "install" ? approved : null, HUMAN);
       print(skill, `Installed ${skill.name}.\n${skillLine(skill)}`);
       if (draftLeft !== null) output.err(`tmb skill: ${skill.name} is installed, but its draft was not deleted: ${draftLeft}. Delete ${SKILL_DRAFTS_DIR}/${skill.name} and what is beside it.`);
       this.writeAgentFiles(store, projectDir, request.json);
       return 0;
     }
-    const published = listProjectSkills(store).some((skill) => skill.name === request.name && skill.source !== PROJECT_SKILL_SOURCE);
-    const removal = removeSkill(store, hosts, projectDir, request.name, HUMAN);
+    const shown = approved?.action === "remove" ? approved : null;
+    const removal = removeSkill(store, hosts, projectDir, request.name, shown, HUMAN);
     if (removal.removed) {
-      print(removal, removalLines(request.name, removal, published));
+      print(removal, removalLines(request.name, removal, shown?.published === true));
       this.writeAgentFiles(store, projectDir, request.json);
       return 0;
     }

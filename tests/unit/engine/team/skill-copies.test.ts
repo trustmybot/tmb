@@ -3,12 +3,13 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { draftPublishedSkill, installSkill, markMissingProjectSkills, type ProjectSkillHost, removeSkill, restoreSkills } from "../../../../src/engine/index.ts";
+import { draftPublishedSkill, markMissingProjectSkills, type ProjectSkillHost, restoreSkills } from "../../../../src/engine/index.ts";
 import { HUMAN } from "../../../../src/engine/record/index.ts";
 import { placeCopies } from "../../../../src/engine/team/skill-copies.ts";
 import { excludeLines, git } from "../../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 import { addTestCase, skillText, writeSkillFolder } from "../../../lib/skill-folder.ts";
+import { installSkill, removeSkill } from "../../../lib/skill-yes.ts";
 
 setDefaultTimeout(30_000);
 
@@ -64,6 +65,16 @@ describe("an install that fails", () => {
     chmodSync(at(".one/skills/tidy/z-unreadable"), 0o000);
     expect(() => placeCopies({ projectDir: project, from: at(".one/skills/tidy"), add: [at(".two/skills/tidy")], keepOutOfGit: false }, () => {})).toThrow("copying the skill failed");
     expect(existsSync(at(".two"))).toBe(false);
+  });
+
+  test("takes back a copy whose files are not the ones approved, and puts a replaced one back", () => {
+    writeSkill("from", "v2");
+    writeSkill(".one/skills/tidy", "v1");
+    const place = (folders: { add: string[]; replace: string[] }) => () => placeCopies({ projectDir: project, from: at("from"), hash: "0".repeat(64), keepOutOfGit: false, ...folders }, () => {});
+    expect(place({ add: [at(".two/skills/tidy")], replace: [] })).toThrow("changed while they were copied");
+    expect(existsSync(at(".two"))).toBe(false);
+    expect(place({ add: [], replace: [at(".one/skills/tidy")] })).toThrow("changed while they were copied");
+    expect(read(".one/skills/tidy/SKILL.md")).toBe(skillText("tidy", "v1"));
   });
 
   test("at a later folder takes the earlier ones back, and changes neither the row nor its neighbours", () => {

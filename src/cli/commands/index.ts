@@ -20,7 +20,7 @@ export { PurgeCommand, RemoveCommand } from "./remove.ts";
 export { removedCommands } from "./removed.ts";
 export { RoleCommand } from "./role.ts";
 export { SearchCommand } from "./search.ts";
-export { isRefusedSkillInstall, SkillCommand, skillPlanLines } from "./skill.ts";
+export { isRefusedSkillInstall, SkillCommand, skillPlan } from "./skill.ts";
 export { SyncCommand } from "./sync.ts";
 export { TaskCommand } from "./task.ts";
 export { ToolsCommand } from "./tools.ts";

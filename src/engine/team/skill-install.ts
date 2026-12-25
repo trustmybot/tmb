@@ -1,21 +1,28 @@
 // `tmb skill install` (trustmybot/tmb#112): the one way a skill is placed in the hosts' folders and
-// recorded, after the user's yes. Its files are those of its draft; with no draft, those that are in a
-// host's folder, as for new roles or an edit made to a copy. Files the user approves for the first
-// time, or edited since, pass the skill check first.
+// recorded, after the user's yes, which covers what the reading made before it said and nothing else.
+// Its files are those of its draft; with no draft, those that are in a host's folder, as for new roles
+// or an edit made to a copy. Files the user approves for the first time, or edited since, pass the
+// skill check first.
 import path from "node:path";
 import { type Actor, type Extension, type Store, ValueError } from "../record/index.ts";
-import { attachableRoles, heldFolders, PROJECT_SKILL_SOURCE, type ProjectSkill, recordInstalled, refuseHeldName, sha256Of, shownSource, skillInForce, skillNameOf, withAttachment, withFolders } from "./project-skills.ts";
+import { attachableRoles, heldFolders, notAsShown, PROJECT_SKILL_SOURCE, type ProjectSkill, recordInstalled, refuseHeldName, sha256Of, shownSource, skillInForce, skillNameOf, withAttachment, withFolders } from "./project-skills.ts";
 import { draftCommandOf, publishedSkillSource, publishedSourceOf, type SkillOrigin } from "./published-skills.ts";
 import { checkSkillFolder } from "./skill-check.ts";
 import { copyFolder, filesHash, hashOnDisk, isFile, isLink, isThere, placeCopies, type ProjectSkillHost, type SkillTarget, skillTargets } from "./skill-copies.ts";
 import { deleteSkillDraft, SKILL_DRAFTS_DIR, type SkillDraft, skillDraftOf } from "./skill-drafts.ts";
 
-/** What an install of a skill takes its files from, for the lines before the user's yes. */
-export type SkillInstallSource = {
+/** What an install would do, from one reading of the record and the disk: the lines before the user's yes are made from it. */
+export type SkillInstallReading = {
+  action: "install";
+  name: string;
+  roles: string[];
   /** The folder the files are copied from, relative to the project, with `/` separators. */
-  relative: string;
-  folder: string;
+  from: string;
   draft: boolean;
+  /** The hash of its files. */
+  hash: string;
+  /** The folders that hold these files afterwards. */
+  folders: string[];
   /** Where a published skill came from; null for one written in the project. */
   origin: SkillOrigin | null;
 };
@@ -52,9 +59,10 @@ function refuseTmbSkill(hosts: readonly ProjectSkillHost[], projectDir: string, 
 /**
  * The host's folder an install with no draft takes the files from, with their hash: the one that holds
  * the skill, any of several that hold the same files, or the one that differs from the approved hash,
- * which is the edit the user now approves. Refuses any other disagreement.
+ * which is the edit the user now approves. Only a folder the record holds can be an edit. Refuses any
+ * other disagreement.
  */
-function inPlaceSource({ name, targets, held, approved }: Standing, hosts: readonly ProjectSkillHost[], projectDir: string): { relative: string; folder: string; hash: string } {
+function inPlaceSource({ name, targets, held, approved, holding }: Standing, hosts: readonly ProjectSkillHost[], projectDir: string): { relative: string; folder: string; hash: string } {
   const holders = targets
     .filter(({ file }) => isFile(file))
     .map(({ relative, folder, file }) => {
@@ -66,22 +74,18 @@ function inPlaceSource({ name, targets, held, approved }: Standing, hosts: reado
     const next = origin === null ? `write the skill in ${SKILL_DRAFTS_DIR}/${name} first, then install it` : `make the draft again with \`${draftCommandOf(origin)}\`, then install it`;
     throw new ValueError(`there is no ${targets.map(({ file }) => path.relative(projectDir, file)).join(" or ")}, and no draft of ${name}; ${next}`);
   }
-  const edited = approved === null ? [] : holders.filter(({ hash }) => hash !== approved);
-  const source = new Set(holders.map(({ hash }) => hash)).size === 1 ? holders[0]! : edited.length === 1 ? edited[0]! : null;
-  if (source === null) throw new ValueError(`${holders.map(({ relative }) => relative).join(" and ")} hold different files, so tmb cannot tell which to install; keep the files you want in one of them, delete the others, then install again`);
+  const copies = approved === null ? holders : holders.filter(({ relative, hash }) => hash === approved || holding.includes(relative));
+  if (copies.length === 0) {
+    const [first, ...more] = holders.map(({ relative }) => relative);
+    const which = more.length === 0 ? `${first} is there already with other files, and tmb's record does not hold it; move it away` : `${[first, ...more].join(" and ")} are there already with other files, and tmb's record holds none of them; move away each one that is not your edit of the skill`;
+    throw new ValueError(`${which}, then install again`);
+  }
+  const edited = approved === null ? [] : copies.filter(({ hash }) => hash !== approved);
+  const source = new Set(copies.map(({ hash }) => hash)).size === 1 ? copies[0]! : edited.length === 1 ? edited[0]! : null;
+  if (source === null) throw new ValueError(`${copies.map(({ relative }) => relative).join(" and ")} hold different files, so tmb cannot tell which to install; keep the files you want in one of them, delete the others, then install again`);
   // A broken row vouches for no other files: they may be the user's own by now, not the published skill's.
   if (isPublished(held) && held!.state !== "installed" && source.hash !== approved) throw new ValueError(`${source.relative} is there already and no installed skill holds it; move it away, then install again`);
   return source;
-}
-
-/** The files an install of `name` would take, read before the user's yes. Refuses as the install does when no folder holds them. */
-export function skillInstallSource(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string): SkillInstallSource {
-  const skill = skillNameOf(name);
-  const draft = skillDraftOf(projectDir, skill);
-  if (draft !== null) return { relative: draft.relative, folder: draft.folder, draft: true, origin: draft.origin };
-  const standing = standingOf(store, hosts, projectDir, skill);
-  const { relative, folder } = inPlaceSource(standing, hosts, projectDir);
-  return { relative, folder, draft: false, origin: originOfRow(standing.held) };
 }
 
 /**
@@ -100,27 +104,42 @@ function copiesToReplace({ holding, approved }: Standing, projectDir: string, ha
   return replace;
 }
 
-type Files = { from: string; hash: string; there: string[]; replace: string[]; published: boolean };
-
-/** Copies the approved files into each folder that lacks them, then runs `record` with the folders that hold them. */
-function place<T>({ targets }: Standing, projectDir: string, { from, hash, there, replace, published }: Files, record: (files: { sha256: string; copies: string[] }) => T): T {
-  const add = targets.filter(({ folder }) => !isThere(folder)).map(({ folder }) => folder);
-  const copies = withFolders(targets.map(({ relative }) => relative), there);
-  return placeCopies({ projectDir, from, add, replace, keepOutOfGit: published }, () => record({ sha256: hash, copies }));
-}
-
 /** The folders of the hosts and of the record that are there, each once. */
 const foldersThere = ({ targets, holding }: Standing, projectDir: string) => withFolders(targets.map(({ relative }) => relative), holding).filter((relative) => isThere(copyFolder(projectDir, relative)));
 
-function installInPlace(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, standing: Standing, roles: string[], actor: Actor): ProjectSkill {
-  const { name, targets, held, approved } = standing;
+/** An install read and checked in full, with nothing changed yet. */
+type Prepared = {
+  reading: SkillInstallReading;
+  standing: Standing;
+  folder: string;
+  there: string[];
+  replace: string[];
+  /** Records the skill, with the files placed. */
+  record: (files: { sha256: string; copies: string[] }, actor: Actor) => ProjectSkill;
+};
+
+function readingOf(standing: Standing, projectDir: string, there: readonly string[], replace: readonly string[], install: Pick<SkillInstallReading, "roles" | "from" | "draft" | "hash" | "origin">): SkillInstallReading {
+  const same = there.filter((relative) => replace.includes(copyFolder(projectDir, relative)) || hashOnDisk(copyFolder(projectDir, relative)) === install.hash);
+  return { action: "install", name: standing.name, ...install, folders: withFolders(standing.targets.map(({ relative }) => relative), same) };
+}
+
+/** Whether files that are in a host's folder are to pass the check: new to the record, or not the ones it vouches for. */
+function needsCheck({ held, approved }: Standing, hash: string): boolean {
+  if (held === null) return true;
+  // An older build's row has no hash, and nothing says that its files were edited.
+  return approved === null ? held.state !== "installed" : hash !== approved;
+}
+
+function prepareInPlace(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, standing: Standing, roles: string[]): Prepared {
+  const { name, targets, held } = standing;
   const source = inPlaceSource(standing, hosts, projectDir);
-  if (source.hash !== approved) checkSkillFolder(projectDir, source.relative, { testCase: held === null, filesOnly: true });
+  if (needsCheck(standing, source.hash)) checkSkillFolder(projectDir, source.relative, { testCase: held === null, filesOnly: true });
   const there = foldersThere(standing, projectDir);
   const replace = copiesToReplace(standing, projectDir, source.hash, there, targets.map(({ relative }) => relative));
-  return place(standing, projectDir, { from: source.folder, hash: source.hash, there, replace, published: isPublished(held) }, (files) =>
-    recordInstalled(store, held, { name, source: held === null ? PROJECT_SKILL_SOURCE : held.source, attachments: held === null ? [{ roles, ...files }] : withAttachment(held, { roles, ...files }) }, actor),
-  );
+  const reading = readingOf(standing, projectDir, there, replace, { roles, from: source.relative, draft: false, hash: source.hash, origin: originOfRow(held) });
+  const record: Prepared["record"] = (files, actor) =>
+    recordInstalled(store, held, { name, source: held === null ? PROJECT_SKILL_SOURCE : held.source, attachments: held === null ? [{ roles, ...files }] : withAttachment(held, { roles, ...files }) }, actor);
+  return { reading, standing, folder: source.folder, there, replace, record };
 }
 
 /**
@@ -136,7 +155,7 @@ function sourceOfDraft(store: Store, { name, origin }: SkillDraft, held: Extensi
   return source;
 }
 
-function installDraft(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, standing: Standing, draft: SkillDraft, roles: string[], actor: Actor): ProjectSkill {
+function prepareDraft(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, standing: Standing, draft: SkillDraft, roles: string[]): Prepared {
   const { name, held, approved, holding } = standing;
   const { relative, folder, origin } = draft;
   if (isLink(folder)) throw new ValueError(`${relative} is a link; a draft is a folder of its own, so nothing outside it is copied`);
@@ -151,8 +170,9 @@ function installDraft(store: Store, hosts: readonly ProjectSkillHost[], projectD
   if (unheld !== undefined) throw new ValueError(`${unheld} is there already and no installed skill holds it; move it away, then install again`);
   const hash = filesHash(folder);
   const replace = copiesToReplace(standing, projectDir, hash, there, there);
+  const reading = readingOf(standing, projectDir, there, replace, { roles, from: relative, draft: true, hash, origin });
 
-  return place(standing, projectDir, { from: folder, hash, there, replace, published: origin !== null }, (files) => {
+  const record: Prepared["record"] = (files, actor) => {
     const patch = { roles, ...(origin === null ? {} : { commit: origin.commit }), ...files };
     const attachments = held === null ? [patch] : withAttachment(held, patch);
     return store.transaction(() => {
@@ -160,27 +180,60 @@ function installDraft(store: Store, hosts: readonly ProjectSkillHost[], projectD
       if (moved) store.markExtensionRemoved(held.id, actor);
       return recordInstalled(store, moved ? null : held, { name, source, attachments }, actor);
     });
-  });
+  };
+  return { reading, standing, folder, there, replace, record };
 }
 
-/**
- * Installs the skill `name` in each folder `hosts` read it from and attaches it to `roles`: from its
- * draft, which is deleted once the record holds the skill, or with none from a host's folder. Unedited
- * copies make way; an edited copy, a folder with other files that the record does not hold, tmb's mark,
- * an unknown role, a name another source holds and files that fail the skill check are refused. A
- * refused or failed install records nothing, takes back what it copied and leaves the draft as it was.
- */
-export function installSkill(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, roles: readonly string[], actor: Actor): SkillInstall {
+function prepare(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, roles: readonly string[]): Prepared {
   const skill = skillNameOf(name);
   const attached = attachableRoles(store, roles);
   const standing = standingOf(store, hosts, projectDir, skill);
   const draft = skillDraftOf(projectDir, skill);
-  if (draft === null) return { skill: installInPlace(store, hosts, projectDir, standing, attached, actor), draftLeft: null };
-  const installed = installDraft(store, hosts, projectDir, standing, draft, attached, actor);
+  return draft === null ? prepareInPlace(store, hosts, projectDir, standing, attached) : prepareDraft(store, hosts, projectDir, standing, draft, attached);
+}
+
+/** Copies the approved files into each folder that lacks them, then records the folders that hold them. */
+function place({ reading, standing: { targets, holding }, folder, there, replace, record }: Prepared, projectDir: string, actor: Actor): ProjectSkill {
+  const { hash, origin } = reading;
+  const add = targets.filter(({ relative }) => !there.includes(relative)).map((target) => target.folder);
+  const joined = there.filter((relative) => !holding.includes(relative)).map((relative) => copyFolder(projectDir, relative));
+  const copies = withFolders(targets.map(({ relative }) => relative), there);
+  return placeCopies({ projectDir, from: folder, hash, add, replace, joined, keepOutOfGit: origin !== null }, () => record({ sha256: hash, copies }, actor));
+}
+
+/** Reads and checks what an install of `name` for `roles` would do, changing nothing. Refuses as the install does. */
+export function readSkillInstall(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, roles: readonly string[]): SkillInstallReading {
+  return prepare(store, hosts, projectDir, name, roles).reading;
+}
+
+/** What each part of a reading is called in the refusal of one that changed. */
+const SHOWN_PARTS = { name: "the name", hash: "the files", from: "the folder the files come from", draft: "the folder the files come from", origin: "the origin", roles: "the roles", folders: "the folders" } as const;
+
+function refuseChanged(now: SkillInstallReading, shown: SkillInstallReading | null): void {
+  if (shown === null) throw notAsShown(now.name, null);
+  for (const part of Object.keys(SHOWN_PARTS) as (keyof typeof SHOWN_PARTS)[]) {
+    if (JSON.stringify(now[part]) !== JSON.stringify(shown[part])) throw notAsShown(now.name, SHOWN_PARTS[part]);
+  }
+}
+
+/**
+ * Installs the skill `name` in each folder `hosts` read it from and attaches it to `roles`: from its
+ * draft, which is deleted once the record holds the skill, or with none from a host's folder. `shown`
+ * is the reading the user said yes to: when anything in it differs by now, or nothing was shown, the
+ * install is refused. Unedited copies make way; an edited copy, a folder with other files that the
+ * record does not hold, tmb's mark, an unknown role, a name another source holds and files that fail
+ * the skill check are refused. A refused or failed install records nothing, takes back what it copied
+ * and leaves the draft as it was.
+ */
+export function installSkill(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, roles: readonly string[], shown: SkillInstallReading | null, actor: Actor): SkillInstall {
+  const prepared = prepare(store, hosts, projectDir, name, roles);
+  refuseChanged(prepared.reading, shown);
+  const skill = place(prepared, projectDir, actor);
+  if (!prepared.reading.draft) return { skill, draftLeft: null };
   try {
-    deleteSkillDraft(projectDir, skill);
-    return { skill: installed, draftLeft: null };
+    deleteSkillDraft(projectDir, prepared.reading.name);
+    return { skill, draftLeft: null };
   } catch (error) {
-    return { skill: installed, draftLeft: error instanceof Error ? error.message : String(error) };
+    return { skill, draftLeft: error instanceof Error ? error.message : String(error) };
   }
 }

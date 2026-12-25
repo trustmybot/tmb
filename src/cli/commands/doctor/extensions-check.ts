@@ -2,7 +2,8 @@
 // project skills whose skill file is gone, and skill folders or agent files the record does not
 // hold, which no work is routed to. It reads only and is a warning at most.
 import path from "node:path";
-import { draftCommandOf, extensionDrift, hostsSetUp, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, publishedSourceOf, type Settings, shellWord, shownSource, skillInForce, SKILLS, type Store } from "../../../engine/index.ts";
+import { extensionDrift, foldersWithoutSkillFile, hostsSetUp, type ExtensionDiskHost, isMissingDetail, noDrift, PROJECT_SKILL_SOURCE, type ProjectSkillHost, publishedSourceOf, type Settings, shellWord, shownSource, SKILLS, type Store } from "../../../engine/index.ts";
+import { skillFolderAdvice } from "../skill-advice.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
@@ -27,26 +28,17 @@ function vetCommandOf(tmb: string, source: string): string {
 }
 
 /**
- * What settles a broken skill row. A project skill is restored and installed again; a published one is
+ * What settles a broken skill row. One marked for its missing skill file whose folder is there gets the
+ * step of that folder. Else a project skill is restored and installed again; a published one is
  * removed, then vetted again at its source, as its folder may hold other files by now.
  */
-function brokenSkillAdvice(tmb: string, store: Store, name: string): string {
+function brokenSkillAdvice(tmb: string, store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, detail: string | null): string {
+  const folders = isMissingDetail(detail) ? foldersWithoutSkillFile(hosts, projectDir, name) : [];
+  if (folders.length > 0) return folders.map((folder) => skillFolderAdvice(store, hosts, projectDir, name, folder)).join("; ");
   const row = store.listExtensions({ kind: "skill", state: "broken" }).find((extension) => extension.name === name);
   const source = (row === undefined ? null : shownSource(row)) ?? PROJECT_SKILL_SOURCE;
   if (source === PROJECT_SKILL_SOURCE) return `restore it and run \`${tmb} skill install ${name} --role <role>\`, or run \`${tmb} skill remove ${name}\``;
   return `it is the published skill from ${source}: run \`${tmb} skill remove ${name}\`, then \`${vetCommandOf(tmb, source)}\` and the draft command it prints`;
-}
-
-/**
- * What settles a copy whose files are not the approved ones: the user approves the edit by installing
- * the skill again, or the approved files are put back, a published skill's from a copy or a new draft.
- */
-function editedSkillAdvice(tmb: string, store: Store, name: string): string {
-  const row = skillInForce(store, name);
-  const origin = publishedSourceOf((row === undefined ? null : shownSource(row)) ?? "");
-  const approve = `the user runs \`${tmb} skill install ${name} --role <role>\` again to approve the edit`;
-  if (origin === null) return approve;
-  return `${approve}, or move the folder away and run \`${tmb} skill restore\`; with no other copy, make the draft again with \`${draftCommandOf(origin)}\``;
 }
 
 /** Names each place the record and the disk disagree, for each host set up, with what settles it; ok when they agree. */
@@ -61,13 +53,17 @@ export function extensionsCheck(env: DoctorEnv, projectDir: string, store: Store
   if (drifts.every(noDrift)) return finding(CHECK, { status: "ok", summary: "the record's extensions and the files on disk agree" });
   const tmb = env.program.name;
   const shown = (file: string) => path.relative(projectDir, file);
+  const readers = hosts.map(({ skills }) => skills);
+  const folderAdvice = (name: string, folder: string) => skillFolderAdvice(store, readers, projectDir, name, shown(folder).split(path.sep).join("/"));
+  const missingAdvice = (name: string, file: string) =>
+    foldersWithoutSkillFile(readers, projectDir, name).includes(shown(path.dirname(file)).split(path.sep).join("/")) ? folderAdvice(name, path.dirname(file)) : `run \`${tmb} skill restore\``;
   // A broken row is the record's own, so each host's check names it: it is listed once.
   const details = [
     ...new Set(
       drifts.flatMap((drift) => [
-        ...drift.missingSkills.map(({ name, file }) => `project skill ${name} is installed but ${shown(file)} is missing: run \`${tmb} skill restore\`, or run \`${tmb} skill remove ${name}\``),
-        ...drift.editedSkills.map(({ name, file }) => `skill ${name} in ${shown(file)} differs from the approved files: ${editedSkillAdvice(tmb, store, name)}`),
-        ...drift.broken.map(({ kind, name, detail }) => `${kind.replace("_", " ")} ${name} is recorded as broken${detail === null ? "" : `: ${detail}`}${kind === "skill" ? `; ${brokenSkillAdvice(tmb, store, name)}` : ""}`),
+        ...drift.missingSkills.map(({ name, file }) => `project skill ${name} is installed but ${shown(file)} is missing: ${missingAdvice(name, file)}, or run \`${tmb} skill remove ${name}\``),
+        ...drift.editedSkills.map(({ name, file }) => `skill ${name} in ${shown(file)} differs from the approved files: ${folderAdvice(name, file)}`),
+        ...drift.broken.map(({ kind, name, detail }) => `${kind.replace("_", " ")} ${name} is recorded as broken${detail === null ? "" : `: ${detail}`}${kind === "skill" ? `; ${brokenSkillAdvice(tmb, store, readers, projectDir, name, detail)}` : ""}`),
         ...drift.untrackedSkills.map(({ name, file }) => `${shown(file)} is a project skill the record does not hold, so no work is routed to it: run \`${tmb} skill install ${name} --role <role>\`, or delete the folder`),
         ...drift.untrackedAgents.map(({ name, file }) => `${shown(file)} is an agent file tmb did not write and no created role names, so no work is routed to it: have the planner create the ${name} role with team_role_create, or delete the file`),
       ]),

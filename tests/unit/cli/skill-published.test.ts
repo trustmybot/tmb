@@ -101,7 +101,7 @@ describe("tmb skill draft", () => {
     expect(drafted.out).toContain("Made a draft of pdf-forms in .tmb/skills/pdf-forms");
     expect(drafted.out).toContain("skill install pdf-forms --role <role>");
     expect(readFileSync(path.join(draftDir(), "SKILL.md"), "utf8")).toContain("Fills PDF forms.");
-    expect(JSON.parse(readFileSync(`${draftDir()}.origin.json`, "utf8"))).toEqual({ url, path: "pdf-forms", commit });
+    expect(JSON.parse(readFileSync(`${draftDir()}.origin.json`, "utf8"))).toMatchObject({ url, path: "pdf-forms", commit });
     expect(readdirSync(draftDir()).sort()).toEqual(["SKILL.md", "evals"]);
     expect(skillRows()).toEqual([]);
     expect(existsSync(path.join(project, "host-skills"))).toBe(false);
@@ -117,7 +117,7 @@ describe("tmb skill draft", () => {
     expect((await skill(["draft", "--from", url, "--path", "pdf-forms", "--commit", "0".repeat(40)])).code).toBe(1);
   });
 
-  test("needs --from and --commit, and takes no skill name", async () => {
+  test("needs --commit with --from, and takes a skill name only without it", async () => {
     await expect(skill(["draft", "--commit", commit])).rejects.toThrow("--from <git url>");
     await expect(skill(["draft", "--from", url])).rejects.toThrow("--commit <sha>");
     await expect(skill(["draft", "pdf-forms", "--from", url, "--commit", commit])).rejects.toThrow(UsageError);
@@ -171,7 +171,7 @@ describe("the user's yes", () => {
       err: () => {},
       openTerminal: () => ({ ask: async (question: string) => (asked.push(question), "yes"), close: () => {} }),
     } as unknown as Runtime;
-    return { allowed: await new HumanGate(runtime).allows(["skill", ...args]), out, asked };
+    return { allowed: (await new HumanGate(runtime).ask(["skill", ...args])).allowed, out, asked };
   }
 
   test("is not asked for a vet, a draft or a refused install --from, and is asked for an install", async () => {

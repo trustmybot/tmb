@@ -3,9 +3,10 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { extensionDrift, installSkill, markMissingProjectSkills, type ProjectSkillHost, type TeamFilesHost } from "../../../../src/engine/index.ts";
+import { extensionDrift, markMissingProjectSkills, type ProjectSkillHost, type TeamFilesHost } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { writeSkillFolder } from "../../../lib/skill-folder.ts";
+import { installSkill } from "../../../lib/skill-yes.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -50,8 +51,8 @@ describe("extensions against the disk", () => {
     writeSkillFolder(path.dirname(skillFile(project, "mine")));
     withStore(project, (store) => installSkill(store, [skills], project, "mine", ["worker"], HUMAN));
     rmSync(skillFile(project, "mine"));
-    expect(withStore(project, (store) => markMissingProjectSkills(store, project, [skills], HUMAN))).toEqual({ marked: ["mine"], incomplete: [] });
-    expect(withStore(project, (store) => markMissingProjectSkills(store, project, [skills], HUMAN))).toEqual({ marked: [], incomplete: [] });
+    expect(withStore(project, (store) => markMissingProjectSkills(store, project, [skills], HUMAN))).toEqual({ marked: ["mine"], incomplete: [], withoutFile: [{ name: "mine", folder: "host-skills/mine" }] });
+    expect(withStore(project, (store) => markMissingProjectSkills(store, project, [skills], HUMAN))).toEqual({ marked: [], incomplete: [], withoutFile: [] });
   });
 
   test("with no host, reports only the record's broken rows", () => {
