@@ -1,7 +1,7 @@
 // The topic matcher over tmb's own concepts and areas: the rule it ranks by, one part at a time, and the
 // share of 305 kept queries that find the entry they want, which may not fall below its floor.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { areaTopic, conceptTopic, rankByTopic, topicWords } from "../../../src/topic-search.ts";
+import { areaTopic, conceptTopic, rankByTopic, SEARCHED_WORDS_MAX, searchedWordsNote, topicWords } from "../../../src/topic-search.ts";
 import kept from "./fixtures/topic-queries.json";
 
 setDefaultTimeout(30_000);
@@ -27,6 +27,10 @@ describe("the words of a topic", () => {
     ["process", "processes"],
     ["status", "statuses"],
     ["run", "running"],
+    ["use", "used"],
+    ["use", "using"],
+    ["used", "using"],
+    ["age", "aging"],
   ])('"%s" and "%s" find each other as one word, not as another form of it', (a, b) => {
     expect(found(a, [{ name: a }, { name: b }])).toEqual([a, b]);
     expect(found(b, [{ name: b }, { name: a }])).toEqual([b, a]);
@@ -79,6 +83,67 @@ describe("the words of a topic", () => {
     expect(found("what to merge", entries)).toEqual(["Merge"]);
     expect(found("how-to-merge", entries)).toEqual(["Merge"]);
     expect(found("what", entries)).toEqual(["What to do"]);
+  });
+});
+
+describe("a word typed in part", () => {
+  test("finds the words that start with it as typed, two letters or more", () => {
+    const entries = [{ name: "Merging" }, { name: "Remote sync" }, { name: "Emerge" }];
+    for (const query of ["me", "mer", "mergi", "MERGI"]) expect(found(query, entries)).toEqual(["Merging"]);
+    expect(found("m", entries)).toEqual([]);
+    expect(found("ync", entries)).toEqual([]);
+  });
+
+  test("is not widened when an entry holds it in full", () => {
+    expect(found("sync", [{ name: "Syncer" }, { name: "Remote", about: "sync" }])).toEqual(["Remote"]);
+  });
+
+  test("finds a mixed-case word by its start", () => {
+    expect(found("askThr", [{ name: "Reader", code: "askThroughGh" }, { name: "Review" }])).toEqual(["Reader"]);
+  });
+
+  test("counts a word once when it is also another form of it", () => {
+    expect(found("chang", [{ name: "a", about: "changeability" }, { name: "b", about: "changer" }])).toEqual(["a", "b"]);
+  });
+});
+
+describe("the most words searched", () => {
+  const letters = [..."bcdfghjklm"];
+  const many = letters.flatMap((a) => letters.map((b) => `Q${a}${b}`));
+  const entries = many.map((name) => ({ name }));
+  const NOTE = `Searched the first ${SEARCHED_WORDS_MAX} words`;
+
+  test.each([
+    ["spaces", " "],
+    ["commas", ","],
+    ["hyphens", "-"],
+    ["case changes", ""],
+    ["question words", "-the-"],
+  ])("is the same for words joined by %s, and the note says when some were left out", (_, joint) => {
+    const first = many.slice(0, SEARCHED_WORDS_MAX);
+    expect(found(many.join(joint), entries).sort()).toEqual(first);
+    expect(topicWords(many.join(joint)).join(" ")).not.toContain(many[SEARCHED_WORDS_MAX]!.toLowerCase());
+    expect(searchedWordsNote(many.join(joint))).toBe(NOTE);
+    expect(found(first.join(joint), entries).sort()).toEqual(first);
+    expect(searchedWordsNote(first.join(joint))).toBeNull();
+  });
+
+  test("counts the words of several written words together, and cuts the one that passes it", () => {
+    const query = `${many.slice(0, 11).join(" ")} syncProject`;
+    expect(topicWords(query).at(-1)).toBe("sync");
+    expect(found(query, [{ name: "Project" }, { name: "Sync" }])).toEqual(["Sync"]);
+    expect(searchedWordsNote(query)).toBe(NOTE);
+  });
+
+  test("counts one-letter and question words when the query holds nothing else", () => {
+    const single = [..."bcdefghjklmnop"];
+    expect(found(single.join(","), single.map((name) => ({ name })))).toEqual(single.slice(0, SEARCHED_WORDS_MAX));
+    expect(searchedWordsNote(single.join(","))).toBe(NOTE);
+  });
+
+  test("a joined word repeated counts once, and a written word of no letters counts as one", () => {
+    expect(searchedWordsNote(Array(50).fill("sync").join(","))).toBeNull();
+    expect(topicWords(Array.from({ length: 50 }, (_, i) => "+".repeat(i + 1)).join(" "))).toHaveLength(SEARCHED_WORDS_MAX);
   });
 });
 
@@ -149,6 +214,13 @@ describe("the kept concepts", () => {
     expect(namesFor("GitHub")).toEqual(expect.arrayContaining(holders));
     expect(namesFor("askthroughgh")).toEqual(["Remote sync"]);
     expect(namesFor("askThroughGh")[0]).toBe("Remote sync");
+  });
+
+  test.each(["sy", "dash", "perm", "permis"])('are found by "%s", the start of a word they hold', (typed) => {
+    const holders = kept.concepts.filter((concept) => new RegExp(`(?<![\\p{L}\\p{N}])${typed}`, "iu").test(JSON.stringify(concept))).map(({ name }) => name);
+    const names = namesFor(typed);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names).toEqual(expect.arrayContaining(holders));
   });
 
   test("match a possessive as they match the word", () => {

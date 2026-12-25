@@ -1,5 +1,6 @@
-// How the dashboard finds a concept or an area by a topic, such as "sync", for a person who knows no
-// function's name: one matcher for the Code Graph page's search on the server and the page's own views.
+// How a concept or an area is found by a topic, such as "sync", without knowing a function's name: one
+// matcher for the dashboard's Code Graph page, in its search on the server and in its own views, and for
+// tmb's search, in `tmb search` and code_search.
 
 /** Words that ask a question without naming its topic; a query of nothing else keeps them. */
 const QUESTION_WORDS: ReadonlySet<string> = new Set(
@@ -70,15 +71,8 @@ function namedWords(query: string): string[] {
   return namingWords([...words.values()]);
 }
 
-const searchedWords = (query: string): string[] => namedWords(query).slice(0, SEARCHED_WORDS_MAX);
-
-/** The words of a query that name its topic, in lower case, each once: the first `SEARCHED_WORDS_MAX` of them. */
-export const topicWords = (query: string): string[] => searchedWords(query).map((word) => word.toLowerCase());
-
-/** Says that a query has more words than are searched; null when all of them are. */
-export const searchedWordsNote = (query: string): string | null => (namedWords(query).length > SEARCHED_WORDS_MAX ? `Searched the first ${SEARCHED_WORDS_MAX} words` : null);
-
 const NO_LETTER_OR_DIGIT = /[^\p{L}\p{N}]+/u;
+const RUN_END = /(?<=[\p{L}\p{N}])(?=[^\p{L}\p{N}])/u;
 const CASE_CHANGE = /(?<=\p{Ll})(?=\p{Lu})/u;
 
 /** One written word in lower case: askThroughGh is the parts ask, through and gh, and the whole askthroughgh. */
@@ -88,6 +82,54 @@ const runsOf = (text: string): string[] => text.split(NO_LETTER_OR_DIGIT).filter
 
 const wordsOf = (text: string): Word[] =>
   runsOf(text.replace(POSSESSIVE, "")).map((run) => ({ parts: run.split(CASE_CHANGE).map((part) => part.toLowerCase()), whole: run.toLowerCase() }));
+
+/** The words that name the topic among the parts and wholes of `words`. */
+const namingAmong = (words: readonly Word[]): Set<string> => new Set(namingWords(words.flatMap(({ parts, whole }) => [...parts, whole])));
+
+/** The parts of a word that are searched: those that name the topic, its whole when only that does, none when it does not. */
+const searchedParts = ({ parts, whole }: Word, naming: ReadonlySet<string>): string[] =>
+  naming.has(whole) ? orAll(parts.filter((part) => naming.has(part)), [whole]) : [];
+
+/** `run` up to its first `count` parts that name the topic. */
+function cutRun(run: string, naming: ReadonlySet<string>, count: number): string {
+  const parts = run.split(CASE_CHANGE);
+  const named = parts.flatMap((part, i) => (runsOf(part).some((word) => naming.has(word.toLowerCase())) ? [i] : []));
+  return parts.slice(0, named[count]).join("");
+}
+
+/**
+ * The query's words as written, up to `SEARCHED_WORDS_MAX` words once they are split at punctuation and case
+ * changes: the written word that passes it is cut there. One that adds no new word still counts as one.
+ */
+function searchedWords(query: string): { words: string[]; hasMore: boolean } {
+  const named = namedWords(query);
+  const naming = namingAmong(named.flatMap(wordsOf));
+  const seen = new Set<string>();
+  const words: string[] = [];
+  let left = SEARCHED_WORDS_MAX;
+  for (const written of named) {
+    if (left === 0) return { words, hasMore: true };
+    const before = left;
+    let kept = "";
+    for (const run of written.split(RUN_END)) {
+      const added = wordsOf(run).filter(({ whole }) => !seen.has(whole));
+      const count = added.flatMap((word) => searchedParts(word, naming)).length;
+      if (count > left) return { words: [...words, left === 0 ? kept : kept + cutRun(run, naming, left)], hasMore: true };
+      for (const { whole } of added) seen.add(whole);
+      left -= count;
+      kept += run;
+    }
+    if (left === before) left -= 1;
+    words.push(kept);
+  }
+  return { words, hasMore: false };
+}
+
+/** The words of a query that name its topic, as written but in lower case, each once, up to `SEARCHED_WORDS_MAX` words. */
+export const topicWords = (query: string): string[] => searchedWords(query).words.map((word) => word.toLowerCase());
+
+/** Says that a query has more words than are searched; null when all of them are. */
+export const searchedWordsNote = (query: string): string | null => (searchedWords(query).hasMore ? `Searched the first ${SEARCHED_WORDS_MAX} words` : null);
 
 /** How many words `text` has as written: the whole of a mixed-case word adds none, and a dropped 's still counts. */
 const lengthOf = (text: string): number => runsOf(text).flatMap((run) => run.split(CASE_CHANGE)).length;
@@ -106,14 +148,26 @@ const singular = (word: string): string => {
 /** "stopp", left of "stopped", is "stop"; the double letter of "filling" and "passing" is the word's own. */
 const undoubled = (word: string): string => (word.length > STEM_MIN && /([^ls])\1$/.test(word) ? word.slice(0, -1) : word);
 
-/** `word` without its plural s, es or ies, its ed or ing, and a final e, so that the forms of one word compare equal. */
-function stemOf(word: string): string {
-  const one = singular(word);
-  const plain = without(one, one.endsWith("ing") ? "ing" : "ed");
-  return without(plain === one ? one : undoubled(plain), "e");
+/** What "used", "using" and "aging" leave without their ending: a verb that has lost its final e. */
+const LOST_E = /^[aeiou][^aeiou]$/;
+
+function withoutVerbEnding(word: string): string {
+  const ending = ["ing", "ed"].find((one) => word.endsWith(one));
+  if (ending === undefined) return word;
+  const verb = word.slice(0, -ending.length);
+  if (LOST_E.test(verb)) return `${verb}e`;
+  return verb.length >= STEM_MIN ? undoubled(verb) : word;
 }
 
-const stemmed = ({ parts, whole }: Word): Word => ({ parts: parts.map(stemOf), whole: stemOf(whole) });
+/** `word` without its plural s, es or ies, its ed or ing, and a final e, so that the forms of one word compare equal. */
+const stemOf = (word: string): string => without(withoutVerbEnding(singular(word)), "e");
+
+/** A word as typed, in lower case, and its stem. */
+type Term = { typed: string; stem: string };
+type StemmedWord = { parts: Term[]; whole: Term };
+
+const termOf = (typed: string): Term => ({ typed, stem: stemOf(typed) });
+const stemmed = ({ parts, whole }: Word): StemmedWord => ({ parts: parts.map(termOf), whole: termOf(whole) });
 
 /** The fewest letters two forms of a word share at their start, such as "merged" and "merging", and the most either adds after them. */
 const STEM_LETTERS = 4;
@@ -125,6 +179,11 @@ function areForms(a: string, b: string): boolean {
   return shared >= STEM_LETTERS && Math.max(a.length, b.length) - shared <= ENDING_LETTERS;
 }
 
+/** The fewest letters of a word typed in part, such as "sy" for "sync". */
+const TYPED_MIN = 2;
+
+const startsWithTyped = (typed: string, word: string): boolean => typed.length >= TYPED_MIN && word.startsWith(typed);
+
 /** What a word counts for in the name, in what is written about an entry and in its code; another form of it counts for less. */
 const FIELD_WEIGHTS = { name: 3, about: 1, code: 1 };
 const FORM_WEIGHT = 0.5;
@@ -133,7 +192,7 @@ const FORM_WEIGHT = 0.5;
 const SATURATION = 1.2;
 const LENGTH_NORMALISATION = 0.5;
 
-type Field = { weight: number; words: Word[]; lengthRatio: number };
+type Field = { weight: number; words: StemmedWord[]; lengthRatio: number };
 
 /** Each entry's stemmed words per field, with the field's length against the average of that field over all entries. */
 function fieldsOf(topics: readonly Topic[]): Field[][] {
@@ -147,44 +206,45 @@ function fieldsOf(topics: readonly Topic[]): Field[][] {
 }
 
 /** BM25F's weighted count of the words whose whole or any part `matches`, one per word, each field's normalised by its length. */
-const frequencyIn = (fields: readonly Field[], matches: (stem: string) => boolean): number =>
+const frequencyIn = (fields: readonly Field[], matches: (term: Term) => boolean): number =>
   fields.reduce(
     (sum, { weight, words, lengthRatio }) =>
       sum + (weight * words.filter(({ parts, whole }) => matches(whole) || parts.some(matches)).length) / (1 - LENGTH_NORMALISATION + LENGTH_NORMALISATION * lengthRatio),
     0,
   );
 
-function frequenciesOf(stem: string, entries: readonly Field[][]): number[] {
-  const whole = entries.map((fields) => frequencyIn(fields, (other) => other === stem));
+function frequenciesOf({ typed, stem }: Term, entries: readonly Field[][]): number[] {
+  const whole = entries.map((fields) => frequencyIn(fields, (other) => other.stem === stem));
   if (whole.some((frequency) => frequency > 0)) return whole;
-  return entries.map((fields) => FORM_WEIGHT * frequencyIn(fields, (other) => areForms(stem, other)));
+  return entries.map((fields) => FORM_WEIGHT * frequencyIn(fields, (other) => areForms(stem, other.stem) || startsWithTyped(typed, other.typed)));
 }
 
-/** What each entry scores by BM25F for one stem. */
-function scoresOf(stem: string, entries: readonly Field[][]): number[] {
-  const frequencies = frequenciesOf(stem, entries);
+/** What each entry scores by BM25F for one word. */
+function scoresOf(term: Term, entries: readonly Field[][]): number[] {
+  const frequencies = frequenciesOf(term, entries);
   const holders = frequencies.filter((frequency) => frequency > 0).length;
   const rarity = Math.log(1 + (entries.length - holders + 0.5) / (holders + 0.5));
   return frequencies.map((frequency) => (rarity * frequency * (SATURATION + 1)) / (frequency + SATURATION));
 }
 
 /** The query's words that name its topic, stemmed, each once; a mixed-case word keeps only the parts that name it. */
-function searchedStems(words: readonly string[]): Word[] {
+function searchedStems(words: readonly string[]): StemmedWord[] {
   const all = words.flatMap(wordsOf);
-  const naming = new Set(namingWords(all.flatMap(({ parts, whole }) => [...parts, whole])));
-  const kept = all.filter(({ whole }) => naming.has(whole)).map(({ parts, whole }) => ({ parts: orAll(parts.filter((part) => naming.has(part)), [whole]), whole }));
-  return [...new Map(kept.map(stemmed).map((word) => [word.whole, word])).values()];
+  const naming = namingAmong(all);
+  const kept = all.map((word) => ({ parts: searchedParts(word, naming), whole: word.whole })).filter(({ parts }) => parts.length > 0);
+  return [...new Map(kept.map(stemmed).map((word) => [word.whole.stem, word])).values()];
 }
 
 /**
  * The entries that hold at least one word of `query`, the best match first by BM25F: a word counts for
- * more in the name and the fewer entries hold it, and its endings are ignored. Another form of a word
- * counts only when no entry holds the word. A mixed-case word of the query counts as one word: as its
- * whole or as the average of its parts, whichever scores more. An entry named as the query leads, and
- * equal matches keep the order given. A query of no word keeps every entry as given.
+ * more in the name and the fewer entries hold it, and its endings are ignored. Another form of a word,
+ * or a word that starts with it as typed, counts for less, and only when no entry holds the word. A
+ * mixed-case word of the query counts as one word: as its whole or as the average of its parts, whichever
+ * scores more. An entry named as the query leads, and equal matches keep the order given. A query of no
+ * word keeps every entry as given.
  */
 export function rankByTopic<T>(query: string, entries: readonly T[], topicOf: (entry: T) => Topic): T[] {
-  const words = searchedWords(query);
+  const { words } = searchedWords(query);
   if (words.length === 0) return [...entries];
   const topics = entries.map(topicOf);
   const fields = fieldsOf(topics);
