@@ -71,7 +71,8 @@ Call MCP tool: `code_graph_concept_list`
 Parameters: path (the first anchor's file), names_only `true`
 Wait for: the concepts with a step in that file, or none. Read one that may cover it by `name`; when it does, write it again under that same name with what is missing.
 Call MCP tool: `code_graph_concept_set`
-Parameters: name, kind (`flow` or `rule`), body (a few sentences), anchors (the files and symbols that carry it out, in order)
+Parameters: name, kind (`flow` or `rule`), body (a few sentences, then the sentence below), anchors (the files and symbols that carry it out, in order)
+End the body with one sentence that starts "Also asked as:", at most 25 words: the everyday synonyms, symptoms and actions someone who does not know the code would search by, and that the rest of the body lacks. It claims nothing the code does not do.
 When `code_graph_concept_list` marks a concept whose code is gone, rewrite its anchors from the current code, or record it again under the design that replaced it.
 To see what is not covered yet: Call MCP tool: `code_graph_concept_list`, Parameters: gaps `files`, and path or area to stay in one part. It lists the files no concept is anchored in; most need none, so record only a flow or a rule you traced.
 
@@ -92,8 +93,8 @@ Result:
 
 Example 2: a flow learned while scoping
 User says: "why does a refund send two emails?"
-Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path finds no refund flow → `code_graph_concept_set` anchored to the three handlers in that order.
-Result: a later session finds the refund flow without reading the files.
+Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path finds no refund flow → `code_graph_concept_set` anchored to the three handlers in that order, its body ending "Also asked as: money back, returned order, cancelled purchase, why did the customer get two messages?"
+Result: a later session that searches "money back" finds the refund flow without reading the files.
 
 Example 3: two databases in one repo
 User says: "the shop and audit schemas are two databases"
