@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, type Ask, type Change, type Send, writeIssue } from "../../../src/syncer/index.ts";
 import type { RemoteIssueConflict, RemoteIssueEdit, RemoteIssueTarget } from "../../../src/engine/index.ts";
-import { ghSendArgs, readGhOutput } from "../../../src/syncer/transport.ts";
+import { ghArgs, ghSendArgs, readGhOutput } from "../../../src/syncer/transport.ts";
 
 setDefaultTimeout(30_000);
 
@@ -505,5 +505,184 @@ describe("the write through gh", () => {
       "-",
       "repos/o/r/issues/1",
     ]);
+  });
+});
+
+describe("the priority, GitHub's issue field Priority", () => {
+  const VERSION = "2026-03-10";
+  const VALUES = "repos/trustmybot/tmb/issues/1/issue-field-values";
+  const FIELDS = [
+    { id: 9, name: "Effort", data_type: "number", options: null },
+    { id: 7, name: "Priority", data_type: "single_select", options: [{ id: 71, name: "Urgent" }, { id: 72, name: "High" }, { id: 73, name: "Low" }] },
+  ];
+  const valueOf = (name: string) => ({ issue_field_id: 7, issue_field_name: "Priority", data_type: "single_select", value: 72, single_select_option: { id: 72, name } });
+  const EFFORT = { issue_field_id: 9, issue_field_name: "Effort", data_type: "number", value: 5 };
+  const NO_NETWORK: Answer = { sent: false, why: "no_network", said: "no route" };
+  const base = (priority: string | null) => ({ ...BASE, priority });
+
+  type InTheWay = { fields?: Answer; patch?: Answer; value?: Answer; events?: Record<string, unknown>[]; issue?: Record<string, unknown> };
+  /** A GitHub whose issue holds Effort, and `held` as its Priority; `inTheWay` answers a request in its place. */
+  function github(held: string | null, inTheWay: InTheWay = {}) {
+    const requests: string[] = [];
+    const sent: Change[] = [];
+    let issue = rawIssue({ issue_field_values: [EFFORT, ...(held === null ? [] : [valueOf(held)])], ...inTheWay.issue });
+    const ask: Ask = async (request) => {
+      requests.push(`GET ${request.path}${request.apiVersion === undefined ? "" : ` ${request.apiVersion}`}`);
+      if (request.graphql !== undefined) return printed(200, { data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, fieldTimeline: { nodes: inTheWay.events ?? [] } }] } });
+      return request.path.startsWith("orgs/") ? (inTheWay.fields ?? printed(200, FIELDS)) : printed(200, issue);
+    };
+    const send: Send = async (change) => {
+      sent.push(change);
+      requests.push(`${change.method} ${change.path}`);
+      const instead = change.method === "PATCH" ? inTheWay.patch : inTheWay.value;
+      if (instead !== undefined) return instead;
+      if (change.method === "PATCH") issue = { ...issue, ...change.fields };
+      if (change.method === "POST") issue = { ...issue, issue_field_values: [EFFORT, valueOf((change.fields.issue_field_values as { value: string }[])[0]!.value)] };
+      if (change.method === "DELETE") issue = { ...issue, issue_field_values: [EFFORT] };
+      return change.method === "POST" ? printed(200, issue.issue_field_values) : change.method === "DELETE" ? readGhOutput("HTTP/2.0 204 No Content\r\n\r\n", "") : printed(200, issue);
+    };
+    const write = (edit: RemoteIssueEdit, target: Partial<RemoteIssueTarget> = {}) => writeIssue({ ask, send, target: { ...TARGET, base: base(held?.toLowerCase() ?? null), ...target }, edit, now: NOW });
+    return { write, requests, sent, holds: (values: unknown[]) => (issue = { ...issue, issue_field_values: values }) };
+  }
+
+  test.each([[null, "urgent", "Urgent"], ["High", "low", "Low"]])("held as %p and set to %s sends one POST with that field's id and the option's own name", async (held, wanted, option) => {
+    const remote = github(held);
+    const answer = await remote.write({ priority: wanted });
+    expect(remote.sent).toEqual([{ host: "github.com", path: VALUES, apiVersion: VERSION, method: "POST", fields: { issue_field_values: [{ field_id: 7, value: option }] } }]);
+    expect(remote.requests).toEqual(["GET repos/trustmybot/tmb/issues/1", `GET orgs/trustmybot/issue-fields ${VERSION}`, `POST ${VALUES}`]);
+    expect(answer).toMatchObject({ ok: true, issue: { fields: { Effort: "5", Priority: option } } });
+    expect(answer).not.toHaveProperty("left");
+  });
+
+  test("cleared sends one DELETE of that one field, and reads no organization's fields", async () => {
+    const remote = github("High");
+    const answer = await remote.write({ priority: null });
+    expect(remote.sent).toEqual([{ host: "github.com", path: `${VALUES}/7`, apiVersion: VERSION, method: "DELETE", fields: {} }]);
+    expect(remote.requests).toEqual(["GET repos/trustmybot/tmb/issues/1", `DELETE ${VALUES}/7`]);
+    expect(answer.ok && answer.issue.fields).toEqual({ Effort: "5" });
+  });
+
+  test("goes to gh with the REST version that has issue field values, and a DELETE with no body", () => {
+    const to = { host: "github.com", path: VALUES, apiVersion: VERSION, fields: {} };
+    const version = ["-H", `X-GitHub-Api-Version: ${VERSION}`];
+    expect(ghSendArgs({ ...to, method: "POST" })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "POST", ...version, "--input", "-", VALUES]);
+    expect(ghSendArgs({ ...to, method: "DELETE" })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "DELETE", ...version, VALUES]);
+    expect(ghArgs({ host: "github.com", path: "orgs/o/issue-fields", apiVersion: VERSION })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "GET", ...version, "orgs/o/issue-fields"]);
+  });
+
+  test("beside other fields is a write of its own after theirs, and theirs names no issue field", async () => {
+    const remote = github("High");
+    expect(await remote.write({ title: "New", labels: ["bug"], priority: "low" })).toMatchObject({ ok: true, issue: { title: "New", fields: { Priority: "Low" } } });
+    expect(remote.sent.map(({ method, fields }) => [method, fields])).toEqual([
+      ["PATCH", { title: "New", labels: ["bug"] }],
+      ["POST", { issue_field_values: [{ field_id: 7, value: "Low" }] }],
+    ]);
+  });
+
+  test("that GitHub already holds, in any letter case, is not written, nor are the fields asked for", async () => {
+    const remote = github("HIGH", { issue: { title: "Theirs" } });
+    expect(await remote.write({ priority: "high" }, { base: base("low") })).toMatchObject({ ok: true, issue: { fields: { Priority: "HIGH" } } });
+    expect(await github(null).write({ priority: null })).toMatchObject({ ok: true });
+    expect(remote.requests).toEqual(["GET repos/trustmybot/tmb/issues/1"]);
+  });
+
+  const field = (typename: string, name: string, createdAt: string, login: string) => ({ __typename: typename, createdAt, actor: { login }, issueField: { name } });
+  test("changed on both sides holds the whole call back, with when and who from that field's own events; its token lets the write through", async () => {
+    const updated_at = "2026-11-27T12:00:00Z";
+    const events = [field("IssueFieldChangedEvent", "Priority", "2026-11-27T10:00:00Z", "ann"), field("IssueFieldChangedEvent", "Effort", "2026-11-27T11:00:00Z", "eve")];
+    const remote = github("Low", { events, issue: { updated_at } });
+    const first = await remote.write({ title: "New", priority: "urgent" }, { base: base("high") });
+    expect(first).toMatchObject({ ok: false, conflicts: [{ field: "priority", theirs: "low", changedAt: "2026-11-27T10:00:00Z", changedBy: "ann" }] });
+    expect(remote.sent).toEqual([]);
+    expect(remote.requests.some((request) => request.includes("issue-fields"))).toBe(false);
+    const { token } = (first as { conflicts: readonly RemoteIssueConflict[] }).conflicts[0]!;
+    expect(await remote.write({ priority: "urgent" }, { base: base("high"), shown: { priority: token } })).toMatchObject({ ok: true });
+    expect(remote.sent.map(({ method }) => method)).toEqual(["POST"]);
+  });
+
+  test("removed on GitHub is a conflict with a new one, dated by the removal; a value off tmb's list is shown as GitHub words it", async () => {
+    const remote = github(null, { events: [field("IssueFieldRemovedEvent", "Priority", "2026-11-27T10:00:00Z", "ann")], issue: { updated_at: "2026-11-27T12:00:00Z" } });
+    expect(await remote.write({ priority: "low" }, { base: base("high") })).toMatchObject({ conflicts: [{ theirs: null, changedAt: "2026-11-27T10:00:00Z", changedBy: "ann" }] });
+    expect(await github("Someday").write({ priority: "low" }, { base: base("high") })).toMatchObject({ conflicts: [{ theirs: "Someday" }] });
+  });
+
+  test.each<[string, InTheWay, string]>([
+    ["an owner with no issue fields", { fields: printed(404, { message: "Not Found" }) }, "GitHub shows your account no issue fields of trustmybot, so its priority has no field Priority to be written to, and tmb makes none: a personal account has none, and reading an organization's needs the token scope read:org (`gh auth refresh -s read:org`)"],
+    ["a login that may not read them", { fields: printed(403, { message: "Forbidden" }) }, "your GitHub account may not read the issue fields of trustmybot, which writing a priority needs: it takes the token scope read:org (`gh auth refresh -s read:org`)"],
+    ["an organization with no such field", { fields: printed(200, [FIELDS[0], { ...FIELDS[1], name: "priority level" }]) }, "trustmybot has no issue field named Priority on GitHub, so its priority has nowhere to be written, and tmb makes none: an owner of the organization adds one in its settings"],
+    ["a field without that option", {}, 'GitHub\'s issue field Priority of trustmybot has no option "medium", and tmb makes none: its options are Urgent, High, Low'],
+    ["a field that is no list of options", { fields: printed(200, [{ id: 7, name: "Priority", data_type: "text", options: null }]) }, 'GitHub\'s issue field Priority of trustmybot has no option "medium", and tmb makes none: it has no options'],
+    ["an answer with no issue fields", { issue: { issue_field_values: undefined } }, "GitHub's answer gives no issue fields for it, so its priority has no field Priority to be written to: the repository has none, or its server is too old"],
+  ])("%s is refused for good, with what is missing, and nothing of the call is sent", async (_what, inTheWay, why) => {
+    const remote = github(null, inTheWay);
+    expect(await remote.write({ title: "New", priority: "medium" })).toEqual({ ok: false, why });
+    expect(remote.sent).toEqual([]);
+  });
+
+  test.each<[string, Answer, Record<string, unknown>]>([
+    ["no network", NO_NETWORK, {}],
+    ["a rate limit", printed(403, { message: "API rate limit exceeded" }, { "retry-after": "60" }), { waitUntil: "2026-11-28T00:01:00.000Z" }],
+    ["an error of GitHub's", printed(502, {}), {}],
+    ["an answer cut off", { sent: true, status: 200, headers: {}, body: "[{" }, {}],
+  ])("%s while the fields are read can pass, and nothing of the call is sent", async (_what, fields, more) => {
+    const remote = github(null, { fields });
+    expect(await remote.write({ title: "New", priority: "low" })).toMatchObject({ ok: false, temporary: true, ...more });
+    expect(remote.sent).toEqual([]);
+  });
+
+  test("the fields are read page by page, until the field is found", async () => {
+    const pages: string[] = [];
+    const ask: Ask = async ({ path }) => {
+      if (!path.includes("orgs/")) return printed(200, rawIssue({ issue_field_values: [] }));
+      pages.push(path);
+      return pages.length === 1 ? printed(200, [FIELDS[0]], { link: '<https://api.github.com/orgs/trustmybot/issue-fields?page=2>; rel="next"' }) : printed(200, [FIELDS[1]]);
+    };
+    expect(await writeIssue({ ask, send: async () => printed(200, [valueOf("Low")]), target: { ...TARGET, base: base(null) }, edit: { priority: "low" }, now: NOW })).toMatchObject({ ok: true });
+    expect(pages).toEqual(["orgs/trustmybot/issue-fields", "https://api.github.com/orgs/trustmybot/issue-fields?page=2"]);
+  });
+
+  test("is not sent when the write of the other fields is not taken", async () => {
+    for (const [patch, more] of [[NO_NETWORK, { temporary: true }], [printed(403, {}), {}]] as const) {
+      const remote = github(null, { patch });
+      const answer = await remote.write({ title: "New", priority: "low" });
+      expect(answer).toMatchObject({ ok: false, ...more });
+      expect(answer).not.toHaveProperty("left");
+      expect(remote.sent.map(({ method }) => method)).toEqual(["PATCH"]);
+    }
+  });
+
+  const PASSING = { temporary: true };
+  test.each<[string, Answer, Record<string, unknown>]>([
+    ["lost", NO_NETWORK, PASSING],
+    ["one that cannot be read", { sent: true, status: 200, headers: {}, body: "<html>" }, PASSING],
+    ["one that leaves the priority out", printed(200, [EFFORT]), PASSING],
+    ["a rate limit", printed(429, {}, { "retry-after": "60" }), { ...PASSING, waitUntil: "2026-11-28T00:01:00.000Z" }],
+    ["another value", printed(200, [valueOf("High")]), { why: 'GitHub did not take the priority: it holds "High"' }],
+    ["not found", printed(404, {}), { why: "GitHub did not find the issue or its field Priority to write to: your account may have no write access to trustmybot/tmb" }],
+    ["a refusal", printed(422, { message: "Invalid value" }), { why: "GitHub refused the change: Invalid value" }],
+  ])("whose own answer is %s is left, beside the fields the first write made", async (_what, value, left) => {
+    const answer = await github(null, { value }).write({ title: "New", priority: "low" });
+    expect(answer).toMatchObject({ ok: true, issue: { title: "New", fields: { Effort: "5" } }, left: { field: "priority", ...left } });
+    expect("left" in answer && "temporary" in answer.left!).toBe("temporary" in left);
+    // With no other field asked for, nothing was made.
+    expect(await github(null, { value }).write({ priority: "low" })).toMatchObject({ ok: false, ...left });
+  });
+
+  test("a removal GitHub answers as not found is made when the issue holds none by then, and refused when it still does", async () => {
+    const gone = github("High", { value: printed(404, {}) });
+    const removed = gone.write({ priority: null });
+    gone.holds([EFFORT]);
+    // The first read has the value, the read after the 404 has not.
+    expect(await removed).toMatchObject({ ok: true, issue: { fields: { Effort: "5" } } });
+    const kept = await github("High", { value: printed(404, {}) }).write({ priority: null });
+    expect(kept).toEqual({ ok: false, why: "GitHub did not find the issue or its field Priority to write to: your account may have no write access to trustmybot/tmb" });
+  });
+
+  test("called off right before the first write sends neither", async () => {
+    const remote = github(null);
+    const ask: Ask = async (request) => (request.path.startsWith("orgs/") ? printed(200, FIELDS) : printed(200, rawIssue({ issue_field_values: [] })));
+    const answer = await writeIssue({ ask, send: async () => (remote.sent.push({} as Change), printed(200, {})), target: { ...TARGET, base: base(null) }, edit: { title: "New", priority: "low" }, now: NOW, beforeSend: () => false });
+    expect(answer).toMatchObject({ ok: false, stopped: true });
+    expect(remote.sent).toEqual([]);
   });
 });

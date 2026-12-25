@@ -17,6 +17,9 @@ const READ = "2026-11-26T00:00:00Z";
 const status = (code: number, headers: Record<string, string> = {}): Answer => ({ sent: true, status: code, headers, body: JSON.stringify({ message: "no" }) });
 const offline: Answer = { sent: false, why: "no_network", said: "no route" };
 
+/** A value of the issue field Priority as an issue's answer gives it. */
+const priorityValue = (name: string) => ({ issue_field_id: 7, issue_field_name: "Priority", data_type: "single_select", single_select_option: { name } });
+
 /** GitHub with one issue, the changes it was sent, every request it was asked, and the answers a test puts in the way. */
 function github() {
   let issue: Record<string, any> = {
@@ -35,6 +38,7 @@ function github() {
   const ask: Ask = async (request) => {
     asked.push(request);
     if (request.graphql !== undefined) return ok({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: timeline } }] } });
+    if (request.path.startsWith("orgs/")) return ok([{ id: 7, name: "Priority", options: [{ name: "High" }, { name: "Low" }] }]);
     if (/\/issues\/1$/.test(request.path)) return inTheWay.read?.() ?? ok(issue);
     return ok(request.path.includes("/issues?") ? [issue] : []);
   };
@@ -44,10 +48,15 @@ function github() {
       edit,
       beforeSend,
       ask,
-      send: async ({ fields }) => {
+      send: async ({ method, fields }) => {
         const refused = inTheWay.write?.(fields);
         if (refused !== undefined) return refused;
         sent.push(fields);
+        if (method === "POST") {
+          change({ issue_field_values: [priorityValue((fields.issue_field_values as { value: string }[])[0]!.value)] }, new Date().toISOString().replace(/\.\d+Z$/, "Z"));
+          await inTheWay.writing?.();
+          return ok(issue.issue_field_values);
+        }
         change({ ...fields, ...(Array.isArray(fields.labels) ? { labels: fields.labels.map((name) => ({ name })) } : {}) }, new Date().toISOString().replace(/\.\d+Z$/, "Z"));
         await inTheWay.writing?.();
         return ok(issue);
@@ -379,4 +388,113 @@ test("with nothing waiting a poll asks what it asks with no writer, and a change
   expect(await requests()).toEqual(without);
   keep("title", "Mine", "Old", { state: "conflict" });
   expect(await requests()).toEqual(without);
+});
+
+describe("a waiting priority, which is a write of its own", () => {
+  const POSTED = { issue_field_values: [{ field_id: 7, value: "Low" }] };
+  const isPriority = (fields: Record<string, unknown>) => "issue_field_values" in fields;
+  /** GitHub and a record that read it once, with GitHub's priority High. */
+  async function prioritized(): Promise<GitHub> {
+    const remote = await synced();
+    remote.change({ issue_field_values: [priorityValue("High")] }, "2026-11-27T00:00:00Z");
+    await poll(remote);
+    expect(row()).toMatchObject({ priority: "high", fields: { Priority: "High" } });
+    return remote;
+  }
+  const row = () => withStore((store) => {
+    const { title, body, priority, fields } = store.mirror.findMirrored("issue", "I1")!;
+    return { title, body, priority, fields: JSON.parse(String(fields)) as unknown };
+  });
+  const states = () => changes().map(({ field, state }) => [field, state]);
+
+  test("is sent after the title beside it, and both settle", async () => {
+    const remote = await prioritized();
+    keep("title", "New", "Old");
+    keep("priority", "low", "high");
+    await poll(remote);
+    expect(remote.sent).toEqual([{ title: "New" }, POSTED]);
+    expect(row()).toMatchObject({ title: "New", priority: "low", fields: { Priority: "Low" } });
+    expect(states()).toEqual([["title", "applied"], ["priority", "applied"]]);
+    await poll(remote);
+    expect(remote.sent).toHaveLength(2);
+  });
+
+  test("that GitHub could not take waits on while the title beside it is settled, and the next sync sends it alone", async () => {
+    const remote = await prioritized();
+    keep("title", "New", "Old");
+    keep("priority", "low", "high");
+    remote.inTheWay.write = (fields) => (isPriority(fields) ? offline : undefined);
+    await poll(remote);
+    expect(row()).toMatchObject({ title: "New", priority: "high", fields: { Priority: "High" } });
+    expect(changes()).toMatchObject([{ field: "title", state: "applied" }, { field: "priority", state: "waiting", why: expect.stringContaining("could not be reached"), sendingUntil: null }]);
+    remote.inTheWay.write = undefined;
+    await poll(remote);
+    expect(remote.sent).toEqual([{ title: "New" }, POSTED]);
+    expect(states()).toEqual([["title", "applied"], ["priority", "applied"]]);
+  });
+
+  test("refused for good goes to the Human with the reason, and the title beside it stays made", async () => {
+    const remote = await prioritized();
+    keep("title", "New", "Old");
+    keep("priority", "low", "high");
+    remote.inTheWay.write = (fields) => (isPriority(fields) ? status(422) : undefined);
+    await poll(remote);
+    await poll(remote);
+    expect(remote.sent).toEqual([{ title: "New" }]);
+    expect(row()).toMatchObject({ title: "New", priority: "high" });
+    expect(changes()).toMatchObject([{ field: "title", state: "applied" }, { field: "priority", state: "conflict", why: "GitHub refused the change: no" }]);
+  });
+
+  test("beside a title GitHub refuses is tried by itself, and so is one whose option GitHub lacks", async () => {
+    const remote = await prioritized();
+    keep("title", "New", "Old");
+    keep("priority", "low", "high");
+    remote.inTheWay.write = (fields) => (isPriority(fields) ? undefined : status(422));
+    await poll(remote);
+    expect(remote.sent).toEqual([POSTED]);
+    expect(states()).toEqual([["title", "conflict"], ["priority", "applied"]]);
+
+    keep("body", "Text", "");
+    keep("priority", "urgent", "low");
+    remote.inTheWay.write = undefined;
+    await poll(remote);
+    expect(remote.sent.slice(1)).toEqual([{ body: "Text" }]);
+    expect(changes().slice(2)).toMatchObject([{ field: "body", state: "applied" }, { field: "priority", state: "conflict", why: expect.stringContaining('has no option "urgent"') }]);
+    expect(row()).toMatchObject({ body: "Text", priority: "low" });
+  });
+
+  test("whose answer was lost after GitHub took it is settled by the next sync with no second write", async () => {
+    const remote = await prioritized();
+    keep("priority", "low", "high");
+    remote.inTheWay.writing = () => {
+      throw new Error("the connection died here");
+    };
+    await poll(remote);
+    expect(only()).toMatchObject({ state: "waiting" });
+    expect(row().priority).toBe("high");
+    remote.inTheWay.writing = undefined;
+    await poll(remote);
+    expect(remote.sent).toEqual([POSTED]);
+    expect(only().state).toBe("applied");
+    expect(row()).toMatchObject({ priority: "low", fields: { Priority: "Low" } });
+  });
+
+  test("meets GitHub's own change as any field does: the poll takes GitHub's value, and nothing is sent", async () => {
+    const remote = await prioritized();
+    keep("priority", "low", "high", { askedAt: "2026-12-02T00:00:00.000Z" });
+    remote.change({ issue_field_values: [priorityValue("Someday")] }, "2026-12-01T00:00:00Z");
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    expect(row()).toMatchObject({ priority: "Someday", fields: { Priority: "Someday" } });
+    expect(only()).toMatchObject({ value: "low", state: "conflict", theirs: { value: "Someday" } });
+  });
+
+  test("waits while the settings do not send fields", async () => {
+    const remote = await prioritized();
+    keep("priority", "low", "high");
+    set("sync", { issues: { direction: "bidirectional" } });
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    expect(only()).toMatchObject({ state: "waiting", why: expect.stringContaining("tmb does not send its priority") });
+  });
 });

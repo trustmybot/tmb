@@ -1,6 +1,6 @@
 // The one place the syncer talks to the remote, through the user's own `gh`, as the engine's GitHub
 // client does: tmb reads no token and holds no login. A poll only asks: with GET, or with one POST
-// to GraphQL that holds a query, which reads; the one write, a change to a mirrored issue, is sent
+// to GraphQL that holds a query, which reads; a write, one of a change to a mirrored issue, is sent
 // apart from it.
 import { execFile } from "node:child_process";
 import { GH_TIMEOUT_MS } from "../engine/index.ts";
@@ -17,6 +17,8 @@ export type Request = {
    * this as JSON on stdin; GraphQL reads with a POST, so it is still only an ask.
    */
   graphql?: { query: string; variables: Record<string, unknown> };
+  /** The REST version asked for, where the default one lacks what is read. */
+  apiVersion?: string;
   /** The answer is a job's log, plain text with colour codes, which gh holds back unless told to print them. */
   log?: boolean;
 };
@@ -34,10 +36,13 @@ const LOG_FLAG = "--allow-escape-sequences";
 /** Whether an answer is that of a gh too old to know the flag a log's ask needs. */
 export const lacksLogFlag = (answer: Answer): boolean => !answer.sent && answer.said.includes(`unknown flag: ${LOG_FLAG}`);
 
+const versionArgs = (version: string | undefined): string[] => (version === undefined ? [] : ["-H", `X-GitHub-Api-Version: ${version}`]);
+
 export function ghArgs(request: Request): string[] {
   if (request.graphql !== undefined) return ["api", "--include", "--hostname", request.host, "--method", "POST", "--input", "-", request.path];
   const args = ["api", "--include", "--hostname", request.host, "--method", "GET"];
   if (request.tag) args.push("-H", `If-None-Match: ${request.tag}`);
+  args.push(...versionArgs(request.apiVersion));
   if (request.log === true) args.push(LOG_FLAG);
   args.push(request.path);
   return args;
@@ -48,19 +53,19 @@ export function askThroughGh(cwd: string, stop?: AbortSignal): Ask {
   return (request) => runGh(cwd, ghArgs(request), request.graphql === undefined ? undefined : JSON.stringify(request.graphql), stop, request.log);
 }
 
-/** One change sent to the remote: the fields of one item, as JSON. */
-export type Change = { host: string; path: string; method: "PATCH"; fields: Record<string, unknown> };
+/** One change sent to the remote: the fields of one item, as JSON; a DELETE sends none. */
+export type Change = { host: string; path: string; method: "PATCH" | "POST" | "DELETE"; fields: Record<string, unknown>; apiVersion?: string };
 
 /** Sends one change to the remote. Tests pass their own, which answers from recordings. */
 export type Send = (change: Change) => Promise<Answer>;
 
 export function ghSendArgs(change: Change): string[] {
-  return ["api", "--include", "--hostname", change.host, "--method", change.method, "--input", "-", change.path];
+  return ["api", "--include", "--hostname", change.host, "--method", change.method, ...versionArgs(change.apiVersion), ...(change.method === "DELETE" ? [] : ["--input", "-"]), change.path];
 }
 
 /** The fields go in on stdin as JSON, so no text is ever read as a flag, a file or a number. */
 export function sendThroughGh(cwd: string): Send {
-  return (change) => runGh(cwd, ghSendArgs(change), JSON.stringify(change.fields));
+  return (change) => runGh(cwd, ghSendArgs(change), change.method === "DELETE" ? undefined : JSON.stringify(change.fields));
 }
 
 function runGh(cwd: string, args: string[], input?: string, stop?: AbortSignal, log = false): Promise<Answer> {

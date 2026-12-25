@@ -261,3 +261,26 @@ test("an edit GitHub took answers 200 while an older change to another field sti
   down = false;
   expect(await save("edit", { body: "New" })).toMatchObject({ status: 200, body: { changed: ["body"], pending: [{ field: "title" }] } });
 });
+
+test("a priority is refused naming the setting, and once it is sent, one GitHub could not take after the title answers 409 with both told", async () => {
+  dashboard = startDashboard({
+    projectDir: project,
+    port: 0,
+    remoteIssues: async (target, edit) => ({
+      ok: true,
+      issue: { title: edit.title ?? "Mirrored", body: "", state: "open", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: target.remoteUpdatedAt! },
+      left: { field: "priority", why: "GitHub could not be reached", temporary: true },
+    }),
+  });
+  const refused = await save("edit", { title: "Mine", priority: "high" });
+  expect(refused).toMatchObject({ status: 409, body: { message: expect.stringContaining('under sync.issues.direction = "pull" tmb does not write its priority to the remote') } });
+  expect(held().issue.title).toBe("Mirrored");
+  expect((await pageOf()).changed_on_remote).toContain("priority");
+
+  onRecord((store) => writeSetting(store, { kind: "human" }, "sync", { issues: { direction: "bidirectional", push: ["fields"] } }));
+  expect((await pageOf()).changed_on_remote).not.toContain("priority");
+  const kept = await save("edit", { title: "Mine", priority: "high" });
+  expect(kept).toMatchObject({ status: 409, body: { message: expect.stringContaining("Your change to the issue's priority is kept, but not made: GitHub could not be reached."), pending: [{ field: "priority", value: "high" }] } });
+  expect(kept.body.message).toContain("Its title did change.");
+  expect(held().issue).toMatchObject({ title: "Mine", priority: null });
+});

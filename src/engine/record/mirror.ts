@@ -213,6 +213,16 @@ export class MirrorRepository {
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
   }
 
+  /** The issues mirrored from one remote whose `fields` hold a value of the issue field of that name, with it and their priority. */
+  issuesWithField(remote: string, field: string): { id: string; priority: string | null; held: string }[] {
+    return this.log.db
+      .query(
+        `SELECT issues.id, issues.priority, kept.value AS held FROM issues JOIN remotes ON remotes.id = issues.remote, json_each(issues.fields) AS kept
+         WHERE remotes.url = ? AND issues.remote_id IS NOT NULL AND kept.key = ? AND kept.type = 'text' ORDER BY issues.id`,
+      )
+      .all(remote, field) as { id: string; priority: string | null; held: string }[];
+  }
+
   /** The remote ids of the pull requests tmb linked to a feature branch or a task on one remote, not gone from it, the newest opened first. */
   pullRequestsTmbOpened(remote: string): string[] {
     const rows = this.log.db

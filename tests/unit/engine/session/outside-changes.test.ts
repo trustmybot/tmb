@@ -33,6 +33,15 @@ afterEach(() => {
 const turn = () => handleEvent({ type: "planner-turn", projectDir: project }).context;
 
 describe("what the planner is told", () => {
+  test("a mirrored issue's new priority is news, and one taken from fields the record already held is not", () => {
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Mirrored", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", fields: { Priority: "High" } });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "issue", id, { priority: "high" });
+    expect(takeOutsideChanges(store)).toBe("");
+    store.mirror.updateMirrored({ ...SYNCER, remote: "ann" } as Actor, "issue", id, { priority: "low", fields: { Priority: "Low" } });
+    expect(takeOutsideChanges(store)).toContain('"Mirrored": changed, by "ann" on the remote');
+  });
+
   test("the first time nothing is listed: the planner starts from the record as it is", () => {
     store.createIssue(HUMAN, { title: "Old issue" });
     expect(takeOutsideChanges(store)).toBe("");

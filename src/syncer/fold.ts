@@ -7,7 +7,7 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
@@ -150,6 +150,16 @@ function fieldsColumn(held: MirroredRow | null, listed: RemoteIssue["fields"], p
   if (listed === null && (projects === undefined || (before === null && none))) return {};
   const own = listed ?? Object.fromEntries(Object.entries(before ?? {}).filter(([, value]) => typeof value === "string"));
   return { fields: { ...(none ? {} : { projects: inProjects }), ...own } };
+}
+
+/**
+ * An issue's `priority`, by its issue field `Priority`: the value the list gave; none once GitHub's was taken off; and nothing to set when the
+ * list gave no fields, or gave none where the held row had none of GitHub's either, as its priority was then set in tmb before the issue was mirrored.
+ */
+function priorityColumn(held: MirroredRow | null, listed: RemoteIssue["fields"]): { priority?: string | null } {
+  if (listed === null) return {};
+  const priority = priorityIn(listed);
+  return priority !== null || (typeof held?.fields === "string" && priorityIn(JSON.parse(held.fields) as Record<string, unknown>) !== null) ? { priority } : {};
 }
 
 /** A link the syncer wrote, which the remote may take back; one written by anyone else stays. */
@@ -473,6 +483,19 @@ export class Folder {
       }
       this.linkToTasks();
       this.keepSeen();
+    });
+  }
+
+  /**
+   * Gives each held issue of `remote` the priority its kept `fields` already say, as an issue read before tmb took it from them lacks it:
+   * nothing is asked, a row that agrees gets no event, and the event names no account.
+   */
+  takeHeldPriorities(remote: string): void {
+    this.store.transaction(() => {
+      for (const { id, priority, held } of this.store.mirror.issuesWithField(remote, PRIORITY_FIELD)) {
+        const named = priorityIn({ [PRIORITY_FIELD]: held });
+        if (named !== null && named !== priority) this.store.mirror.updateMirrored(syncerActor(null), "issue", id, { priority: named });
+      }
     });
   }
 
@@ -835,6 +858,7 @@ export class Folder {
       labels: issue.labels,
       assignees: issue.assignees,
       ...fieldsColumn(before, issue.fields, details?.projects),
+      ...priorityColumn(before, issue.fields),
       ...(unknown ? {} : { milestone_id: milestoneId }),
       remote_url: issue.url,
       remote_author: issue.author,

@@ -67,6 +67,15 @@ export const ISSUE_STATES = ["open", "closed"] as const;
  */
 export const ISSUE_PRIORITIES = ["urgent", "high", "medium", "low"] as const;
 export type IssuePriority = (typeof ISSUE_PRIORITIES)[number];
+/** GitHub's issue field a mirrored issue's priority follows, by its name there. */
+export const PRIORITY_FIELD = "Priority";
+/** The priority an issue's fields give, by field name: tmb's word for one of its four in any letter case, any other value as the remote gives it; null when they hold none. */
+export function priorityIn(fields: Readonly<Record<string, unknown>>): string | null {
+  const value = fields[PRIORITY_FIELD];
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const word = value.trim().toLowerCase();
+  return (ISSUE_PRIORITIES as readonly string[]).includes(word) ? word : value;
+}
 /** An issue's status in GitHub's words, lower case with `_` for a space: the open ones, then the closed ones. */
 export const OPEN_ISSUE_STATUSES = ["draft", "backlog", "todo", "in_progress", "in_review"] as const;
 export const CLOSED_ISSUE_STATUSES = ["done", "not_planned", "duplicate"] as const;

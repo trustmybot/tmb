@@ -239,7 +239,7 @@ describe("what the Human changes there", () => {
   test("a mirrored issue's labels are refused with what to do instead", async () => {
     const refused = await edit(ids.mirroredIssueId, { priority: "high" });
     expect(refused.status).toBe(409);
-    expect(refused.body.message).toContain("change them on the remote");
+    expect(refused.body.message).toContain("Change them on the remote");
   });
 
   test("a link found by title is added and removed, as the Human", async () => {

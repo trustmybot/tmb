@@ -1,6 +1,7 @@
 // What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
-import { type Actor, attributionColumns, attributionOf, type MirroredRow, readAttribution, readOwnAttribution, type Store, writeAttribution } from "../../record/index.ts";
+import { isDeepStrictEqual } from "node:util";
+import { type Actor, attributionColumns, attributionOf, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type Store, writeAttribution } from "../../record/index.ts";
 import { loginsOf, settingsByRepo } from "../../workspace/index.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField } from "./common.ts";
 
@@ -36,8 +37,9 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   if (fields.has("type") && held.type !== undefined) after.type = held.type;
   // Read again after the wait: a poll may have brought the same change in meanwhile.
   const now = store.mirror.rowOf("issue", row.id) ?? row;
-  // A list is stored as JSON text, so it is compared by what it says.
-  const same = (stored: unknown, value: unknown) => (Array.isArray(value) ? typeof stored === "string" && stored === JSON.stringify(value) : (stored ?? null) === value);
+  if (fields.has("priority") && held.fields !== undefined) Object.assign(after, priorityColumns(now, held.fields));
+  // A list or an object is stored as JSON text, so it is compared by what it says.
+  const same = (stored: unknown, value: unknown) => (typeof value === "object" && value !== null ? typeof stored === "string" && isDeepStrictEqual(JSON.parse(stored), value) : (stored ?? null) === value);
   const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => !same(now[column], value)));
   // A status always goes with its category, in one event.
   if (data.status !== undefined) data.status_category = after.status_category;
@@ -46,8 +48,20 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   if (Object.keys(data).length > 0) store.mirror.updateMirrored(actor, "issue", row.id, { ...data, ...(nothingUnread ? { remote_updated_at: held.remoteUpdatedAt } : {}) });
 }
 
+/**
+ * The `priority` and the `fields` of a row whose remote now holds the fields `held`, one always with the other: of `fields` only the
+ * `Priority` moves, so what else changed there still comes in with a sync. Nothing for a priority off tmb's list, which only the syncer may write.
+ */
+function priorityColumns(row: MirroredRow, held: Readonly<Record<string, string>>): { priority?: string | null; fields?: Record<string, unknown> } {
+  const priority = priorityIn(held);
+  if (priority !== null && !(ISSUE_PRIORITIES as readonly string[]).includes(priority)) return {};
+  if (typeof row.fields !== "string") return { priority, fields: held };
+  const { [PRIORITY_FIELD]: _before, ...others } = JSON.parse(row.fields) as Record<string, unknown>;
+  return { priority, fields: priority === null ? others : { ...others, [PRIORITY_FIELD]: held[PRIORITY_FIELD] } };
+}
+
 /** A field the remote answered without taking its change: `names` is what it holds instead, null when its answer leaves the field out. */
-export type NotTaken = { field: "status" | "labels" | "assignees" | "type"; names: readonly string[] | null };
+export type NotTaken = { field: "status" | "labels" | "assignees" | "type" | "priority"; names: readonly string[] | null };
 
 /** The fields of `edit` the remote did not take, though it answered with no error: it drops a change to labels, assignees or type when the account has no push access. */
 export function notTaken(edit: RemoteIssueEdit, held: TakenAnswer["issue"]): NotTaken[] {
@@ -56,9 +70,10 @@ export function notTaken(edit: RemoteIssueEdit, held: TakenAnswer["issue"]): Not
   const compare = (field: NotTaken["field"], asked: readonly string[], answered: readonly string[] | undefined) => {
     if (namesKey(answered ?? []) !== namesKey(asked)) found.push({ field, names: answered ?? null });
   };
-  const named = (type: string | null) => (type === null ? [] : [type]);
+  const named = (value: string | null) => (value === null ? [] : [value]);
   if (edit.labels !== undefined) compare("labels", edit.labels, held.labels);
   if (edit.assignees !== undefined) compare("assignees", edit.assignees, held.assignees);
   if (edit.type !== undefined) compare("type", named(edit.type), held.type === undefined ? undefined : named(held.type));
+  if (edit.priority !== undefined) compare("priority", named(edit.priority), held.fields === undefined ? undefined : named(priorityIn(held.fields)));
   return found;
 }

@@ -77,7 +77,7 @@ export type SkillEvaluator = {
 };
 
 /** The fields of a mirrored issue a change writes to its remote. */
-export type RemoteIssueField = "title" | "body" | "state" | "status" | "milestone" | "type" | "labels" | "assignees";
+export type RemoteIssueField = "title" | "body" | "state" | "status" | "milestone" | "type" | "labels" | "assignees" | "priority";
 
 /**
  * What the record holds of each edited field, as the syncer's fold stores it; the milestone by the remote's own id, null for
@@ -92,6 +92,7 @@ export type RemoteIssueBase = {
   type?: string | null;
   labels?: readonly string[];
   assignees?: readonly string[];
+  priority?: string | null;
 };
 
 /**
@@ -140,6 +141,8 @@ export type RemoteIssueEdit = {
   assignees?: readonly string[];
   /** The issue type by its name on the remote; null removes it. */
   type?: string | null;
+  /** The value of the remote's issue field `Priority`, in the record's word; null removes it. */
+  priority?: string | null;
 };
 
 /** What the remote holds after it took the change, in the columns the syncer folds, so the next poll finds nothing new. */
@@ -159,6 +162,8 @@ export type RemoteIssueState = {
   type?: string | null;
   labels?: string[];
   assignees?: string[];
+  /** The issue's fields by name, its `Priority` among them; absent when the answer does not say. */
+  fields?: Readonly<Record<string, string>>;
   remoteUpdatedAt: string;
 };
 
@@ -175,10 +180,11 @@ export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueSta
  * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`, or a `base`).
  * With `conflicts`, one for each field in conflict, nothing was sent. `temporary` marks a cause that can pass, such as no network or a
  * lost answer, so the same change may be taken later; `waitUntil` is when the remote said to ask again. `stopped`: the write was called
- * off right before it was sent.
+ * off right before it was sent. The priority is a write of its own, after the other fields: with `left` the remote took those, or held
+ * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change.
  */
 export type RemoteIssueAnswer =
-  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"] }
+  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string } }
   | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true };
 
 /** Asked right before the write is sent, with the remote repository the issue was just read from; false calls the write off. */

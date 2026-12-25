@@ -133,6 +133,8 @@ function isFill(event: StoredEvent, column: string, before: Record<string, unkno
   if (column === "mentioned" || column === "mentioned_teams") return !("body" in event.data);
   // Before version 52 no fold kept a pull request's new title or base, so its first fold since, the one that reads `locked`, may catch up with an old change.
   if (event.recordKind === "pull_request" && (column === "title" || column === "base_branch") && lacks("locked")) return true;
+  // The syncer writes a priority with the `fields` it came in: one written alone, or with the first read of them, is GitHub's older value, taken after an upgrade.
+  if (event.recordKind === "issue" && column === "priority" && (!("fields" in event.data) || lacks("fields"))) return true;
   if (!lacks(column) || NONE_WHEN_NULL[event.recordKind]?.includes(column)) return false;
   if (event.recordKind !== "comment" || !COMMENT_MARKS.includes(column) || lacks("review_comment")) return true;
   return column === "thread_resolved" || (column === "minimized" && Boolean(before.review_comment));

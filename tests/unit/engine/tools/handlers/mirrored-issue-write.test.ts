@@ -83,6 +83,128 @@ describe("a change to a mirrored issue's milestone", () => {
   });
 });
 
+describe("a change to a mirrored issue's priority", () => {
+  const FIELDS = { Effort: "5", Priority: "High", projects: { Roadmap: { Priority: "P0" } } };
+  /** A mirrored issue whose GitHub gave it these fields, and the priority the record took of them. */
+  const prioritized = (fields: Record<string, unknown> | null = FIELDS, priority: string | null = "high") => {
+    const id = mirrored();
+    store.mirror.updateMirrored(SYNCER, "issue", id, { priority, ...(fields === null ? {} : { fields }) });
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields"] } });
+    return id;
+  };
+  const row = (id: string) => {
+    const { title, priority, fields } = store.mirror.rowOf("issue", id)!;
+    return { title, priority, fields: fields === null ? null : (JSON.parse(String(fields)) as unknown) };
+  };
+  const WHY = "GitHub's issue field Priority of o has no option \"low\", and tmb makes none: its options are High";
+  /** A remote that took the call's other fields and not its priority. */
+  const leaving = (left: { why: string; temporary?: true }, held: Partial<RemoteIssueState> = {}): RemoteIssueWriter => async (target, edit, beforeSend) => {
+    beforeSend?.({ remote: target.remote });
+    const answer = await taking({ fields: { Effort: "5", Priority: "High" }, ...held }).writer(target, edit);
+    return { ...(answer as Extract<typeof answer, { ok: true }>), left: { field: "priority", ...left } };
+  };
+  const pending = (id: string) => store.pendingChanges.list(id).map(({ field, value, state, why, sendingUntil }) => ({ field, value, state, why, sendingUntil }));
+
+  test("is sent with GitHub's value as its base, and recorded with the fields it stands in, in one event of the Human's", async () => {
+    const id = prioritized();
+    const targets: RemoteIssueTarget[] = [];
+    const { writer, edits } = taking({ fields: { Effort: "8", Priority: "Low" } });
+    const answer = await run("issue_update", HUMAN, { id, priority: "low" }, (target, edit) => (targets.push(target), writer(target, edit)));
+    expect(answer).toMatchObject({ changed: ["priority"] });
+    expect(edits).toEqual([{ priority: "low" } as RemoteIssueEdit]);
+    expect(targets[0]!.base).toEqual({ priority: "high" });
+    // Effort changed on GitHub too, which is the next sync's to bring in, under the name of whoever did it.
+    expect(row(id)).toMatchObject({ priority: "low", fields: { ...FIELDS, Priority: "Low" } });
+    expect(store.history(id).at(-1)).toMatchObject({ actor: HUMAN, data: { priority: "low", fields: { ...FIELDS, Priority: "Low" } } });
+  });
+
+  test("cleared goes as null, and takes the value alone out of its fields", async () => {
+    const id = prioritized();
+    const { writer, edits } = taking({ fields: { Effort: "5" } });
+    await run("issue_update", HUMAN, { id, priority: "" }, writer);
+    expect(edits[0]!.priority).toBeNull();
+    const { Priority: _gone, ...others } = FIELDS;
+    expect(row(id)).toMatchObject({ priority: null, fields: others });
+  });
+
+  test("one set in tmb before the issue was mirrored is not taken for GitHub's", async () => {
+    for (const [fields, base] of [[{}, { priority: null }], [null, {}]] as const) {
+      const id = prioritized(fields, "urgent");
+      const targets: RemoteIssueTarget[] = [];
+      await run("issue_update", HUMAN, { id, priority: "low" }, (target, edit) => (targets.push(target), taking({ fields: { Priority: "Low" } }).writer(target, edit)));
+      expect(targets[0]!.base).toEqual(base);
+      expect(row(id)).toMatchObject({ priority: "low", fields: { Priority: "Low" } });
+      record.close();
+      record = openRecord();
+      store = record.store;
+    }
+  });
+
+  test("the next sync finds the row as it left it, and the project's required fields count it", async () => {
+    const id = prioritized({}, null);
+    writeSetting(store, HUMAN, "required", { fields: ["Priority"] });
+    expect(((await run("issue_update", HUMAN, { id, title: "T" }, taking().writer)) as { lacks?: string[] }).lacks).toEqual(["Priority"]);
+    expect(await run("issue_update", HUMAN, { id, priority: "low" }, taking({ fields: { Priority: "Low" } }).writer)).not.toHaveProperty("lacks");
+  });
+
+  test("that could not be sent after the title was waits alone, and the answer says the title changed", async () => {
+    const id = prioritized();
+    const answer = await run("issue_update", HUMAN, { id, title: "New", priority: "low" }, leaving({ why: "GitHub could not be reached", temporary: true }));
+    expect(answer).toMatchObject({ changed: ["title"], pending: [{ field: "priority", value: "low", base: "high", state: "waiting", why: "GitHub could not be reached" }] });
+    expect(row(id)).toMatchObject({ title: "New", priority: "high", fields: FIELDS });
+    expect(pending(id)).toEqual([{ field: "priority", value: "low", state: "waiting", why: "GitHub could not be reached", sendingUntil: null }]);
+  });
+
+  test("that is refused after the title was made says both, records the title alone and keeps nothing", async () => {
+    const id = prioritized();
+    const other = store.createIssue(HUMAN, { title: "other" });
+    const error = await refusal(run("issue_update", HUMAN, { id, title: "New", priority: "low", link: [{ kind: "blocked_by", target: other }] }, leaving({ why: WHY })));
+    expect(error.code).toBe("refused");
+    expect(error.message).toBe(`issue ${id} is mirrored from ${REMOTE}, and its priority was not changed: ${WHY}. The remote did take its title, which is recorded. Its links were not written.`);
+    expect(row(id)).toMatchObject({ title: "New", priority: "high", fields: FIELDS });
+    expect(pending(id)).toEqual([]);
+    expect(store.getIssue(id)!.links).toEqual([]);
+  });
+
+  test("an earlier change of it that waits stays when a new one is refused, free to be sent", async () => {
+    const id = prioritized();
+    await run("issue_update", HUMAN, { id, priority: "medium" }, async () => ({ ok: false, why: "GitHub could not be reached", temporary: true }));
+    const error = await refusal(run("issue_update", HUMAN, { id, title: "New", priority: "low" }, leaving({ why: WHY })));
+    expect(error.message).toContain("Your earlier change to its priority is kept and still waits.");
+    expect(pending(id)).toEqual([{ field: "priority", value: "medium", state: "waiting", why: "GitHub could not be reached", sendingUntil: null }]);
+  });
+
+  test("left beside labels GitHub dropped is told with them, kept or refused", async () => {
+    const id = prioritized();
+    const dropped = { labels: ["theirs"] };
+    const kept = await refusal(run("issue_update", HUMAN, { id, labels: ["area/tests"], priority: "low" }, leaving({ why: "GitHub could not be reached", temporary: true }, dropped)));
+    expect(kept.message).toContain("did not take the change to its labels (it holds theirs)");
+    expect(kept.message).toContain("Your change to its priority is kept, and the next sync sends it: GitHub could not be reached.");
+    expect(pending(id)).toMatchObject([{ field: "priority", state: "waiting" }]);
+    const refused = await refusal(run("issue_update", HUMAN, { id, labels: ["area/tests"], priority: "low" }, leaving({ why: WHY }, dropped)));
+    expect(refused.message).toContain(`Its priority was not changed either: ${WHY}.`);
+  });
+
+  test("links refused once the title landed are told apart from the priority that waits", async () => {
+    const id = prioritized();
+    const other = store.createIssue(HUMAN, { title: "other" });
+    const writer: RemoteIssueWriter = async (target, edit, beforeSend) => {
+      // While the write was on its way, the opposite link was made.
+      store.linkIssues(other, "blocked_by", id, HUMAN);
+      return leaving({ why: "GitHub could not be reached", temporary: true })(target, edit, beforeSend);
+    };
+    const error = await refusal(run("issue_update", HUMAN, { id, title: "New", priority: "low", link: [{ kind: "blocked_by", target: other }] }, writer));
+    expect(error.message).toContain(`The change to the title of issue ${id} already landed on ${REMOTE} and is recorded; the change to the priority of issue ${id} waits to be sent to ${REMOTE}; its links were not written.`);
+  });
+
+  test("an answer with no fields records no priority, and says so", async () => {
+    const id = prioritized();
+    const error = await refusal(run("issue_update", HUMAN, { id, priority: "low" }, taking().writer));
+    expect(error.message).toContain("priority (its answer leaves it out, so the record keeps what it held)");
+    expect(row(id)).toMatchObject({ priority: "high", fields: FIELDS });
+  });
+});
+
 describe("a change to a mirrored issue", () => {
   test("the remote does not take is refused, says why, and leaves the record unchanged", async () => {
     const id = mirrored();
@@ -123,9 +245,9 @@ describe("a change to a mirrored issue", () => {
 describe("a change to a mirrored issue's labels, type or assignees", () => {
   const PUSHING = { direction: "bidirectional", push: ["fields"] } satisfies NonNullable<SyncSettings["issues"]>;
   const pushing = () => writeSetting(store, HUMAN, "sync", { issues: PUSHING });
-  const CHANGES = [{ labels: ["area/tests"] }, { type: "Bug" }, { assignees: ["octocat"] }] as const;
-  /** A writer that takes these three as asked, answering each list in the remote's own spelling and order. */
-  const remoteTaking = () => taking({ labels: ["kind/bug", "area/billing"], type: "Bug", assignees: ["Octocat"] });
+  const CHANGES = [{ labels: ["area/tests"] }, { type: "Bug" }, { assignees: ["octocat"] }, { priority: "high" }] as const;
+  /** A writer that takes these as asked, answering each list in the remote's own spelling and order. */
+  const remoteTaking = () => taking({ labels: ["kind/bug", "area/billing"], type: "Bug", assignees: ["Octocat"], fields: { Priority: "High" } });
 
   test("with fields pushed goes to the writer, and the record holds what the remote answered", async () => {
     pushing();
@@ -288,20 +410,6 @@ describe("a change to a mirrored issue's labels, type or assignees", () => {
     expect(edits).toEqual([]);
     expect(store.getIssue(id)).toMatchObject({ title: "From the remote", labels: [], type: null, assignees: [] });
     expect(store.history(id)).toHaveLength(before);
-  });
-
-  test("its priority is refused under both directions, fields pushed or not, even beside labels", async () => {
-    const id = mirrored();
-    const { writer, edits } = remoteTaking();
-    for (const issues of [{ direction: "pull" }, { direction: "bidirectional" }, PUSHING] as const) {
-      writeSetting(store, HUMAN, "sync", { issues });
-      for (const change of [{ priority: "high" }, { priority: "high", labels: ["bug"] }]) {
-        const error = await refusal(run("issue_update", HUMAN, { id, ...change }, writer));
-        expect(error.message).toContain("cannot write its priority to the remote yet");
-      }
-    }
-    expect(edits).toEqual([]);
-    expect(store.getIssue(id)).toMatchObject({ priority: null, labels: [] });
   });
 
   test("an agent's change is refused under both directions, fields pushed or not, and nothing is sent", async () => {

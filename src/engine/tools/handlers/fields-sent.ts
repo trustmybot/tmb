@@ -1,9 +1,9 @@
-// Which settings let tmb send a change to a mirrored issue's type, labels and assignees. The Human's edit asks before it is sent, and
+// Which settings let tmb send a change to a mirrored issue's type, labels, assignees and priority. The Human's edit asks before it is sent, and
 // the syncer asks again before it sends one that waited, so both keep to one rule.
 import { mustAllow, renameSteps, type Settings, settingsOf, syncOf } from "../../workspace/index.ts";
 
 /** The fields of a mirrored issue tmb writes to its remote only under `sync.issues.direction = "bidirectional"` with `sync.issues.push` holding `fields` (trustmybot/tmb#948). */
-export const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees"] as const;
+export const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees", "priority"] as const;
 
 /**
  * Why tmb does not send those fields of an issue of `repo`, as the start of a sentence, and the values that would have it do so; null when it

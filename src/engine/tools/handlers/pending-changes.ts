@@ -14,15 +14,15 @@ import { accountOf, notTaken, recordAnswer, sentBody, type TakenAnswer } from ".
 
 type Value = PendingChange["value"];
 
-/** How long a send that has started may still reach the remote: the write's own time limit, twice over. */
-export const SENDING_MS = 2 * GH_TIMEOUT_MS;
+/** How long a send that has started may still reach the remote: the time limit of the three requests it makes at most, the priority's being apart, and one more. */
+export const SENDING_MS = 4 * GH_TIMEOUT_MS;
 
 const list = (fields: readonly string[]): string => fields.join(", ");
 
 /** The values an edit asks for, by field, as a row keeps them; `body` as it was typed. */
 function valuesOf(edit: RemoteIssueEdit): Map<RemoteIssueField, Value> {
-  const { title, body, state, status, milestone, type, labels, assignees } = edit;
-  const values = { title, body, state, status, milestone: milestone === null ? null : milestone?.remoteId, type, labels, assignees };
+  const { title, body, state, status, milestone, type, labels, assignees, priority } = edit;
+  const values = { title, body, state, status, milestone: milestone === null ? null : milestone?.remoteId, type, labels, assignees, priority };
   return new Map(Object.entries(values).flatMap(([field, value]) => (value === undefined ? [] : [[field as RemoteIssueField, value]])));
 }
 
@@ -249,8 +249,16 @@ class IssueSend {
     const edit = this.editOf(row, changes);
     const answer = await this.writer(this.targetOf(row, changes), edit, (held) => this.start(row, changes, held.remote));
     if (answer.ok) {
-      await this.taken(row, changes, edit, answer);
-      return GO_ON;
+      const { left } = answer;
+      if (left === undefined) {
+        await this.taken(row, changes, edit, answer);
+        return GO_ON;
+      }
+      const untaken = changes.filter(({ field }) => field === left.field);
+      if (left.temporary) this.note(untaken, { why: left.why, sendingUntil: null });
+      else this.toHuman(untaken, left.why);
+      await this.taken(row, changes.filter(({ field }) => field !== left.field), { ...edit, [left.field]: undefined }, answer);
+      return left.temporary ? { goOn: false, waitUntil: left.waitUntil ?? null } : GO_ON;
     }
     if (answer.stopped) {
       // Another run sends it, the Human changed it, or a setting did; the last says so here.

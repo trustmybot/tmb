@@ -421,7 +421,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   let lookupRefused: Refusal | null = null;
   let merged = new Set<string>();
   try {
-    if (!subset) beforeBackfillFold(backfills, clock());
+    if (!subset) {
+      beforeBackfillFold(backfills, clock());
+      // After the backfill listed the changes no login is known of: this one is no one's.
+      folder.takeHeldPriorities(remote);
+    }
     // A held item's close or merge is asked for before the fold, so the event that writes it names
     // who did it. Its failure never holds the fold back: what it missed is kept and asked again.
     wanted = folder.wanted(answer);
