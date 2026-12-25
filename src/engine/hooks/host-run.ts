@@ -2,22 +2,42 @@
 // environment, and what the host reported of the run, stored once its process ended.
 import { claimedRunOf, STOPPED } from "../team/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { type HostProcess, type HostRunReading, REVIEWER, type Run, type Store, WORKER } from "../record/index.ts";
+import { type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type Store, WORKER } from "../record/index.ts";
 import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-session.ts";
 
 const LINE_VARIABLE = "TMB_START_LINE";
 const ID_VARIABLE = "TMB_START_ID";
 const PROJECT_VARIABLE = "TMB_START_PROJECT";
+const MODEL_VARIABLE = "TMB_START_MODEL";
+const EFFORT_VARIABLE = "TMB_START_EFFORT";
 
-/** The variables tmb starts a host with, which the host's hooks inherit: the start, and the project folder tmb resolved for it when given. */
-export function roleStartEnvironment({ line, id }: RoleStart, projectDir?: string): Record<string, string> {
-  return { [LINE_VARIABLE]: line, [ID_VARIABLE]: id, ...(projectDir === undefined ? {} : { [PROJECT_VARIABLE]: projectDir }) };
+/** The variables tmb starts a host with, which the host's hooks inherit: the start (with its asked model and effort for a local server start), and the project folder tmb resolved for it when given. */
+export function roleStartEnvironment({ line, id, requestedModel, effort }: RoleStart, projectDir?: string): Record<string, string> {
+  return {
+    [LINE_VARIABLE]: line,
+    [ID_VARIABLE]: id,
+    ...(projectDir === undefined ? {} : { [PROJECT_VARIABLE]: projectDir }),
+    ...(requestedModel === undefined ? {} : { [MODEL_VARIABLE]: requestedModel }),
+    ...(effort === undefined ? {} : { [EFFORT_VARIABLE]: effort }),
+  };
 }
 
 /** The start a process's environment names; undefined when tmb did not start its host. */
 export function roleStartOf(env: NodeJS.ProcessEnv): RoleStart | undefined {
-  const [line, id] = [env[LINE_VARIABLE], env[ID_VARIABLE]];
-  return line === undefined || line === "" || id === undefined || id === "" ? undefined : { line, id };
+  const [line, id, model, effort] = [env[LINE_VARIABLE], env[ID_VARIABLE], env[MODEL_VARIABLE], env[EFFORT_VARIABLE]];
+  if (line === undefined || line === "" || id === undefined || id === "") return undefined;
+  return {
+    line,
+    id,
+    ...(model === undefined || model === "" ? {} : { requestedModel: model }),
+    ...(effort === undefined || effort === "" ? {} : { effort }),
+  };
+}
+
+/** Whether a process's environment is a local role start's: it holds the variable carrying a local start's model. */
+export function inLocalRoleStart(env: NodeJS.ProcessEnv): boolean {
+  const model = env[MODEL_VARIABLE];
+  return model !== undefined && model !== "";
 }
 
 /** The project folder tmb resolved for the start a process's environment names; undefined when it names no start, or a start with no folder. */
@@ -43,10 +63,16 @@ function leftOpen(store: Store, runId: string): boolean {
 /**
  * Stores what a host that tmb started reported of its run, once its process ended, and ends the run and its
  * session when the host raised no end of them. `readSession` reads the host's own files of a session whose stop
- * left the run no usage. Returns the run's id; null when no session claimed a run, so
- * there is nothing to store it on. Throws when the record cannot be read or written.
+ * left the run no usage. `localModel`, when given, names the model a local server served for the run: every usage
+ * entry and the model are stored under that name, the provider is `local` on the run and its session whatever
+ * the host called it, and `vendorReportedCost` is stripped. Returns the run's id; null when no session claimed
+ * a run, so there is nothing to store it on. Throws when the record cannot be read or written.
  */
-export function recordHostRun({ projectDir, host, startId, readSession }: { projectDir: string; host: string; startId: string; readSession?: (hostSessionId: string) => SessionReading }, reading: HostRunReading, process: HostProcess): string | null {
+export function recordHostRun(
+  { projectDir, host, startId, readSession, localModel }: { projectDir: string; host: string; startId: string; readSession?: (hostSessionId: string) => SessionReading; localModel?: string },
+  reading: HostRunReading,
+  process: HostProcess,
+): string | null {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) throw opened.error;
   const { store } = opened;
@@ -56,8 +82,11 @@ export function recordHostRun({ projectDir, host, startId, readSession }: { proj
     const session = run.sessionId === null ? null : store.getSession(run.sessionId);
     const unread = run.cost === null && readSession !== undefined;
     if (session !== null && (run.endedAt === null || session.endedAt === null || unread)) mainSessionEnd({ projectDir, host, hostSessionId: session.hostSessionId }, readSession?.(session.hostSessionId) ?? { cost: null });
-    store.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process, leftOpen(store, run.id));
-    if (session !== null && store.getSession(session.id)?.provider === null) store.setSessionProvider(host, session.hostSessionId, reading.provider);
+    store.runs.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process, leftOpen(store, run.id), localModel);
+    if (session !== null) {
+      if (localModel !== undefined) store.setSessionProvider(host, session.hostSessionId, LOCAL_PROVIDER);
+      else if (store.getSession(session.id)?.provider === null) store.setSessionProvider(host, session.hostSessionId, reading.provider);
+    }
     return run.id;
   } finally {
     store.close();

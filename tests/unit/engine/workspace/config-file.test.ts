@@ -393,7 +393,7 @@ describe("the comment of each key", () => {
         docs: { git: false },
       },
     }) as Settings;
-  const ROLE_MODELS = "# each role: a model, and an effort or none";
+  const ROLE_MODELS = "# each role: a model, an effort or none, and a server or none";
   const keyed = (line: string): boolean => /^[^#[]/.test(line);
   /** The setting or dotted key a line belongs to: a map's lines share the map's. */
   const owner = (line: string): string => {
@@ -458,7 +458,7 @@ describe("the comment of each key", () => {
     const text = configFileContents({ role_models: {}, host_roles: {}, sync: {} });
     expect(text).toContain("\n# its keys: enabled, preset, mentions_from, issues, pull_requests, labels, milestones, releases\nsync = {}\n");
     expect(text).toContain("\nhost_roles = {} # each host: planner | reviewer\n");
-    expect(text).toContain("\nrole_models = {} # each role: a model, and an effort or none\n");
+    expect(text).toContain("\nrole_models = {} # each role: a model, an effort or none, and a server or none\n");
     expect(Bun.TOML.parse(text)).toEqual({ sync: {}, host_roles: {}, role_models: {} });
   });
 

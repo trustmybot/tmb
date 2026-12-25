@@ -1,6 +1,7 @@
 // The entry point to roles, skills and their runs. Other engine folders import this folder only through this file.
 export { claimedRunOf, endHostReviewerRun, endTaskRuns, ensureHostReviewerRun, FINISHED, isReviewerHost, NO_VERDICT, openRunsOf, type RunStart, type RunStop, startRunAfter, startTaskRun, STOPPED, verdictRunOf, type VerdictTarget } from "./host-runs.ts";
 export { registerSkillFile, roleSkillsText } from "./role-skills.ts";
+export { checkLocalModel, LOCAL_ROLE_TOOLS, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch } from "./local-server.ts";
 export { type CommandPair, commandPairOf, type HostCommand, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, registerCommandPair, registerRoleCommand, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./role-models.ts";
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, roleEffort, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./roles.ts";
 export { LOADED_FILES, parseRoleFolder, PLANNER_FILE, REVIEWER_FILE, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./prompt-files.ts";

@@ -48,8 +48,8 @@ export type TmbEvent = {
   /** For an agent stopping: its tool calls in all, and per tool with the characters of their results, when its host's transcript gave them. */
   toolCalls?: number;
   tools?: Record<string, ToolUse>;
-  /** For an agent starting or stopping: the effort its start's call names, or the one its host's transcript says it ran at; a stop's replaces what the start asked for. */
-  effort?: string;
+  /** For an agent starting or stopping: the effort its start's call names (null when the start explicitly asks for none), or the one its host's transcript says it ran at; a stop's replaces what the start asked for. */
+  effort?: string | null;
   /** For an agent stopping: the provider that served its model, in its host's own word, when the host names one (trustmybot/tmb#838). */
   provider?: string;
   /** For an agent starting, or a prompt of the main agent: the model its host was asked to run it on, when the event names one (trustmybot/tmb#834). */
@@ -165,7 +165,7 @@ function transcriptModel(event: TmbEvent): string | null {
 
 /** The effort a start asks for: the one its call names, else its role's on the host. A settings file tmb cannot read gives none, as it must not stop the start. */
 function askedEffort(store: Store, event: TmbEvent): string | undefined {
-  if (event.effort !== undefined) return event.effort;
+  if (event.effort !== undefined) return event.effort ?? undefined;
   try {
     return roleEffort(store, event.host, event.role);
   } catch {
@@ -190,7 +190,7 @@ function askedByCommand(store: Store, event: TmbEvent): RunStart {
 /** What the start of an agent says of the run it opens; for a main session's claim, what its host does not say comes from tmb's own command. */
 function runStart(store: Store, event: TmbEvent): RunStart {
   const command: RunStart = event.type === "main-agent-prompt" ? askedByCommand(store, event) : {};
-  const effort = event.effort ?? command.effort ?? askedEffort(store, event);
+  const effort = event.effort !== undefined ? (event.effort ?? undefined) : (command.effort ?? askedEffort(store, event));
   const requestedModel = event.requestedModel ?? command.requestedModel;
   const runner = event.runner ?? command.runner;
   return {

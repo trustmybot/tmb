@@ -105,16 +105,62 @@ export const MODELS = {
 
 /**
  * `claude -p`, one prompt run to its end (`claude --help`, 2.1.353). No one answers a permission question
- * there, so the flags allow edits in the folder, shell commands and tmb's tools. The allowed tools take
- * every word after them, so they come last and the prompt first.
+ * there, so the flags allow edits in the folder, shell commands and tmb's tools. `--add-dir`, `--mcp-config`
+ * and `--allowedTools` each take several values, so the prompt comes first and the allowed tools last.
  */
 export const ROLE_RUN = {
   print: "-p",
   agent: "--agent",
   model: "--model",
   effort: "--effort",
+  addFolder: "--add-dir",
+  settings: "--settings",
+  mcpConfig: "--mcp-config",
+  strictMcpConfig: "--strict-mcp-config",
+  tools: "--tools",
+  disableSlashCommands: "--disable-slash-commands",
+  disallowedTools: "--disallowedTools",
   output: ["--output-format", "stream-json", "--verbose"],
   permissions: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", `mcp__${SERVER_KEY}`],
+} as const;
+
+/**
+ * Claude Code flags and environment for a role running on a model a local server serves (trustmybot/tmb#1089).
+ */
+export const LOCAL_RUN = {
+  /**
+   * Claude Code sends system messages in mid-conversation to a model it does not know, and each
+   * makes the server read the last turns again; to this older name it sends none and still sends
+   * the effort. `modelOverrides` in the inline `--settings` maps this name to the server's model.
+   */
+  model: "claude-opus-4-6",
+  /** A fixed word that is no secret, so Claude Code sends no real credential to the local server. */
+  authToken: "tmb-local",
+  /** The context length the docs tell the user to give the server, for `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. */
+  autoCompactWindow: 64_000,
+  /**
+   * Environment variables removed from the started process and blanked in the inline `--settings`'s
+   * `env`. Both are needed: removing them from the process environment stops inherited values, and
+   * blanking them in `--settings` (alongside `"customHeadersHelper": ""`) stops Claude Code from
+   * applying entries from the user's own settings file key by key after start. Started from the
+   * Claude desktop app with `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, Claude Code ignores the given
+   * token and sends the user's own sign-in token to the server; `ANTHROPIC_CUSTOM_HEADERS` can hold
+   * a key for the user's own gateway and is sent to whatever address Claude Code talks to; the rest
+   * are sign-in tokens, cloud providers and model overrides.
+   */
+  unsetEnv: [
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
+  ],
 } as const;
 
 /**

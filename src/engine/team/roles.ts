@@ -83,14 +83,16 @@ export function createdSubagentRole(role: ProjectRole): SubagentRole {
  * Each role with the model and effort `host`'s map in `models` sets for it, which win over the pair in the role's
  * header: the session's pair runs it on the session's model and effort; a model with no effort takes
  * no effort, the host's default for that model, so the header's effort never meets a model that may
- * not take it. A role `models` leaves out keeps its header's pair.
+ * not take it. A pair with a local server is left out, since a subagent runs on its session's own
+ * server; the role's agent file is written as if the pair were not set. A role `models` leaves out
+ * keeps its header's pair.
  */
 export function withRoleModels(roles: readonly SubagentRole[], models: HostRoleModels | null, host: string): SubagentRole[] {
   return roles.map((role) => {
     // Spread reads each getter once, so the prompt names the program running now.
     const own = { ...role, prompt: role.prompt };
     const pair = models?.[host]?.[role.name];
-    if (pair === undefined) return own;
+    if (pair === undefined || pair.server !== undefined) return own;
     const { effort: _header, ...withoutEffort } = own;
     if (isSessionModel(pair)) return { ...withoutEffort, model: SESSION_MODEL };
     return { ...withoutEffort, model: pair.model, ...(pair.effort === undefined ? {} : { effort: pair.effort }) };

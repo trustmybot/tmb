@@ -2,7 +2,7 @@
 // the host adapter offers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { onboardAnswer } from "../../../../src/engine/tools/handlers/index.ts";
-import { type ModelAdvice, onboardQuestionnaire, readSettings, sessionQuestions, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { type ModelAdvice, onboardQuestionnaire, readSettings, registerHostModels, sessionQuestions, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, questions, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
 
@@ -98,6 +98,30 @@ describe("the questions on each role's model", () => {
     expect(refused.code).toBe("invalid_input");
     expect(readSettings(store)).toMatchObject({ sync: null, role_models: null });
     expect(store.listSettingChanges()).toEqual([]);
+  });
+
+  test("choosing the stored option for a pair with a local server keeps its model, effort and server", () => {
+    registerHostModels("host-a", { takesServer: true });
+    try {
+      const server = "http://127.0.0.1:11434";
+      const stored = {
+        worker: { model: "gpt-oss:20b", server },
+        reviewer: { model: "gpt-oss:20b", effort: "medium", server },
+      };
+      writeSetting(store, HUMAN, "role_models", { "host-a": stored });
+
+      const workerOption = modelQuestion("worker").options[0]!;
+      const reviewerOption = modelQuestion("reviewer").options[0]!;
+      expect(workerOption).toMatchObject({ value: `gpt-oss:20b at ${server}`, stored: true });
+      expect(reviewerOption).toMatchObject({ value: `gpt-oss:20b:medium at ${server}`, stored: true });
+
+      const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
+      const result = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": workerOption.value, "role_model:reviewer": reviewerOption.value } }, ui);
+      expect(result).toEqual({ stored: [], unchanged: ["Worker model", "Review model"] });
+      expect(readSettings(store).role_models).toEqual({ "host-a": stored });
+    } finally {
+      registerHostModels("host-a", {});
+    }
   });
 
   test("the tool server tells the host's adapter the roles when settings_set or settings_answer changes a role's model", async () => {

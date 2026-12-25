@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { billingOf, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
@@ -233,7 +233,7 @@ describe("validation", () => {
     expect(() => validateSetting("role_models", { "host-a": "m" })).toThrow(/models of host-a must map each role/);
     expect(() => validateSetting("role_models", { "host-a": { Worker: { model: "m" } } })).toThrow(/a role is named in lowercase/);
     expect(() => validateSetting("role_models", { "host-a": { worker: "m" } })).toThrow(/must be an object with model and effort/);
-    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model and effort, not speed/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort and server, not speed/);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: " " } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { effort: "mid" } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", effort: "" } } })).toThrow(SettingError);
@@ -259,6 +259,40 @@ describe("validation", () => {
       expect(store.listSettingChanges()).toHaveLength(0);
     } finally {
       registerHostModels("host-listed", {});
+    }
+  });
+
+  test("accepts a local server on a host that takes one, strips trailing slash, skips knownModels, and refuses bad URLs, session or hosts without takesServer", () => {
+    registerHostModels("host-local", { knownModels: ["known-1"], takesServer: true });
+    registerHostModels("host-no-local", { knownModels: ["known-1"] });
+    try {
+      expect(
+        validateSetting("role_models", {
+          "host-local": {
+            worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434/" },
+            reviewer: { model: "llama3", server: "https://localhost:8443/v0///" },
+          },
+        }),
+      ).toEqual({
+        "host-local": {
+          reviewer: { model: "llama3", server: "https://localhost:8443/v0" },
+          worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" },
+        },
+      });
+      expect(roleModelText({ model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b:low at http://127.0.0.1:11434");
+      expect(roleModelText({ model: "qwen3:8b", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b at http://127.0.0.1:11434");
+
+      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "ftp://127.0.0.1:11434" } } })).toThrow(/must be an http or https address/);
+      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "not-a-url" } } })).toThrow(/must be an http or https address/);
+      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://user:pass@127.0.0.1:11434" } } })).toThrow(/must not hold a user or password/);
+      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?a=1" } } })).toThrow(/no query or hash/);
+      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434?" } } })).toThrow(/no query or hash/);
+      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434#frag" } } })).toThrow(/no query or hash/);
+      expect(() => validateSetting("role_models", { "host-local": { worker: { model: "Session", server: "http://127.0.0.1:11434" } } })).toThrow(/cannot be set beside the session model/);
+      expect(() => validateSetting("role_models", { "host-no-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434" } } })).toThrow(/host-no-local takes no local server/);
+    } finally {
+      registerHostModels("host-local", {});
+      registerHostModels("host-no-local", {});
     }
   });
 

@@ -25,13 +25,41 @@ const STDIN_ARGUMENT = "-";
 
 /** A start's request, its prompt the start line alone, and the instructions typed after the start line. */
 function startRequest(args: readonly string[]): { request: RoleStartRequest; instructions: string[] } {
-  const { values, positionals } = parseArgs({ args: [...args], options: { review: { type: "string" }, host: { type: "string" } }, allowPositionals: true, strict: true });
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    options: {
+      review: { type: "string" },
+      host: { type: "string" },
+      server: { type: "string" },
+      model: { type: "string" },
+      effort: { type: "string" },
+    },
+    allowPositionals: true,
+    strict: true,
+  });
   const [role, prompt, ...instructions] = positionals;
   if (role === undefined || prompt === undefined) throw new UsageError("role start needs a role and its start line");
   if (BRIEFED_ROLES.includes(role) && instructions.length > 0) throw new UsageError(`the ${role} starts with its start line alone, as its brief holds its work, got ${JSON.stringify(instructions.join(" "))} after it`);
   const review = STARTED_REVIEWS.find((each) => each === values.review);
   if (values.review !== undefined && review === undefined) throw new UsageError(`--review takes ${REVIEW_STRATEGIES.join(" or ")}, or ${PANEL_REVIEW} with --host, got ${JSON.stringify(values.review)}`);
-  return { request: { role, prompt, ...(review === undefined ? {} : { review }), ...(values.host === undefined ? {} : { host: values.host }) }, instructions };
+  if (values.effort !== undefined && (values.server === undefined || values.model === undefined)) {
+    throw new UsageError("--effort needs --server <url> and --model <name>");
+  }
+  if ((values.server === undefined) !== (values.model === undefined)) {
+    throw new UsageError("--server <url> and --model <name> must be given together");
+  }
+  return {
+    request: {
+      role,
+      prompt,
+      ...(review === undefined ? {} : { review }),
+      ...(values.host === undefined ? {} : { host: values.host }),
+      ...(values.server === undefined ? {} : { server: values.server }),
+      ...(values.model === undefined ? {} : { model: values.model }),
+      ...(values.effort === undefined ? {} : { effort: values.effort }),
+    },
+    instructions,
+  };
 }
 
 export class RoleCommand extends RecordCommand {
@@ -56,12 +84,15 @@ export class RoleCommand extends RecordCommand {
                             Give a role a permission (the Human only, on a terminal)
   tmb role revoke <role> <permission>
                             Take a permission away from a role (the Human only, on a terminal)
-  tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>]
+  tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--server <url> --model <name> [--effort <effort>]]
                             Run a role on the host --host or role_hosts names for it, in the folder
                             of its work, and record what that host reports; prints its final answer
                             and exits with its exit code. A brief's startOn holds the whole command.
                             --host <id> names the host for this start alone, winning over role_hosts
                             and writing no setting, on the Human's word.
+                            --server <url> and --model <name> (with optional --effort) run the role
+                            on a local model server for this start alone, winning over role_models
+                            and writing no setting; all need a host from --host or role_hosts.
                             The start line is the prompt's first line. For a role the project
                             created, what it is to do comes after the start line, as further
                             arguments; tmb puts it on the lines after the start line. A lone -

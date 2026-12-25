@@ -1,7 +1,7 @@
 // A role that role_hosts gives to another host starts as a tmb command, which the briefs carry in place of the
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
+import { registerHostModels, registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
@@ -211,5 +211,96 @@ describe("what the command runs", () => {
     expect(refused({ role: "worker", prompt })).toContain("is gone; reopen the task");
     store.updateTask(PLANNER, id, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "test" } });
     expect(refused({ role: "worker", prompt })).toContain(`task ${id} is failed`);
+  });
+});
+
+describe("a role on a local model server", () => {
+  const LOCAL = "host-local-start";
+  const SERVER = "http://127.0.0.1:11434";
+  const LOCAL_PLANNER = { kind: "agent", role: "planner", host: LOCAL } as const;
+  const plan = (request: RoleStartRequest) => hostStartPlan(store, project, request);
+  const refused = (request: RoleStartRequest) => refusal(() => plan(request)).message;
+
+  registerHostModels(LOCAL, { knownModels: ["known-1"], takesServer: true });
+  registerRoleCommand(LOCAL, (role, prompt, folder) => ({
+    argv: ["run-local", role.name, role.model ?? "-", role.effort ?? "-", role.server ?? "-", folder, prompt],
+  }));
+
+  beforeEach(() => {
+    writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", [OTHER]: "planner", [LOCAL]: "planner" });
+  });
+
+  test("the brief of a role whose pair on the planner's own host has a server carries the tmb command with --host", async () => {
+    writeSetting(store, HUMAN, "role_models", {
+      [LOCAL]: {
+        worker: { model: "qwen3:8b", effort: "low", server: SERVER },
+        reviewer: { model: "qwen3:14b", server: SERVER },
+      },
+    });
+    const started = taskStart(store, LOCAL_PLANNER, spec(), hostContext());
+    const line = `task_id=${started.id}`;
+    expect(started.brief.startOn).toEqual({
+      host: LOCAL,
+      argv: [...TMB, "role", "start", "worker", line, "--host", LOCAL],
+      command: `'/opt/my tmb' entry role start worker ${line} --host ${LOCAL}`,
+      folder: started.worktree,
+    });
+    expect("spawnName" in started.brief).toBe(false);
+    // The worker on that host reading its own brief gets no command to start itself.
+    expect("startOn" in taskBrief(store, { kind: "agent", role: "worker", host: LOCAL }, { id: started.id }, hostContext())).toBe(false);
+
+    commitWork(started.worktree);
+    await taskClose(store, { kind: "agent", role: "worker", host: LOCAL }, allDone(store, started.id), context());
+    const reviewBrief = (await OPERATIONS.feature_brief.run(store, LOCAL_PLANNER, { feature: FEATURE }, hostContext())) as FeatureBrief;
+    expect(reviewBrief.startOn).toEqual({
+      host: LOCAL,
+      argv: [...TMB, "role", "start", "reviewer", `feature=${FEATURE}`, "--review", "standard", "--host", LOCAL],
+      command: `'/opt/my tmb' entry role start reviewer feature=${FEATURE} --review standard --host ${LOCAL}`,
+      folder: reviewBrief.worktree!,
+    });
+  });
+
+  test("hostStartPlan uses the setting's server pair, or options which win for that start and write no setting", () => {
+    writeSetting(store, HUMAN, "role_models", {
+      [LOCAL]: { worker: { model: "qwen3:8b", effort: "low", server: SERVER } },
+    });
+    const { id, worktree } = taskStart(store, LOCAL_PLANNER, spec(), context());
+    const prompt = `task_id=${id}`;
+
+    expect(plan({ role: "worker", prompt, host: LOCAL })).toEqual({
+      host: LOCAL,
+      argv: ["run-local", "worker", "qwen3:8b", "low", SERVER, worktree, prompt],
+      folder: worktree,
+      local: { server: SERVER, model: "qwen3:8b", effort: "low" },
+    });
+
+    // Options win over the setting and write nothing; without --effort, no effort is carried from the setting or header.
+    const override = "http://127.0.0.1:8080";
+    expect(plan({ role: "worker", prompt, host: LOCAL, server: `${override}/`, model: "llama3:8b" })).toEqual({
+      host: LOCAL,
+      argv: ["run-local", "worker", "llama3:8b", "-", override, worktree, prompt],
+      folder: worktree,
+      local: { server: override, model: "llama3:8b" },
+    });
+    expect(plan({ role: "worker", prompt, host: LOCAL, server: override, model: "llama3:8b", effort: "high" })).toEqual({
+      host: LOCAL,
+      argv: ["run-local", "worker", "llama3:8b", "high", override, worktree, prompt],
+      folder: worktree,
+      local: { server: override, model: "llama3:8b", effort: "high" },
+    });
+    expect(readSettings(store).role_models).toEqual({
+      [LOCAL]: { worker: { model: "qwen3:8b", effort: "low", server: SERVER } },
+    });
+  });
+
+  test("refuses incomplete options, bad server URL, session model, or a host that takes no server", () => {
+    const { id } = taskStart(store, LOCAL_PLANNER, spec(), context());
+    const prompt = `task_id=${id}`;
+    expect(refused({ role: "worker", prompt, host: LOCAL, server: SERVER })).toContain("--server <url> and --model <name> must be given together");
+    expect(refused({ role: "worker", prompt, host: LOCAL, model: "qwen3:8b" })).toContain("--server <url> and --model <name> must be given together");
+    expect(refused({ role: "worker", prompt, host: LOCAL, effort: "low" })).toContain("--effort needs --server <url> and --model <name>");
+    expect(refused({ role: "worker", prompt, host: LOCAL, server: "ftp://127.0.0.1:11434", model: "qwen3:8b" })).toContain("must be an http or https address");
+    expect(refused({ role: "worker", prompt, host: LOCAL, server: SERVER, model: "session" })).toContain("cannot be used with the session model");
+    expect(refused({ role: "worker", prompt, host: OTHER, server: SERVER, model: "qwen3:8b" })).toContain(`${OTHER} takes no local server`);
   });
 });

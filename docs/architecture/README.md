@@ -103,7 +103,7 @@ Each page holds the decisions about its own part. This table holds the ones no o
 | Topic | Decision |
 |---|---|
 | Language | TypeScript, shipped as one compiled file per platform. Nothing else, Node included, has to be installed first. |
-| Network | The engine works with no internet access. Running fully offline with local models needs a host that supports them. |
+| Network | The engine works with no internet access. A role can run on a model served on the user's own machine, on Claude Code or Codex ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)); the planner's session stays on its own model. |
 | Remote | GitHub only. |
 | License | Functional Source License 1.1 with Apache 2.0 as the future license. Free for any use, including inside a company, except a competing commercial product or service. |
 

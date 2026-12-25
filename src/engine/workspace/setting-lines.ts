@@ -29,9 +29,10 @@ const LABELS: Record<SettingName, string> = {
   host_billing: "host billing",
 };
 
-/** A role's model as one text: the model, then a colon and the effort when one is named. */
+/** A role's model as one text: the model, then a colon and the effort when one is named, then its local server when one is named. */
 export function roleModelText(pair: RoleModel): string {
-  return pair.effort === undefined ? pair.model : `${pair.model}:${pair.effort}`;
+  const base = pair.effort === undefined ? pair.model : `${pair.model}:${pair.effort}`;
+  return pair.server === undefined ? base : `${base} at ${pair.server}`;
 }
 
 const FOLLOWS = "follows the remote";

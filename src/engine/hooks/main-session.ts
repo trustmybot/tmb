@@ -11,8 +11,8 @@ import { MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolU
 import { decideClaimed, decideOn, startLineInRecord, startLineRole } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
-/** The start of a role by tmb: the line that names its work, and an id of this one start, which one session may claim. */
-export type RoleStart = { readonly line: string; readonly id: string };
+/** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), and for a local server start the model and optional effort asked for. */
+export type RoleStart = { readonly line: string; readonly id: string; readonly requestedModel?: string; readonly effort?: string };
 /**
  * The main session an event came from: its host, the host's own id for it, the folder it works in, and the start its environment names,
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
@@ -142,7 +142,9 @@ function judged(store: Store, session: MainSession, { prompt, requestedModel, ru
   const start = ownStart(store, session);
   const action = start?.line ?? prompt;
   if (host === undefined || hostSessionId === undefined || action === undefined) return { claimed: false };
-  const answer = decideOn(store, { type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action, folder, requestedModel, runner, cost, ...(start === null ? {} : { startId: start.id }) });
+  // A local server start carries its asked model and effort (or none) in the environment, winning over the prompt, setting and role header.
+  const asked = start?.requestedModel !== undefined ? { requestedModel: start.requestedModel, effort: start.effort ?? null } : { requestedModel };
+  const answer = decideOn(store, { type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action, folder, ...asked, runner, cost, ...(start === null ? {} : { startId: start.id }) });
   return { claimed: answer.decision === "allow" && answer.claimed === true, reason: answer.reason };
 }
 
