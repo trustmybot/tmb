@@ -18,7 +18,7 @@ export class FeatureCommand extends RecordCommand {
   tmb feature order         Show the open feature branches in integration order, ready or why not, and the next candidate
   tmb feature brief <name>  Show a feature branch's tip, its task groups, reviews and waivers
   tmb feature waive <name> --reason <text>
-                            Waive the review of the feature branch at its tip (the Human only, on a terminal)
+                            Waive the review of the feature branch at its tip (the user only, on a terminal)
 ${JSON_NOTE}`;
   }
 

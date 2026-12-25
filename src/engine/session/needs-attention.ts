@@ -65,7 +65,7 @@ const RESOLVED_BY: Record<ExceptionCause, string> = {
   task_failed: "task_start with reopen, or task_abandon",
   review_failed: "task_start for the fix, then feature_review",
   review_stale: "feature_review at the new tip",
-  outcomes_unmet: "an edit of the issue's body that ticks each met outcome, with its evidence, once the task items that serve it are ticked, or strikes out each one the Human removed, or task_start for the work left",
+  outcomes_unmet: "an edit of the issue's body that ticks each met outcome, with its evidence, once the task items that serve it are ticked, or strikes out each one the user removed, or task_start for the work left",
   outcomes_missing: "an edit of the issue's body that lists the required outcomes and ticks each, with its evidence, once the task items that serve it are ticked, or a manual close of the issue",
   close_missed: "a manual close of the issue, on its remote when it has one",
 };

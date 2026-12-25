@@ -303,7 +303,7 @@ export function requireFirstCommit(repo: { name: string | null; dir: string }): 
   const which = repo.name === null ? `the repo at ${repo.dir}` : `the repo ${repo.name}`;
   throw new HandlerError(
     "refused",
-    `${which} has no commit yet, so there is no first commit to cut branches from. The Human makes one, ${FIRST_COMMIT_EXAMPLE}; tmb commits nothing itself. Then start the work again.`,
+    `${which} has no commit yet, so there is no first commit to cut branches from. The user makes one, ${FIRST_COMMIT_EXAMPLE}; tmb commits nothing itself. Then start the work again.`,
   );
 }
 

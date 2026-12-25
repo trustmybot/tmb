@@ -79,7 +79,7 @@ describe(".codex/config.toml", () => {
 
   test("a stale table between the Human's is replaced in place, its sub-table with it, and the rest stays byte for byte", () => {
     const before = `model = "o3"\n\n`;
-    const after = `\n# the Human's profile\n[profiles.fast]\nmodel = "o4-mini"\n`;
+    const after = `\n# the user's profile\n[profiles.fast]\nmodel = "o4-mini"\n`;
     seed(`${before}[mcp_servers.tmb]\ncommand = "/old/tmb"\nargs = ["mcp", "--host", "codex"]\n\n[mcp_servers.tmb.env]\nX = "1"\n${after}`);
 
     expect(config.register(project, COMMAND)).toMatchObject({ changed: true, created: false });

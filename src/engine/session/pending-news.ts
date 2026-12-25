@@ -6,7 +6,7 @@ import { loginsByRepo } from "../workspace/index.ts";
 import { BEFORE_ANY_EVENT } from "./outside-changes.ts";
 import { hasWithheldTitle, linkTo, quoted, strangerOf, titleOf, TITLES_WITHHELD_LINE } from "./post-author.ts";
 
-export const PENDING_NEWS_HEADING = "## The Human's changes GitHub did not take";
+export const PENDING_NEWS_HEADING = "## The user's changes GitHub did not take";
 /** The most changes that were not applied named at once; the rest are named the next time, so none is left out. */
 export const PENDING_NEWS_MAX = 10;
 
@@ -37,8 +37,8 @@ export function takePendingNews(store: Store, atStart: boolean): string {
 /** How many wait for the Human's answer and how many for GitHub, and the command. */
 function waitingLine(live: readonly PendingChange[]): string {
   const toAnswer = live.filter(({ state }) => state === "conflict").length;
-  const ask = toAnswer === 0 ? "The Human can take one back there" : "Ask the Human to answer there, in their own terminal";
-  return `Waiting for the Human's answer: ${toAnswer}. Waiting for GitHub: ${live.length - toAnswer}. \`${runningName()} sync pending\` lists them. ${ask}; you cannot answer or take one back yourself.`;
+  const ask = toAnswer === 0 ? "The user can take one back there" : "Ask the user to answer there, in their own terminal";
+  return `Waiting for the user's answer: ${toAnswer}. Waiting for GitHub: ${live.length - toAnswer}. \`${runningName()} sync pending\` lists them. ${ask}; you cannot answer or take one back yourself.`;
 }
 
 /** Each change that was not applied, by its field and its issue; a stranger's title is withheld. */
@@ -54,5 +54,5 @@ function gaveWayPart(store: Store, changes: readonly PendingChange[], left: numb
   if (left > 0) lines.push(`- and ${left} more, named the next time`);
   const text = lines.join("\n");
   const withheld = hasWithheldTitle(text) ? `\n\n${TITLES_WITHHELD_LINE}` : "";
-  return `Not applied, as GitHub's newer change stands. Tell the Human each of these edits of theirs was not applied:\n\n${text}${withheld}`;
+  return `Not applied, as GitHub's newer change stands. Tell the user each of these edits of theirs was not applied:\n\n${text}${withheld}`;
 }

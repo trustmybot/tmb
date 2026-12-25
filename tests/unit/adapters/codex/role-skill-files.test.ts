@@ -3,7 +3,7 @@
 // doctor when missing or stale, kept out of git, and taken out by remove.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, readdirSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
@@ -108,6 +108,24 @@ describe("role files", () => {
   test("the prompt round-trips through TOML whatever it holds", () => {
     const prompt = 'Quotes """ and \'\'\' and "one", a \\ backslash, a tab\there, a bell \u0007, a DEL \u007f and a line\r\nend\\\n';
     expect((Bun.TOML.parse(agentFileText(role({ prompt }))) as Record<string, unknown>).developer_instructions).toBe(`${prompt.trimEnd()}\n`);
+  });
+
+  test("a refresh over the earlier tmb-codebase-upkeep skill leaves tmb-code-cleanup alone, and keeps a copy the Human edited", () => {
+    adapter.setup(dir, COMMAND);
+    // The same file under the folder's earlier name, as an earlier build left it.
+    const earlier = () => renameSync(path.dirname(skillFile("tmb-code-cleanup")), path.dirname(skillFile("tmb-codebase-upkeep")));
+    const skills = () => readdirSync(path.join(dir, ".agents", "skills")).sort();
+    earlier();
+    expect(skills()).not.toEqual(SKILL_NAMES);
+    adapter.refresh(dir, COMMAND);
+    expect(skills()).toEqual(SKILL_NAMES);
+
+    earlier();
+    const edited = `${readFileSync(skillFile("tmb-codebase-upkeep"), "utf8")}My own step.\n`;
+    writeFileSync(skillFile("tmb-codebase-upkeep"), edited);
+    adapter.refresh(dir, COMMAND);
+    expect(readFileSync(skillFile("tmb-codebase-upkeep"), "utf8")).toBe(edited);
+    expect(skills()).toEqual([...SKILL_NAMES, "tmb-codebase-upkeep"].sort());
   });
 
   test("writeRoles writes the roles given and takes out tmb's file of a role no longer listed", () => {

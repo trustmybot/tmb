@@ -75,7 +75,7 @@ A fail names the test and what it expected.
 ### Step 3: Refine
 1. Change the draft for each failing test.
 2. Run the check again (Step 2).
-3. Stop when every test passes, or after three rounds: then ask the Human.
+3. Stop when every test passes, or after three rounds: then ask the user.
 ```
 
 ## 4. Context-aware tool selection
@@ -90,7 +90,7 @@ Decide from `task_history`'s trail:
 - The work is committed and only the close is missing → Call MCP tool: `task_close`, Parameters: id, reason, checklist
 - The worker stalled with work left → start a new worker on the same task id
 
-### Step 2: Tell the Human which you chose and why
+### Step 2: Tell the user which you chose and why
 ```
 
 ## 5. Domain-specific intelligence

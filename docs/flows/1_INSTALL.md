@@ -1,17 +1,17 @@
 # Install, upgrade and session start
 
-Flows 1.1, 1.2 and 5.1 of [FLOWS.md](FLOWS.md), in the order they happen: tmb gets onto a machine and into a project, each session starts from the record, updates land, and the Human finds what broke. The commands to type are in the [reference](../reference/README.md).
+Flows 1.1, 1.2 and 5.1 of [FLOWS.md](FLOWS.md), in the order they happen: tmb gets onto a machine and into a project, each session starts from the record, updates land, and the user finds what broke. The commands to type are in the [reference](../reference/README.md).
 
 ```mermaid
 flowchart TD
-    A["Human runs the installer script"] --> B{"Download matches its checksum?"}
+    A["User runs the installer script"] --> B{"Download matches its checksum?"}
     B -- no --> X1["Nothing is installed"]
     B -- yes --> C["Program lands under its channel's name"]
-    C --> D["Human runs init in the project"]
+    C --> D["User runs init in the project"]
     D --> E{"Supported host installed?"}
     E -- no --> X2["Init stops and changes nothing"]
     E -- yes --> F["Record created, installed hosts wired, push hook added, code graph indexed"]
-    F -- "Human starts a host in the project" --> H["Session start: the role and the open work"]
+    F -- "User starts a host in the project" --> H["Session start: the role and the open work"]
     H --> I{"Record readable?"}
     I -- no --> X3["The session goes on; the gates deny until it is fixed"]
     I -- yes --> J{"Settings empty?"}
@@ -19,7 +19,7 @@ flowchart TD
     J -- no --> L["Normal planner turn"]
 ```
 
-An unattended first contact stores the base branch, the checks and the shared folders, and leaves issue sync and the models to the Human. While issue sync is unanswered, each session start names it in one line, with its presets ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
+An unattended first contact stores the base branch, the checks and the shared folders, and leaves issue sync and the models to the user. While issue sync is unanswered, each session start names it in one line, with its presets ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
 
 ## Install: one program, three channels
 
@@ -117,7 +117,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 - **Example 2.** A manifest is a template in the source repo. A release fills in its version and checksums, then pushes the cask to the tap and the Scoop manifest to the bucket. The winget manifests are kept with the workflow run, for a submission.
 - **Example 3.** Homebrew gets a cask, not a formula. A formula would not avoid the macOS quarantine, and Homebrew allows no formula name such as `tmb@dev`.
 - **Edge case.** A release that is not the newest on its channel leaves the tap and the bucket alone.
-- **Planned (trustmybot/tmb#91).** The Human creates the bucket and the token for the tap and the bucket, and submits to winget. While the token or a repo is missing, the publishing step skips and the release still succeeds.
+- **Planned (trustmybot/tmb#91).** The user creates the bucket and the token for the tap and the bucket, and submits to winget. While the token or a repo is missing, the publishing step skips and the release still succeeds.
 
 ## What init writes
 
@@ -138,7 +138,7 @@ The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
 - **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. Its last line names the log; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 - **Example 5.** `git worktree add ../wt` beside a set-up repo. Every command in `../wt` uses the repo's record, code graph and settings, and `init` there says so and writes nothing ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
-- **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The Human's own entries stay. Files marked as written by `tmb setup` count as tmb's. A file of tmb's that the Human edited is kept, init says so and exits 1 with the log, and the session start names it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The user's own entries stay. Files marked as written by `tmb setup` count as tmb's. A file of tmb's that the user edited is kept, init says so and exits 1 with the log, and the session start names it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ## Session start
 
@@ -154,7 +154,7 @@ What else a session start does:
 |---|---|
 | Which record | The nearest record in the session's folder or a folder above it. |
 | The remote first | Before the state is read, tmb reads what changed on the remote, so the open work is fresh ([TRAJECTORY.md](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It waits a few seconds at most: a slow or unreachable remote leaves the record as it is, and the start goes on. The role's text never waits for it. |
-| One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look", after a newer code-graph this tmb refused and why), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the Human in one line, or to name it in its answer in an unattended run. |
+| One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look", after a newer code-graph this tmb refused and why), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the user in one line, or to name it in its answer in an unattended run. |
 | Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
 | Runs that may have stalled | The open work names each run past its role's usual time that is quiet or unknown, at most 5 (fewer when the text must shrink to fit the host's budget) and then a count ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)). |
 | It tidies | With no task in progress, tmb tries again to remove the worktrees that done and abandoned tasks kept. |
@@ -174,9 +174,9 @@ flowchart TD
     D -- "no, or no network" --> R
     D -- yes --> E{"Update mode?"}
     E -- auto --> F["Installed at once"]
-    E -- notify --> N["Kept; the planner tells the Human once"]
-    N -- "on the Human's yes, the update command" --> F
-    F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the Human types, the dashboard"]
+    E -- notify --> N["Kept; the planner tells the user once"]
+    N -- "on the user's yes, the update command" --> F
+    F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the user types, the dashboard"]
     G --> J["A running session's next tool call runs on the new build and says so; a call already running ends on the old one"]
     J --> K["The next open of the record upgrades it"]
     K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
@@ -194,10 +194,10 @@ flowchart TD
 | Update mode | What tmb does by itself |
 |---|---|
 | `auto`, the default | Installs a newer build at once. |
-| `notify` | Downloads a newer build and keeps it, and installs nothing, also not at a session's end. The planner tells the Human once per build, in its first answer after the look, and runs `tmb update` on their yes. |
+| `notify` | Downloads a newer build and keeps it, and installs nothing, also not at a session's end. The planner tells the user once per build, in its first answer after the look, and runs `tmb update` on their yes. |
 | `off` | Never looks and never installs. |
 
-The mode is one value per machine for each channel's program. The Human tells the planner, as in "ask me before you update", and it runs `tmb update mode notify`; `tmb update mode` shows the mode. `tmb update` works in every mode.
+The mode is one value per machine for each channel's program. The user tells the planner, as in "ask me before you update", and it runs `tmb update mode notify`; `tmb update mode` shows the mode. `tmb update` works in every mode.
 
 - **Example 1.** Four sessions are open in three projects. They share one look per interval, which counts from its start, so a look that fails also waits for the next interval.
 - **Example 2.** A pull request merges and its dev build is published. An open session installs it within about two and a half minutes, and its next tool call runs on it.
@@ -234,14 +234,14 @@ flowchart TD
 - **Example 1.** `tmb update --check` downloads and verifies a newer build and keeps it for the next run, but does not install it.
 - **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. It always runs the installed build, in every project (see "Hot update").
 - **Edge case 1.** A tmb run from source never updates itself.
-- **Edge case 2.** Each install deletes the old builds no running session uses, right after the swap. While a running session's entry cannot be read, it deletes none, as that session may use any of them. What is left, such as the build of a session that ended since, goes with the next install; `tmb doctor` lists it and deletes it on the Human's yes.
+- **Edge case 2.** Each install deletes the old builds no running session uses, right after the swap. While a running session's entry cannot be read, it deletes none, as that session may use any of them. What is left, such as the build of a session that ended since, goes with the next install; `tmb doctor` lists it and deletes it on the user's yes.
 - **Edge case 3.** On Windows a running program cannot be replaced, so an install renames it to `<program>.old`, or to `<program>.<n>.old` while a session still runs from an earlier one. A later look deletes each once no session runs from it.
 
 ### Hot update
 
 **After an install, every running session moves to the installed build at its next tool call, and every command typed runs it at once. Open tasks and their runs never hold a build,** whether in progress, with a live run, this session's or another's.
 
-Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the Human types. Only a session's tool server started before the install, and it has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
+Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the user types. Only a session's tool server started before the install, and it has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
 
 | Part | When it moves | What still needs a restart of the host |
 |---|---|---|
@@ -263,8 +263,8 @@ The line then says that the host may still show the old definition, that a call 
 **A session moves the same way to a new [code-graph](#the-code-graph-command).** The installed build is the same and uses another code-graph than the session's engine loaded: the next tool call moves, and its line names the two code-graph versions. A session stays where it is while the installed build has not checked the one in use.
 
 - **Example 1.** A worker has a task in progress and a live run, and `tmb update` installs a newer build. `tmb --version` in the project shows the update at once. At the worker's next tool call its tool server moves to the new build and says so.
-- **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or that a move failed. It names the same way each session whose front stays: it keeps working, gets the rest of the new build when its host is next restarted, and needs nothing from the Human. `tmb doctor` shows the same reasons; each clears once the session moves or ends.
-- **Example 3.** The Human quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
+- **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or that a move failed. It names the same way each session whose front stays: it keeps working, gets the rest of the new build when its host is next restarted, and needs nothing from the user. `tmb doctor` shows the same reasons; each clears once the session moves or ends.
+- **Example 3.** The user quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
 - **Example 4.** A session's tool call runs git, as `task_close` does when it pushes. git's pre-push hook calls the installed build.
 - **Example 5.** A subagent's `task_close` is running its checks when the update lands. The session's other calls move to the new build at once and write.
 - **Example 6.** A session has loaded `issue_search`, and an update gives that tool the input `queries`. The session's next tool call moves it, and its answer names `issue_search` and its new input `queries`, with the type and the description. The host still shows `issue_search` without `queries`; the session's next `issue_search` call passes `queries` and is answered.
@@ -283,7 +283,7 @@ The line then says that the host may still show the old definition, that a call 
 **Before the first step it copies the whole record to `.tmb/trajectory.before-upgrade.db`.** The copy holds the record as the upgrade found it. Each upgrade replaces the copy before, so one is kept. A new record, and one that needs no upgrade, gets none.
 
 - **Example 1.** Two sessions open the same older record at once. One copies and upgrades it; the other waits, then finds it upgraded.
-- **Example 2.** An upgrade went wrong, and the Human goes back to the copy. What was written since the upgrade is not in it. Quit every session and `tmb dashboard` of the project, and move `trajectory.db`, `trajectory.db-wal` and `trajectory.db-shm` out of `.tmb/`, all that are there: a `-wal` file left behind would be read into the copy. Then copy `trajectory.before-upgrade.db` to `trajectory.db`. Open it with the older build, or one that corrects the upgrade: the build that ran it would run it again.
+- **Example 2.** An upgrade went wrong, and the user goes back to the copy. What was written since the upgrade is not in it. Quit every session and `tmb dashboard` of the project, and move `trajectory.db`, `trajectory.db-wal` and `trajectory.db-shm` out of `.tmb/`, all that are there: a `-wal` file left behind would be read into the copy. Then copy `trajectory.before-upgrade.db` to `trajectory.db`. Open it with the older build, or one that corrects the upgrade: the build that ran it would run it again.
 - **Edge case 1.** The copy cannot be written, as on a full disk. The upgrade does not run and the command is refused, with the reason and the fix: free space, then try again. The record is unchanged, the older build still reads it, and the copy before stays.
 - **Edge case 2.** An older tmb refuses a record that a newer one reshaped. It names the program that wrote it and the command that moves on, never a version number. Such a project never holds this tmb's update back.
 
@@ -297,7 +297,7 @@ The line then says that the host may still show the old definition, that a call 
 - **Example 4.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
 - **Example 5.** A role or skill file of tmb's was edited, or a file without tmb's mark is in its place. The refresh keeps it, does not count it as a change, and its line names the file with the step that takes tmb's version: move or delete it (for a skill, its whole folder), then run `init --host <host>`. From four files on, the line names three and points to `doctor` for the rest.
 - **Edge case 1.** A task is in progress, with a live run or not. The refresh does not wait for it (see "Hot update").
-- **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`. For a project whose only host is Codex, that may be an init in another project on the shared entry: the wiring then calls the new program, so the refresh runs and its line names both programs. A refresh never changes the program that entry names ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
+- **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the user's `init`. For a project whose only host is Codex, that may be an init in another project on the shared entry: the wiring then calls the new program, so the refresh runs and its line names both programs. A refresh never changes the program that entry names ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 - **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
 
 ### Switch channels
@@ -309,11 +309,11 @@ The line then says that the host may still show the old definition, that a call 
 
 ## Uninstall
 
-**`tmb remove <project-name>` undoes what init added and leaves the Human's own settings alone.** It runs inside the project, takes the name of the project's home folder, and runs only on a terminal, after a typed yes. `tmb purge <project-name>` does the same, then deletes the record for good ([reference](../reference/README.md#remove)).
+**`tmb remove <project-name>` undoes what init added and leaves the user's own settings alone.** It runs inside the project, takes the name of the project's home folder, and runs only on a terminal, after a typed yes. `tmb purge <project-name>` does the same, then deletes the record for good ([reference](../reference/README.md#remove)).
 
 After `tmb remove`, five things stay:
 
-- the record, which is the Human's data;
+- the record, which is the user's data;
 - each repo's `.code-graph/`, which the `code-graph` command shares, with its areas and concepts ([where the graph lives](../architecture/ENGINE.md#where-a-repos-code-graph-lives));
 - the Codex entry all projects share, while another project uses it;
 - the `.tmb/` line in `.git/info/exclude`, while the record stays (remove takes out every other line init added there, and keeps yours);
@@ -328,26 +328,26 @@ After `tmb remove`, five things stay:
 
 ## Bug reports
 
-**No report is sent without the Human's yes, on any channel.** While drafting, the search for a matching issue sends only the cleaned first line of the error to GitHub's issue search. This is flow 5.1. How to use it is in the [reference](../reference/README.md#report-a-bug-in-tmb).
+**No report is sent without the user's yes, on any channel.** While drafting, the search for a matching issue sends only the cleaned first line of the error to GitHub's issue search. This is flow 5.1. How to use it is in the [reference](../reference/README.md#report-a-bug-in-tmb).
 
 ```mermaid
 flowchart TD
-    A["tmb itself breaks, or the Human runs the feedback command"] --> B{"Feedback program on?"}
+    A["tmb itself breaks, or the user runs the feedback command"] --> B{"Feedback program on?"}
     B -- "no, and the planner would offer" --> Z["No report offered"]
-    B -- "yes, or the Human's own command" --> C["Draft from the repo's bug form, cleaned of paths and secrets"]
+    B -- "yes, or the user's own command" --> C["Draft from the repo's bug form, cleaned of paths and secrets"]
     C --> S["Search the record's earlier reports and the repo's open issues for the same failure"]
-    S --> D["Human reads the whole report and any matches"]
+    S --> D["User reads the whole report and any matches"]
     D --> M{"Add to a match?"}
     M -- yes --> J{"GitHub's CLI signed in?"}
-    J -- yes --> K["tmb comments on the match from the Human's account"]
-    J -- no --> L["The match opens; the Human adds to it"]
+    J -- yes --> K["tmb comments on the match from the user's account"]
+    J -- no --> L["The match opens; the user adds to it"]
     K --> I3["The record keeps the choice and the match's link"]
     L --> I3
     M -- "no, a new report" --> E{"Yes?"}
     E -- no --> Z2["Nothing is sent"]
     E -- yes --> F{"GitHub's CLI signed in?"}
-    F -- yes --> G["tmb files the issue from the Human's account"]
-    F -- no --> H["The bug form opens filled in; the Human submits"]
+    F -- yes --> G["tmb files the issue from the user's account"]
+    F -- no --> H["The bug form opens filled in; the user submits"]
     G --> I["The record keeps the report and its link"]
     H --> I2["The record keeps that a form was opened"]
 ```
@@ -358,23 +358,23 @@ flowchart TD
 | Where a report goes | A public issue on the source repo, from the user's own GitHub account. |
 | What a report follows | The repo's bug form as it stands on the default branch, so the version, the labels and the questions are always current ([contributing](../contributing/README.md#issues)). |
 | What a report never holds | Source code, file contents, prompts, agent messages or environment variables. |
-| Earlier or matching reports | Before a report is offered, tmb looks for the same failure: the same tool or command and the same first line of the error, ignoring case and whitespace. It looks in the record's earlier reports, and, with GitHub's CLI signed in, in up to 5 open issues on the repo that GitHub's search finds for that line. The search sends only that line, cleaned like the report. The Human can add the report to a match instead of sending a new one, and the record keeps that choice so the next search finds it. |
+| Earlier or matching reports | Before a report is offered, tmb looks for the same failure: the same tool or command and the same first line of the error, ignoring case and whitespace. It looks in the record's earlier reports, and, with GitHub's CLI signed in, in up to 5 open issues on the repo that GitHub's search finds for that line. The search sends only that line, cleaned like the report. The user can add the report to a match instead of sending a new one, and the record keeps that choice so the next search finds it. |
 
 - **Example 1.** GitHub's CLI is signed in. tmb files the issue, and the record keeps the report and its link.
 - **Example 2.** A link to a filled-in form is kept under 7,500 characters. A longer report is saved to a file to attach.
 - **Example 3.** With no network, the draft uses a built-in copy of the form. The build takes that copy from the same form file.
 - **Edge case 1.** GitHub drops the labels and the issue type of an issue filed through its API by someone who cannot write to the repo. So a report filed through the CLI carries one hidden line, `<!-- tmb-feedback form=bug.yml -->`, and a workflow on the repo adds that form's labels. Labels come from the form on both routes. The type `Bug` the CLI sends lands only when the sender can write to the repo; an outsider's report arrives with no type.
 - **Edge case 2.** For an opened form, the record cannot know whether the user pressed submit.
-- **Example 4.** `task_close` crashes with the same first line of the error as a report filed last week. The draft lists that issue as a match. The Human adds to it, and tmb comments the report's details on it instead of filing a second issue. Without GitHub's CLI, the issue opens for the Human to add to.
-- **Edge case 3.** A search that fails or cannot run never blocks a new report. With GitHub's CLI missing, signed out or refused, or a report that names no error, the draft says which search was skipped and why. The Human can still send a new report.
+- **Example 4.** `task_close` crashes with the same first line of the error as a report filed last week. The draft lists that issue as a match. The user adds to it, and tmb comments the report's details on it instead of filing a second issue. Without GitHub's CLI, the issue opens for the user to add to.
+- **Edge case 3.** A search that fails or cannot run never blocks a new report. With GitHub's CLI missing, signed out or refused, or a report that names no error, the draft says which search was skipped and why. The user can still send a new report.
 
 ## Debugging
 
 **`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change.
 
 - **Example 1.** The record is broken. Every check that does not need the record still runs, and the others say why they were skipped.
-- **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and the worktrees of done and abandoned tasks, with their branches. `--fix` removes each on the Human's yes.
-- **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing without the Human's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
+- **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and the worktrees of done and abandoned tasks, with their branches. `--fix` removes each on the user's yes.
+- **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing without the user's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
 - **Edge case 2.** A check that fails by itself looks like tmb's own bug. Its line says so and names the bug report command.
 
 | Symptom | Cause | Fix |

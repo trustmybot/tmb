@@ -87,5 +87,5 @@ export function backfillsSection(store: Store, projectDir: string): string {
       });
   });
   if (lines.length === 0) return "";
-  return `${BACKFILLS_HEADING}\n\nA backfill reads it. Ask the Human first, and never run one unasked: on their yes run the command, on their no run it with --decline, and it is named again only once more is owed.\n\n${lines.join("\n")}`;
+  return `${BACKFILLS_HEADING}\n\nA backfill reads it. Ask the user first, and never run one unasked: on their yes run the command, on their no run it with --decline, and it is named again only once more is owed.\n\n${lines.join("\n")}`;
 }

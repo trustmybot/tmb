@@ -1352,7 +1352,7 @@
    "name": "tests",
    "purpose": "Test code: every file the test rule matches, by the common conventions of each language.",
    "include": [],
-   "askedAs": ""
+   "searchTerms": ""
   },
   {
    "name": "build-release",
@@ -1392,7 +1392,7 @@
      "pattern": ".gitignore"
     }
    ],
-   "askedAs": "compile, bundle, publish, ship, deploy, binary, executable, distribute, version bump, changelog, GitHub Actions, pipeline, Homebrew, installer, lint configuration, broken compile, red pipeline, failed deployment"
+   "searchTerms": "compile, bundle, publish, ship, deploy, binary, executable, distribute, version bump, changelog, GitHub Actions, pipeline, Homebrew, installer, lint configuration, broken compile, red pipeline, failed deployment"
   },
   {
    "name": "cli",
@@ -1402,7 +1402,7 @@
      "pattern": "src/cli"
     }
    ],
-   "askedAs": "terminal, console, shell, subcommand, argument, flag, option, parse, help text, usage, run, execute, output, prompt, exit code, unknown subcommand, upgrade, doctor, init, add subcommand"
+   "searchTerms": "terminal, console, shell, subcommand, argument, flag, option, parse, help text, usage, run, execute, output, prompt, exit code, unknown subcommand, upgrade, doctor, init, add subcommand"
   },
   {
    "name": "dashboard",
@@ -1412,7 +1412,7 @@
      "pattern": "src/dashboard"
     }
    ],
-   "askedAs": "UI, frontend, website, monitor, visualize, display, overview, screen, panel, chart, board, localhost, view progress, blank screen, will not open, React, observe agents"
+   "searchTerms": "UI, frontend, website, monitor, visualize, display, overview, screen, panel, chart, board, localhost, view progress, blank screen, will not open, React, observe agents"
   },
   {
    "name": "dashboard-server",
@@ -1422,7 +1422,7 @@
      "pattern": "src/dashboard"
     }
    ],
-   "askedAs": "backend, API, endpoint, request, response, handler, port, localhost, JSON, query, serve, middleware, authentication, 404, 500, port in use, connection refused, slow response, add an endpoint"
+   "searchTerms": "backend, API, endpoint, request, response, handler, port, localhost, JSON, query, serve, middleware, authentication, 404, 500, port in use, connection refused, slow response, add an endpoint"
   },
   {
    "name": "dashboard-web",
@@ -1432,7 +1432,7 @@
      "pattern": "src/dashboard/web"
     }
    ],
-   "askedAs": "frontend, UI, React, CSS, style, layout, button, table, chart, icon, dark mode, colour, navigation, responsive, accessibility, screen, rendering, blank screen, misaligned, flicker, redesign"
+   "searchTerms": "frontend, UI, React, CSS, style, layout, button, table, chart, icon, dark mode, colour, navigation, responsive, accessibility, screen, rendering, blank screen, misaligned, flicker, redesign"
   },
   {
    "name": "doc-rules",
@@ -1442,7 +1442,7 @@
      "pattern": "src/engine/rules"
     }
    ],
-   "askedAs": "lint documentation, check consistency, validate, verify, drift, outdated, stale, broken links, renamed, inconsistent, terminology, typo, missing page, contradiction, markdown, false positive, add a lint"
+   "searchTerms": "lint documentation, check consistency, validate, verify, drift, outdated, stale, broken links, renamed, inconsistent, terminology, typo, missing page, contradiction, markdown, false positive, add a lint"
   },
   {
    "name": "docs",
@@ -1455,7 +1455,7 @@
      "pattern": "*.md"
     }
    ],
-   "askedAs": "documentation, manual, README, tutorial, handbook, explain, write up, architecture, specification, how-to, instructions, markdown, help, website, outdated, unclear, typo, missing explanation, changelog"
+   "searchTerms": "documentation, manual, README, tutorial, handbook, explain, write up, architecture, specification, how-to, instructions, markdown, help, website, outdated, unclear, typo, missing explanation, changelog"
   },
   {
    "name": "engine",
@@ -1465,7 +1465,7 @@
      "pattern": "src/engine"
     }
    ],
-   "askedAs": "core, backend, business rules, domain, main library, internals, server, database, state, processing, foundation, orchestration, central behaviour"
+   "searchTerms": "core, backend, business rules, domain, main library, internals, server, database, state, processing, foundation, orchestration, central behaviour"
   },
   {
    "name": "feedback",
@@ -1475,7 +1475,7 @@
      "pattern": "src/engine/feedback"
     }
    ],
-   "askedAs": "issue, complaint, crash, submit, contact, support, problem, suggestion, share, upstream, consent, not submitted, notify developers"
+   "searchTerms": "issue, complaint, crash, submit, contact, support, problem, suggestion, share, upstream, consent, not submitted, notify developers"
   },
   {
    "name": "gates",
@@ -1488,7 +1488,7 @@
      "pattern": "src/engine/hooks"
     }
    ],
-   "askedAs": "block, permit, permission, authorize, forbid, restrict, guard, policy, enforce, access control, intercept, approval, safety, refused, unauthorized, blocked command, bypass, push protection, add a restriction"
+   "searchTerms": "block, permit, permission, authorize, forbid, restrict, guard, policy, enforce, access control, intercept, approval, safety, refused, unauthorized, blocked command, bypass, push protection, add a restriction"
   },
   {
    "name": "graph-loader",
@@ -1498,7 +1498,7 @@
      "pattern": "src/engine/graph"
     }
    ],
-   "askedAs": "index, import library, dependency, database, initialize, cache, parser, symbols, version, missing index, incompatible, corrupted, module not found, locked, wrong version, switch version"
+   "searchTerms": "index, import library, dependency, database, initialize, cache, parser, symbols, version, missing index, incompatible, corrupted, module not found, locked, wrong version, switch version"
   },
   {
    "name": "host-adapters",
@@ -1508,7 +1508,7 @@
      "pattern": "src/adapters"
     }
    ],
-   "askedAs": "integration, plugin, connector, Codex, Antigravity, Gemini, provider, vendor, IDE, configure, install, uninstall, hooks, not detected, not connected, incompatible, support another assistant"
+   "searchTerms": "integration, plugin, connector, Codex, Antigravity, Gemini, provider, vendor, IDE, configure, install, uninstall, hooks, not detected, not connected, incompatible, support another assistant"
   },
   {
    "name": "mcp-tools",
@@ -1518,7 +1518,7 @@
      "pattern": "src/engine/tools"
     }
    ],
-   "askedAs": "function, API, endpoint, command, operation, handler, schema, parameter, description, request, response, invoke, issue, task, review, invalid argument, unknown function, truncated answer, error message, add endpoint"
+   "searchTerms": "function, API, endpoint, command, operation, handler, schema, parameter, description, request, response, invoke, issue, task, review, invalid argument, unknown function, truncated answer, error message, add endpoint"
   },
   {
    "name": "paper-review",
@@ -1528,7 +1528,7 @@
      "pattern": "src/engine/paper"
     }
    ],
-   "askedAs": "academic, manuscript, article, science, statistics, verify, validate, evidence, reproducibility, study, results, citation, unsupported, unproven, wrong number, propagate verdict, APA"
+   "searchTerms": "academic, manuscript, article, science, statistics, verify, validate, evidence, reproducibility, study, results, citation, unsupported, unproven, wrong number, propagate verdict, APA"
   },
   {
    "name": "prompts",
@@ -1538,7 +1538,7 @@
      "pattern": "prompts"
     }
    ],
-   "askedAs": "instructions, persona, wording, guidance, planner, worker, reviewer, behaviour, markdown, playbook, procedure, ignores instructions, not loading, misbehaves, too long, edit, rewrite, add playbook"
+   "searchTerms": "instructions, persona, wording, guidance, planner, worker, reviewer, behaviour, markdown, playbook, procedure, ignores instructions, not loading, misbehaves, too long, edit, rewrite, add playbook"
   },
   {
    "name": "record",
@@ -1548,7 +1548,7 @@
      "pattern": "src/engine/record"
     }
    ],
-   "askedAs": "database, storage, persistence, table, query, history, audit, state, save, persist, data model, migration, transaction, column, data lost, locked, corrupted, slow query, inconsistent, add a field"
+   "searchTerms": "database, storage, persistence, table, query, history, audit, state, save, persist, data model, migration, transaction, column, data lost, locked, corrupted, slow query, inconsistent, add a field"
   },
   {
    "name": "sessions-team",
@@ -1561,7 +1561,7 @@
      "pattern": "src/engine/team"
     }
    ],
-   "askedAs": "startup, begin, conversation, context, briefing, summary, resume, permissions, planner, worker, reviewer, agent, member, persona, assign, LLM choice, wrong LLM, missing context, create custom persona"
+   "searchTerms": "startup, begin, conversation, context, briefing, summary, resume, permissions, planner, worker, reviewer, agent, member, persona, assign, LLM choice, wrong LLM, missing context, create custom persona"
   },
   {
    "name": "shared",
@@ -1571,7 +1571,7 @@
      "pattern": "src/*.ts"
     }
    ],
-   "askedAs": "common, utilities, helpers, constants, types, reusable, library, format, lightweight, frontend, backend, duplicate code, bundle size, isomorphic, utils, consolidate"
+   "searchTerms": "common, utilities, helpers, constants, types, reusable, library, format, lightweight, frontend, backend, duplicate code, bundle size, isomorphic, utils, consolidate"
   },
   {
    "name": "syncer",
@@ -1581,7 +1581,7 @@
      "pattern": "src/syncer"
     }
    ],
-   "askedAs": "synchronize, GitHub, import, fetch, poll, refresh, tickets, PR, CI, comments, milestones, API, background, rate limit, out of sync, missing ticket, stale, not updating, authentication"
+   "searchTerms": "synchronize, GitHub, import, fetch, poll, refresh, tickets, PR, CI, comments, milestones, API, background, rate limit, out of sync, missing ticket, stale, not updating, authentication"
   },
   {
    "name": "workspace",
@@ -1594,7 +1594,7 @@
      "pattern": "src/engine/platform"
     }
    ],
-   "askedAs": "repository, checkout, branch, commit, folder, directory, path, filesystem, multiple repositories, monorepo, settings, configuration, process, Windows, Linux, macOS, dirty tree, not a repository, leftover directory, wrong"
+   "searchTerms": "repository, checkout, branch, commit, folder, directory, path, filesystem, multiple repositories, monorepo, settings, configuration, process, Windows, Linux, macOS, dirty tree, not a repository, leftover directory, wrong"
   }
  ],
  "queries": [

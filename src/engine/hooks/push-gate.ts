@@ -62,9 +62,9 @@ class PushJudge {
     const shown = found.lines.slice(0, SHOWN_COMMITS).map((line) => `  ${line}`);
     if (found.lines.length > SHOWN_COMMITS) shown.push(`  and ${found.lines.length - SHOWN_COMMITS} more`);
     return [
-      `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no feature branch tip the reviewer passed, or the Human waived, holds:`,
+      `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no feature branch tip the reviewer passed, or the user waived, holds:`,
       ...shown,
-      `Work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request can be opened.`,
+      `Work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the user runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request can be opened.`,
     ].join("\n");
   }
 

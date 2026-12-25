@@ -48,15 +48,15 @@ function spoken(step: HumanOnlyStep): string {
 /** The refusal of a Human-only step run with no terminal: nothing was done, and the Human runs it in their own terminal. */
 export function noTerminalRefusal(step: HumanOnlyStep): string {
   return (
-    `${spoken(step)} is a step only the Human may take (to ${step.what}): it runs only on a terminal, where the Human types ${HUMAN_YES}. ` +
-    "There is no terminal here, so nothing was done. An agent asks the Human to run it in their own terminal."
+    `${spoken(step)} is a step only the user may take (to ${step.what}): it runs only on a terminal, where the user types ${HUMAN_YES}. ` +
+    "There is no terminal here, so nothing was done. An agent asks the user to run it in their own terminal."
   );
 }
 
 /** The question a Human-only step asks on a terminal before it runs. */
 export function humanYesQuestion(step: HumanOnlyStep, args: readonly string[], folder?: string): string {
   const where = folder === undefined ? "" : ` Project folder: ${folder}.${step.permission === "project.purge" ? ` Its record there cannot be recovered.` : ""}`;
-  return `Only the Human may ${step.what}.${where} Type ${HUMAN_YES} to run ${runningName()} ${args.join(" ")}: `;
+  return `Only the user may ${step.what}.${where} Type ${HUMAN_YES} to run ${runningName()} ${args.join(" ")}: `;
 }
 
 /** The refusal of a Human-only step whose question was answered with anything but yes. */

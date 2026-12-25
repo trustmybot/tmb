@@ -1,6 +1,6 @@
 // The Claude Code adapter's setup, doctor and remove as they write and delete tmb's skill and agent files.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import type { Skill } from "../../../../src/engine/index.ts";
@@ -47,6 +47,25 @@ describe("adapter setup, doctor and remove with skills", () => {
     adapter.setup(project, BINARY);
     expect(readFileSync(human, "utf8")).toBe("---\nname: tmb-spec\ndescription: mine\n---\n\nThe Human's own spec skill.\n");
     expect(readdirSync(skillFiles.dir(project))).toContain("tmb-planning");
+  });
+
+  test("setup, which the refresh runs, over the earlier tmb-codebase-upkeep skill leaves tmb-code-cleanup alone, and keeps a copy the Human edited", () => {
+    const old: Skill = { name: "tmb-codebase-upkeep", description: "The skill under its earlier name", prompt: "Find dead code." };
+    const file = skillFiles.filePath(project, old.name);
+    skillFiles.write(project, [old]);
+    adapter.setup(project, BINARY);
+    expect(existsSync(path.dirname(file))).toBe(false);
+    expect(readdirSync(skillFiles.dir(project)).sort()).toEqual(SKILL_NAMES);
+    expect(SKILL_NAMES).toContain("tmb-code-cleanup");
+
+    rmSync(skillFiles.dir(project), { recursive: true });
+    skillFiles.write(project, [old]);
+    const edited = `${readFileSync(file, "utf8")}My own step.\n`;
+    writeFileSync(file, edited);
+    const lines = adapter.setup(project, BINARY);
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(lines.join("\n")).toContain(path.relative(project, file));
+    expect(existsSync(skillFiles.filePath(project, "tmb-code-cleanup"))).toBe(true);
   });
 
   test("remove leaves no .claude folder when only tmb's files were in it", () => {

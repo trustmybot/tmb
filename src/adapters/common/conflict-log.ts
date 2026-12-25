@@ -74,7 +74,7 @@ export function conflictLogFiles(projectDir: string): string[] {
 export function conflictLogLine(projectDir: string): string | null {
   const files = conflictLogFiles(projectDir);
   if (files.length === 0) return null;
-  if (files.length > NAMED_AT_MOST) return `tmb kept ${files.length} files of its own the Human edited; ${CONFLICT_LOG_SHOWN} names them and how to settle each: ask the Human which way.`;
+  if (files.length > NAMED_AT_MOST) return `tmb kept ${files.length} files of its own the user edited; ${CONFLICT_LOG_SHOWN} names them and how to settle each: ask the user which way.`;
   const one = files.length === 1;
-  return `tmb kept ${one ? "a file" : "files"} of its own the Human edited: ${listed(files)}; ${CONFLICT_LOG_SHOWN} says how to settle ${one ? "it" : "each"}: ask the Human which way.`;
+  return `tmb kept ${one ? "a file" : "files"} of its own the user edited: ${listed(files)}; ${CONFLICT_LOG_SHOWN} says how to settle ${one ? "it" : "each"}: ask the user which way.`;
 }

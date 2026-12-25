@@ -35,14 +35,14 @@ describe("a freeze from one session holds in a second", () => {
     const second = sessionStart(project, "second");
     const line = second.split("\n").find((text) => text.startsWith(FROZEN_LINE));
     expect(line).toBeDefined();
-    expect(line).toContain("the Human froze it");
+    expect(line).toContain("the user froze it");
     expect(line).toContain(`because: ${REASON}`);
 
     // Its worker start is refused at the gate, naming the freeze.
     const refusal = startSubagent(project, "worker", workerPrompt, "second");
     expect(refusal).not.toBeNull();
     expect(refusal).toContain("the project is frozen, so a worker's start is refused and nothing was done");
-    expect(refusal).toContain(`the Human froze it`);
+    expect(refusal).toContain(`the user froze it`);
     expect(refusal).toContain(`(${freezeId})`);
     expect(refusal).toContain(`because: ${REASON}`);
 

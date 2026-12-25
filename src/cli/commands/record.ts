@@ -77,7 +77,7 @@ export function cannotOpenLine(projectDir: string, error: { readonly failure: st
 
 /** Who an entry names as its author. */
 export function who(actor: Actor): string {
-  if (actor.kind === "human") return "the Human";
+  if (actor.kind === "human") return "the user";
   return actor.kind === "tmb" ? `tmb (${actor.source})` : `${actor.role} on ${actor.host}`;
 }
 

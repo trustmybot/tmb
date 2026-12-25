@@ -8,13 +8,13 @@ Write it when you create the issue, one section per issue, in the form tmb's aut
 ```markdown
 ## Required outcomes
 
-- [ ] An observable outcome, in the Human's terms
+- [ ] An observable outcome, in the user's terms
 ```
 
 Each item says what someone can see or run to tell it is met, never the work to do: "The CSV holds the rows the page shows", not "Add the export".
 
 - **Met.** Tick an item only once every task item that serves it is ticked, with its evidence and the revision it applies to, on the item or in a note it cites.
-- **Removed.** Strike it (`~~...~~`) only on the Human's recorded removal, citing that decision.
+- **Removed.** Strike it (`~~...~~`) only on the user's recorded removal, citing that decision.
 - **Changed.** When its evidence goes stale or a replacement changes it, untick or replace the line and note why.
 - **Recorded, not verified.** A ticked box is a record; the product check still looks at the evidence. tmb keeps the issue open while any item in any such section is unticked, and flags a second section: keep one.
 
@@ -35,30 +35,30 @@ Then Call MCP tool: `task_start`
 Parameters: reopen (the task), criteria (the whole list, corrected), intent (when it changed), note (what changed and why)
 Wait for: the task's brief, then start a worker again.
 
-What the issue's checklist still needs of a changed or removed item stays owed: another task takes it. Only the Human removes it from the issue.
+What the issue's checklist still needs of a changed or removed item stays owed: another task takes it. Only the user removes it from the issue.
 
 ## The product check
-Every delivery path runs it before the planner reports a goal met: this skill's Step 12, and after a review the Human waived; a waiver covers the review, never an outcome.
+Every delivery path runs it before the planner reports a goal met: this skill's Step 12, and after a review the user waived; a waiver covers the review, never an outcome.
 - **When.** Once at the first stable slice that shows an outcome, so a wrong assumption surfaces early, and again before reporting completion.
-- **What.** Go down the issue's checklist, its Required outcomes: each item has current evidence that it is met, or the Human has removed it. Ticked tasks do not tick it: a task's checklist is a part of the issue's, and only this check sees the parts together. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
+- **What.** Go down the issue's checklist, its Required outcomes: each item has current evidence that it is met, or the user has removed it. Ticked tasks do not tick it: a task's checklist is a part of the issue's, and only this check sees the parts together. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
 - **An intermediate pull request** delivers a slice. Say which outcomes it leaves open: it claims no goal met, and open outcomes do not hold it back.
-- **On a failure.** An unmet outcome goes to the Human before you report completion, as what is unmet and why; its fix is a new task, like a review fail. An outcome failing while every unit test passes calls for a deep review (`references/review-strategy.md`): explain the gap before you expand the work.
+- **On a failure.** An unmet outcome goes to the user before you report completion, as what is unmet and why; its fix is a new task, like a review fail. An outcome failing while every unit test passes calls for a deep review (`references/review-strategy.md`): explain the gap before you expand the work.
 
 ## Before you open the pull request
 Tick each in your working notes; the delivery report names one you could not tick, with why.
 
 ```markdown
 - [ ] Every task on the branch done or abandoned, its unfinished items settled
-- [ ] The base branch merged in, and a pass or the Human's waiver on the pushed tip
+- [ ] The base branch merged in, and a pass or the user's waiver on the pushed tip
 - [ ] The design fit judged; in a deep review, the system review run
 - [ ] Each item of the issue's checklist ticked with evidence, or named as left open
 - [ ] The docs say what the branch now does
 ```
 
 ## The delivery report
-At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the Human one integrated conclusion in their explanation style. A routine fix gets at most three sentences: the outcome and its evidence; "Standard review" and why; the recommendation. Follow-up ideas belong in a note, not this report. Tasks done, tests passed and branches pushed are a progress report, not this.
-- **Product acceptance.** The Human's original objective; the outcomes shown, with their evidence; the outcomes unmet, untested, blocked or removed by the Human; material limitations and risks.
+At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the user one integrated conclusion in their explanation style. A routine fix gets at most three sentences: the outcome and its evidence; "Standard review" and why; the recommendation. Follow-up ideas belong in a note, not this report. Tasks done, tests passed and branches pushed are a progress report, not this.
+- **Product acceptance.** The user's original objective; the outcomes shown, with their evidence; the outcomes unmet, untested, blocked or removed by the user; material limitations and risks.
 - **Review.** Standard or deep, with the reason, and a change of the pick with its own. After a deep one, the system review's status: independent review completed, focused self-assessment completed, existing review reused, or review pending; its material findings, assumptions and limits, and the revision it judged.
 - **Recommendation.** One, explicit: ready for final acceptance, ready for intermediate delivery, further validation required, architecture reassessment recommended, blocked by an external dependency, or stop or redirect.
 
-An intermediate delivery names the outcomes it leaves open: it claims no goal met, and open outcomes do not hold back a valid slice. Specs, docs, issue notes and prompts to agents keep precise terms whatever the Human's style.
+An intermediate delivery names the outcomes it leaves open: it claims no goal met, and open outcomes do not hold back a valid slice. Specs, docs, issue notes and prompts to agents keep precise terms whatever the user's style.

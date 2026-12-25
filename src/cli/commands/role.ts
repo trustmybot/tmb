@@ -85,15 +85,15 @@ export class RoleCommand extends RecordCommand {
     return `  tmb role list             List each role's permissions in this project; a role the project
                             changed is marked, a granted permission with + and a revoked one with -
   tmb role grant <role> <permission>
-                            Give a role a permission (the Human only, on a terminal)
+                            Give a role a permission (the user only, on a terminal)
   tmb role revoke <role> <permission>
-                            Take a permission away from a role (the Human only, on a terminal)
+                            Take a permission away from a role (the user only, on a terminal)
   tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--server <url> --model <name> [--effort <effort>]]
                             Run a role on the host --host or role_hosts names for it, in the folder
                             of its work, and record what that host reports; prints its final answer
                             and exits with its exit code. A brief's startOn holds the whole command.
                             --host <id> names the host for this start alone, winning over role_hosts
-                            and writing no setting, on the Human's word.
+                            and writing no setting, on the user's word.
                             --server <url> and --model <name> (with optional --effort) run the role
                             on a local model server for this start alone, winning over role_models
                             and writing no setting; all need a host from --host or role_hosts.
@@ -157,7 +157,7 @@ ${JSON_NOTE}`;
           result.changed
             ? `${action === "grant" ? "Granted" : "Revoked"} ${name} ${action === "grant" ? "to" : "from"} ${role}.\n${roleLine(result.role)}`
             : `${role} ${action === "grant" ? "already holds" : "does not hold"} ${name}; nothing was recorded.\n${roleLine(result.role)}`;
-        return { operation: "team_role_change", input: { for_role: role, permission: name, change: action }, json: values.json === true, format };
+        return { operation: "team_role_permission_set", input: { for_role: role, permission: name, change: action }, json: values.json === true, format };
       }
       default:
         throw this.actionError(action);
@@ -166,11 +166,11 @@ ${JSON_NOTE}`;
 
   /**
    * A grant or revoke that changed the role's permissions rewrites the agent files of each host the
-   * project is set up for, as the tool server does after team_role_change, so the host offers the role
+   * project is set up for, as the tool server does after team_role_permission_set, so the host offers the role
    * the tools its permissions now allow.
    */
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
-    if (request.operation !== "team_role_change" || !(result as RoleChangeResult).changed) return;
+    if (request.operation !== "team_role_permission_set" || !(result as RoleChangeResult).changed) return;
     let writes: RoleFilesWrite[];
     try {
       writes = writeRoleFiles(store, projectDir, this.adapters);

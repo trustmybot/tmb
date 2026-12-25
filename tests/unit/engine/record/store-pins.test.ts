@@ -66,7 +66,7 @@ describe("pins on a dashboard list", () => {
 
   test("only the Human pins, and a pin names a kind of row its list holds", () => {
     store = openTestStore();
-    expect(() => pinRow(store!, PLANNER, issue("a"))).toThrow("only the Human pins and unpins rows");
+    expect(() => pinRow(store!, PLANNER, issue("a"))).toThrow("only the user pins and unpins rows");
     expect(() => pinRow(store!, HUMAN, { list: "issues", kind: "task", id: "a", repo: null })).toThrow("a pin on issues names a row of kind issue");
   });
 

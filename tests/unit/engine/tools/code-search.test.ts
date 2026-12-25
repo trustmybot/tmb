@@ -66,10 +66,10 @@ beforeEach(async () => {
   writeSetting(store, HUMAN, "base_branch", "main");
   const area = (name: string, purpose: string, include: string, more: object = {}) => graphAreaUpsert(store, PLANNER, { name, purpose, include: [include], ...more }, context());
   await area("shop", "The cart and what it costs.", "src/shop/**");
-  await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", { parent: "shop", asked_as: "bargain, tariff" });
+  await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", { parent: "shop", search_terms: "bargain, tariff" });
   await area("mail", "Messages to customers.", "src/mail/**");
   const concept = (name: string, kind: string, body: string, anchors: string[], more: object = {}) => graphConceptUpsert(store, PLANNER, { name, kind, body, anchors, ...more }, context());
-  await concept("Loyalty rule", "rule", "A discount never makes a total negative.", ["src/shop/pricing/discount.ts#applyDiscount"], { asked_as: "voucher", questions: ["Why is my coupon refused?"] });
+  await concept("Loyalty rule", "rule", "A discount never makes a total negative.", ["src/shop/pricing/discount.ts#applyDiscount"], { search_terms: "voucher", questions: ["Why is my coupon refused?"] });
   await concept("Checkout", "flow", "The cart is summed, then a receipt goes out by mail.", ["src/shop/cart.ts#cartTotal", "src/mail/send.ts"]);
 });
 
@@ -152,13 +152,13 @@ describe("a search by topic", () => {
   });
 
   test("the dashboard's options keep to symbols and put product code before test code", () => {
-    expect(search({ words: "discount" }).code?.[0]).toMatchObject({ kind: "symbol", lane: "test" });
+    expect(search({ words: "discount" }).code?.[0]).toMatchObject({ kind: "symbol", codeType: "test" });
     const symbols = search({ words: "discount", symbolsOnly: true }).code!;
     expect(new Set(symbols.map(({ kind }) => kind))).toEqual(new Set(["symbol"]));
-    const ordered = search({ words: "discount", productFirst: true }).code!.map((hit) => (hit.kind === "dir" ? "product" : hit.lane));
+    const ordered = search({ words: "discount", productFirst: true }).code!.map((hit) => (hit.kind === "dir" ? "product" : hit.codeType));
     expect(ordered).toContain("test");
     expect(ordered.lastIndexOf("product")).toBeLessThan(ordered.indexOf("test"));
-    expect(search({ words: "discount", symbolsOnly: true, productFirst: true, limit: 1 }).code).toMatchObject([{ name: "applyDiscount", lane: "product" }]);
+    expect(search({ words: "discount", symbolsOnly: true, productFirst: true, limit: 1 }).code).toMatchObject([{ name: "applyDiscount", codeType: "product" }]);
   });
 });
 
@@ -266,9 +266,9 @@ describe("a search in several wordings", () => {
   });
 
   test("product code still comes before test code when asked", () => {
-    const lanes = search({ words: ["discount", "applyDiscount"], symbolsOnly: true, productFirst: true }).code!.map((hit) => (hit.kind === "dir" ? "product" : hit.lane));
-    expect(lanes).toContain("test");
-    expect(lanes.lastIndexOf("product")).toBeLessThan(lanes.indexOf("test"));
+    const codeTypes = search({ words: ["discount", "applyDiscount"], symbolsOnly: true, productFirst: true }).code!.map((hit) => (hit.kind === "dir" ? "product" : hit.codeType));
+    expect(codeTypes).toContain("test");
+    expect(codeTypes.lastIndexOf("product")).toBeLessThan(codeTypes.indexOf("test"));
   });
 
   test("the graph's concepts and areas are read once", () => {

@@ -273,7 +273,7 @@ describe("tmb sync listen", () => {
   test("its usage says tmb starts it, never the Human, and plain tmb sync is still the poll", () => {
     const usage = new SyncCommand(null as unknown as Runtime).usage();
     expect(usage).toContain("tmb sync listen");
-    expect(usage).toContain("never typed by the Human");
+    expect(usage).toContain("never typed by the user");
     expect(usage).toContain("Poll every repo's remote now");
   });
 });

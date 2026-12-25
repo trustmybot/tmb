@@ -207,7 +207,7 @@ describe("an area's search words", () => {
 
   test("find it, as what is written about it does", () => {
     const other = { ...area, name: "cli" };
-    expect(rankByTopic("refresh", [other, { ...area, askedAs: "refresh, tickets" }], areaTopic).map(({ name }) => name)).toEqual(["syncer"]);
+    expect(rankByTopic("refresh", [other, { ...area, searchTerms: "refresh, tickets" }], areaTopic).map(({ name }) => name)).toEqual(["syncer"]);
     expect(rankByTopic("refresh", [other, area], areaTopic)).toEqual([]);
   });
 });

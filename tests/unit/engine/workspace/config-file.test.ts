@@ -132,7 +132,7 @@ describe("writes go through tmb", () => {
         "",
       ].join("\n"),
     );
-    expect(CONFIG_FILE_HEADER).toMatch(/^# Only the Human edits this file, or an agent with the Human's approval/);
+    expect(CONFIG_FILE_HEADER).toMatch(/^# Only the user edits this file, or an agent with the user's approval/);
   });
 
   test("every group comes in its order, scalar keys before the tables, each repo as its own table in name order", () => {
@@ -977,7 +977,7 @@ base_branch = "main" # a branch name
 account = ["bob"] # your logins on the remote
 # Ends each issue, comment and pull request body posted to the remote
 # with a line saying whose decision it was.
-# RISK when false: the Human and the planner share one remote account,
+# RISK when false: the user and the planner share one remote account,
 # so a reader cannot tell which of them a post speaks for.
 attribution = false # true | false
 pr_merger = "planner" # human | planner

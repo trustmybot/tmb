@@ -35,7 +35,7 @@ type ConceptText = {
   areas: readonly string[];
 };
 
-type AreaText = { name: string; purpose: string; askedAs?: string; include: readonly { pattern: string }[] };
+type AreaText = { name: string; purpose: string; searchTerms?: string; include: readonly { pattern: string }[] };
 
 export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptText): Topic => ({
   name,
@@ -43,7 +43,7 @@ export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptTe
   code: [...steps.map((step) => `${step.path} ${step.qualifiedName}`), ...areas],
 });
 
-export const areaTopic = ({ name, purpose, askedAs = "", include }: AreaText): Topic => ({ name, about: [purpose, askedAs], code: include.map(({ pattern }) => pattern) });
+export const areaTopic = ({ name, purpose, searchTerms = "", include }: AreaText): Topic => ({ name, about: [purpose, searchTerms], code: include.map(({ pattern }) => pattern) });
 
 const ASKED_AS = /^also asked as:/i;
 const SENTENCE_END = /[.!?]["'”’)\]`]*\s+|\n\s*\n\s*/g;
@@ -52,13 +52,13 @@ const SENTENCE_END = /[.!?]["'”’)\]`]*\s+|\n\s*\n\s*/g;
  * A concept's or an area's text as a person reads it, and the everyday words its last sentence lists after
  * "Also asked as:" for the search alone. A text whose last sentence starts any other way is shown whole.
  */
-export function splitAskedAs(body: string): { shown: string; askedAs: string } {
+export function splitAskedAs(body: string): { shown: string; searchTerms: string } {
   const text = body.trimEnd();
   const lastEnd = [...text.matchAll(SENTENCE_END)].at(-1);
   const start = lastEnd === undefined ? 0 : lastEnd.index + lastEnd[0].length;
   const last = text.slice(start);
-  if (!ASKED_AS.test(last)) return { shown: body, askedAs: "" };
-  return { shown: text.slice(0, start).trimEnd(), askedAs: last.replace(ASKED_AS, "").trim() };
+  if (!ASKED_AS.test(last)) return { shown: body, searchTerms: "" };
+  return { shown: text.slice(0, start).trimEnd(), searchTerms: last.replace(ASKED_AS, "").trim() };
 }
 
 const ASKED_AS_ANYWHERE = /also asked as:/i;
@@ -67,11 +67,11 @@ const ASKED_AS_ANYWHERE = /also asked as:/i;
 export const holdsAskedAs = (text: string): boolean => ASKED_AS_ANYWHERE.test(text);
 
 /** One text of what is shown and the everyday words, which `splitAskedAs` reads apart again; null when the words are more than one sentence, so it could not. */
-export function joinAskedAs(shown: string, askedAs: string): string | null {
-  const words = askedAs.replace(/\s+/g, " ").trim();
+export function joinAskedAs(shown: string, searchTerms: string): string | null {
+  const words = searchTerms.replace(/\s+/g, " ").trim();
   if (words === "") return shown;
   const joined = `${shown.trimEnd()}\n\nAlso asked as: ${words}`;
-  return splitAskedAs(joined).askedAs === words ? joined : null;
+  return splitAskedAs(joined).searchTerms === words ? joined : null;
 }
 
 const ENDS_A_PART = /[.!?,]["'”’)\]`]*$/;

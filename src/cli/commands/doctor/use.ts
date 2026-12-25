@@ -152,7 +152,7 @@ export function skippedGateCheck(projectDir: string, store: Store, settings: Set
     status: "warn",
     summary: `${plural(gates.length, "pull request")} merged into a base branch with no passing review or waiver on ${gates.length === 1 ? "its" : "their"} head`,
     details: skippedGateDetails(gates.map(skippedGateLine)),
-    fix: { say: "shown only: review or waive the next change through tmb; the merge is the Human's, and the record keeps it as it is" },
+    fix: { say: "shown only: review or waive the next change through tmb; the merge is the user's, and the record keeps it as it is" },
   });
 }
 

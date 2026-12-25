@@ -404,7 +404,7 @@ class Play {
       if (shown.value !== github.values[field]) this.wrong.push(`${over}, while the Human was last shown ${JSON.stringify(shown.value)}`);
       else if (account.unheard.some((sent) => sent.at > shown.at && sent.at < set.at)) this.wrong.push(`${over} again after a send whose answer never came, and the Human was not shown it since`);
     }
-    if (sender === "sync" && this.live().some(({ state }) => state === "conflict")) this.wrong.push(`a sync sent ${JSON.stringify(values)}, which waits for the Human's answer`);
+    if (sender === "sync" && this.live().some(({ state }) => state === "conflict")) this.wrong.push(`a sync sent ${JSON.stringify(values)}, which waits for the user's answer`);
   }
 
   /** Judges what is left once GitHub is in reach and two syncs ran. */
@@ -552,7 +552,7 @@ class Play {
     for (const { id, value } of before) {
       const names = typeof value === "object" && value !== null ? Object.keys(value).join(", ") : Object.keys(this.unit.first).join(", ");
       const { state, why } = this.store.pendingChanges.get(id)!;
-      if (state === "discarded" && why?.startsWith("the Human kept") && !said.includes(`Your earlier change to its ${names} is dropped, as you asked.`)) this.wrong.push(`the call drops the change to ${JSON.stringify(value)}, and its answer does not say so: ${JSON.stringify(said)}`);
+      if (state === "discarded" && why?.startsWith("the user kept") && !said.includes(`Your earlier change to its ${names} is dropped, as you asked.`)) this.wrong.push(`the call drops the change to ${JSON.stringify(value)}, and its answer does not say so: ${JSON.stringify(said)}`);
     }
     this.settleAsks();
   }
@@ -663,7 +663,7 @@ class Play {
     }
     const live = this.live();
     if (isWaiting && "status" in this.unit.first && github.values.status !== "in_progress") add("tmb moves the status to in_progress", () => this.move());
-    if (live.length > 0) add("the Human takes it back", () => this.takeBack());
+    if (live.length > 0) add("the user takes it back", () => this.takeBack());
     const [conflict] = live.filter(({ state, theirs }) => state === "conflict" && theirs?.token);
     if (conflict !== undefined) {
       const { field, theirs } = conflict;

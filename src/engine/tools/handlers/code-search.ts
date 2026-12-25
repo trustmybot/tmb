@@ -139,7 +139,7 @@ function findCode(db: Database, layer: string, wordings: readonly string[], { ar
     return rankWordings(wordings, (words) => find(db, layer, words, k, filter), hitKey, hitNames);
   };
   if (!symbolsOnly && !productFirst) return hitsWithout([], wordings.length === 1 ? limit : LIMIT_MAX).slice(0, limit);
-  const isTest = (hit: Hit) => hit.kind !== "dir" && hit.lane === "test";
+  const isTest = (hit: Hit) => hit.kind !== "dir" && hit.codeType === "test";
   const all = hitsWithout([], LIMIT_MAX);
   // Test code can fill all of find's hits, so product code is looked for on its own.
   const ordered = productFirst ? [...hitsWithout([TESTS_AREA], LIMIT_MAX).filter((hit) => !isTest(hit)), ...all.filter(isTest)] : all;

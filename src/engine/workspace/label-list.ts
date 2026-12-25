@@ -11,8 +11,8 @@ export const DEFAULT_LABEL_LIST: LabelList = {
     decision: {
       at_most: 1,
       labels: {
-        "decision/needs-human": "The planner decided something here on the Human's behalf, and the Human has not reviewed it yet.",
-        "decision/reviewed": "The Human has reviewed the decisions the planner made here.",
+        "decision/needs-human": "The planner decided something here on the user's behalf, and the user has not reviewed it yet.",
+        "decision/reviewed": "The user has reviewed the decisions the planner made here.",
       },
     },
     theme: {

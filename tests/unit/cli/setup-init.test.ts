@@ -262,7 +262,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
   const IDENTITY = { GIT_AUTHOR_NAME: TEST_AUTHOR.name, GIT_AUTHOR_EMAIL: TEST_AUTHOR.email, GIT_COMMITTER_NAME: TEST_AUTHOR.name, GIT_COMMITTER_EMAIL: TEST_AUTHOR.email };
   const head = (dir: string) => spawnSync("git", ["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: dir, encoding: "utf8" }).stdout.trim();
   const noCommitLine = (which: string) =>
-    `${which} has no commit yet, so work starts after its first commit, which the Human makes, for example \`git commit --allow-empty -m "first commit"\`, or a commit of the files there.`;
+    `${which} has no commit yet, so work starts after its first commit, which the user makes, for example \`git commit --allow-empty -m "first commit"\`, or a commit of the files there.`;
 
   /** Runs init with these variables set in git's environment, and puts the old ones back after. */
   async function initWith(env: Record<string, string | undefined>): Promise<void> {
@@ -349,7 +349,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
     const failed = output.find((said) => said.startsWith("This folder was empty, so tmb ran git init in it"));
     expect(failed).toContain("The empty first commit failed (");
     expect(failed).toContain("user.email");
-    expect(failed).toEndWith("so the Human makes the first commit.");
+    expect(failed).toEndWith("so the user makes the first commit.");
     expect(output).toContain(noCommitLine("This project's repo"));
     expect(output.at(-1)).toContain("The settings are still empty:");
   });

@@ -427,7 +427,7 @@ export class TaskService {
         store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: folded, foldedFrom: from });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
-        fold.undo = moveFeature(dir, feature.name, from, folded, `tmb: fold task ${id} into ${feature.name}`);
+        fold.undo = moveFeature(dir, feature.name, from, folded, `tmb: merge task ${id} into ${feature.name}`);
       });
     } catch (error) {
       fold.undo?.();

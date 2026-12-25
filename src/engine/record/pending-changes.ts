@@ -110,7 +110,7 @@ export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean
 /** Whether the remote may hold the change's value as the Human asked for it: they still do, or the remote took or held it, or a send of it may have reached the remote, and no read since then showed another. Not one given up, replaced or refused before that. */
 export const mayHaveLanded = ({ state, sendingUntil }: PendingChange): boolean => isLive({ state }) || sendingUntil !== null;
 
-/** Why a change was settled that the Human asked for another value after. */
+/** Why a change was settled that the user asked for another value after. Stored, and compared with rows of earlier versions, so its words stay. */
 export const REPLACED = "the Human asked for another value later";
 
 const isLive = ({ state }: { state: PendingChangeState }): boolean => (LIVE_PENDING_CHANGE_STATES as readonly PendingChangeState[]).includes(state);

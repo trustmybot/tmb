@@ -1149,7 +1149,7 @@ describe("attribution (trustmybot/tmb#970)", () => {
       [
         "# Ends each issue, comment and pull request body posted to the remote",
         "# with a line saying whose decision it was.",
-        "# RISK when false: the Human and the planner share one remote account,",
+        "# RISK when false: the user and the planner share one remote account,",
         "# so a reader cannot tell which of them a post speaks for.",
         "attribution = false # true | false",
       ].join("\n"),

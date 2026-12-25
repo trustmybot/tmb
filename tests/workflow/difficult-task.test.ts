@@ -32,7 +32,7 @@ describe("a difficult task: its questions, answers and decision are on the recor
         body: "RS256 with key rotation, and a forced new login at cutover.",
       });
       // Only the answer says so: the decision has no attribution line, so it is stored as the planner's own.
-      expect(unsigned).toContain(`stored as the planner's own, not the Human's`);
+      expect(unsigned).toContain(`stored as the planner's own, not the user's`);
       expect(unsigned).toContain(decision.id);
       expect(decision.author).toBe("planner");
 

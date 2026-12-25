@@ -1,6 +1,6 @@
 # Design principles
 
-The ten principles behind tmb's design. Each has one rule and a few examples, from the easy case to an edge case.
+The ten principles behind tmb's design. Each has one rule and a few examples, from the easy case to an edge case. The Human here is the user on tmb's other pages and in its prompts.
 
 ```mermaid
 flowchart LR

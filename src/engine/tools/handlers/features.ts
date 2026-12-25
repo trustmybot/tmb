@@ -110,7 +110,7 @@ export class FeatureService {
       throw new HandlerError("refused", `the record already holds a feature branch ${feature.name} in ${feature.repo === null ? "the project folder" : `the repo ${feature.repo}`}; pick another name`);
     }
     if (feature.state === ABANDONED) {
-      throw new HandlerError("refused", `the feature branch ${feature.name} was abandoned${feature.abandonReason === null ? "" : ` (${feature.abandonReason})`}, and a dropped branch is not reopened; start the work on a new name`);
+      throw new HandlerError("refused", `the feature branch ${feature.name} was abandoned${feature.abandonReason === null ? "" : ` (${feature.abandonReason})`}, and an abandoned branch is not reopened; start the work on a new name`);
     }
     if (feature.state === FEATURE_OPEN || feature.state === PR_OPEN || feature.state === APPROVED) {
       throw new HandlerError("refused", `the feature branch ${feature.name} is still ${feature.state}; start its next task on it with task_start, and finish it before starting it again`);

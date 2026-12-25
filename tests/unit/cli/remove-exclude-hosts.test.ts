@@ -37,7 +37,7 @@ const HOSTS: [RealHostId, string[]][] = [
   ["antigravity", ["/.agents/mcp_config.json", "/.agents/agents/worker.md"]],
 ];
 
-describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the Human's that read like tmb's", (host, mine) => {
+describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the user's that read like tmb's", (host, mine) => {
   const user = `# mine\n${mine.join("\n")}\n`;
 
   test("remove keeps the Human's lines and takes tmb's out", async () => {

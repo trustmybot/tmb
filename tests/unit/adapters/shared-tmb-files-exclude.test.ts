@@ -35,7 +35,7 @@ const HOSTS: [string, HostAdapter, string[]][] = [
   ["antigravity", antigravity, ["/.agents/mcp_config.json", "/.agents/agents/worker.md"]],
 ];
 
-describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the Human's that read like tmb's", (_, host, mine) => {
+describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the user's that read like tmb's", (_, host, mine) => {
   const user = `# mine\n${mine.join("\n")}\n`;
 
   test("setup leaves git status clean, and a second setup adds nothing", () => {

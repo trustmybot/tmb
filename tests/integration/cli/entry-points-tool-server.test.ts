@@ -85,7 +85,7 @@ describe("tool server", () => {
     try {
       const issue = await callAnswer(client, "issue_create", { title: "Served issue", role: "planner" });
       const decision = await callAnswer(client, "issue_note", { issue_id: issue.id, kind: "decision", body: "Go", role: "planner" });
-      expect(decision).toMatchObject({ author: `planner (${family})`, unsigned: expect.stringContaining("not the Human's") });
+      expect(decision).toMatchObject({ author: `planner (${family})`, unsigned: expect.stringContaining("not the user's") });
     } finally {
       await client.close();
     }

@@ -15,7 +15,7 @@ function howToStart(): string {
 /** The commit the base branch is at now, or a refusal naming why it cannot be read. */
 export function baseBranchTip(projectDir: string, baseBranch: string, cutting: string): string {
   // A leading dash would reach git as an option, and no branch name starts with one.
-  if (baseBranch.startsWith("-")) throw new HandlerError("refused", `the base branch ${baseBranch} is not a branch name; the planner sets another with settings_set, or the Human sets base_branch in .tmb/config.toml`);
+  if (baseBranch.startsWith("-")) throw new HandlerError("refused", `the base branch ${baseBranch} is not a branch name; the planner sets another with settings_set, or the user sets base_branch in .tmb/config.toml`);
   const resolved = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${baseBranch}^{commit}`]);
   if (!resolved.ok) {
     const why = resolved.stderr === "" ? `it names no commit in the git repository at ${projectDir}` : gitFailure(resolved);
@@ -86,7 +86,7 @@ export function localOnlyBaseWarning(projectDir: string, issueRemote: string | n
   const lines = listed.stdout.split("\n");
   const named = lines.slice(0, NAMED_LOCAL_ONLY).join("; ");
   const more = lines.length > NAMED_LOCAL_ONLY ? `; and ${lines.length - NAMED_LOCAL_ONLY} more` : "";
-  return `${lines.length} commit${lines.length === 1 ? "" : "s"} on the local ${baseBranch} that ${base} lacks (${named}${more}) were left out, because the branch is cut from ${base}; if they are meant to land, the Human pushes them through a reviewed branch`;
+  return `${lines.length} commit${lines.length === 1 ? "" : "s"} on the local ${baseBranch} that ${base} lacks (${named}${more}) were left out, because the branch is cut from ${base}; if they are meant to land, the user pushes them through a reviewed branch`;
 }
 
 /** The folder of the repo a feature branch was cut in. */
@@ -160,6 +160,6 @@ export function featureForTask(store: Store, name: string | undefined, repo?: st
 /** The refusal when the repo work is cut in has no base branch. */
 export function noBaseBranch(repo: string | null): string {
   return repo === null
-    ? `no base branch is set: the planner sets it with settings_set, or the Human sets base_branch in .tmb/config.toml; in a project where \`${runningName()} init\` has not run, run it first`
-    : `the repo ${repo} has no base branch set: the planner sets it in repos with settings_set, or the Human sets repos.${JSON.stringify(repo)}.base_branch in .tmb/config.toml`;
+    ? `no base branch is set: the planner sets it with settings_set, or the user sets base_branch in .tmb/config.toml; in a project where \`${runningName()} init\` has not run, run it first`
+    : `the repo ${repo} has no base branch set: the planner sets it in repos with settings_set, or the user sets repos.${JSON.stringify(repo)}.base_branch in .tmb/config.toml`;
 }

@@ -13,7 +13,7 @@ export type PassingConcept = { name: string; kind: string; status: string; steps
  */
 export type TreeChild =
   | { kind: "dir"; path: string; name: string; files: number; functions: number; area: string | null }
-  | { kind: "file"; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null; concepts: PassingConcept[] };
+  | { kind: "file"; path: string; name: string; lang: string | null; codeType: string; functions: number; notParsed: string | null; area: string | null; concepts: PassingConcept[] };
 
 /** Proven edges between two children of the folder: calls and imports, counted. */
 export type TreeEdge = { from: string; to: string; calls: number; imports: number };
@@ -58,7 +58,7 @@ export type FileSymbol = {
 export type FileResult = {
   path: string;
   lang: string | null;
-  lane: string;
+  codeType: string;
   notParsed: string | null;
   /** The file's areas, its main one first; each of its functions is in them too. */
   areas: string[];
@@ -124,12 +124,12 @@ export type AreaEntry = {
   name: string;
   purpose: string;
   /** The everyday words it is searched by, "" when it has none; never shown. */
-  askedAs: string;
+  searchTerms: string;
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];
   /** The functions and classes it holds by name. */
-  placements: CodeAnchor[];
+  symbols: CodeAnchor[];
   builtin: boolean;
   status: string;
   statusReason: string | null;

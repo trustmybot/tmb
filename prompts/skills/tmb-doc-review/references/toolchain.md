@@ -52,7 +52,7 @@ Set `MODEL_TOOLS` first, by default `$HOME/.cache/model-tools`, and look there b
 | Alloy 6 | `java -jar "$MODEL_TOOLS/org.alloytools.alloy.dist.jar" exec -f <model>.als` | Each `check` line ends `UNSAT` (no counterexample); each `run` that must have an instance ends `SAT` | A `check` ends `SAT` (a counterexample); a `run` ends `UNSAT` (the rule can never hold) |
 
 Give several invariants to Quint as `--invariants <a> <b>`; list several in a TLC `.cfg` as one `INVARIANT` line each.
-`--max-steps` and `--max-samples` are the bound: a pass holds for runs up to it. Name the bound when you tell the Human it holds.
+`--max-steps` and `--max-samples` are the bound: a pass holds for runs up to it. Name the bound when you tell the user it holds.
 
 ## 5. Pitfalls
 

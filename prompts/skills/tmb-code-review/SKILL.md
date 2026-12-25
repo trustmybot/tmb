@@ -99,7 +99,7 @@ Look at each, where the diff reaches it:
 
 #### Step 8: Check the brief's doc findings
 A feature branch's brief carries `docFindings`: the doc review's findings on the lines `reviewRange` changed, a page, a line and a type each. Read each cited line and say whether the finding holds. When the brief has `docReviewProblem` instead, the review could not run: say so in your report. You cannot run the doc scan yourself.
-The scan finds only mechanical defects. When `reviewRange` changes a doc, prompt or skill page, load the tmb-doc-review skill and follow its feature-branch phase for those pages: it judges contradictions, gaps and drift from the Human's decisions.
+The scan makes only automated check findings. When `reviewRange` changes a doc, prompt or skill page, load the tmb-doc-review skill and follow its feature-branch phase for those pages: it judges contradictions, gaps and drift from the user's decisions.
 
 #### Step 9: Classify each finding
 Each finding names the file and line, the scenario (the input or state, and what goes wrong) and one class:

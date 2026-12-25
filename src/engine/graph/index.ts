@@ -17,6 +17,7 @@ import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { splitAskedAs } from "../../topic-search.ts";
 import { isCompiledEntry, PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
 import { codeGraphInUse, type CodeGraphInUse, loadCodeGraphInUse, loadedCodeGraph } from "./copy.ts";
+import { readsInNewNames } from "./former-field-names.ts";
 import { type RuntimeOptions, withBuiltinRuntime } from "./typescript-runtime.ts";
 
 export { checkCodeGraph, makeCodeGraphSample } from "./check-copy.ts";
@@ -72,7 +73,6 @@ export const {
   diagramMermaid,
   dropLayer,
   featureLayer,
-  find,
   getConcept,
   getDatabase,
   installTool,
@@ -86,20 +86,16 @@ export const {
   layerRow,
   listConcepts,
   listDatabases,
-  lookupSymbol,
   mainAreasOfPaths,
   missingTools,
   notReadNote,
   notReadSummary,
   parseAnchor,
-  projectMap,
   recordMiss,
   removeArea,
   removeConcept,
   removeDatabase,
-  scope,
   symbolAreaFilter,
-  symbolCard,
   symbolsInFile,
   taskLayer,
   testFilesOf,
@@ -109,23 +105,26 @@ export const {
   upsertDatabase,
 } = cg;
 
+const named = readsInNewNames(() => cg);
+export const { find, lookupSymbol, projectMap, scope, symbolCard } = named;
+
 export const { GraphSession, TOOLS, TOOL_GROUP_KEY, TOOL_GROUPS } = mcp;
 
 /** An area with its purpose as a person reads it, and apart from it the everyday words it is searched by, "" when it has none. */
-export type Area = CodeGraph.Area & { askedAs: string };
+export type Area = CodeGraph.Area & { searchTerms: string };
 
 // code-graph has no field for an area's search words, so they are stored at the end of its purpose.
 function withWordsApart(area: CodeGraph.Area): Area {
-  const { shown, askedAs } = splitAskedAs(area.purpose);
-  return { ...area, purpose: shown, askedAs };
+  const { shown, searchTerms } = splitAskedAs(area.purpose);
+  return { ...area, purpose: shown, searchTerms };
 }
 
-export const listAreas = (db: Database): Area[] => cg.listAreas(db).map(withWordsApart);
+export const listAreas = (db: Database): Area[] => named.listAreas(db).map(withWordsApart);
 /** The areas with each purpose as stored, its search words in it: only for copying areas to another graph. */
-export const listStoredAreas = (db: Database): CodeGraph.Area[] => cg.listAreas(db);
+export const listStoredAreas = (db: Database): CodeGraph.Area[] => named.listAreas(db);
 /** Writes an area; the purpose given is stored as it is, so joinAskedAs puts the search words into it first. */
-export function upsertArea(...given: Parameters<typeof CodeGraph.upsertArea>): { area: Area } | { reason: string } {
-  const result = cg.upsertArea(...given);
+export function upsertArea(...given: Parameters<typeof named.upsertArea>): { area: Area } | { reason: string } {
+  const result = named.upsertArea(...given);
   return "reason" in result ? result : { area: withWordsApart(result.area) };
 }
 

@@ -76,7 +76,7 @@ export function pinsByRepo(store: Store, list: PinList): RepoPins[] {
 const samePin = (a: { kind: string; id: string }, b: { kind: string; id: string }) => a.kind === b.kind && a.id === b.id;
 
 function assertTarget(actor: Actor, target: PinTarget): void {
-  if (actor.kind !== "human") throw new ValueError("only the Human pins and unpins rows");
+  if (actor.kind !== "human") throw new ValueError("only the user pins and unpins rows");
   if (!isPinList(target.list)) throw new ValueError(`a pin's list must be one of ${PIN_LISTS.join(", ")}, got ${JSON.stringify(target.list)}`);
   if (!isPinKind(target.list, target.kind)) throw new ValueError(`a pin on ${target.list} names a row of kind ${PIN_KINDS[target.list].join(" or ")}, got ${JSON.stringify(target.kind)}`);
 }

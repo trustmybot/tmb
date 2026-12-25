@@ -251,7 +251,7 @@ describe("with no terminal, or with --json", () => {
     const { code, out, questions, command } = await pending(null);
     expect(out).toContain('yours: "Mine"');
     expect(out).toContain('"Theirs"');
-    expect(out).toEndWith(`No terminal to ask on, so nothing was changed. Only the Human answers: run \`${command}\` in your own terminal.\n`);
+    expect(out).toEndWith(`No terminal to ask on, so nothing was changed. Only the user answers: run \`${command}\` in your own terminal.\n`);
     expect(questions).toEqual([]);
     expect(code).toBe(0);
     expect(events()).toBe(before);
