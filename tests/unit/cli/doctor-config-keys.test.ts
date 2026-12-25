@@ -90,6 +90,33 @@ describe("retired and unknown config keys", () => {
     }
   });
 
+  test("a comment with a key's shape is named by its line, and not repeated", async () => {
+    const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
+    const header = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
+    const before = readFileSync(file(), "utf8");
+    const above = [
+      `# old: ${key}`,
+      `account = ["octo"] # ${key}`,
+      `checks = [ # a list`,
+      `  "echo '# not a comment'", # ${key}`,
+      "]",
+      `# ${header}`,
+      `# ${"Ab1c".repeat(16)}`,
+      `# a scan for ${header} holds no key`,
+      "# plain",
+    ];
+    const rest = before.split("\n").filter((line) => !/^(account|checks)\b/.test(line)).join("\n");
+    writeFileSync(file(), `${above.join("\n")}\n${rest}\n[dashboard] # ${key}\n`);
+    const last = above.length + rest.split("\n").length + 1;
+    const findings = keysFindings();
+    expect(findings.map((finding) => [finding.status, finding.summary])).toEqual([1, 2, 4, 6, last].map((line) => ["warn", `${file()}:${line}: a comment has the shape of an API key or a private key`]));
+    for (const args of [[], ["--json"], ["--fix"]]) {
+      const run = io(null);
+      await runDoctorCommand(args, env(), run.io);
+      expect(run.out.join("\n")).not.toContain("Ab1cAb1c");
+    }
+  });
+
   test("a retired and an unknown key are two findings", () => {
     writeFileSync(file(), `host = "claude-code"\nnope = 1\n${readFileSync(file(), "utf8")}`);
     expect(keysFindings().map((finding) => finding.summary.includes("retired"))).toEqual([true, false]);

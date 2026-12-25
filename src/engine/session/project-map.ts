@@ -8,6 +8,7 @@ import type { Store } from "../record/index.ts";
 
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
 export const PROJECT_MAP_MAX_DIRS = 40;
+export const BROKEN_CONCEPTS_MAX = 10;
 const PROJECT_MAP_DEPTH = 2;
 const MAP_SUMMARY_MAX = 120;
 /** A repo with no commit has no graph and takes no work until the Human makes its first commit (trustmybot/tmb#464). */
@@ -77,8 +78,11 @@ export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | n
   const sentences: string[] = [];
   if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them.`);
   if (brokenConcepts.length > 0) {
+    const named = brokenConcepts.slice(0, BROKEN_CONCEPTS_MAX).map(oneLineText).join(", ");
+    const unnamed = brokenConcepts.length - BROKEN_CONCEPTS_MAX;
+    const more = unnamed > 0 ? `, and ${unnamed} more, which code_graph_concept_list has` : "";
     sentences.push(
-      `Concepts broken for review: ${brokenConcepts.map(oneLineText).join(", ")}. Rewrite each from the current code with code_graph_concept_set, or remove it with code_graph_concept_remove; code_graph_concept_list shows why each broke.`,
+      `Concepts broken for review: ${named}${more}. Rewrite each from the current code with code_graph_concept_set, or remove it with code_graph_concept_remove; code_graph_concept_list shows why each broke.`,
     );
   }
   return sentences.length === 0 ? null : sentences.join(" ");

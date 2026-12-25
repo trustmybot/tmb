@@ -2,7 +2,7 @@
 // project skills whose skill file is gone, and skill folders or agent files the record does not
 // hold, which no work is routed to. It reads only and is a warning at most.
 import path from "node:path";
-import { extensionDrift, hostsSetUp, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, type Settings, shellWord, SKILLS, type Store } from "../../../engine/index.ts";
+import { extensionDrift, hostsSetUp, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, type Settings, shellWord, shownSource, SKILLS, type Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
@@ -35,7 +35,7 @@ function vetCommandOf(tmb: string, source: string): string {
  */
 function brokenSkillAdvice(tmb: string, store: Store, name: string): string {
   const row = store.listExtensions({ kind: "skill", state: "broken" }).find((extension) => extension.name === name);
-  const source = row?.source ?? PROJECT_SKILL_SOURCE;
+  const source = (row === undefined ? null : shownSource(row)) ?? PROJECT_SKILL_SOURCE;
   if (source === PROJECT_SKILL_SOURCE) return `restore it and run \`${tmb} skill install ${name} --role <role>\`, or run \`${tmb} skill remove ${name}\``;
   return `it is the published skill from ${source}: run \`${tmb} skill remove ${name}\`, then \`${vetCommandOf(tmb, source)}\` and the install command it prints`;
 }

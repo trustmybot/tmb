@@ -43,6 +43,7 @@ import {
   SEARCH_LIMIT_DEFAULT,
   SEARCH_LIMIT_MAX,
   type Store,
+  type StoredEvent,
   readAttribution,
   readOwnAttribution,
   ValueError,
@@ -69,6 +70,7 @@ import {
   withTriageMark,
 } from "../../workspace/index.ts";
 import { issueLacks } from "../../session/index.ts";
+import { shownSource } from "../../team/index.ts";
 import { type OperationContext, recordableStatus, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, lacksEntry, wantedState } from "./common.ts";
 import { requireShownTo } from "./panel-review.ts";
 import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
@@ -436,6 +438,12 @@ export type IssueUpdateResult = { issue: ShownIssue; lacks?: string[]; changed: 
 
 /** The repo whose code graph an issue's labels read: a repos row's id (null for the main repo), or a workspace name already resolved (null for the project folder). */
 type GraphRepo = { id: string | null } | { name: string | null };
+
+/** An extension's event with its recorded source as it is shown, without credentials; any other event as it is. */
+function withShownSource(event: StoredEvent): StoredEvent {
+  const { source } = event.data;
+  return event.recordKind === "extension" && typeof source === "string" ? { ...event, data: { ...event.data, source: shownSource({ source }) } } : event;
+}
 
 /** Issues, their notes and decisions, and the reads across them, for one caller. */
 export class IssueService {
@@ -1179,7 +1187,7 @@ export class IssueService {
     requireShownTo(this.store, this.actor, id);
     const events = this.store.history(id);
     if (events.length === 0) throw new HandlerError("not_found", `no record ${id}`);
-    return new TextWithholder(this.store).events(events);
+    return new TextWithholder(this.store).events(events.map(withShownSource));
   }
 
   private requireIssue(id: string): Issue {

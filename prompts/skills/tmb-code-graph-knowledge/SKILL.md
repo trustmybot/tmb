@@ -11,9 +11,9 @@ Someone who does not know this code types a few words, a question or a symptom, 
 
 | You were brought here by | Do |
 |---|---|
-| A graph with no areas or concepts yet, or a part with none | Steps 1 to 4, one area at a time |
-| Something you learned about the code that no concept says | Steps 3 and 4, for that one thing |
-| An entry marked broken or for review, or files in no area | Step 5 |
+| A graph with no areas or concepts yet, or a part with none | Steps 1 to 5, one area at a time |
+| Something you learned about the code that no concept says | Steps 3 to 5, for that one thing |
+| An entry marked broken or for review, or files in no area | Step 6, then Step 5 for each concept written again |
 | Test code the graph takes for product code, or several SQL databases | `references/tests-and-databases.md` |
 
 ## Instructions
@@ -31,9 +31,11 @@ Call MCP tool: `code_graph_concept_list`
 Parameters: path (the folder), limit 200; then no path, names_only `true`
 Wait for: the concepts already there, and every name in use, since a write replaces the entry of that name. A full page is not the end: read on with offset. A file one of them names may still do things no concept says.
 Go through every file of the folder: its opening comment and exported names first, then the bodies that decide an outcome, a limit or what happens on a failure. Write down each thing the code does that someone could ask about or be told to change.
-- Every file with a job of its own is told by a concept, small helpers others rely on included. Leave out only re-exports and plain types.
+- Every file with a job of its own is told by a concept, small helpers others rely on included. Leave out re-exports, plain types, constants, input schemas, settings and assets.
 - Two things people would ask about in one question are one concept. Split what would bring two different people.
-- Expect about as many concepts as files: a large file gives several, some small files share one. Twice as many finds nothing more and is twice the work to keep true.
+- Expect one to one and a half concepts for each file: a large file gives several, some small files share one. More finds nothing more and is more to keep true.
+
+A project of more than about 100 files is shared out: one subagent for each 10,000 to 15,000 lines, by folder, with this skill, its folders and its areas. Each writes the concepts whose work is done in its folders, and leaves an entry of someone else's alone. Where a flow crosses folders, each tells its own half and names it for that half, such as "Refund request" and "Refund at the bank". One that may not write hands you its entries.
 
 ### Step 3: Write the concepts
 Call MCP tool: `code_graph_concept_set`
@@ -46,20 +48,29 @@ Parameters:
 - asked_as and questions (below).
 Wait for: the concept as written. A concept that already says it is written again under its own name, with what is missing.
 
-**asked_as**, for areas and concepts: at most 25 words, words and short phrases with commas between them, the likeliest first. Take everyday verbs for what it does, everyday nouns for what it handles, the symptom when it goes wrong, and the change someone would be asked to make. Add what the name and the text lack, leave out what would fit most other entries, and claim nothing the code does not do.
+**asked_as**, for areas and concepts: at most 25 words, words and short phrases with commas between them, the likeliest first. Take everyday verbs for what it does, everyday nouns for what it handles, the short forms people type (PR, DB), the symptom when it goes wrong, and the change someone would be asked to make. Add what the name and the text lack, leave out what would fit most other entries, and claim nothing the code does not do.
 
 **questions**, for concepts: two whole questions of at most 15 words, as a user of the product would ask a colleague. One asks how it behaves, the other what it prevents or why it went wrong. No name from the code.
 
 ### Step 4: Check that nothing is missed
 Call MCP tool: `code_graph_concept_list`
 Parameters: path (the folder), gaps `files`
-Wait for: the files no concept is anchored in. Each code file among them that is more than re-exports or plain types gets its concept (Step 3).
+Wait for: the files no concept is anchored in. Each that Step 2 does not leave out gets its concept (Step 3).
 Call MCP tool: `code_search`
 Parameters: query (for each entry you wrote: a question or a symptom of someone who has never read it), types `["concept"]`, or `["area"]` for an area
 Wait for: the entry in the answer, `topics` or `also`. Not being first is fine; not being there is a miss.
 On a miss, find what kind of word the entry lacks and add that, not the query itself. Then try a new query once; the same query again proves nothing. Still a miss: leave it and go on.
 
-### Step 5: Keep them current
+### Step 5: Have another agent read them
+In one project 244 of 962 concepts had to be corrected here, though their writers knew the rules above. So whatever you wrote or wrote again is read by a subagent that wrote none of it, one for about 150 concepts. Its prompt holds:
+- the concepts' names, or the folder their first anchors are in;
+- read the code at the anchors, and the branches and callers each claim speaks of; look first at "all", "each", "every", "only", "never" and "always";
+- for each concept: true, or the wrong claim with the file and line that shows it, and the smallest change to the text that makes it true; the same for a search word or a question that claims what the code does not do;
+- two concepts that one question would bring someone to for the same reason: name the pair.
+Then write the corrections (Step 3), keep the better one of each pair and add to it what only the other says.
+Only when it is one concept or two, read the code at their anchors once more yourself instead.
+
+### Step 6: Keep them current
 Call MCP tool: `code_graph_area_list`
 Parameters: none
 Wait for: the areas, the files in no area, and the areas marked broken or for review.
@@ -70,6 +81,8 @@ Wait for: the concepts, those marked broken among them.
 - An area marked broken: fix its patterns. One marked for review has grown or shrunk by more than a quarter: check that its patterns and purpose still fit, then write it again. One that no longer fits: `code_graph_area_remove`.
 - A concept marked broken: read the code again and rewrite its body and anchors (Step 3), or remove it when the code no longer does it.
 - An area or a concept with no asked_as: write it again with one.
+
+The concepts written again here go through Step 5.
 
 After you redraw areas:
 Call MCP tool: `code_graph_edges`
@@ -85,11 +98,12 @@ Actions:
 2. Reading `src/payments` gives four things: taking a payment, trying a declined card again, refunds, and the daily check against the bank.
 3. `code_graph_concept_set` for each. The second: name "Declined card retry"; kind `rule`; body "A declined card is tried again after one, three and seven days, and the order waits meanwhile. A card reported stolen is never tried again. After the third time the order is cancelled and the customer told."; anchors `src/payments/retry.ts#nextTry`, `src/orders/cancel.ts#cancelUnpaid`; asked_as "payment failed, reattempt, bounced, insufficient funds, give up, how many times, charge once more, change the waiting days"; questions "What happens to my order when the bank says no?" and "Why was my order cancelled a week later?"
 4. `code_graph_concept_list` with gaps `files` names `src/payments/bank-file.ts`, which writes the file for the bank: it gets a concept. `code_search` "customer had no money on the account" → the retry is in the answer.
+5. A subagent that wrote none of them reads the concepts against the code: a card reported stolen is tried once more after all, when the customer asks. The body is corrected.
 Result: someone who has never seen the code finds each part by its symptom.
 
 Example 2: a flow learned while scoping
 User says: "why does a refund send two emails?"
-Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path shows no refund flow → `code_graph_concept_set`, anchored to the three handlers in that order → `code_search` "money back" finds it.
+Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path shows no refund flow → `code_graph_concept_set`, anchored to the three handlers in that order → `code_search` "money back" finds it → you read the three handlers once more against the text.
 Result: a later session finds the flow without reading the files.
 
 ## Troubleshooting

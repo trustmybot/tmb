@@ -116,6 +116,15 @@ describe("tmb doctor's extensions check", () => {
     expect(line).not.toContain("skill install pdf-forms --role");
   });
 
+  test("leaves the credentials out of a broken published skill's source and of its vet command", () => {
+    const sha = "a".repeat(40);
+    withStore(project, (store) => store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: `https://ana:made-up-secret@example.com/o/r.git#skills/pdf-forms@${sha}`, broken: true }, HUMAN));
+    const line = extensions()[0]!.details!.find((detail) => detail.includes("pdf-forms"))!;
+    expect(line).toContain(`the published skill from https://example.com/o/r.git#skills/pdf-forms@${sha}`);
+    expect(line).toContain(`tmb skill vet --from https://example.com/o/r.git --path skills/pdf-forms --ref ${sha}`);
+    expect(line).not.toContain("made-up-secret");
+  });
+
   test("quotes the url and path of a broken published skill as one shell word each, as vet's install line does", () => {
     const sha = "a".repeat(40);
     const url = "file:///my repo/it's";
