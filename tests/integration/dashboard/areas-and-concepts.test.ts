@@ -106,7 +106,7 @@ const CHOSEN = '[role="option"][aria-selected="true"]';
 
 test("the page's search groups what a topic finds, and the arrow keys and Enter open an entry of any group", () => {
   const [found, , concept, , wrapped, , area, , all, none] = renderSteps(base, [
-    { hash: "#/code", texts: ["Functions and types"], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "how does charge work" }], selectors: ["[data-search-group]", OPTIONS, CHOSEN] },
+    { hash: "#/code", texts: ["src/pay/card.ts:1"], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "how does charge work" }], selectors: ["[data-search-group]", OPTIONS, CHOSEN] },
     { hash: "#/code", texts: ["One charge"], selectors: [] },
     { hash: "#/code", texts: ["The cart charges the card."], keys: { selector: GRAPH_SEARCH, pressed: ["ArrowDown", "Enter"] }, selectors: [`[data-concept="One charge"] ${OPEN}`] },
     { hash: "#/code", texts: ["cart.ts"], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "charge" }], selectors: [OPTIONS] },
@@ -115,14 +115,14 @@ test("the page's search groups what a topic finds, and the arrow keys and Enter 
     { hash: "#/code", texts: ["Takes the money."], keys: { selector: GRAPH_SEARCH, pressed: ["ArrowDown", "Enter"] }, selectors: [`[data-area="payments"] ${OPEN}`] },
     { hash: "#/code", texts: ["Show all in Concepts"], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "ledger" }] },
     { hash: "#/code", texts: ["Ledger 1"], keys: { selector: GRAPH_SEARCH, pressed: [...Array(6).fill("ArrowDown"), "Enter"] } },
-    { hash: "#/code", texts: ["Nothing matches “zzz”. The search looks in concepts, areas, and functions and types."], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "zzz" }], selectors: [OPTIONS] },
+    { hash: "#/code", texts: ["Nothing matches “zzz”. The search looks in concepts, areas and code."], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "zzz" }], selectors: [OPTIONS] },
   ]);
-  expect(found!.found["[data-search-group]"]!.map((group) => group.match(/^(Concepts|Areas|Functions and types)/)?.[0])).toEqual(["Concepts", "Functions and types"]);
-  expect(found!.found[OPTIONS]).toEqual(["RuleOne chargeA card is charged once.", "FlowCheckoutThe cart charges the card.", "chargesrc/pay/card.ts:1"]);
+  expect(found!.found["[data-search-group]"]!.map((group) => group.match(/^(Concepts|Areas|Code)/)?.[0])).toEqual(["Concepts", "Code"]);
+  expect(found!.found[OPTIONS]).toEqual(["RuleOne chargeA card is charged once.", "FlowCheckoutThe cart charges the card.", "Functionchargesrc/pay/card.ts:1"]);
   expect(found!.found[CHOSEN]).toEqual([]);
   expect(concept!.hash).toBe("#/code/concepts?concept=One+charge");
   expect(concept!.found[`[data-concept="One charge"] ${OPEN}`]).toHaveLength(1);
-  expect(wrapped!.found[CHOSEN]).toEqual(["chargesrc/pay/card.ts:1"]);
+  expect(wrapped!.found[CHOSEN]).toEqual(["Functionchargesrc/pay/card.ts:1"]);
   expect(area!.hash).toBe("#/code/areas?area=payments");
   expect(area!.found[`[data-area="payments"] ${OPEN}`]).toHaveLength(1);
   expect(all!.hash).toBe("#/code/concepts?q=ledger");
@@ -136,11 +136,11 @@ const OUTSIDE = '[data-search-group="Outside payments"] [role="option"]';
 test("the search opened from an open area searches inside it, and its label goes with a press or with Backspace", () => {
   const [opened, inside, pressed, , backspaced, kept, , escaped] = renderSteps(base, [
     { hash: "#/code/areas?area=payments", texts: ["One charge"], press: ['[data-area="payments"] [data-search-in]'], selectors: [SCOPE, OPTIONS] },
-    { hash: "#/code?area=payments", texts: ["Functions and types"], fill: [{ selector: GRAPH_SEARCH, value: "ch" }], selectors: [OPTIONS] },
+    { hash: "#/code?area=payments", texts: ["src/pay/card.ts:1"], fill: [{ selector: GRAPH_SEARCH, value: "ch" }], selectors: [OPTIONS] },
     { hash: "#/code?area=payments", texts: ["The cart charges the card."], press: [REMOVE], selectors: [SCOPE] },
     { hash: "#/code?area=shop", texts: ["in shop"], fill: [{ selector: GRAPH_SEARCH, value: "" }] },
     { hash: "#/code?area=shop", texts: [], keys: { selector: GRAPH_SEARCH, pressed: ["Backspace"] }, selectors: [SCOPE, GRAPH_SEARCH] },
-    { hash: "#/code?area=shop", texts: ["Functions and types"], fill: [{ selector: GRAPH_SEARCH, value: "charge" }], keys: { selector: GRAPH_SEARCH, pressed: ["Backspace"] }, selectors: [SCOPE] },
+    { hash: "#/code?area=shop", texts: ["src/pay/card.ts:1"], fill: [{ selector: GRAPH_SEARCH, value: "charge" }], keys: { selector: GRAPH_SEARCH, pressed: ["Backspace"] }, selectors: [SCOPE] },
     { hash: "#/code?area=shop", texts: ["in shop"], selectors: [SCOPE] },
     { hash: "#/code?area=shop", texts: [], keys: { selector: GRAPH_SEARCH, pressed: ["Escape"] }, selectors: [SCOPE, GRAPH_SEARCH] },
   ]);
@@ -148,7 +148,7 @@ test("the search opened from an open area searches inside it, and its label goes
   expect(opened!.found[SCOPE]).toEqual(["in payments"]);
   expect(opened!.found[OPTIONS]).toEqual(["FlowCheckout", "RuleOne charge"]);
   expect(opened!.labels).toContain("Remove “in payments” from the search");
-  expect(inside!.found[OPTIONS]!.at(-1)).toBe("chargesrc/pay/card.ts:1");
+  expect(inside!.found[OPTIONS]!.at(-1)).toBe("Functionchargesrc/pay/card.ts:1");
   expect(inside!.found[OPTIONS]!.join()).not.toContain("src/cart.ts");
   expect(pressed!.hash).toBe("#/code");
   expect(pressed!.found[SCOPE]).toEqual([]);
@@ -186,7 +186,7 @@ test("a search that finds nothing in its area says so and lists what is outside 
 });
 
 test("the search answers with one request, and an unknown area with a 404 that names the closest", async () => {
-  const [typed] = renderSteps(base, [{ hash: "#/code?area=payments", texts: ["Functions and types"], fill: [{ selector: GRAPH_SEARCH, value: "charge" }] }]);
+  const [typed] = renderSteps(base, [{ hash: "#/code?area=payments", texts: ["src/pay/card.ts:1"], fill: [{ selector: GRAPH_SEARCH, value: "charge" }] }]);
   expect(typed!.reads.filter((read) => read.includes("graph/search"))).toHaveLength(1);
   const unknown = await fetch(new URL("api/graph/search?q=charge&area=paymens", base));
   expect(unknown.status).toBe(404);

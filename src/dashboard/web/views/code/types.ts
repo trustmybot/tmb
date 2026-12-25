@@ -94,7 +94,7 @@ export type Hit = { id: number; name: string; qualifiedName: string; kind: strin
 /** What a topic finds of one kind: the first few, the best match first; `mayHaveMore` when they are as many as the search lists. */
 export type Found<T> = { first: T[]; mayHaveMore: boolean };
 /**
- * GET /api/graph/search: the concepts and the areas about a topic, and its functions and types; `note` says that no
+ * GET /api/graph/search: the concepts and the areas about a topic, and its code; `note` says that no
  * concept or area in the area searched matches, and `outside` names the closest outside it.
  */
 export type SearchData = Base & { concepts: Found<Pick<Concept, 'name' | 'kind' | 'body'>>; areas: Found<Pick<Area, 'name' | 'purpose'>>; hits: Hit[]; note?: string; outside?: { kind: 'concept' | 'area'; name: string }[] };
