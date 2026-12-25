@@ -1,5 +1,5 @@
 // Issues, their comments and pull requests' comments, and the word search over them and their tasks.
-import { attributionOf, authorName } from "./attribution.ts";
+import { type Attribution, attributionColumns, attributionOf, authorName } from "./attribution.ts";
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import { flagOf, type Given, given, jsonOf } from "./remote-fields.ts";
@@ -135,7 +135,7 @@ export type Comment = CommentOnRemote & {
   remoteAuthor: string | null;
   /** That author's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, NONE, ...); null when unknown, as on a comment mirrored before the role was kept. */
   authorAssociation: string | null;
-  /** Whose decision the remote post's attribution line says it is, such as `human` or `planner (Claude)`; left out when no line was read. */
+  /** Whose decision it carries, such as `human` or `planner (Claude)`; left out when the record does not say. */
   author?: string;
   createdBy: Actor;
   createdAt: string;
@@ -204,14 +204,14 @@ export type IssueFields = { priority?: string | null; type?: string | null; labe
  * `milestone` names a milestone by its title: the record sets `milestone_id` to the `milestones` row of
  * the issue's repo with that title, made with no remote when there is none; null clears it.
  */
-export type NewIssue = IssueFields & { id?: string; title: string; body?: string; milestone?: string | null };
+export type NewIssue = IssueFields & { id?: string; title: string; body?: string; milestone?: string | null; attribution?: Attribution | null };
 /**
  * `state` and `status` always agree (state_reason with them): `status` alone sets the state by its group and the reason;
  * `state` alone sets the status, done or backlog; the two together must agree.
  */
-export type IssueChanges = IssueFields & { title?: string; body?: string; state?: IssueState; status?: IssueStatus; milestone?: string | null };
+export type IssueChanges = IssueFields & { title?: string; body?: string; state?: IssueState; status?: IssueStatus; milestone?: string | null; attribution?: Attribution };
 /** A note or a decision on an issue, or on a pull request in its place: exactly one of `issueId` and `pullRequestId` (trustmybot/tmb#411). */
-export type NewComment = { id?: string; issueId?: string; pullRequestId?: string; kind: Exclude<CommentKind, "comment">; body: string };
+export type NewComment = { id?: string; issueId?: string; pullRequestId?: string; kind: Exclude<CommentKind, "comment">; body: string; attribution?: Attribution | null };
 
 export type AttributionRow = { decided_by: string | null; agent_family: string | null };
 
@@ -395,7 +395,10 @@ type Linked = { links: Map<string, IssueLink[]>; blocked: Set<string> };
 
 const isActive = (row: Pick<IssueRow, "state" | "status_category">): boolean => row.state === OPEN && row.status_category === STARTED;
 
-/** The `author` field of a row whose attribution line was read; nothing for one with none. */
+/** The columns of an entry that says whose decision it carries; none for one that does not. */
+const decidedBy = (attribution: Attribution | null | undefined) => (attribution == null ? {} : attributionColumns(attribution));
+
+/** The `author` field of a row that says whose decision it carries; nothing for one that does not. */
 export function authorField(row: AttributionRow): { author?: string } {
   const read = attributionOf(row);
   return read === null ? {} : { author: authorName(read) };
@@ -519,16 +522,16 @@ export class IssueRepository {
       const repoId = issue.repoId ?? this.defaultRepo(actor);
       const facts = factsData({ ...issue, repoId });
       const milestone = issue.milestone == null ? {} : { milestone_id: this.milestoneIdOf(actor, repoId, issue.milestone) };
-      return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", status: "backlog", status_category: CATEGORY_OF_STATUS.backlog, ...milestone, ...facts }, issue.id);
+      return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", status: "backlog", status_category: CATEGORY_OF_STATUS.backlog, ...milestone, ...facts, ...decidedBy(issue.attribution) }, issue.id);
     });
   }
 
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void {
-    const { priority, type, labels, assignees, repoId, milestone, state, status, ...rest } = changes;
+    const { priority, type, labels, assignees, repoId, milestone, state, status, attribution, ...rest } = changes;
     const facts = factsData({ priority, type, labels, assignees, repoId });
     this.assertRepo(facts.repo_id);
     this.log.transaction(() => {
-      const data: Record<string, unknown> = { ...rest, ...facts, ...this.stateAndStatus(id, state, status) };
+      const data: Record<string, unknown> = { ...rest, ...facts, ...this.stateAndStatus(id, state, status), ...decidedBy(attribution) };
       if (milestone === null) data.milestone_id = null;
       else if (milestone === undefined && repoId !== undefined) {
         // An issue given a repo takes that repo's milestone of its milestone's title, made if none.
@@ -762,7 +765,7 @@ export class IssueRepository {
   appendComment(actor: Actor, comment: NewComment): string {
     if (comment.kind !== "note" && comment.kind !== "decision") throw new ValueError(`a comment appended in the record is a note or a decision, got ${JSON.stringify(comment.kind)}`);
     const parent = comment.pullRequestId === undefined ? {} : { pull_request_id: comment.pullRequestId };
-    const data = { ...(comment.issueId === undefined ? {} : { issue_id: comment.issueId }), ...parent, kind: comment.kind, body: comment.body };
+    const data = { ...(comment.issueId === undefined ? {} : { issue_id: comment.issueId }), ...parent, kind: comment.kind, body: comment.body, ...decidedBy(comment.attribution) };
     assertCommentParent(this.log, data);
     return this.log.create(actor, "comment", data, comment.id);
   }

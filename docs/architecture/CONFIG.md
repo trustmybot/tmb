@@ -198,7 +198,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** boolean: `true` | `false`
 - **Default:** unset, read as `true`
 - **Set by:** the planner via `settings_set` on the Human's word, or the Human by hand in `config.toml`
-- **Effect:** Whether the planner's session start gives it the two lines a post on the remote ends with ([ISSUES.md](ISSUES.md#whose-decision-a-post-carries)). `false`: it gives none; a line on a post is still read and its author stored, and, while [`account`](#account) is set, an edit tmb writes keeps the line the post had, unless the new body ends with its own. The Human and the planner share one remote account, so with no line a reader there cannot tell which of them a post speaks for. A value that is not `true` or `false` is refused.
+- **Effect:** Whether a post on the remote ends with a line saying whose decision it carries ([ISSUES.md](ISSUES.md#whose-decision-a-post-carries)). `false`: the session start tells the planner that posts take none, and no text tmb sends carries one, also when the record holds whose decision it is; a line on a post is still read and its author stored. An issue, a note or a decision recorded in tmb stores its author either way, so the session start always gives both lines. The Human and the planner share one remote account, so with no line a reader there cannot tell which of them a post speaks for. A value that is not `true` or `false` is refused.
 
 ### `sync`
 
