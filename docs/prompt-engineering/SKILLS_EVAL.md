@@ -46,4 +46,4 @@ Most of tmb's own shipped skills still keep their cases in `tests/prompts/` ([PR
 | Host | Evaluation |
 |---|---|
 | Claude Code | `claude plugin eval`, through the Claude Code adapter. The run needs the network to the model's API and runs outside Claude Code's own sandbox. |
-| Other hosts | PLACEHOLDER: not covered yet. `skill_eval` and `skill_eval_report` refuse with "this host has no skill evaluation yet", and the skill ships after the checklist alone, saying it has no scores. |
+| Other hosts | PLACEHOLDER: not covered yet. `skill_eval` and `skill_eval_report` refuse with "this host has no skill evaluation yet", and the skill is installed after the checklist alone, saying it has no scores. |

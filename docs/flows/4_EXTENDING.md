@@ -90,7 +90,7 @@ A skill written in the project and a published one follow the same steps, and no
 | Step | What happens |
 |---|---|
 | Draft | The skill's folder is `.tmb/skills/<name>/`. The planner writes it there, or `tmb skill draft` fetches a published skill into it and keeps its origin (url, path and commit) in `.tmb/skills/<name>.origin.json`, beside the folder and no part of the skill. |
-| Fit | The planner changes the draft to fit tmb and the project's hosts, and gives it a test case. `skill_eval` runs on the draft's folder. |
+| Fit | The planner changes the draft to fit tmb and the project's hosts, with [tmb-skill-creator](../../prompts/skills/tmb-skill-creator/SKILL.md), and gives it a test case. `skill_eval` runs on the draft's folder. |
 | Check | `tmb skill install <name>` refuses a skill new to the record unless its `SKILL.md` has a valid name equal to its folder's (64 characters at most) and a description (1,024 at most), is 500 lines or fewer, and `evals/` holds a test case with a `prompt.md` and a `case.yaml`. `skill_eval` runs the same check. The refusal names every fault at once. An edit to an installed skill passes all of it but the test case. |
 | Approve | Before the typed yes, the user sees each folder and the hosts that read it, where the files come from, the origin, the roles, and the scores of the skill's last evaluation or that there are none. When the run recorded its files and they changed since, the line says so. A skill with no scores can be installed. |
 | Place | The files are copied into every host's folder and recorded. The draft and its origin are deleted once the record holds the skill; a refused or failed install leaves them as they were. |
@@ -115,7 +115,7 @@ A skill written in the project and a published one follow the same steps, and no
 
 Flow 4.1. A published extension is a published skill, tool server or host plugin. The planner acquires one instead of building the capability by hand.
 
-**What ships:** a standalone skill published in a git repository, vetted, made a draft, checked, and installed into every set-up host's skill folder by the user's command, and restored to hosts added later with `tmb skill restore` ([A published skill from git](#a-published-skill-from-git)). **Planned (trustmybot/tmb#112):** registry search, tool servers, host plugins, and the planner's install skill. The rest of this section is the whole design; each part says whether it ships.
+**What ships:** a standalone skill published in a git repository, vetted, made a draft, checked, and installed into every set-up host's skill folder by the user's command, and restored to hosts added later with `tmb skill restore` ([A published skill from git](#a-published-skill-from-git)). **Planned (trustmybot/tmb#112):** registry search, tool servers and host plugins. The rest of this section is the whole design; each part says whether it ships.
 
 Up to the install:
 
