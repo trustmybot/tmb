@@ -15,6 +15,28 @@ export const LOCAL_ROLE_TOOLS: Readonly<Record<string, readonly string[]>> = {
   reviewer: ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
 };
 
+/**
+ * Instruction appended after the start line and a blank line when a role runs on a local model
+ * (trustmybot/tmb#1089): without it, small local models stop early, guess wrong MCP tool names,
+ * or pass a wrong `role` such as `"assistant"` to tmb's tools.
+ */
+export function localRoleInstruction(roleName: string, toolName: (tool: string) => string): string {
+  const work = roleName === "worker" ? "task" : roleName === "reviewer" ? "review" : "work";
+  const sentences = [`Do the whole ${work} now, without asking anything.`];
+  const tools = Object.hasOwn(LOCAL_ROLE_TOOLS, roleName) ? LOCAL_ROLE_TOOLS[roleName] : undefined;
+  if (tools !== undefined) {
+    sentences.push(`tmb's tools are named ${tools.map(toolName).join(", ")}.`);
+  }
+  sentences.push(`On each call to one, pass role "${roleName}".`);
+  if (roleName === "worker") {
+    sentences.push("You are done only when task_close says the task is closed.");
+  } else if (roleName === "reviewer") {
+    sentences.push("You are done only when feature_review has recorded your verdict.");
+  }
+  sentences.push("Leave out each optional input of a tool that you do not need.");
+  return sentences.join(" ");
+}
+
 /** The fetch function used to reach a local server; injected in tests. */
 export type LocalServerFetch = (input: string, init?: RequestInit) => Promise<Response>;
 

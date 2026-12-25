@@ -191,18 +191,12 @@ export const LOCAL_RUN = {
 } as const;
 
 /**
- * Instruction appended after a blank line on stdin for a role on a local server (trustmybot/tmb#1089).
- * Without it, local models on Codex repeat their brief and stop or wrap a whole patch in one
- * `apply_patch` shell command whose quoting breaks (Codex gives an unknown model no edit tool of its own).
+ * Last sentence appended to a worker's local-model instruction on Codex (trustmybot/tmb#1089):
+ * Codex gives an unknown model no edit tool of its own, so without it local models wrap a whole
+ * patch in one `apply_patch` shell command whose quoting breaks.
  */
-export const LOCAL_PROMPT = {
-  worker:
-    "Do the whole task now, without asking anything. You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.",
-  reviewer:
-    "Do the whole review now, without asking anything. You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.",
-  created:
-    "Do the whole work now, without asking anything. Leave out each optional input of a tool that you do not need.",
-} as const;
+export const LOCAL_WORKER_EDIT_NOTE =
+  "Write a file with a short shell command, a few lines at a time, and do not use apply_patch.";
 
 /**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and

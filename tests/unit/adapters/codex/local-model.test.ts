@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { LOCAL_PROMPT, LOCAL_RUN } from "../../../../src/adapters/codex/host.ts";
+import { LOCAL_RUN } from "../../../../src/adapters/codex/host.ts";
 import { agentModel, commandPair } from "../../../../src/adapters/codex/role-files.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { git } from "../../../lib/git.ts";
@@ -55,7 +55,9 @@ describe("a role on a local model server on Codex", () => {
       worktree,
       project,
     );
-    expect(stdin).toBe(`${LINE}\n\n${LOCAL_PROMPT.worker}`);
+    expect(stdin).toBe(
+      `${LINE}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to one, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
+    );
     expect(stdin?.split("\n")[0]).toBe(LINE);
     expect(env).toBeUndefined();
     expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-oss:20b");
@@ -86,7 +88,9 @@ describe("a role on a local model server on Codex", () => {
       worktree,
       project,
     );
-    expect(stdin).toBe(`${REVIEW}\n\n${LOCAL_PROMPT.reviewer}`);
+    expect(stdin).toBe(
+      `${REVIEW}\n\nDo the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to one, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+    );
     expect(stdin?.split("\n")[0]).toBe(REVIEW);
     // Does not substitute Codex's counterpart when a local server serves the model.
     expect(argv[argv.indexOf("-m") + 1]).toBe("opus");
@@ -106,7 +110,9 @@ describe("a role on a local model server on Codex", () => {
       project,
       project,
     );
-    expect(stdin).toBe(`agent=designer\nDraw it.\n\n${LOCAL_PROMPT.created}`);
+    expect(stdin).toBe(
+      `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything. On each call to one, pass role "designer". Leave out each optional input of a tool that you do not need.`,
+    );
     expect(stdin?.split("\n")[0]).toBe("agent=designer");
     const overrides = configOverrides(argv);
     expect(overrides).toContain("model_reasoning_effort=medium");

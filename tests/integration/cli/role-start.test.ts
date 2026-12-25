@@ -782,6 +782,9 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     expect(seen.baseUrl).toBe(serverUrl());
     expect(seen.authToken).toBe("tmb-local");
     expect(seen.compactWindow).toBe("64000");
+    expect(seen.args[seen.args.indexOf("-p") + 1]).toBe(
+      `task_id=${task}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to one, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
+    );
     expect(seen.args[seen.args.indexOf("--model") + 1]).toBe("claude-opus-4-6");
     expect(seen.args).not.toContain("--effort");
     expect(readFileSync(settingsPath, "utf8")).toBe(settingsBefore);
@@ -845,7 +848,7 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
 
     const seen = JSON.parse(readFileSync(seenFile, "utf8")) as { args: string[]; stdin: string };
     expect(seen.stdin).toBe(
-      `task_id=${task}\n\nDo the whole task now, without asking anything. You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
+      `task_id=${task}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to one, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
     );
     expect(seen.args[seen.args.indexOf("-m") + 1]).toBe("qwen3:8b");
     const overrides: string[] = [];

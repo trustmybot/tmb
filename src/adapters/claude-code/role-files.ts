@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, localRoleInstruction, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
@@ -203,13 +203,15 @@ function localRoleCommand(
   const entry = projectDir === undefined ? null : toolServerEntry(toolServer, projectDir);
   const builtInTools = localBuiltInTools(role.capabilities);
   const disallowed = localDisallowedTmbTools(role);
+  const instruction = localRoleInstruction(role.name, (tool) => tmbToolNames(tool, { kind: "project" })[0]!);
+  const localPrompt = `${prompt}\n\n${instruction}`;
 
   // List flags (--add-dir, --mcp-config, --tools, --disallowedTools, --allowedTools) take every
   // word after them, so each is separated by a non-list flag and --allowedTools stays last.
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.print,
-    prompt,
+    localPrompt,
     ROLE_RUN.agent,
     role.name,
     ROLE_RUN.model,
@@ -235,7 +237,8 @@ function localRoleCommand(
  * names neither, so Claude Code picks its own. In a workspace folder in no git work tree, a role running
  * in another folder (such as a repo's worktree) gets the project folder's agents and skills via `--add-dir`,
  * tmb's own hooks via `--settings`, and tmb's tool server via `--mcp-config`. When `role.server` is set,
- * the command points Claude Code at that local server with a short tool list and scrubbed credentials.
+ * the command points Claude Code at that local server with a short tool list, scrubbed credentials, and
+ * the role's local instruction after a blank line on the prompt.
  */
 export function roleCommand(
   role: RoleRun,

@@ -630,6 +630,11 @@ describe("roleCommand", () => {
       const { argv, env } = adapter.roleCommand(role, "task_id=1", worktree, project);
 
       expectSafeListFlags(argv);
+      const workerPrompt = flagValue(argv, "-p");
+      expect(workerPrompt).toBe(
+        `task_id=1\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to one, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
+      );
+      expect(workerPrompt?.split("\n")[0]).toBe("task_id=1");
       expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
       expect(flagValue(argv, "--effort")).toBe("low");
       expect(argv).not.toContain("--add-dir");
@@ -699,6 +704,11 @@ describe("roleCommand", () => {
       const { argv } = adapter.roleCommand(role, "feature=feat/x", worktree, project);
 
       expectSafeListFlags(argv);
+      const reviewerPrompt = flagValue(argv, "-p");
+      expect(reviewerPrompt).toBe(
+        `feature=feat/x\n\nDo the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to one, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+      );
+      expect(reviewerPrompt?.split("\n")[0]).toBe("feature=feat/x");
       expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
       expect(argv).not.toContain("--effort");
       expect(flagValue(argv, "--add-dir")).toBe(project);
@@ -745,6 +755,11 @@ describe("roleCommand", () => {
       const { argv } = adapter.roleCommand(designer, "agent=designer\nDraw it.", project, project);
 
       expectSafeListFlags(argv);
+      const designerPrompt = flagValue(argv, "-p");
+      expect(designerPrompt).toBe(
+        `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything. On each call to one, pass role "designer". Leave out each optional input of a tool that you do not need.`,
+      );
+      expect(designerPrompt?.split("\n")[0]).toBe("agent=designer");
       expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
       expect(flagValue(argv, "--effort")).toBe("medium");
       expect(flagValue(argv, "--tools")).toBe("Read,Edit,Write,Bash");

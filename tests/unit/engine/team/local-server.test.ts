@@ -1,6 +1,6 @@
 // Pre-flight check of a local model server before a host starts, and pair comparison with `server`.
 import { describe, expect, test } from "bun:test";
-import { checkLocalModel, LOCAL_ROLE_TOOLS, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, OPERATIONS, registerHostModels, sameRoleModel, servedCodeGraphToolNames, subagentRolesOf, withRoleModels } from "../../../../src/engine/index.ts";
+import { checkLocalModel, LOCAL_ROLE_TOOLS, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, OPERATIONS, registerHostModels, sameRoleModel, servedCodeGraphToolNames, subagentRolesOf, withRoleModels } from "../../../../src/engine/index.ts";
 import { openRecord } from "../../../lib/record.ts";
 
 const SERVER = "http://127.0.0.1:11434";
@@ -121,5 +121,36 @@ describe("LOCAL_ROLE_TOOLS", () => {
     for (const tools of Object.values(LOCAL_ROLE_TOOLS)) {
       for (const tool of tools) expect(allTools.has(tool)).toBe(true);
     }
+  });
+});
+
+describe("localRoleInstruction", () => {
+  const hostTool = (tool: string) => `mcp__tmb__${tool}`;
+
+  test("builds the worker instruction with host-named tools, role, task_close end and optional-input rule", () => {
+    expect(localRoleInstruction("worker", hostTool)).toBe(
+      `Do the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to one, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
+    );
+  });
+
+  test("builds the reviewer instruction with host-named tools, role, feature_review end and optional-input rule", () => {
+    expect(localRoleInstruction("reviewer", hostTool)).toBe(
+      `Do the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to one, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+    );
+  });
+
+  test("builds a created role's instruction with its role and no tool list or shipped-role end", () => {
+    expect(localRoleInstruction("designer", hostTool)).toBe(
+      `Do the whole work now, without asking anything. On each call to one, pass role "designer". Leave out each optional input of a tool that you do not need.`,
+    );
+    expect(localRoleInstruction("toString", hostTool)).toBe(
+      `Do the whole work now, without asking anything. On each call to one, pass role "toString". Leave out each optional input of a tool that you do not need.`,
+    );
+  });
+
+  test("uses the caller's tool-naming function for every tool in LOCAL_ROLE_TOOLS", () => {
+    expect(localRoleInstruction("worker", (tool) => `host:${tool}`)).toContain(
+      "tmb's tools are named host:task_brief, host:task_close, host:code_graph_find, host:code_graph_symbol.",
+    );
   });
 });

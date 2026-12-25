@@ -5,13 +5,13 @@
 // those come from the parent session, so the role's capabilities are not written.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, type RoleRun, type SubagentRole } from "../../engine/index.ts";
+import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, localRoleInstruction, type RoleRun, type SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts";
 import { foldersRead, outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
-import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_PROMPT, LOCAL_RUN, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
+import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -90,12 +90,8 @@ function localOverrides(
 
 /** The prompt on stdin for a role on a local server: the given prompt, a blank line, then its role's instruction. */
 function localPrompt(roleName: string, prompt: string): string {
-  const instruction =
-    roleName === "worker"
-      ? LOCAL_PROMPT.worker
-      : roleName === "reviewer"
-        ? LOCAL_PROMPT.reviewer
-        : LOCAL_PROMPT.created;
+  const base = localRoleInstruction(roleName, toolName);
+  const instruction = roleName === "worker" ? `${base} ${LOCAL_WORKER_EDIT_NOTE}` : base;
   return `${prompt}\n\n${instruction}`;
 }
 
