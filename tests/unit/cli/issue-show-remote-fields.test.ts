@@ -155,3 +155,16 @@ describe("tmb issue show given a pull request tied to no issue", () => {
     expect(await run("#9")).toEqual({ code: 1, out: "", err: "tmb issue: no issue #9 in the record, and no pull request: the record holds neither under that reference. A local issue is named by its record id." });
   });
 });
+
+test("tmb issue show names whose decision a local issue, a note and a decision carry, and nobody on an entry that does not say", async () => {
+  const { id } = store.getIssue(store.createIssue(HUMAN, { title: "Local", body: "Goal", attribution: { decidedBy: "human", family: null } }))!;
+  const decision = store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Go", attribution: { decidedBy: "planner", family: "Claude" } });
+  const old = store.appendComment(HUMAN, { issueId: id, kind: "note", body: "From before" });
+  const text = await show(id);
+  expect(text).toContain("\nAuthor: human.\n");
+  expect(text).toContain(`decision by the Human, author planner (Claude) (${decision}):`);
+  expect(text).toContain(`note by the Human (${old}):`);
+  expect(text).toContain("\nNewest decision by planner (Claude): Go\n");
+  store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Older tmb" });
+  expect(await show(id)).toContain("\nNewest decision: Older tmb\n");
+});

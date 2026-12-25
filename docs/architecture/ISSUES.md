@@ -120,16 +120,28 @@ The Human may name another login to assign, and an assignee or a request already
 
 ## Whose decision a post carries
 
-**A post by the project's account may end in one attribution line, and the syncer stores whose decision it says it is.** The Human and the planner share that account, and agents post with any tool, so the post's own text is what tells them apart.
+**An issue's body, a note and a decision recorded in tmb, and a post by the project's account, end in one of two attribution lines, and the record stores whose decision it says it is.** The Human and the planner share that account, and agents post with any tool, so the text itself is what tells them apart.
 
 | The last line | `decided_by` | `agent_family` |
 |---|---|---|
 | `Powered by [Trust My Bot](https://trustmy.bot)` | `human` | NULL |
 | `Posted by <family> via [Trust My Bot](https://trustmy.bot)`, the family one word such as Claude | `planner` | The family |
 
-On an issue, a comment or a pull request written by the [`account`](CONFIG.md#account) in force for its repo, the record holds the text without the line, beside the two values. The line counts only as the last line, or followed only by blank lines and a host's own attribution line, and never inside a code fence or a quote. On anyone else's post, or with no `account` set, it is plain text and nothing is stored: anyone may write those words on a public repository. An edit on the remote that adds, changes or drops the line changes the stored values, and an edit tmb writes to a mirrored issue's body carries the line again while `account` is set, unless the new body ends with its own line, which is then sent and stored. The upgrade that added these columns rereads nothing: a row held before it gets its values when a later poll reads its post again. A post with neither line is normal: it is kept as written, with no values. issue_get gives a stored value as `author`.
+On an issue, a comment or a pull request written by the [`account`](CONFIG.md#account) in force for its repo, the record holds the text without the line, beside the two values. The line counts only as the last line, or followed only by blank lines and a host's own attribution line, and never inside a code fence or a quote. On anyone else's post, or with no `account` set, it is plain text and nothing is stored: anyone may write those words on a public repository. An edit on the remote that adds, changes or drops the line changes the stored values, and an edit tmb writes to a mirrored issue's body carries the line again while `account` is set and `attribution` is not `false`, unless the new body ends with its own line, which is then sent and stored. The upgrade that added these columns rereads nothing: a row held before it gets its values when a later poll reads its post again. A post with neither line is normal: it is kept as written, with no values.
 
-**The planner gets both lines from its session start**, each under what it is for: the Human's when the Human agreed the text or asked for it to be posted, the planner's own otherwise. Its own line names the family of the model the host names at that start, `Claude`, `Codex` (OpenAI's models) or `Gemini`, a reseller's prefix set aside, and else the host's own family. With [`attribution`](CONFIG.md#attribution) `false` the session start gives neither line, and in a workspace where only some repos have it `false` it names those whose posts take none; the syncer still reads a line it finds and stores the author.
+**What is recorded in tmb follows the same rule, and says something without a line too.** issue_create, issue_note, and issue_update with a body on a local issue read the line as the syncer does, whatever `account` is, and store the text without it.
+
+| An entry with no line | `decided_by` | `agent_family` |
+|---|---|---|
+| Written by an agent, whatever its role | `planner` | The family of the model its run or its session records, else its host's own; NULL when neither is known |
+| Typed by the Human in the dashboard | `human` | NULL |
+| Written by tmb itself, such as the note of a close | NULL | NULL |
+| A local issue's body, changed by the Human | As stored | As stored |
+| A local issue's body, changed by an agent | `planner` | As for any entry an agent writes |
+
+It is never refused, and never stored as the Human's when an agent wrote it, a change to a body the Human had signed included. The answer says so in `unsigned`, for an agent's decision and for a body that was the Human's until then, with what to do when the Human did agree the text: record the decision again with their line, naming the one it replaces, or send the body again with their line. A body, a note or a decision that is only its line is refused. An entry from before tmb read them keeps its empty values. tmb does not prove that the Human agreed: the line is the planner's word for it. issue_get gives a stored value as `author`; `tmb issue show` prints it, and the session start names it beside each decision it lists.
+
+**The planner gets both lines from its session start**, each under what it is for: the Human's when the Human agreed the text or asked for it, the planner's own otherwise. Its own line names the family of the model the host names at that start, `Claude`, `Codex` (OpenAI's models) or `Gemini`, a reseller's prefix set aside, and else the host's own family. With [`attribution`](CONFIG.md#attribution) `false` the session start still gives both, for tmb's own record, and says that a post on the remote takes none; in a workspace where only some repos have it `false` it names those. An edit tmb then sends of a mirrored issue's body removes the line from the post, whatever the row holds, so the next sync that reads it empties the row's values, and the post counts as [an ordinary one by the account](#who-wrote-a-post-decides-what-the-planner-does-with-it): row 2, never row 1. The syncer still reads a line it finds and stores the author.
 
 ## Who wrote a post decides what the planner does with it
 

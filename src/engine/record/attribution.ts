@@ -1,8 +1,8 @@
-// The attribution line a post on the remote ends with: whose decision it carries, the Human's or the
-// planner's own. The Human and the planner share one GitHub account and agents post with any tool,
-// so the record learns this from the post's own text, read by the syncer. This module owns the two
-// lines, their address, and reading and writing them. The text comes from the remote and is
-// untrusted: every pattern is anchored with bounded repeats, so matching stays linear.
+// The attribution line a post on the remote, and an entry recorded in tmb, ends with: whose decision
+// it carries, the Human's or the planner's own. The Human and the planner share one GitHub account and
+// agents post with any tool, so the record learns this from the text itself, read by the syncer and by
+// the issue tools. This module owns the two lines, their address, and reading and writing them. A
+// post's text comes from the remote and is untrusted: every pattern is anchored with bounded repeats, so matching stays linear.
 import { vendorAndFamilyOf } from "./model-names.ts";
 import { ValueError } from "./values.ts";
 
@@ -94,8 +94,8 @@ const FAMILY_BY_VENDOR: Readonly<Record<string, string>> = { Anthropic: "Claude"
 /** A reseller's prefix on a model's name: a path such as `anthropic/`, or Bedrock's `us.anthropic.`. */
 const RESELLER_PREFIX = /^(?:.*\/|(?:[a-z-]{1,12}\.)?anthropic\.)/i;
 
-/** The family of the planner's model, else `hostFamily` when no model is named or its name tells no vendor. */
-function agentFamilyOf(model: string | undefined, hostFamily: string): string {
+/** The family of an agent's model, else `hostFamily` when no model is named or its name tells no vendor. */
+export function agentFamilyOf<Host extends string | null>(model: string | null | undefined, hostFamily: Host): string | Host {
   const { vendor } = vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "") ?? null);
   return FAMILY_BY_VENDOR[vendor] ?? hostFamily;
 }
@@ -108,12 +108,12 @@ export function attributionLines(model: string | undefined, hostFamily: string):
   };
 }
 
-/** The two columns a row keeps of a post's line; NULL means no line was read. */
+/** The two columns a row keeps of whose decision it carries; both NULL when nothing says it. */
 export type AttributionColumns = { decided_by: DecidedBy | null; agent_family: string | null };
 
 export const attributionColumns = (read: Attribution | null): AttributionColumns => ({ decided_by: read?.decidedBy ?? null, agent_family: read?.family ?? null });
 
-/** What a row's two columns say of its line; null when none was read. */
+/** What a row's two columns say; null when they are empty. */
 export function attributionOf({ decided_by, agent_family }: Record<string, unknown>): Attribution | null {
   return decided_by === "human" || decided_by === "planner" ? { decidedBy: decided_by, family: typeof agent_family === "string" ? agent_family : null } : null;
 }
