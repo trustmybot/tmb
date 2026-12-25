@@ -544,7 +544,7 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 | `sending`, `waiting`, `conflict`, `applied`, `applied_in_part`, `refused` | Yes: the Human asked for it, whatever GitHub did with it |
 | `discarded`, `superseded` | No: they took it back or asked for another later, which counts itself, or GitHub's newer change stands |
 
-- **Edge case.** A call names a new body and the state the issue shows already. That state is no change to send, so its row is `applied` from the start, and it holds the close back as any other.
+- **Edge case.** A call names the state the issue shows already, with a new body, while one waits, or while a close of tmb's own is under way or failed. That state is no change to send, so its row is `applied` from the start, and it holds the close back as any other. At any other time no row is written.
 
 **The next sync sends what waits.** After it read a repo's issues, under the same claim that keeps two polls apart, it sends each `waiting` row through the same writer, compared with the row's own base, and records what the remote then holds as the Human's change.
 

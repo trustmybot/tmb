@@ -77,7 +77,7 @@ import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
-import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, notKept, olderOver, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
+import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, nameShownState, notKept, olderOver, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -723,7 +723,13 @@ export class IssueService {
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
     const changed: IssueUpdateResult["changed"] = [...fields, ...(linksChanged ? (["links"] as const) : [])];
     const takenBack = this.changesTakenBack(request, current, mirrored, changes);
-    const settleTakenBack = () => takeBack(this.store, this.actor, takenBack);
+    /** For a call that sends nothing: a state it names is then one the issue shows already. */
+    const settleTakenBack = () =>
+      this.store.transaction(() => {
+        const said = takeBack(this.store, this.actor, takenBack);
+        if (mirrored !== null && this.actor.kind === "human") nameShownState(this.store, this.actor, mirrored, wantedState({ state: request.state, status: request.status }));
+        return said;
+      });
     if (changed.length === 0) {
       return { issue: current, changed, dropped: settleTakenBack() };
     }

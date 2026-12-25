@@ -461,13 +461,30 @@ describe("the syncer's send of what waits", () => {
       expect(store.getIssue(id)!.state).toBe("closed");
     });
 
-    test("stays open where the same call named the status the issue shows, which is no change of its own", async () => {
+    test.each([
+      ["the same call", [{ input: { ...TICKED, status: "in_progress" } }]],
+      ["a later call", [{ input: TICKED }, { input: { status: "in_progress" } }]],
+      ["a later call that takes a close back by it", [{ input: TICKED }, { input: { status: "done" } }, { input: { status: "in_progress" } }]],
+    ] as const)("stays open where %s named the status the issue shows, which is no change of its own", async (_which, made) => {
       const id = merged("open");
       store.mirror.updateMirrored(SYNCER, "issue", id, { status: "in_progress" });
-      await calls(id, { input: { ...TICKED, status: "in_progress" } });
+      await calls(id, { input: { status: "in_progress" } });
+      expect(store.pendingChanges.list(id)).toEqual([]);
+      await calls(id, ...made);
       expect(store.pendingChanges.live(id).map(({ field }) => field)).toEqual(["body"]);
       await sendPendingChanges(store, REMOTE, taking);
       expect(store.getIssue(id)).toMatchObject({ state: "open", body: TICKED.body });
+    });
+
+    test("a close that failed is not tried again once a call names the status the issue shows", async () => {
+      const id = merged("open");
+      store.mirror.updateMirrored(SYNCER, "issue", id, { status: "in_progress" });
+      await calls(id, { input: TICKED });
+      await sendPendingChanges(store, REMOTE, async (...asked) => (asked[1].body === undefined ? { ok: false, why: DOWN, temporary: true } : taking(...asked)));
+      expect(store.getIssue(id)).toMatchObject({ state: "open", body: TICKED.body });
+      expect(store.pendingChanges.live(id)).toEqual([]);
+      await run("issue_update", HUMAN, { id, status: "in_progress" });
+      expect(store.pendingChanges.isStateNamedSince(store.pendingChanges.list(id).find(({ field }) => field === "body")!)).toBe(true);
     });
 
     test("one ticked after the reopen is closed, though an earlier sync than the body's sent the reopen", async () => {

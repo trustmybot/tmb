@@ -967,18 +967,20 @@ class SettlingPlay {
     await sendPendingChanges(this.store, REMOTE, writer);
   }
 
-  /** The Human's call. One that names only the state the issue shows is no edit, and takes an earlier one back. */
+  /** The Human's call. A state the issue shows is no edit and takes an earlier one back, and is their last word on it all the same. One tmb refuses whole, as it is sending the state just then, named nothing: they are told to try again. */
   private async call(input: { body?: string; status?: string; take_remote?: string[] }, run: Run): Promise<void> {
     const { world } = this;
     const seq = ++world.seq;
+    const before = structuredClone({ bodies: world.bodies, states: world.states });
     const isShown = input.status === this.store.getIssue(this.issueId)!.status;
     if (input.take_remote !== undefined || isShown) for (const named of world.states) if (named.isKept) named.isTakenBack = true;
     if (input.body !== undefined) world.bodies.push({ seq, text: input.body });
-    if (input.status !== undefined && !(isShown && input.body === undefined)) world.states.push({ seq, isKept: true });
+    if (input.status !== undefined) world.states.push({ seq, isKept: true });
     try {
       await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: this.writer(run) });
     } catch (error) {
       if (!/was not changed|did not take/.test((error as Error).message)) throw error;
+      if (/is being sent to GitHub now\. Try again/.test((error as Error).message)) Object.assign(world, before);
     }
   }
 

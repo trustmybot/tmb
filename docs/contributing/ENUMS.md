@@ -183,7 +183,7 @@ The engine checks it.
 | `sending` | On its way in the Human's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
 | `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
 | `conflict` | The remote holds another value, or refused this one on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the Human settles it |
-| `applied` | The remote took it, or already held the value; or it is the state the issue showed already, named in the call that asked for a new body |
+| `applied` | The remote took it, or already held the value; or it is the state the issue showed already, named [while tmb may still close the issue](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept) |
 | `applied_in_part` | The remote took only a part of it, in the call that asked for it: the state without its status, or some names of a list |
 | `refused` | The remote took none of it, or did not say, in the call that asked for it, and trying again would not change that |
 | `superseded` | The remote's own change is the newer one, so its value stands |

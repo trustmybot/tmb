@@ -26,7 +26,7 @@ import { loginsOf, readSettings, settingsOf, syncOf } from "../../workspace/inde
 import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type BeforeSend, type HumanEditTarget, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
-import { closeBlockingTasks, closeIssuesIfDone } from "./issue-close.ts";
+import { closeBlockingTasks, closeIssuesIfDone, isCloseOutstanding } from "./issue-close.ts";
 import { accountOf, followOwnWrite, hasMoved, isSameBody, isTakenInPart, notTaken, type NotTaken, recordAnswer, sentBody, type TakenAnswer } from "./mirrored-issue.ts";
 
 type Value = PendingChange["value"];
@@ -227,10 +227,18 @@ const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remo
 export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: HumanEditTarget; actor: Actor; write: IssueWrite; changes: readonly PendingChange[] };
 
 /**
+ * Keeps the state with its status a call names though the issue shows it already, as one that was made: while a new body of the Human's is
+ * not settled, or a close of tmb's own is outstanding, it is their word on the state, against which tmb closes nothing. Else writes nothing.
+ */
+export function nameShownState(store: Store, actor: Actor, row: MirroredRow, named: StateWithStatus | undefined, now: Date = new Date()): void {
+  if (named === undefined || !(isCloseOutstanding(store, row.id) || store.pendingChanges.live(row.id).some(({ field }) => field === "body"))) return;
+  store.pendingChanges.keep(actor, { issueId: row.id, field: "state", value: named, base: recordBase(store, row, ["state"]).state, baseUpdatedAt: readAt(row), askedAt: now.toISOString(), state: "applied", why: "the issue showed it already", theirs: null });
+}
+
+/**
  * An edit made now, in the record before GitHub is asked. `given` holds the tokens of the values it replaces, by field, the state's under
  * `state` or `status`; a change made with the token of an earlier conflict's value keeps that value as the one to replace. `named` is the
- * state with its status the call names: where the issue shows it already it is no edit, and beside a new body it is kept as one that was
- * made, as the Human's word on the state when a sync comes to send that body.
+ * state with its status the call names, also where the issue shows it already, which is no edit (`nameShownState`).
  */
 export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined, named?: StateWithStatus): HumanEdit {
   return store.transaction(() => {
@@ -246,9 +254,7 @@ export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: Re
       const isAnswered = theirs !== null && theirs.token !== null && shown?.[field] === theirs.token;
       return store.pendingChanges.keep(actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt: new Date(now).toISOString(), state: "sending", why: null, theirs: isAnswered ? theirs : null, sendingUntil: new Date(now + SENDING_MS).toISOString() });
     });
-    if (named !== undefined && values.has("body") && !values.has("state")) {
-      store.pendingChanges.keep(actor, { issueId: row.id, field: "state", value: named, base: recordBase(store, row, ["state"]).state, baseUpdatedAt: readAt(row), askedAt: new Date(now).toISOString(), state: "applied", why: "the issue showed it already", theirs: null });
-    }
+    if (!values.has("state")) nameShownState(store, actor, row, named, new Date(now));
     const target = { ...addressOf(store, row), remoteUpdatedAt: readAt(row), base, shown, shownState: shown?.state === undefined ? undefined : earlier.get("state")?.value };
     return { row, edit, target, actor, write: new IssueWrite(store, row.id, actor), changes };
   });

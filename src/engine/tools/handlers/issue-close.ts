@@ -53,6 +53,9 @@ function lastCloseIntent(store: Store, issueId: string): { intent: string; madeA
   return comment?.body.startsWith(CLOSE_INTENT) ? { intent: comment.body.slice(CLOSE_INTENT.length), madeAt: comment.createdAt } : null;
 }
 
+/** Whether a close of tmb's own of a mirrored issue is under way, or failed and may be tried again. */
+export const isCloseOutstanding = (store: Store, issueId: string): boolean => lastCloseIntent(store, issueId) !== null;
+
 function clearCloseIntent(store: Store, actor: TmbActor, issueId: string): void {
   if (lastCloseIntent(store, issueId) !== null) store.appendComment(actor, { issueId, kind: "note", body: CLOSE_FINISHED });
 }
