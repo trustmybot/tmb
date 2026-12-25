@@ -22,6 +22,9 @@ interface IssueCounts {
   filter: 'label' | 'type';
 }
 
+/** In a wrapping row: takes the room that is left, and a line of its own once that is under 12rem. */
+const ROOM_OR_WRAP = 'min-w-[min(12rem,100%)] flex-1';
+
 const labelCounts = (data: ProjectLabels): IssueCounts => ({ by: data.issues, filter: 'label' });
 
 interface RowsProps {
@@ -209,7 +212,7 @@ function IssueLinks({ name, counts: { by, filter } }: { name: string; counts: Is
 
 function LabelText({ name, chips, description, count, note, struck = false }: { name: string; chips?: ReactNode; description: string; count: ReactNode; note?: string; struck?: boolean }) {
   return (
-    <div className="min-w-0 space-y-1">
+    <div className={`${ROOM_OR_WRAP} space-y-1`}>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className={`text-sm font-semibold wrap-anywhere text-fg ${struck ? 'line-through' : ''}`}>{name}</span>
         {chips}
@@ -235,7 +238,7 @@ function EntryRow({ entry, counts, busy, actions }: { entry: Entry; counts: Issu
     </>
   );
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex flex-wrap items-start gap-2">
       <LabelText name={name} chips={chips} description={entry.description} count={<IssueLinks name={entry.was?.name ?? nameOf(entry)} counts={counts} />} note={isRenamed(entry) ? `Was ${entry.was!.name}` : undefined} struck={entry.removed} />
       <div className="flex shrink-0 flex-wrap gap-2">
         {changed && (
@@ -270,18 +273,20 @@ function EntryFields({ entry, noun, busy, actions }: { entry: Entry; noun: strin
         actions.close(entry.id);
       }}
     >
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <label className="block space-y-1">
-          <span className="block text-sm font-semibold text-fg">Name</span>
-          <span className="flex items-center gap-1">
-            {prefix !== '' && <span className="shrink-0 text-sm text-fg-muted">{prefix}</span>}
-            <input className={FIELD} aria-label={`Name of ${which}${prefix === '' ? '' : `, after ${prefix}`}`} autoFocus disabled={busy} value={entry.value} onChange={(e) => actions.change(entry.id, { value: e.target.value })} />
-          </span>
-        </label>
-        <label className="block space-y-1">
-          <span className="block text-sm font-semibold text-fg">Description</span>
-          <input className={FIELD} aria-label={`Description of ${which}`} disabled={busy} value={entry.description} onChange={(e) => actions.change(entry.id, { description: e.target.value })} />
-        </label>
+      <div className="@container">
+        <div className="grid gap-3 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <label className="block space-y-1">
+            <span className="block text-sm font-semibold text-fg">Name</span>
+            <span className="flex flex-wrap items-center gap-1">
+              {prefix !== '' && <span className="shrink-0 text-sm text-fg-muted">{prefix}</span>}
+              <input className={`${FIELD} ${ROOM_OR_WRAP}`} aria-label={`Name of ${which}${prefix === '' ? '' : `, after ${prefix}`}`} autoFocus disabled={busy} value={entry.value} onChange={(e) => actions.change(entry.id, { value: e.target.value })} />
+            </span>
+          </label>
+          <label className="block space-y-1">
+            <span className="block text-sm font-semibold text-fg">Description</span>
+            <input className={FIELD} aria-label={`Description of ${which}`} disabled={busy} value={entry.description} onChange={(e) => actions.change(entry.id, { description: e.target.value })} />
+          </label>
+        </div>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="small" disabled={busy}>
