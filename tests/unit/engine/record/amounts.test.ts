@@ -178,3 +178,42 @@ describe("tokens without an amount", () => {
     expect(amountOf([split("a", part({ firstUsedAt: DAY_2, inputTokens: 1 }))], withdrawn)).toEqual(unpriced({ ...NO_PRICE, day: "2026-12-22" }));
   });
 });
+
+describe("the vendor that served the model", () => {
+  const M_IN = part({ inputTokens: M });
+  const amountAt = (model: string, provider: string | null, rows: PriceRow[]) => amountOf([split(model, M_IN)], rows, provider);
+  const none = (model: string) => unpriced({ ...NO_PRICE, model });
+  const own = [row(1, "input", 3, { vendor: "anthropic" }), row(2, "input", 4, { vendor: "openai" }), row(3, "input", 5, { vendor: "google" }), row(4, "input", 6, { vendor: "openrouter" })];
+
+  test("prices with its own rows alone, whatever the letter case of the host's word", () => {
+    const words: [string, number, number][] = [["anthropic", 3, 1], ["firstParty", 3, 1], ["FIRSTPARTY", 3, 1], ["openai", 4, 2], ["OpenAI", 4, 2], ["google", 5, 3], ["gemini", 5, 3], ["openrouter", 6, 4]];
+    for (const [provider, amount, id] of words) expect(amountAt("a", provider, own)).toEqual(priced(line(amount, [id])));
+  });
+
+  test("with no row for the model, or not known, is never replaced by another vendor", () => {
+    expect(amountAt("a", "openai", [own[0]!])).toEqual(none("a"));
+    for (const provider of ["bedrock", "my-proxy", "constructor", ""]) expect(amountAt("a", provider, [own[0]!])).toEqual(none("a"));
+  });
+
+  test("not named keeps the exact id: one vendor's rows price it, two vendors' do not", () => {
+    expect(amountAt("a", null, [own[0]!])).toEqual(priced(line(3, [1])));
+    expect(amountAt("a", null, own)).toEqual(none("a"));
+    expect(amountAt("opus-5-6", null, [row(1, "input", 3, { vendor: "openrouter", model: "anthropic/opus-5.6" })])).toEqual(none("opus-5-6"));
+  });
+
+  test("OpenRouter's own spelling of the id fits, after the exact id", () => {
+    const routed = (id: number, model: string, amount = 3) => row(id, "input", amount, { vendor: "openrouter", model });
+    const spelled = routed(1, "anthropic/opus-5.6");
+    expect(amountAt("opus-5-6", "openrouter", [spelled])).toEqual(priced(line(3, [1], { model: "opus-5-6" })));
+    expect(amountAt("anthropic/opus-5.6", "openrouter", [spelled])).toEqual(priced(line(3, [1], { model: "anthropic/opus-5.6" })));
+    expect(amountAt("opus-5-6", "openrouter", [spelled, routed(2, "opus-5-6", 9)])).toEqual(priced(line(9, [2], { model: "opus-5-6" })));
+    expect(amountAt("opus-5-6", "anthropic", [{ ...spelled, vendor: "anthropic" }])).toEqual(none("opus-5-6"));
+  });
+
+  test("two makers of one name, and a variant the model does not name, have no price at OpenRouter", () => {
+    const routed = (id: number, model: string) => row(id, "input", 3, { vendor: "openrouter", model });
+    expect(amountAt("x-1", "openrouter", [routed(1, "one/x-1"), routed(2, "two/x.1")])).toEqual(none("x-1"));
+    expect(amountAt("x-1", "openrouter", [routed(1, "one/x-1:free")])).toEqual(none("x-1"));
+    expect(amountAt("x-1:free", "openrouter", [routed(1, "one/x-1:free"), routed(2, "one/x-1")])).toEqual(priced(line(3, [1], { model: "x-1:free" })));
+  });
+});
