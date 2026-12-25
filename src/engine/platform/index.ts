@@ -13,3 +13,4 @@ export { DAY_MS, MINUTE_MS } from "./time.ts";
 export { GH_TIMEOUT_MS } from "./github.ts";
 export { GIT_ENV, GIT_TIMEOUT_MS } from "./git.ts";
 export { isObject } from "./values.ts";
+export { isLocked, isProcessRunning, type LockHolder, readLock, takeLock } from "./lock.ts";

@@ -11,9 +11,9 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync
 import path from "node:path";
 import { type KeptBuild, keptBuilds, lateFront, OLDER_FRONT_STAYS } from "./builds.ts";
 import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
-import { type HostSession, IS_WINDOWS, isRunning, type Lease, type ProjectConnections, readdirSafe, readJson, sha256Of, type Staged, takeLock, writeJson } from "./update-state.ts";
+import { type HostSession, IS_WINDOWS, isRunning, type Lease, type ProjectConnections, readdirSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
 import type { UpdaterOptions } from "./updater-options.ts";
-import { type Channel, channelOf, type Program, runningProgramOf } from "../../engine/index.ts";
+import { type Channel, channelOf, type Program, runningProgramOf, takeLock } from "../../engine/index.ts";
 
 /** What ends the name of a hand-over's file, beside the session's entry. */
 const HAND_OVER_SUFFIX = ".hand-over";

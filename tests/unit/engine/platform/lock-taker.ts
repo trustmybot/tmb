@@ -1,7 +1,7 @@
-// One of the processes update-lock.test.ts races for a lock: in each round it tries once to take the round's lock at
+// One of the processes lock.test.ts races for a lock: in each round it tries once to take the round's lock at
 // the instant all share, prints the rounds it holds, and holds them until its stdin ends.
 import path from "node:path";
-import { takeLock } from "../../../../src/cli/updates/update-state.ts";
+import { takeLock } from "../../../../src/engine/platform/index.ts";
 
 const [dir, rounds, startsAt, every] = process.argv.slice(2);
 const held: number[] = [];

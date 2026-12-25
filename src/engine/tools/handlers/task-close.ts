@@ -1,8 +1,9 @@
 // A task's close short of its fold: the committed head, the checks run on it, what the close
 // finds beyond the checks, and the result it returns.
+import { statSync } from "node:fs";
 import path from "node:path";
 import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } from "../../gates/index.ts";
-import { gitFailure, runGit } from "../../platform/index.ts";
+import { type Git, gitFailure, readLock, runGit, SYSTEM_GIT, takeLock } from "../../platform/index.ts";
 import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import { type Finding, reviewChange } from "../../rules/index.ts";
@@ -27,6 +28,32 @@ import {
 import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, specOf, type TaskBrief } from "./task-brief.ts";
 
 const DIRTY_LINES_SHOWN = 10;
+/** The lock file held in the worktree's own git folder while a close of the task is running. */
+const CLOSE_LOCK_FILE = "tmb-close.lock";
+
+/**
+ * Claims the task's worktree exclusively for one close, writing this process's id and the start
+ * time into the worktree's own git folder. Refuses at once when a live process — including this
+ * one — already holds the claim; takes over a claim left by an ended process.
+ */
+export function claimClose(id: string, worktree: string, git: Git = SYSTEM_GIT): () => void {
+  const dir = git.run(worktree, ["rev-parse", "--absolute-git-dir"]);
+  if (!dir.ok) throw new HandlerError("refused", `git could not read the worktree ${worktree}: ${gitFailure(dir)}`);
+  const lockFile = path.join(dir.stdout, CLOSE_LOCK_FILE);
+  const release = takeLock(lockFile, new Date().toISOString());
+  if (release !== null) return release;
+  const holder = readLock(lockFile);
+  const startedAt = holder?.detail ?? statSync(lockFile, { throwIfNoEntry: false })?.mtime.toISOString() ?? null;
+  const who = [
+    holder === null ? null : `pid ${holder.pid}`,
+    startedAt === null ? null : `since ${startedAt}`,
+  ].filter((part): part is string => part !== null);
+  const detail = who.length === 0 ? "" : ` (${who.join(", ")})`;
+  throw new HandlerError(
+    "refused",
+    `a close of task ${id} is already running${detail}; wait for it to finish and read task_brief for how it ended. If no close is running, delete ${lockFile}`,
+  );
+}
 
 /** How the closed task reached its feature branch: fast-forwarded, or rebased onto a tip that moved before its one check run. */
 export type FoldResult = { feature: string; from: string; to: string; rebased: boolean };

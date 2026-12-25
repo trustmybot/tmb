@@ -25,7 +25,7 @@ import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, withWorkerStart, worktreeReady } from "./task-brief.ts";
-import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
+import { type CheckRunOutcome, checkCommit, claimClose, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { type HostStart, hostStartOf } from "./start-on.ts";
 import { type CriterionMark, refuseUnfinished, requireEveryMark, specWithMarks } from "./task-checklist.ts";
 import { reworkMove } from "./rework-cause.ts";
@@ -350,10 +350,22 @@ export class TaskService {
     if (task.state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress closes`);
     const { criteria } = specOf(task);
     const marks = requireEveryMark(id, criteria, checklist);
-    refuseUnfinished(store, actor, task, criteria, marks);
-    const spec = specWithMarks(task, marks);
     if (!worktreeReady(task)) throw new HandlerError("refused", `task ${id}'s worktree ${task.worktree ?? "(none)"} is missing, so there is nothing to check`);
     const worktree = task.worktree!;
+    const release = claimClose(id, worktree, this.git);
+    try {
+      return await this.runClaimedClose(task, criteria, marks, worktree);
+    } finally {
+      release();
+    }
+  }
+
+  private async runClaimedClose(task: Task, criteria: readonly string[], marks: CriterionMark[], worktree: string): Promise<TaskCloseResult> {
+    const { store, actor } = this;
+    const context = this.context!;
+    const id = task.id;
+    refuseUnfinished(store, actor, task, criteria, marks);
+    const spec = specWithMarks(task, marks);
 
     const dir = taskDir(store, context.projectDir, task);
     const head = committedHead(task, store, context);
