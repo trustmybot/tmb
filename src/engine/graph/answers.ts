@@ -35,7 +35,7 @@ export type MayBeEmpty = {
   answer?: true;
   /** Lists that may be empty: `"[]"` for an answer that is itself a list, or `"<path>[]"` for a field's list; a null list is refused, as is a null item in a list whose items' fields are read or that ends in `!`. */
   lists?: readonly string[];
-  /** Fields holding sub-fields that may be left out (`undefined`, never `null`), by path (such as `"unreadFile"` or `"tool"`). */
+  /** Fields holding sub-fields that may be left out (`undefined`), by path (such as `"unreadFile"` or `"tool"`); `null` is refused when it is `null` on every item that has the field (on one item or all), and passes on some items only. */
   omitted?: readonly string[];
 };
 
@@ -44,10 +44,12 @@ export type Question = {
   name: string;
   ask: (sample: Sample) => unknown;
   /**
-   * The fields read of the answer, each by its path: `[]` is each item of a list. A null item in a list
-   * whose items' fields are read is refused; an object field that is null on some items, as a call with
-   * no target is, has no fields to lack. A field ending in `?` is there only on some items. One ending
-   * in `!` is never null (for a list ending in `[]!`, its items too); an unmarked leaf field may be null.
+   * The fields read of the answer, each by its path: `[]` is each item of a list. A `null` answer
+   * (unless `mayBeEmpty.answer` is set), a `null` list, a `null` item in a list whose items' fields are
+   * read or that ends in `[]!`, a `null` object field whose sub-fields are read when it is `null` on
+   * every item that has it (including `mayBeEmpty.omitted` fields; on some items only, as a call with
+   * no target, it passes), and any `!`-marked field that is `null` are refused. A field ending in `?` is
+   * there only on some items; an unmarked leaf field may be `null`.
    */
   fields: readonly string[];
   /** Which part of the answer may be empty when a copy supports more. */
@@ -102,7 +104,7 @@ const under = (path: string, fields: readonly string[]): string[] => fields.map(
 
 /** In order: a question may need what one before it wrote, and reads only fields one before it checked. */
 export const QUESTIONS: readonly Question[] = [
-  { name: "machinePlaces", ask: ({ cg }) => cg.machinePlaces(process.env, runningName()), fields: ["searchPath!", "stateDir"] },
+  { name: "machinePlaces", ask: ({ cg }) => cg.machinePlaces(process.env, runningName()), fields: ["searchPath!", "stateDir!"] },
   {
     name: "buildLayer",
     ask: ({ cg, db, repoDir, stateDir }) => cg.buildLayer(db, repoDir, "HEAD", cg.BASE_LAYER, { places: { ...cg.machinePlaces(process.env, runningName()), stateDir } }),

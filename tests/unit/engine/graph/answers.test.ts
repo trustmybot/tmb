@@ -153,6 +153,11 @@ describe("an empty answer to a question that must have one is refused", () => {
     expect(said).toMatch(new RegExp(`^its ${name} (answers lack ${field.replace(".", "\\.")}\\b|fails: )`));
   });
 
+  test("machinePlaces with a null stateDir is refused with the field named", async () => {
+    const nullStateDir = answering("machinePlaces", (answer) => ({ ...(answer as object), stateDir: null }));
+    expect(await refusal(nullStateDir)).toBe("its machinePlaces answers lack stateDir, which tmb reads");
+  });
+
   test("parseAnchor, whose answer the concept needs", async () => {
     expect(await refusal(answering("parseAnchor", () => ({})))).toMatch(/^its upsertConcept /);
   });
@@ -208,6 +213,8 @@ describe("the fields an answer lacks", () => {
     ["none, when only some items need it", [{ a: 1 }, {}], ["[].a?"], []],
     ["one no item has", [{}, {}], ["[].a?"], ["a"]],
     ["none, when an item with no value has no fields", [{ a: { b: 1 } }, { a: null }], ["[].a.b"], []],
+    ["a field below an object that is null on one item", { a: null }, ["a.b"], ["a.b"]],
+    ["a field below an object that is null on every item", [{ a: null }, { a: null }], ["[].a.b"], ["a.b"]],
     ["those of an empty list", { a: [] }, ["a[].b"], ["a.b"]],
     ["a list that is none", { a: {} }, ["a[].b"], ["a"]],
     ["an answer that is no list", {}, ["[].a"], ["a list"]],
@@ -225,6 +232,9 @@ describe("the fields an answer lacks", () => {
     ["a marked list that holds null beside a real item", { a: [{ c: 1 }, null] }, ["a[].c"], { lists: ["a[]"] }, ["a.c"]],
     ["none below a marked part left out", {}, ["a.b"], { omitted: ["a"] }, []],
     ["a marked part that is null", { a: null }, ["a.b"], { omitted: ["a"] }, ["a.b"]],
+    ["none, when a marked part is null on some items only", [{ a: { b: 1 } }, { a: null }], ["[].a.b"], { omitted: ["a"] }, []],
+    ["a marked part that is null on every item", [{ a: null }, { a: null }], ["[].a.b"], { omitted: ["a"] }, ["a.b"]],
+    ["a marked part that is null on every item that has it", [{ a: null }, {}], ["[].a.b"], { omitted: ["a"] }, ["a.b"]],
     ["an unmarked part left out below a marked one", { a: {} }, ["a.b.c"], { omitted: ["a"] }, ["a.b"]],
     ["a list left out", {}, ["a[].b"], { lists: ["a[]"] }, ["a"]],
     ["one of its own, left out", {}, ["a"], { omitted: ["a"] }, ["a"]],
