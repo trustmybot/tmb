@@ -1028,7 +1028,7 @@ class SettlingPlay {
     const pending = this.store.pendingChanges.outstanding(this.issueId, Infinity);
     const isPending = (field: string) => pending.some((change) => change.field === field);
     const reopen = (network: Network) => () => this.call({ status: "in_progress" }, { network });
-    for (const network of ["well", "answer lost", "lost on its way", "out of reach"] as const) add(`the Human ticks the outcome (${network})`, () => this.call({ body: TICKED }, { network }));
+    for (const network of this.isMergedFirst ? (["well", "answer lost", "lost on its way", "out of reach"] as const) : (["well", "out of reach"] as const)) add(`the Human ticks the outcome (${network})`, () => this.call({ body: TICKED }, { network }));
     add("the Human ticks it in other words (out of reach)", () => this.call({ body: TICKED_AGAIN }, { network: "out of reach" }));
     for (const network of ["well", "in part", "answer lost", "out of reach"] as const) add(`the Human ticks it and sets in_progress (${network})`, () => this.call({ body: TICKED, status: "in_progress" }, { network }));
     for (const network of ["well", "in part", "answer lost", "out of reach", "refused"] as const) add(`the Human sets in_progress (${network})`, reopen(network));
@@ -1047,10 +1047,12 @@ class SettlingPlay {
       add("the work is merged", () => this.merge({ network: "well" }));
       add("the work is merged, and during its close the Human sets in_progress", () => this.merge({ network: "well", beside: { of: "close", at: "read", run: reopen("well") } }));
     }
-    const runs: [string, Run][] = [["", { network: "well" }], [", whose close is refused", { network: "well", close: "refused" }], [", whose close is out of reach", { network: "well", close: "out of reach" }]];
+    // From where the merge is still to come, the ways a write fails that the orders after it try already are left out, to keep the test short.
+    const isWhole = this.isMergedFirst;
+    const runs: [string, Run][] = !isWhole ? [["", { network: "well" }]] : [["", { network: "well" }], [", whose close is refused", { network: "well", close: "refused" }], [", whose close is out of reach", { network: "well", close: "out of reach" }]];
     if (pending.length > 0) runs.push([" (answer lost)", { network: "answer lost" }], [" (in part)", { network: "in part" }]);
     for (const [how, run] of runs) add(`a sync${how}`, () => this.sync(run));
-    for (const network of ["well", "in part", "out of reach"] as const) {
+    for (const network of isWhole ? (["well", "in part", "out of reach"] as const) : (["well", "out of reach"] as const)) {
       for (const [of, at] of [["body", "read"], ["body", "send"], ["body", "landed"], ["close", "read"]] as const) {
         const run: Run = { network: "well", beside: { of, at, run: reopen(network) } };
         const when = `, and during its ${of} (${at}) the Human sets in_progress (${network})`;
