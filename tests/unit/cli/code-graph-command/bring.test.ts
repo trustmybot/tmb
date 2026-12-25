@@ -6,9 +6,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type CodeGraphPorts, codeGraphStanding, type Install, newerCodeGraph, recentFailure } from "../../../../src/cli/code-graph-command/bring.ts";
+import { type CodeGraphPorts, codeGraphStanding, type Install, newerCodeGraph, recentFailure, standingLines } from "../../../../src/cli/code-graph-command/bring.ts";
 import { checkInOwnProcess } from "../../../../src/cli/code-graph-command/check.ts";
 import { codeGraphState, installCodeGraph, placeCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
+import { codeGraphCommandCheck } from "../../../../src/cli/commands/doctor/code-graph-command-check.ts";
+import type { DoctorEnv } from "../../../../src/cli/commands/doctor/types.ts";
 import { codeGraphInUse, CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion, layOutCodeGraphOffering, layOutInstalledCodeGraph, madeUpCodeGraph } from "../../../lib/code-graph-release.ts";
 import { NO_CODE_GRAPH_RELEASES } from "../../../lib/values.ts";
 
@@ -387,7 +389,7 @@ describe("the check, in a process of its own", () => {
     ["does not load", () => offering(`throw new Error("no addon for this machine");`), /no addon for this machine/],
     ["lacks a name tmb uses", () => offering("", "lookupSymbol"), /^it lacks lookupSymbol, which tmb uses$/],
     ["lacks a name of its MCP layer", () => offering("", "GraphSession"), /^it lacks GraphSession, which tmb uses$/],
-    ["builds no graph", () => offering(""), /the graph it built of a small repo lacks/],
+    ["answers nothing", () => offering(""), /^its machinePlaces answers lack searchPath, stateDir, which tmb reads$/],
     ["ends the process", () => offering("process.kill(process.pid, 'SIGKILL');"), /./],
     ["is empty", () => path.join(root, "nothing"), /nothing/],
   ])("refuses one that %s", async (_, make, reason) => {
@@ -428,6 +430,32 @@ test("tmb place-code-graph downloads the real code-graph, checks it and links it
   }
   expect(await place("--newest")).toEqual({ status: 0, stdout: `tmb-dev uses code-graph ${version}.\n`, stderr: "" });
   expect(releases.downloaded).toEqual([version]);
+});
+
+test("a release whose answers lack a field tmb reads is refused by an install by name and by an update, and doctor says so, each naming the function and the field", async () => {
+  const [works, renamed] = ["0.1.1", "0.1.2"];
+  const real = installedCodeGraph();
+  const dist = {
+    "dist/real.js": real.main["dist/index.js"]!,
+    "dist/index.js": 'export * from "./real.js";\nimport { listAreas as real } from "./real.js";\nexport const listAreas = (db) => real(db).map(({ symbols, ...area }) => ({ ...area, members: symbols }));\n',
+  };
+  releases.versions = [works];
+  releases.files.set(works, real);
+  releases.files.set(renamed, { ...real, main: { ...real.main, ...dist } });
+  const checked: CodeGraphPorts = { env: { HOME: root, ...releases.env() }, command: TMB };
+  await placeCodeGraph(install(), checked);
+  releases.versions = [works, renamed];
+  const reason = `code-graph ${renamed} does not work with tmb-dev 1.0.0: its listAreas answers lack symbols, which tmb reads`;
+
+  await expect(installCodeGraph(install(), checked, renamed)).rejects.toThrow(reason);
+  expect(inUse()).toBe(works);
+  await placeCodeGraph(install(), checked, { newest: true });
+  expect(inUse()).toBe(works);
+  const refusedLine = reason.replace(renamed, `${renamed} is newer, but`);
+  expect(standingLines(install(), checked)).toEqual([`tmb-dev uses code-graph ${works}.`, refusedLine]);
+  const { version, target, stateDir } = install();
+  const doctor = { program: { name: "tmb-dev", channel: "dev" }, version, installed: target, stateDir, codeGraph: checked, path: path.join(root, "bin"), platform: process.platform, isRunning: () => false } as unknown as DoctorEnv;
+  expect(codeGraphCommandCheck(doctor)).toMatchObject({ status: "warn", details: [refusedLine] });
 });
 
 describe("one chosen by name", () => {
