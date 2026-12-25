@@ -37,8 +37,7 @@ export const graphConceptUpsertSchema: InputSchema = {
     },
     design_page: {
       type: "string",
-      description: "The doc it carries out: path from the repo's top, optional #heading as GitHub links it, e.g. docs/design/a.md#steps. Must be on the base branch.",
-      pattern: NOT_BLANK,
+      description: "The doc it carries out: path from the repo's top, optional #heading as GitHub links it, e.g. docs/design/a.md#steps. Must be on the base branch. Left out, an existing concept keeps its own; empty clears it.",
     },
     repo: REPO,
   },
@@ -66,23 +65,35 @@ function searchWordsOf({ asked_as: askedAs, questions }: ConceptInput): string |
   return asOneSentence([askedAs, ...questions]);
 }
 
-export async function graphConceptUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ concept: ConceptAnswer }>> {
+/** The concept as written; designPageDropped says why the page it had could not be kept. */
+type ConceptWritten = { concept: ConceptAnswer; designPageDropped?: string };
+
+export async function graphConceptUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<ConceptWritten>> {
   const given = validateInput<ConceptInput>("code_graph_concept_set", graphConceptUpsertSchema, input);
-  const { name, kind, body, anchors, design_page, repo } = given;
+  const { kind, body, anchors, design_page, repo } = given;
+  const name = given.name.trim();
   if (holdsAskedAs(body)) throw new HandlerError("invalid_input", 'the body holds "Also asked as:"; give those words in asked_as and questions, which keep them out of the body');
   const words = searchWordsOf(given);
   const repoDir = resolveRepo(store, context.projectDir, repo).dir;
-  return withView(store, actor, context, { repo }, (view) => {
-    const kept = () => splitAskedAs(getConcept(view.db, name)?.body ?? "").askedAs;
-    const result = upsertConcept(view.db, graphActor(actor), { name, kind, body: withSearchWords(body, words ?? kept()), anchors: anchors.map(parseAnchor), designPage: design_page }, { repoDir, commit: view.freshness.commit });
+  return withView<ConceptWritten>(store, actor, context, { repo }, (view) => {
+    const before = getConcept(view.db, name);
+    const text = withSearchWords(body, words ?? splitAskedAs(before?.body ?? "").askedAs);
+    const { commit } = view.freshness;
+    const write = (designPage?: string) => upsertConcept(view.db, graphActor(actor), { name, kind, body: text, anchors: anchors.map(parseAnchor), designPage }, { repoDir, commit });
+    const page = design_page ?? before?.designPage ?? "";
+    const first = write(page.trim() === "" ? undefined : page);
+    const keptPageGone = design_page === undefined ? first.pageGone : null;
+    const result = keptPageGone === null ? first : write();
     if (result.concept === null) {
       const reasons = [
         ...(result.missing.length > 0 ? [`a concept is anchored only to code in the graph, and these are not in the base branch: ${result.missing.join(", ")}`] : []),
-        ...(result.pageGone !== null ? [`its design page must be a doc on the base branch, and there is ${result.pageGone} at ${view.freshness.commit.slice(0, 12)}`] : []),
+        ...(result.pageGone !== null ? [`its design page must be a doc on the base branch, and there is ${result.pageGone} at ${commit.slice(0, 12)}`] : []),
       ];
       throw new HandlerError("refused", reasons.join("; "));
     }
-    return { concept: conceptAnswer(result.concept) };
+    const concept = conceptAnswer(result.concept);
+    if (keptPageGone === null) return { concept };
+    return { concept, designPageDropped: `the concept no longer names its design page ${page}: there is ${keptPageGone} at ${commit.slice(0, 12)}` };
   }, true);
 }
 
@@ -139,7 +150,7 @@ export async function graphConcepts(store: Store, actor: Actor, input: unknown, 
   }
   return withView<ConceptList>(store, actor, context, { repo }, (view) => {
     if (name === undefined) return listPage(view, filters);
-    const concept = getConcept(view.db, name);
+    const concept = getConcept(view.db, name.trim());
     if (concept === null) throw new HandlerError("not_found", `no concept ${JSON.stringify(name)} in the code graph`);
     return { concepts: [conceptAnswer(concept)] };
   });
