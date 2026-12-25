@@ -1,0 +1,94 @@
+# Communication between sessions
+
+How a change on GitHub reaches the right planner session, and how planner sessions send each other notices and requests. This page holds every case of flows 7.1, 7.2 and 7.3 in [FLOWS.md](FLOWS.md). Who decides, and by which rules, is in [COMMUNICATION.md](../architecture/COMMUNICATION.md).
+
+**Planned (trustmybot/tmb#1146).**
+
+```mermaid
+flowchart LR
+    A["Something to tell"] --> K{"What is it?"}
+    K -- "a change on GitHub or the dashboard" --> N["7.1: to the session it concerns"]
+    K -- "for every session to know" --> O["7.2: a notice"]
+    K -- "work for one session" --> Q["7.3: a request"]
+```
+
+## A change reaches the right session
+
+**Flow 7.1. The change is recorded first, then the rules pick who hears of it.** The rules are [a table of six](../architecture/COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).
+
+```mermaid
+flowchart TD
+    A["A change or a mention is in the record"] --> B{"Is any planner session open?"}
+    B -- no --> W["It waits for the next session that opens"]
+    W --> B
+    B -- yes --> C{"Whom do the rules pick?"}
+    C -- "one open session" --> D["It is told at its next turn, with the rule that chose it"]
+    C -- "a closed session" --> E["It waits, and each open session gets one line saying so"]
+    C -- "nobody, or several" --> F["Each of them gets one line"]
+    E --> G["The first to claim it acts"]
+    F --> G
+    D --> H{"Is it that session's work?"}
+    H -- yes --> I["It acts, by the rules on who wrote the post"]
+    H -- no --> J["It hands it over by name"]
+    J --> D
+    G --> I
+```
+
+- **Example 1.** Someone mentions the account on a pull request. The session that owns the branch is told, and the others hear nothing.
+- **Example 2.** The same mention lands on an issue that nobody has worked on. Every open session gets one line, one claims it, and the others see its name beside it.
+- **Edge case 1.** The session that should hear is idle. A change never wakes it: it is told at its next turn.
+- **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and the others' lines are gone.
+- **Edge case 3.** The session hands the change to a name that no session has. The handover is refused and names the open sessions.
+- **Edge case 4.** Two computers sync one GitHub account. Each picks a session of its own, so both may act. Give each computer an [account](../architecture/CONFIG.md#account) of its own.
+
+## A notice to every session
+
+**Flow 7.2. One session tells all of them, and the notice holds until it is lifted.**
+
+```mermaid
+sequenceDiagram
+    participant A as Sending session
+    participant R as Record
+    participant B as Open session
+    participant C as Session opened later
+    A->>R: Notice: hold merges
+    R-->>B: At its next turn, once
+    C->>R: Session start
+    R-->>C: The active notice
+    A->>R: Lifted
+    R-->>B: At its next turn: lifted
+    R-->>C: At its next turn: lifted
+```
+
+- **Example.** A session asks all others to hold merges for an hour. Nobody answers, and the sender can see who has read it.
+- **Edge case 1.** A session never had a turn between the notice and its lifting. It is told of neither.
+- **Edge case 2.** The sender's session ended. The notice stays active, and another planner session lifts it on the user's word.
+- **Edge case 3.** A session reads the notice in the middle of a step it forbids. It stops where that is safe, and tells the user what is half done.
+
+## A request that one session claims
+
+**Flow 7.3. A request is open until one session claims it, and that session answers in the same thread.**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: saved in the record
+    Open --> Claimed: the first claim wins
+    Claimed --> Claimed: handed over by name
+    Claimed --> Open: the session that claimed it ended
+    Claimed --> Done: answered in the thread
+    Claimed --> Failed: the work could not be done, with the reason
+    Open --> Declined: the named session declines, with the reason
+    Open --> Withdrawn: the sender withdraws it
+    Claimed --> Withdrawn: the sender withdraws it
+    Done --> [*]
+    Failed --> [*]
+    Declined --> [*]
+    Withdrawn --> [*]
+```
+
+- **Example 1.** A planner on Claude Code asks the session "Schema" on Codex for a review. The request wakes that session where the host allows it. It claims the request and answers.
+- **Example 2.** A request to everyone. Two sessions claim it at once, one wins, and the other is told who has it.
+- **Edge case 1.** The host cannot wake the named session. The request waits for its next turn, and the sender sees that it is unread and may ask someone else.
+- **Edge case 2.** The named session is closed. The sender is told at once, and the request waits as a change does in flow 7.1.
+- **Edge case 3.** The request asks for something only the user may approve. The receiver asks the user: the sender's word is [no approval](../architecture/COMMUNICATION.md#9-a-message-gives-no-permission).
+- **Edge case 4.** The sender ended before the answer came. The answer waits in the thread for the user or a later session to read.

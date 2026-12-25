@@ -33,7 +33,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 
 - **Example 1: every rule is in the engine.** Each rule is written once, against tmb's own events. A host hook and git's hook only raise an event.
 - **Example 2: hooks are for gates.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a gate needs one, and git's own hook is used wherever git has one.
-- **Example 3: tmb leaves the rest to the host.** tmb decides no start of an agent, runs no model and manages no parallel sessions. It runs a host's own command in two cases, both under the user's login: `skill_eval`, the host's eval command, and `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
+- **Example 3: tmb leaves the rest to the host.** tmb decides no start of an agent, runs no model, and starts and schedules no session. It only carries messages between sessions that are already open (Planned (trustmybot/tmb#1146), in [COMMUNICATION.md](COMMUNICATION.md)). It runs a host's own command in two cases, both under the user's login: `skill_eval`, the host's eval command, and `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
 - **Edge case.** An adapter grows a rule of its own. That is a defect.
 
 ## What an adapter provides
