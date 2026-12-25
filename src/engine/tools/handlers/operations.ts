@@ -10,6 +10,7 @@ import {
   type Actor,
   attributionColumns,
   attributionOf,
+  authorName,
   type Comment,
   type Issue,
   type IssueChanges,
@@ -77,6 +78,7 @@ import { ConflictError, type FieldConflict, HandlerError, NoRemoteWriterError, t
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
+import { readEntry, UNSIGNED_DECISION } from "./decided-by.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
 import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, nameShownState, notKept, olderOver, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
@@ -206,7 +208,7 @@ export const issueCreateSchema: InputSchema = {
   type: "object",
   properties: {
     title: { type: "string", description: "Short.", pattern: NOT_BLANK },
-    body: { type: "string", description: "Goal and context, with the issue's checklist under `## Required outcomes`, as `- [ ]` items." },
+    body: { type: "string", description: "Goal and context, with the issue's checklist under `## Required outcomes`, as `- [ ]` items; its last line an attribution line." },
     milestone: { type: "string", description: "Milestone title; made in the issue's repo when it has none by that title." },
     priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },
     type: { type: "string", description: "Such as bug or feature.", pattern: NOT_BLANK },
@@ -268,7 +270,7 @@ export const issueUpdateSchema: InputSchema = {
     state: { type: "string", description: "closed once done or abandoned. Local issues only.", enum: ISSUE_STATES },
     status: { type: "string", description: "Agrees with state; duplicate needs a duplicate_of link. Local issues only.", enum: ISSUE_STATUSES },
     title: { type: "string", description: "A new title. Local issues only.", pattern: NOT_BLANK },
-    body: { type: "string", description: "A new body. Tick an outcome, with its evidence, only once the task items that serve it are ticked. Local issues only." },
+    body: { type: "string", description: "A new body. Tick an outcome, with its evidence, only once the task items that serve it are ticked. With no attribution line it keeps its author. Local issues only." },
     milestone: { type: "string", description: "Milestone title, made in the issue's repo when it has none by that title. \"\" clears it. Local issues only." },
     priority: { type: "string", description: "\"\" clears it. A mirrored issue's is GitHub's field Priority, the Human's to change.", enum: ["", ...ISSUE_PRIORITIES] },
     type: { type: "string", description: "\"\" clears it. Local issues only." },
@@ -288,7 +290,7 @@ export const discussionAppendSchema: InputSchema = {
   type: "object",
   properties: {
     issue_id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
-    body: { type: "string", description: "The note or decision, in full.", pattern: NOT_BLANK },
+    body: { type: "string", description: "The note or decision, in full; its last line an attribution line, else it is stored as yours.", pattern: NOT_BLANK },
     kind: { type: "string", description: "decision: what was settled.", enum: COMMENT_KINDS },
   },
   required: ["issue_id", "body", "kind"],
@@ -427,6 +429,8 @@ const isRemotePullRequest = ({ remoteAuthor }: PullRequest): boolean => remoteAu
 const pullRequestWithRole = (pullRequest: PullRequest): PullRequest => (isRemotePullRequest(pullRequest) ? { ...pullRequest, authorAssociation: pullRequest.authorAssociation ?? "unknown" } : pullRequest);
 /** How many parent levels issue_get follows above an issue. */
 export const INTENT_PARENT_DEPTH = 10;
+/** A note or a decision as issue_note answers; `unsigned` says how an agent's decision with no attribution line is stored. */
+export type RecordedComment = Comment & { unsigned?: string };
 /** An issue as issue_create answers: with what it lacks of what its repo requires, when it lacks something. */
 export type CreatedIssue = Issue & { lacks?: string[] };
 /**
@@ -453,6 +457,8 @@ export class IssueService {
     private readonly remoteIssues?: RemoteIssueWriter,
     /** The project folder, where each repo's code graph is; without it, no graph is read. */
     private readonly projectDir?: string,
+    /** The model family of the agent's host, for an entry whose agent's model the record does not hold. */
+    private readonly hostFamily?: string,
   ) {}
 
   create(input: unknown): CreatedIssue {
@@ -474,7 +480,7 @@ export class IssueService {
     // A named repo is resolved as issue_form_list resolves it; with none, the issue is the project's main repo's.
     const repo: GraphRepo = namedRepo === undefined ? { id: null } : { name: this.namedRepo(namedRepo) };
     const filled = formFile === undefined ? null : this.filledForm(formFile, givenBody, answers, namedRepo);
-    const body = filled?.body ?? givenBody;
+    const { text: body, attribution } = readEntry(this.store, this.actor, filled?.body ?? givenBody ?? "", this.hostFamily);
     // The call's own type wins over the form's.
     const type = fields.type ?? filled?.type ?? undefined;
     const list = this.labelList(repo);
@@ -483,7 +489,7 @@ export class IssueService {
       (kept, label) => (kept.includes(label) || labelRefusals(list, [...kept, label], []).length > labelRefusals(list, kept, []).length ? kept : [...kept, label]),
       fields.labels ?? [],
     );
-    const inferred = hasAreaLabel(list, given) ? [] : this.inferredAreaLabels(repo, list, `${title}\n${body ?? ""}`);
+    const inferred = hasAreaLabel(list, given) ? [] : this.inferredAreaLabels(repo, list, `${title}\n${body}`);
     const withInferred = [...given, ...inferred.filter((label) => !given.includes(label))];
     // Unsure means unset (ISSUES.md): inferred areas the list would refuse are dropped, never refusing the call.
     const labels = inferred.length > 0 && labelRefusals(list, withInferred, []).length > 0 && labelRefusals(list, given, []).length === 0 ? given : withInferred;
@@ -501,7 +507,8 @@ export class IssueService {
     const id = recordWrite(() =>
       this.store.createIssue(this.actor, {
         title,
-        body: body ?? "",
+        body,
+        attribution,
         milestone: noneIfBlank(milestone),
         ...fields,
         ...(type === undefined ? {} : { type }),
@@ -674,11 +681,13 @@ export class IssueService {
     if (request.repo !== undefined) this.refuseOtherRepo(current, request.repo);
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
+    // A mirrored issue's line is read as it is sent and answered (mirrored-issue.ts).
+    const signed = mirrored === null && request.body !== undefined ? readAttribution(request.body) : null;
     let list: LabelList | undefined;
     const listInForce = () => (list ??= this.labelList({ id: current.repoId }));
     const wanted: IssueChanges = {
       title: request.title,
-      body: request.body,
+      body: signed?.text ?? request.body,
       milestone: request.milestone === undefined ? undefined : noneIfBlank(request.milestone),
       priority: request.priority === undefined ? undefined : noneIfBlank(request.priority),
       type: request.type === undefined ? undefined : noneIfBlank(request.type),
@@ -689,6 +698,7 @@ export class IssueService {
     for (const field of FIELDS) {
       if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
     }
+    if (signed !== null && authorName(signed) !== current.author) changes.attribution = { decidedBy: signed.decidedBy, family: signed.family };
     if (request.state !== undefined || request.status !== undefined) {
       // The record's own rule decides what the two come to, and refuses a state and a status that disagree.
       const after = this.stateAndStatusAfter(current, request.state, request.status);
@@ -711,7 +721,7 @@ export class IssueService {
       else delete changes.labels;
     }
     // A status that only follows a state change (the record's rule) is not listed: the caller named the state.
-    const fields = FIELDS.filter((field) => changes[field] !== undefined && (field !== "status" || request.status !== undefined));
+    const fields = FIELDS.filter((field) => (changes[field] !== undefined || (field === "body" && changes.attribution !== undefined)) && (field !== "status" || request.status !== undefined));
     if (mirrored !== null && this.actor.kind === "agent" && fields.length > 0) {
       throw new HandlerError("refused", `issue ${current.id} lives on ${String(mirrored.remote)}, so change its ${fields.join(", ")} there, and the change comes into the record with the next sync; nothing was written.`);
     }
@@ -1127,15 +1137,18 @@ export class IssueService {
     return answerWith(...(left === undefined ? [] : [left.field]));
   }
 
-  appendComment(input: unknown): Comment {
-    const { issue_id: named, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof COMMENT_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+  appendComment(input: unknown): RecordedComment {
+    const { issue_id: named, body: written, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof COMMENT_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
     if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
       throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
     }
     const issueId = resolveIssueRef(this.store, named);
     this.requireIssue(issueId);
-    const id = this.store.appendComment(this.actor, { issueId, kind, body });
-    return this.store.listComments(issueId).find((comment) => comment.id === id)!;
+    const { text: body, attribution, signed } = readEntry(this.store, this.actor, written, this.hostFamily);
+    if (body.trim() === "") throw new HandlerError("invalid_input", `the ${kind} holds only its attribution line; write its text above the line. Nothing was written.`);
+    const id = this.store.appendComment(this.actor, { issueId, kind, body, attribution });
+    const comment = this.store.listComments(issueId).find((each) => each.id === id)!;
+    return kind === "decision" && !signed && this.actor.kind === "agent" ? { ...comment, unsigned: UNSIGNED_DECISION } : comment;
   }
 
   search(input: unknown): ShownHit[] {
@@ -1184,7 +1197,7 @@ function recordWrite<T>(write: () => T): T {
 
 // The operations as the operation table and the command line call them.
 export const issueCreate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): CreatedIssue =>
-  new IssueService(store, actor, undefined, context?.projectDir).create(input);
+  new IssueService(store, actor, undefined, context?.projectDir, context?.hostFamily).create(input);
 export const issueList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): IssueList =>
   new IssueService(store, actor, undefined, context?.projectDir).list(input);
 export const issueGet = (store: Store, actor: Actor, input: unknown): IssueDetail => new IssueService(store, actor).get(input);
@@ -1192,6 +1205,7 @@ export const issueGet = (store: Store, actor: Actor, input: unknown): IssueDetai
 export const issueRead = (store: Store, actor: Actor, input: unknown): IssueDetail | PullRequestDetail => new IssueService(store, actor).read(input);
 export const issueUpdate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Promise<IssueUpdateResult> =>
   new IssueService(store, actor, context?.remoteIssues, context?.projectDir).update(input);
-export const discussionAppend = (store: Store, actor: Actor, input: unknown): Comment => new IssueService(store, actor).appendComment(input);
+export const discussionAppend = (store: Store, actor: Actor, input: unknown, context?: OperationContext): RecordedComment =>
+  new IssueService(store, actor, undefined, context?.projectDir, context?.hostFamily).appendComment(input);
 export const search = (store: Store, actor: Actor, input: unknown): ShownHit[] => new IssueService(store, actor).search(input);
 export const history = (store: Store, actor: Actor, input: unknown): ShownEvent[] => new IssueService(store, actor).history(input);

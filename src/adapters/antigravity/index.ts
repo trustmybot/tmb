@@ -20,6 +20,7 @@ import {
   HOST_COMMAND,
   HOST_ID,
   HOST_NAME,
+  MODEL_FAMILY,
   LISTENER_LEASE_MS,
   MARKERS,
   RELOAD_TOOLS,
@@ -71,6 +72,7 @@ const SESSION_LISTENER = {
 export class AntigravityAdapter implements HostAdapter {
   readonly id = HOST_ID;
   readonly name = HOST_NAME;
+  readonly modelFamily = MODEL_FAMILY;
   readonly command = HOST_COMMAND;
   readonly restartHost = RESTART_HOST;
   readonly reloadTools = RELOAD_TOOLS;

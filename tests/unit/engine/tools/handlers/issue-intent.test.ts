@@ -5,8 +5,9 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { discussionAppend, INTENT_PARENT_DEPTH, issueCreate, issueGet } from "../../../../../src/engine/tools/handlers/index.ts";
+import { discussionAppend, INTENT_PARENT_DEPTH, issueCreate, issueGet, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -52,7 +53,8 @@ describe("issue_get's intent", () => {
 
   test("each parent carries the author its attribution line named, as the issue itself does; one with no line has none", () => {
     const signed = issue("Signed parent");
-    const plain = issue("Plain parent");
+    // As an issue recorded before local entries kept their author.
+    const plain = store.createIssue(HUMAN, { title: "Plain parent" });
     const child = issue("Child");
     parentOf(child, signed);
     parentOf(signed, plain);
@@ -97,8 +99,8 @@ describe("issue_get's intent", () => {
     const epicDecision = decide(epic, "Use FTS5");
 
     expect(issueGet(store, HUMAN, { id: leaf }).intent.parents).toEqual([
-      { id: epic, ref: null, title: "Search", state: "open", body: "", decisions: [epicDecision], newestDecision: epicDecision },
-      { id: goal, ref: null, title: "Grow the audience", state: "open", body: "", decisions: [oldGoal, goalDecision], newestDecision: goalDecision },
+      { id: epic, ref: null, title: "Search", state: "open", body: "", author: "human", decisions: [epicDecision], newestDecision: epicDecision },
+      { id: goal, ref: null, title: "Grow the audience", state: "open", body: "", author: "human", decisions: [oldGoal, goalDecision], newestDecision: goalDecision },
     ]);
   });
 
@@ -106,7 +108,7 @@ describe("issue_get's intent", () => {
     const parent = issue("Parent");
     const child = issue("Child");
     parentOf(child, parent);
-    expect(issueGet(store, HUMAN, { id: child }).intent.parents).toEqual([{ id: parent, ref: null, title: "Parent", state: "open", body: "", decisions: [], newestDecision: null }]);
+    expect(issueGet(store, HUMAN, { id: child }).intent.parents).toEqual([{ id: parent, ref: null, title: "Parent", state: "open", body: "", author: "human", decisions: [], newestDecision: null }]);
   });
 
   test("a parent cycle stops at the first issue already seen", () => {
@@ -177,5 +179,97 @@ describe("issue_get's intent", () => {
     issueGet(store, HUMAN, { id: child });
     expect(counts()).toEqual(before);
     expect(lastEvent()).toEqual(newest);
+  });
+});
+
+describe("whose decision an entry recorded in tmb carries", () => {
+  const HUMAN_LINE = "Powered by [Trust My Bot](https://trustmy.bot)";
+  const PLANNER_LINE = "Posted by Codex via [Trust My Bot](https://trustmy.bot)";
+  const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
+  const context = () => ({ projectDir: project, hostFamily: "Claude" });
+  const columns = (table: "issues" | "comments", id: string) => db().query(`SELECT body, decided_by, agent_family FROM ${table} WHERE id = ?`).get(id);
+  const row = (body: string, decided_by: string | null, agent_family: string | null) => ({ body, decided_by, agent_family });
+  const create = (actor: Actor, body: string) => issueCreate(store, actor, { title: "An issue", body }, context());
+  const note = (actor: Actor, body: string, kind = "note") => discussionAppend(store, actor, { issue_id: create(PLANNER, "").id, kind, body }, context());
+
+  test.each([
+    [HUMAN_LINE, "human", null, "human"],
+    [PLANNER_LINE, "planner", "Codex", "planner (Codex)"],
+  ])("an issue, a note and a decision that end with %s store the text without it, and who it names", async (line, decidedBy, family, author) => {
+    const made = create(PLANNER, `Goal\n\n${line}`);
+    expect(columns("issues", made.id)).toEqual(row("Goal", decidedBy, family));
+    for (const kind of ["note", "decision"]) {
+      const said = discussionAppend(store, PLANNER, { issue_id: made.id, kind, body: `Said\n\n${line}` }, context());
+      expect(columns("comments", said.id)).toEqual(row("Said", decidedBy, family));
+      expect(said).not.toHaveProperty("unsigned");
+    }
+    const read = issueGet(store, HUMAN, { id: made.id });
+    expect([read.issue.author, ...read.comments.map((comment) => comment.author), read.newestDecision!.author]).toEqual([author, author, author, author]);
+    store.rebuildProjections();
+    expect(columns("issues", made.id)).toEqual(row("Goal", decidedBy, family));
+  });
+
+  test("an agent's entry with no line is the planner's own with the host's family, never the Human's, and a decision's answer says so", () => {
+    expect(columns("issues", create(PLANNER, "Goal").id)).toEqual(row("Goal", "planner", "Claude"));
+    expect(note(PLANNER, "Seen")).not.toHaveProperty("unsigned");
+    const decided = note(PLANNER, "Go", "decision");
+    expect(columns("comments", decided.id)).toEqual(row("Go", "planner", "Claude"));
+    expect(decided.unsigned).toContain("not the Human's");
+  });
+
+  test("with no family known the planner's own names none", () => {
+    const said = discussionAppend(store, PLANNER, { issue_id: issue("An issue"), kind: "note", body: "Seen" });
+    expect(said.author).toBe("planner");
+  });
+
+  test("an agent's family is that of its session's last model, and of its run's before that", () => {
+    const session = store.sessions.openSession({ host: "host-a", hostSessionId: "s1", role: "planner" });
+    const tokens = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    store.sessions.recordUsage("host-a", "s1", [
+      { model: "claude-opus-5", ...tokens, firstUsedAt: "2026-12-01T00:00:00Z", lastUsedAt: "2026-12-02T00:00:00Z" },
+      { model: "gpt-6", ...tokens, firstUsedAt: "2026-12-01T00:00:00Z", lastUsedAt: "2026-12-01T00:00:00Z" },
+      { model: "gemini-3", ...tokens, firstUsedAt: "2026-12-03T00:00:00Z", lastUsedAt: "2026-12-03T00:00:00Z" },
+    ]);
+    expect(note({ ...PLANNER, session }, "Seen").author).toBe("planner (Gemini)");
+    const worker: Actor = { kind: "agent", role: "worker", host: "host-a", session };
+    store.appendRun(worker, { role: "worker", requestedModel: "gpt-6" });
+    expect(note(worker, "Seen").author).toBe("planner (Codex)");
+  });
+
+  test("what the Human types is the Human's, and what tmb writes itself is nobody's", () => {
+    expect(columns("issues", create(HUMAN, "Goal").id)).toEqual(row("Goal", "human", null));
+    const decided = note(HUMAN, "Go", "decision");
+    expect(columns("comments", decided.id)).toEqual(row("Go", "human", null));
+    expect(decided).not.toHaveProperty("unsigned");
+    const automatic = store.appendComment({ kind: "tmb", source: "lifecycle" }, { issueId: issue("An issue"), kind: "note", body: "Closed." });
+    expect(columns("comments", automatic)).toEqual(row("Closed.", null, null));
+  });
+
+  test("a body changed with no line keeps the stored values, and one with a line takes the line's", async () => {
+    const { id } = create(PLANNER, `Goal\n\n${HUMAN_LINE}`);
+    await issueUpdate(store, PLANNER, { id, body: "A new goal" }, context());
+    expect(columns("issues", id)).toEqual(row("A new goal", "human", null));
+    await issueUpdate(store, HUMAN, { id, body: `Another goal\n\n${PLANNER_LINE}` }, context());
+    expect(columns("issues", id)).toEqual(row("Another goal", "planner", "Codex"));
+    const old = store.createIssue(PLANNER, { title: "From before", body: "Goal" });
+    await issueUpdate(store, PLANNER, { id: old, body: "A new goal" }, context());
+    expect(columns("issues", old)).toEqual(row("A new goal", null, null));
+  });
+
+  test("a body sent again with another line changes only whose decision it is, and with the same line nothing", async () => {
+    const { id } = create(PLANNER, "Goal");
+    expect((await issueUpdate(store, PLANNER, { id, body: `Goal\n\n${HUMAN_LINE}` }, context())).changed).toEqual(["body"]);
+    expect(columns("issues", id)).toEqual(row("Goal", "human", null));
+    expect((await issueUpdate(store, PLANNER, { id, body: `Goal\n\n${HUMAN_LINE}` }, context())).changed).toEqual([]);
+  });
+
+  test("a note that is only its line is refused, as a blank one is", () => {
+    expect(() => note(PLANNER, HUMAN_LINE)).toThrow("holds only its attribution line");
+  });
+
+  test("with attribution false a local entry still stores it", () => {
+    writeSetting(store, HUMAN, "attribution", false);
+    expect(columns("issues", create(PLANNER, `Goal\n\n${HUMAN_LINE}`).id)).toEqual(row("Goal", "human", null));
+    expect(note(PLANNER, "Seen").author).toBe("planner (Claude)");
   });
 });

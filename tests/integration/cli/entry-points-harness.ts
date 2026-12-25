@@ -146,11 +146,11 @@ export function readJson(file: string): any {
 }
 
 /** A connected MCP client on `tmb mcp --host test --project <dir>`: connecting sends initialize. */
-export async function connect(project: string): Promise<Client> {
+export async function connect(project: string, host = "test"): Promise<Client> {
   const client = new Client({ name: "entry-points-test", version: "0.0.0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [CLI, "mcp", "--host", "test", "--project", project],
+    args: [CLI, "mcp", "--host", host, "--project", project],
     env,
     stderr: "pipe",
   });

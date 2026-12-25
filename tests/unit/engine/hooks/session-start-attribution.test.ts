@@ -43,12 +43,12 @@ describe("the attribution lines", () => {
     expect(read(start({ hostFamily, model }))).toEqual(lines(family));
   });
 
-  test("with attribution false no section is given", () => {
+  test("with attribution false both are given, for tmb's own record alone", () => {
     withStore(onboarded);
     withStore((store) => writeSetting(store, HUMAN, "attribution", false));
     const context = start({ hostFamily: "Claude" });
-    expect(context).not.toContain(ATTRIBUTION_HEADING);
-    expect(read(context)).toEqual([]);
+    expect(context).toContain("and a body posted to the remote ends with none.");
+    expect(read(context)).toEqual(lines("Claude"));
   });
 
   test("a reviewer host's session start has none", () => {
@@ -76,17 +76,17 @@ describe("in a workspace (trustmybot/tmb#1048)", () => {
   test("the section is word for word the same while no repo differs, and names the repos whose posts take no line where they do", () => {
     withStore(onboarded);
     const alone = section();
-    expect(alone).toContain("A body posted to the remote ends with one of these as its last line.\n");
+    expect(alone).toContain("recorded in tmb end with one of these as the last line, and so does a body posted to the remote.\n");
     repos({});
     expect(section()).toBe(alone);
     repos({ attribution: true }, { attribution: true });
     expect(section()).toBe(alone);
     repos({ attribution: false });
-    expect(section()).toBe(alone.replace("as its last line.", "as its last line; one posted to web ends with none."));
+    expect(section()).toBe(alone.replace("posted to the remote.", "posted to the remote; one posted to web ends with none."));
     withStore((store) => writeSetting(store, HUMAN, "attribution", false));
     repos({}, { attribution: true });
-    expect(section()).toBe(alone.replace("as its last line.", "as its last line; one posted to web ends with none."));
+    expect(section()).toBe(alone.replace("posted to the remote.", "posted to the remote; one posted to web ends with none."));
     repos({ attribution: false }, {});
-    expect(section()).toBe("");
+    expect(section()).toBe(alone.replace("so does a body posted to the remote.", "a body posted to the remote ends with none."));
   });
 });

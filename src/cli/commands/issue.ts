@@ -64,7 +64,7 @@ function formatList({ issues, total, nextOffset }: IssueList): string {
 /** A comment's writer: the remote account and its role there for one mirrored from the remote, else who recorded it. */
 function commentLine(comment: Shown<Comment>): string {
   const by = comment.remoteAuthor === null && comment.textWithheld === undefined ? who(comment.createdBy) : `${remoteWriter(comment.remoteAuthor, comment.authorAssociation)} on the remote`;
-  return `- ${comment.createdAt} ${comment.kind} by ${by} (${comment.id}):\n  ${(comment.textWithheld === undefined ? comment.body : leftOut("text", comment, comment.url)).replace(/\n/g, "\n  ")}`;
+  return `- ${comment.createdAt} ${comment.kind} by ${by}${comment.author === undefined ? "" : `, author ${comment.author}`} (${comment.id}):\n  ${(comment.textWithheld === undefined ? comment.body : leftOut("text", comment, comment.url)).replace(/\n/g, "\n  ")}`;
 }
 
 /** A remote account with its role there; `an unnamed account` when the remote names none. */
@@ -75,7 +75,7 @@ function remoteWriter(login: string | null | undefined, role: string | null | un
 function formatDetail(detail: IssueDetail | PullRequestDetail): string {
   if (isPullRequestDetail(detail)) return formatPullRequestDetail(detail);
   const { issue, comments, newestDecision, intent, progress, pullRequests = [], pullRequestReviews = [] } = detail;
-  const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`, ...remoteIssueLines(issue)];
+  const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`, ...(issue.author === undefined ? [] : [`Author: ${issue.author}.`]), ...remoteIssueLines(issue)];
   if (issue.textWithheld !== undefined) lines.push("", issue.textWithheld);
   if (issue.body.trim() !== "") lines.push("", issue.body.trimEnd());
   if (intent.parents.length > 0) lines.push("", "Parents, nearest first:", ...intent.parents.flatMap(parentLines));
