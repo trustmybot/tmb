@@ -254,4 +254,24 @@ describe("the engine's tools with the syncer", () => {
     expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ remote_author: "ann", author_association: "MEMBER", locked: 1 });
     expect(takeOutsideChanges(store)).toBe("");
   });
+
+  test("naming the author of tmb's own pull requests tells the planner nothing, by a backfill or by a fold", async () => {
+    const { store, dir } = record;
+    record.set("account", "octocat");
+    for (const number of [2, 3]) {
+      const feature = store.createFeature(PLANNER, { name: `feat/${number}`, baseBranch: "dev", baseCommit: "abc1234" });
+      store.updateFeature(PLANNER, feature, { prUrl: `${URL}/pull/${number}`, state: "pr_open" });
+      store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "pull_request", store.mirror.pullRequestAt(`${URL}/pull/${number}`)!.id, { remote: REMOTE, remote_id: `P${number}`, remote_updated_at: "2026-11-26T00:00:00Z", title: "Mirror", locked: false });
+    }
+    takeOutsideChanges(store);
+    const node = (number: number) => ({ id: `P${number}`, state: "OPEN", author: { login: "tmb-bot" }, authorAssociation: "NONE", title: "Mirror", body: "", createdAt: "2026-11-26T00:00:00Z", locked: false });
+    expect(await runBackfill(dir, dir, "list-fields", { askFor: () => async (request) => json({ data: { nodes: (request.graphql!.variables.ids as string[]).map((id) => node(Number(id.slice(1)))) } }) })).toMatchObject({ read: 2, left: 0, owed: 0 });
+    expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ author: "tmb-bot" });
+    expect(takeOutsideChanges(store)).toBe("");
+    // The account is renamed, so the fold writes its new login.
+    const pull = { ...rawIssue(), html_url: `${URL}/pull/3`, node_id: "P3", number: 3, title: "Mirror", merged_at: null, user: { login: "tmb-robot" }, author_association: "NONE", locked: false, updated_at: "2026-11-27T00:00:00Z", head: { sha: "abc1234", ref: "feat/3" }, base: { sha: "def5678", ref: "dev" } };
+    new Folder(store, ".").fold({ issues: [], pullRequests: [toPullRequest(pull, REMOTE)], comments: [], milestones: [] });
+    expect(store.mirror.findMirrored("pull_request", "P3")).toMatchObject({ author: "tmb-robot" });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
 });
