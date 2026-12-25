@@ -1,7 +1,7 @@
 // The review's test gate (pr_tests): the project's full test suite, run on a feature branch's tip
 // and on the base commit the tip holds, compared per test from each run's JUnit XML report. A test
 // that fails on the tip and passed on the base, or did not exist there, is a regression, and a
-// regression keeps a pass or a waiver from being recorded. The outcomes are kept per commit and
+// regression keeps a review from opening and a pass or a waiver from being recorded. The outcomes are kept per commit and
 // command (the tip's when nothing regressed), so the base suite runs once for every tip held on it.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -228,6 +228,28 @@ export function keepOutcomes(folder: string, base: string, command: string, repo
 /** The comparison's result: the regressed tests, or why tmb could not compare at which commit. */
 export type PrTestsComparison = { regressions: string[]; missing: string[] } | { problem: string; commit: string };
 
+/** What regressed from the `base` report to the `tip` report. */
+const comparedReports = (tip: TestReport, base: TestReport, fileExistsAtTip?: (file: string) => boolean): { regressions: string[]; missing: string[] } => ({
+  regressions: testRegressions(tip.outcomes, base.outcomes),
+  missing: missingTests(tip, base, fileExistsAtTip),
+});
+const isClean = ({ regressions, missing }: { regressions: string[]; missing: string[] }): boolean => regressions.length === 0 && missing.length === 0;
+
+/** A clean result as the kept outcomes hold it: how many tests passed at the tip, and those that fail there and on the base. */
+export type CleanResult = { passed: number; failingOnBoth: string[] };
+
+/** The clean result kept in `folder` for `tip` compared with `base`, or null when either was not run or something regressed. Runs nothing. */
+export function keptCleanResult(prTests: PrTests, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
+  const atTip = keptOutcomes(folder, tip, prTests.command);
+  const atBase = atTip === null ? null : keptOutcomes(folder, base, prTests.command);
+  if (atTip === null || atBase === null || !isClean(comparedReports(atTip, atBase, fileExistsAtTip))) return null;
+  const outcomes = Object.entries(atTip.outcomes);
+  return {
+    passed: outcomes.filter(([, outcome]) => outcome === "passed").length,
+    failingOnBoth: outcomes.filter(([key, outcome]) => outcome === "failed" && atBase.outcomes[key] === "failed").map(([key]) => key),
+  };
+}
+
 /**
  * Compares the suite at `tip` with the suite at `base`: `runAt` runs it at a commit. The base's
  * outcomes kept in `folder` for that commit and command are reused, else the base suite runs and
@@ -235,11 +257,8 @@ export type PrTestsComparison = { regressions: string[]; missing: string[] } | {
  * clean run runs nothing; a refused one is run again, as for a flaky test.
  */
 export async function comparePrTests(prTests: PrTests, tip: string, base: string, folder: string, runAt: (commit: string) => Promise<SuiteRun>, fileExistsAtTip?: (file: string) => boolean): Promise<PrTestsComparison> {
-  const compare = (atTip: TestReport, atBase: TestReport) => ({ regressions: testRegressions(atTip.outcomes, atBase.outcomes), missing: missingTests(atTip, atBase, fileExistsAtTip) });
-  const clean = (compared: { regressions: string[]; missing: string[] }) => compared.regressions.length === 0 && compared.missing.length === 0;
+  if (keptCleanResult(prTests, tip, base, folder, fileExistsAtTip) !== null) return { regressions: [], missing: [] };
   let baseReport = keptOutcomes(folder, base, prTests.command);
-  const kept = keptOutcomes(folder, tip, prTests.command);
-  if (kept !== null && baseReport !== null && clean(compare(kept, baseReport))) return compare(kept, baseReport);
   const atTip = await runAt(tip);
   if ("problem" in atTip) return { problem: atTip.problem, commit: tip };
   if (baseReport === null) {
@@ -248,8 +267,8 @@ export async function comparePrTests(prTests: PrTests, tip: string, base: string
     keepOutcomes(folder, base, prTests.command, atBase);
     baseReport = atBase;
   }
-  const compared = compare(atTip, baseReport);
-  if (clean(compared)) keepOutcomes(folder, tip, prTests.command, atTip);
+  const compared = comparedReports(atTip, baseReport, fileExistsAtTip);
+  if (isClean(compared)) keepOutcomes(folder, tip, prTests.command, atTip);
   return compared;
 }
 

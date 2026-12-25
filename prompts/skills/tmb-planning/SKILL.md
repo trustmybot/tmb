@@ -141,8 +141,8 @@ The review takes only a tip that a task's close or a merge of the base made: any
 
 #### Step 12: Review the branch
 Call MCP tool: `feature_brief`
-Parameters: feature, and review for a changed pick
-Wait for: the `feature=<name>` line and `review`, the strictest review picked for its tasks
+Parameters: feature, review (your pick)
+Wait for: its tests, then the `feature=<name>` line (`references/review-strategy.md`, "Open the review")
 Start the reviewer with that line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. Name a changed pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the user's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
 In a deep review, run the system review now (tmb-system-review).

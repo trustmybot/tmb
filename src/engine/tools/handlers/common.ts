@@ -327,6 +327,8 @@ export const REVIEW_STRATEGIES = ["standard", "deep"] as const;
 export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
 /** What feature_brief's and `tmb role start`'s `review` name a panel review with; never a task's pick, as it needs the Human's yes at one tip. */
 export const PANEL_REVIEW = "panel";
+/** A review as the planner opens it. */
+export type AskedReview = ReviewStrategy | typeof PANEL_REVIEW;
 
 /** A task's picked review, one of REVIEW_STRATEGIES, as its stored spec holds it. */
 export type ReviewPick = { value: string; reason: string };

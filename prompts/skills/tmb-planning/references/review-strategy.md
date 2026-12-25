@@ -19,18 +19,25 @@ These risks call for a deep review:
 - **After a close:** a product check failing while unit tests pass, a benchmark missing an agreed condition, repeated tasks with little measurable gain, cost growing without product value, scope growing past the approved problem, an accepted assumption contradicted, or a local defect that points to a systemic cause. A routine defect with a clear local fix is none, and neither is work blocked by an external dependency: record the blocker.
 - **Before you recommend delivery:** an untested critical assumption, a conclusion resting only on component tests, a known limitation affecting the intended use, an open finding of an earlier review, the reviewer's note that the change calls for a deep review, or a later change that invalidates earlier evidence.
 
+## Open the review
+Every review, standard, deep or panel, opens with your `feature_brief` call with `review`: the strictest one picked for the branch's tasks, or the one you changed it to. Open it anew at each new tip.
+- **The tests run once, before any reviewer starts.** Where the project sets `pr_tests`, tmb runs that full test suite at the tip and at its base, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated.
+- **A new failure starts no reviewer.** The refusal names the tests: fix them in a task on the branch, then open the review again.
+- **Every brief shows the result** in `tests`, also that the project names no full suite, so none ran. A reviewer does not run the tests again, and a pass reuses the result.
+- **Reading runs nothing.** Without `review`, the call only reads the brief; while the tests have no clean result it gives no start and says to open the review.
+
 ## Change the pick
-Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and name it in the reviewer's start prompt: it replaces the picks in the brief. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
+Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and name it in the reviewer's start prompt: it replaces the picks in the brief. Open the review again under the new pick: at the same tip its tests do not run again. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
 
 ## Run a panel
-For a change whose miss would cost far more than several reviews. Ask the user first, naming the branch, the hosts and the cost: one whole review per host, a shorter run per host to answer the others, and another review after any fix. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until your ruling: open or merge no pull request meanwhile. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one.
+For a change whose miss would cost far more than several reviews. Ask the user first, naming the branch, the hosts and the cost: one whole review per host, a shorter run per host to answer the others, and another review after any fix. When the brief's `tests` says that the project names no full suite, tell the user before their yes that none will run, and that the setting `pr_tests` names one. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until your ruling: open or merge no pull request meanwhile. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one.
 
 1. Call MCP tool: `issue_note`
    Parameters: issue_id, kind `decision`, body (the user's yes to this panel: the branch, the commit, the hosts)
    Wait for: the decision on the issue
    Call MCP tool: `feature_brief`
    Parameters: feature, review `panel`, approval (the user's yes, in one line)
-   Wait for: `panel`, whose `starts` holds one start per host.
+   Wait for: `panel`, whose `starts` holds one start per host. The review's tests run first ("Open the review"): a refusal opens no panel.
 2. Start every one at once: a start with `startOn` by running its command in the background, one with `startLine` as a reviewer subagent whose prompt is that line alone. Give none of them another's findings, or your own.
 3. When each has ended, call `feature_brief` again with the feature alone. `waitsFor` says what is still missing, and `missing` names each host with no report and why. Start a missing report again, or go on without it once two reported: do either before you start an answer, since no report from a later run is taken after. A run whose host died stays open and holds the panel: once you know it is dead, run its start in `replacements`, which ends it.
 4. With the reports in, `starts` holds one `answer` per host that has another's finding to answer, and a missing report's start until an answer begins. Start them as in step 2, then call `feature_brief` again when each has ended; `missingAnswers` names each host with none and why. `baseMoved` stops nothing: go on, and do what it says once you ruled, since a new tip ends the panel.

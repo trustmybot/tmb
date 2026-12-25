@@ -184,7 +184,7 @@ export const settingsSetSchema: InputSchema = {
     pr_tests: {
       type: "object",
       description:
-        "Only on the user's word: {command, report}, the full test suite run on the feature tip and the base when a pass or a waiver is recorded, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
+        "Only on the user's word: {command, report}, the full test suite run on the feature tip and the base when a review opens, and when a pass or a waiver is recorded with no result kept, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     types: {

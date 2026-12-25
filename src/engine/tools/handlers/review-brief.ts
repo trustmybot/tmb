@@ -66,7 +66,7 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
 }
 
 /** The strictest review the branch's tasks pick, and each pick; an abandoned task's counts for nothing. */
-function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
+export function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
   const tasks = store
     .listFeatureTasks(feature.id)
     .filter((task) => task.state !== ABANDONED)
@@ -264,7 +264,7 @@ export function docReviewOf(store: Store, dir: string, range: FeatureReviewRange
  * The brief of a feature branch less its review range and check results, which only feature_brief
  * reads, so a session start never pays for their git and record lookups; `projectDir` is the project's folder, and git runs in the feature's repo.
  */
-export function featureBriefOf(store: Store, projectDir: string, feature: Feature): Omit<FeatureBrief, "reviewRange" | "checks" | "checksLeftOut" | "uncheckedTip"> {
+export function featureBriefOf(store: Store, projectDir: string, feature: Feature): Omit<FeatureBrief, "reviewRange" | "checks" | "checksLeftOut" | "uncheckedTip" | "tests" | "reviewLine"> & { reviewLine: string } {
   const dir = featureDir(store, projectDir, feature);
   const tip = featureTip(dir, feature);
   const reviews = store.listFeatureReviews(feature.id);

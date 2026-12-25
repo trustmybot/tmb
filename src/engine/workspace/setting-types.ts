@@ -89,7 +89,7 @@ export type TmbFiles = (typeof TMB_FILES_VALUES)[number];
 export const DEFAULT_TMB_FILES: TmbFiles = "private";
 
 /**
- * The project's full test suite, compared between a feature branch's tip and its base when a pass or a waiver is recorded:
+ * The project's full test suite, compared between a feature branch's tip and its base when a review opens, and when a pass or a waiver is recorded:
  * `command` runs it and writes a JUnit XML report at `report`, a path relative to the checkout.
  */
 export type PrTests = { command: string; report: string };
