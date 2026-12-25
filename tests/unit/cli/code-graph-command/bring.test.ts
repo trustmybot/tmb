@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type CodeGraphPorts, codeGraphStanding, type Install, isLookDue, newerCodeGraph, recentFailure } from "../../../../src/cli/code-graph-command/bring.ts";
+import { type CodeGraphPorts, codeGraphStanding, type Install, newerCodeGraph, recentFailure } from "../../../../src/cli/code-graph-command/bring.ts";
 import { checkInOwnProcess } from "../../../../src/cli/code-graph-command/check.ts";
 import { codeGraphState, installCodeGraph, placeCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
 import { codeGraphInUse, CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion, layOutCodeGraphOffering, layOutInstalledCodeGraph, madeUpCodeGraph } from "../../../lib/code-graph-release.ts";
@@ -228,24 +228,7 @@ describe("an old copy", () => {
   });
 });
 
-describe("a look at a session start", () => {
-  test("is due an hour after the last finished one, and never with updates off or for a pinned program", async () => {
-    releases.versions = ["0.1.1"];
-    await placeCodeGraph(install(), ports());
-    expect(isLookDue(install())).toBe(false);
-    const file = path.join(copies(), "last-look.json");
-    writeFileSync(file, JSON.stringify({ at: new Date(Date.now() - 61 * 60_000).toISOString() }));
-    expect(isLookDue(install())).toBe(true);
-    expect(isLookDue({ ...install(), enabled: false })).toBe(false);
-    expect(isLookDue({ ...install(), program: { name: "tmb-1.0.0", channel: null } })).toBe(false);
-    // One that failed does not count.
-    await placeCodeGraph(install(), { ...ports(), env: { HOME: root, TMB_CODE_GRAPH_RELEASES_URL: NO_CODE_GRAPH_RELEASES } }, { newest: true });
-    expect(isLookDue(install())).toBe(true);
-    // Nor is one started while another is under way.
-    writeFileSync(path.join(copies(), "bring.lock"), String(process.pid));
-    expect(isLookDue(install())).toBe(false);
-  });
-
+describe("a look for a newer one", () => {
   test.each<[string, Partial<Install>, string]>([
     ["updates off", { enabled: false }, "0.1.1"],
     ["a program pinned to a version", { program: { name: "tmb-1.0.0", channel: null } }, "0.1.1"],

@@ -65,6 +65,8 @@ export type HookRun = {
   doctor?: (projectDir: string, startingSession: string | null) => string | null;
   /** At a session start: when an agent of any host last did something, for judging the runs that may have stalled. */
   activity?: ActivityProbe;
+  /** At a main agent's prompt: the line that has the planner tell the Human about a newer tmb build, or null. The engine asks for it only for the planner's session, since it is said once. Never throws. */
+  updateNotice?: () => string | null;
 };
 
 /**

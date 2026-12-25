@@ -4,7 +4,7 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { cleanMessageOf, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, damagedCodeGraphFiles, isLocked, putCodeGraphInUse, runningProgramOf, takeLock, whyNotLoaded } from "../../engine/index.ts";
-import { CHECK_INTERVAL_MS, compareVersions, isProcessRunning, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, sessionEntries, type UpdaterOptions, writeJson } from "../updates/index.ts";
+import { compareVersions, isProcessRunning, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, sessionEntries, type UpdaterOptions, writeJson } from "../updates/index.ts";
 import { checkInOwnProcess } from "./check.ts";
 import { discard, LOCAL_PROGRAM, namesIn } from "./link.ts";
 import { codeGraphUrl, download, type Files, releaseOf, taggedVersions } from "./releases.ts";
@@ -27,7 +27,6 @@ type Refusal = { version: string; reason: string; tmb: string };
 const LOCK_FILE = "bring.lock";
 const REFUSED_FILE = "refused.json";
 const FAILED_FILE = "failed.json";
-const LAST_LOOK_FILE = "last-look.json";
 /** How long a copy stays after another took its place, for a command still running on it, which no session's lease names. */
 const OLD_COPY_STAYS_MS = 60 * 60 * 1000;
 /** How long a failed try stands for the calls after it, so a machine with no network is not held up at each hook. */
@@ -49,12 +48,6 @@ function rangeOf(install: Install): string | null {
 function looksForNewer(install: Install): boolean {
   const program = install.program ?? runningProgramOf(install.target, install.version);
   return install.enabled !== false && (program.channel !== null || program.name === LOCAL_PROGRAM);
-}
-
-/** Whether a session start looks for a newer one: the last finished look was long enough ago, and none is under way. */
-export function isLookDue(install: Install): boolean {
-  const last = readJson<{ at: string }>(path.join(codeGraphDir(install.stateDir), LAST_LOOK_FILE));
-  return looksForNewer(install) && !isBringing(install) && !(last !== null && Date.now() - Date.parse(last.at) < CHECK_INTERVAL_MS);
 }
 
 function takes(install: Install, version: string): boolean {
@@ -280,7 +273,6 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, { newes
       throw new Error(refused.length > 0 ? `no ${which} works with ${programNameOf(install)} ${install.version} (${refused.join("; ")})` : `${url} has no ${which} with files for this machine`);
     }
     if (done === null && endChoice) putCodeGraphInUse(install.stateDir, readCurrent()!);
-    keepLook(install);
   } catch (error) {
     if (stays === null) throw error;
     return { done, problem: `could not bring a newer code-graph, so ${stays} stays in use: ${(error as Error).message}` };
@@ -359,15 +351,6 @@ function leftFor(install: Install, current: CodeGraphInUse | null, version: stri
   if (current === null) return {};
   const left = { ...current.left, ...(current.version === version ? {} : { [current.version]: new Date().toISOString() }) };
   return Object.fromEntries(Object.entries(left).filter(([name]) => name !== version && existsSync(path.join(codeGraphDir(install.stateDir), name))));
-}
-
-/** Only a finished look counts: one that failed is tried again at the next session start. */
-function keepLook(install: Install): void {
-  try {
-    writeJson(path.join(codeGraphDir(install.stateDir), LAST_LOOK_FILE), { at: new Date().toISOString() });
-  } catch {
-    // The next session start looks again.
-  }
 }
 
 /**

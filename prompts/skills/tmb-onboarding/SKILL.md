@@ -52,6 +52,8 @@ Where Step 1 gave `unread_lists`, pass it on: those repos are asked about once t
 
 Tell the Human what you applied: the base branch, the checks and the shared folders. Say you change any value when they ask. In an unattended run, name each value in your answer instead.
 
+The Human says "stop updating by yourself" or "ask me before you update": run `tmb update mode off` or `tmb update mode notify`; `tmb update mode auto` turns it back.
+
 ## Examples
 
 Example 1: a fresh Node project

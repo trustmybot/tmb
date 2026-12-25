@@ -53,6 +53,10 @@ const install = (version: string, refuses = false) => installStandIn(installed, 
 /** The versions of the engines whose input closed, ended or not. */
 const closing = () => (existsSync(path.join(scratch, "closing")) ? readFileSync(path.join(scratch, "closing"), "utf8").trim().split("\n") : []);
 
+const looksFile = () => path.join(scratch, "looks");
+/** The versions of the installed programs that a front started to look for an update. */
+const looks = () => (existsSync(looksFile()) ? readFileSync(looksFile(), "utf8").trim().split("\n") : []);
+
 /** The process ids of the engines started, ended or not. */
 const engines = () => readEngines(path.join(scratch, "engines"));
 
@@ -64,7 +68,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
   /** Starts a session; with `opens` false it does not wait for the first answer. */
   async function session(extra: Record<string, string> = {}, opens = true) {
     install(OWN);
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: scratch, TMB_STATE_DIR: path.join(scratch, "state"), TMB_UPDATE_FILE: installed, TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9", STALL_ENGINE_LISTENS: "1", STALL_ENGINE_LOG: path.join(scratch, "ended"), STALL_ENGINE_CLOSING: path.join(scratch, "closing"), SESSION_ENGINES: path.join(scratch, "engines"), ...(modern ? { STALL_ENGINE_PROTOCOL: MODERN } : {}), ...extra };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: scratch, TMB_STATE_DIR: path.join(scratch, "state"), TMB_UPDATE_FILE: installed, TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9", STALL_ENGINE_LISTENS: "1", STALL_ENGINE_LOG: path.join(scratch, "ended"), STALL_ENGINE_CLOSING: path.join(scratch, "closing"), SESSION_ENGINES: path.join(scratch, "engines"), SESSION_LOOKS: looksFile(), ...(modern ? { STALL_ENGINE_PROTOCOL: MODERN } : {}), ...extra };
     for (const name of ["TMB_NO_UPDATE", "TMB_HANDED_OVER", "TMB_INSTALLED_FILE"]) delete env[name];
     const front = spawn(installed, ["mcp", "--host", "test", "--project", project], { env, stdio: ["pipe", "pipe", "pipe"] });
     child = front;
@@ -156,8 +160,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
         const host = await session();
         const before = host.entry();
         expect(before).toMatchObject({ build: OWN, front: OWN });
-        await until("the look for an update is over", () => existsSync(path.join(scratch, "state", "last-check.json")));
-        const lookedAt = readFileSync(path.join(scratch, "state", "last-check.json"), "utf8");
+        await until("the installed program looks for an update", () => looks().length === 1);
         await host.move(2);
         await host.replaced();
         const told = host.seen.length;
@@ -167,7 +170,9 @@ for (const protocol of ["initialize", "server/discover"] as const) {
         // The change itself told the host nothing: after it came the answer alone, without a second line.
         expect(host.seen.slice(told)).toEqual(host.answers(3));
         expect(host.answers(3)[0]!.result!.content).toHaveLength(1);
-        expect(readFileSync(path.join(scratch, "state", "last-check.json"), "utf8")).toBe(lookedAt);
+        // The new front goes on with the looks; this stand-in claims none, so one stays due.
+        await until("the new front starts one too", () => looks().length === 2);
+        expect(looks()).toEqual([OWN, INSTALLED]);
         expect(readdirSync(sessions)).toEqual([`${host.front.pid}.json`]);
         // The engine the first front started, and the one it moved to, both ended before the change.
         expect(readFileSync(path.join(scratch, "ended"), "utf8").trim().split("\n").sort()).toEqual([OWN, INSTALLED]);

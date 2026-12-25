@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { withoutHandOverVariables } from "../../engine/index.ts";
 import { DOWNLOAD_TIMEOUT_MS } from "./release-channel.ts";
-import type { Updater } from "./updater.ts";
+import type { LookOutcome, Updater } from "./updater.ts";
 
 /** The command that puts the program's code-graph in place; install.sh and install.ps1 name it too. */
 export const PLACE_CODE_GRAPH = "place-code-graph";
@@ -28,7 +28,7 @@ function placedBy({ status, stdout, stderr, error }: Ended): PlacedCodeGraph {
 
 type ApplyOptions = NonNullable<Parameters<Updater["apply"]>[0]>;
 
-/** For `tmb update`: swaps the kept build in, and has the program just installed bring the newest code-graph it takes. A failure of that never undoes or fails the update. */
+/** Swaps the kept build in, and has the program just installed bring the newest code-graph it takes. A failure of that never undoes or fails the update. */
 export function applyUpdate(updater: Updater, options: ApplyOptions = {}, env: NodeJS.ProcessEnv = process.env): ReturnType<Updater["apply"]> & { codeGraph: PlacedCodeGraph } {
   const applied = updater.apply(options);
   if (applied.outcome !== "applied") return { ...applied, codeGraph: { done: null, problem: null } };
@@ -38,12 +38,17 @@ export function applyUpdate(updater: Updater, options: ApplyOptions = {}, env: N
 
 /** Has the program installed at `file` put its code-graph in place, the newest it takes with `newest`, in a process that outlives this one and that nobody waits for. */
 export function startPlacingAlone(file: string, env: NodeJS.ProcessEnv, options: { newest: boolean }): void {
+  startAlone(file, [PLACE_CODE_GRAPH, ...(options.newest ? ["--newest"] : [])], env);
+}
+
+/** Runs the program installed at `file` with `args`, in a process that outlives this one, writes nowhere and that nobody waits for. */
+export function startAlone(file: string, args: readonly string[], env: NodeJS.ProcessEnv): void {
   try {
-    const child = spawn(file, [PLACE_CODE_GRAPH, ...(options.newest ? ["--newest"] : [])], { stdio: "ignore", detached: true, env: withoutHandOverVariables(env), windowsHide: true });
+    const child = spawn(file, args, { stdio: "ignore", detached: true, env: withoutHandOverVariables(env), windowsHide: true });
     child.once("error", () => {});
     child.unref();
   } catch {
-    // Bun throws some of the errors Node emits. Either way, the program's next call that needs one brings it, or says why it cannot.
+    // Bun throws some of the errors Node emits. Either way, what did not start is tried again: a code-graph by the next call that needs one, a look at the next interval.
   }
 }
 
@@ -68,4 +73,14 @@ export function startPlacing(file: string, env: NodeJS.ProcessEnv, onEnd: (probl
   if (options.waits === true) return;
   child.unref();
   (child.stderr as unknown as { unref?: () => void }).unref?.();
+}
+
+/** What a look for an update came to once `applyUpdate` ran. */
+export function installOutcome({ outcome, version, reason, codeGraph }: ReturnType<typeof applyUpdate>): LookOutcome {
+  if (outcome === "applied") return { outcome: "installed", version, ...codeGraphError(codeGraph.problem) };
+  return { outcome: "failed", version, error: `${version ?? "the newer build"} was not installed: ${reason ?? "it is no longer kept"}` };
+}
+
+export function codeGraphError(problem: string | null): Pick<LookOutcome, "codeGraphError"> {
+  return problem === null ? {} : { codeGraphError: problem };
 }

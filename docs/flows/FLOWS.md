@@ -92,9 +92,9 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A["Session start, at most once an hour, or tmb update"] --> B["Look for a newer build on this channel"]
+    A["An open session in use, every 2 minutes on dev and every hour on rc and stable, or tmb update"] --> B["Look for a newer build on this channel"]
     B --> C["Download in the background, verify, keep"]
-    C --> D["Install at the session's end, or on tmb update"]
+    C --> D["Install at once; in mode notify, on tmb update after the Human's yes"]
     D --> E["Every tmb call runs the installed build at once; a running session's tool server moves at its next tool call, whatever tasks are open"]
     E --> F["Next session start: the project's wiring is refreshed and the refresh recorded"]
 ```

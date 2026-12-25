@@ -1,7 +1,7 @@
 // The builds a program keeps beside its installed file, and the sessions that use them
 // (trustmybot/tmb#159, #160). Each kept build lives in its own folder under the program's state
-// folder, named by its version; each running session's entry names the build it started with. An
-// old build stays until the Human says yes to deleting it in `tmb doctor --fix`.
+// folder, named by its version; each running session's entry names the build it started with. Each
+// install deletes the old builds no running session uses; `tmb doctor --fix` deletes what is left on a yes.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -97,6 +97,19 @@ export function keptBuilds(stateDir: string, isRunning: (pid: number) => boolean
       const dir = path.join(buildsDir(stateDir), version);
       return { version, dir, bytes: sizeOf(dir), usedBy: live.filter((entry) => entry.build === version) };
     });
+}
+
+/**
+ * The kept builds an install may delete: those no running session uses. None while the entry of a running
+ * session cannot be read, as it may name any of them.
+ */
+export function deletableBuilds(stateDir: string, isRunning: (pid: number) => boolean): KeptBuild[] {
+  const dir = sessionsDir(stateDir);
+  const read = new Set(sessionEntries(stateDir).map((entry) => entry.file));
+  const unread = readdirSafe(dir).filter((name) => name.endsWith(".json") && !read.has(path.join(dir, name)));
+  // An entry is named by its process id.
+  if (unread.some((name) => !/^\d+\.json$/.test(name) || isRunning(Number.parseInt(name, 10)))) return [];
+  return keptBuilds(stateDir, isRunning).filter((build) => build.usedBy.length === 0);
 }
 
 /** A size as a person reads it: 512 B, 3.4 KB, 120 MB. */

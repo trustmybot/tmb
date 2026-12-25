@@ -49,8 +49,8 @@ export function splitReaderOf(adapters: readonly HostAdapter[]): SplitReader {
 export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, HostRunReader, MachineWiring, SessionTextLimit } from "./host-adapter.ts";
 // The log of the files of tmb's the Human edited, which init and the session-start refresh write and the session start reads.
 export { CONFLICT_LOG_SHOWN, conflictLogLine, readConflictLog, writeConflictLog } from "./common/index.ts";
-// Which of doctor's gap lines, and of setup's own lines, name a file that setup leaves alone.
-export { isKeptGap, keptFile } from "./common/index.ts";
+// Which of doctor's gap lines, and of setup's own lines, name a file that setup leaves alone; and how long a session counts as in use.
+export { isKeptGap, keptFile, LISTENER_LEASE_MS } from "./common/index.ts";
 export { applyTmbFiles, refreshTmbFiles } from "./git-files.ts";
 export { roleFilesFailures, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "./role-files.ts";
 export { HostRegistry } from "./registry.ts";

@@ -1,5 +1,5 @@
 // Finding a newer build on a channel: the order of versions, the release file for this machine,
-// how often a session start looks, the fetch that reads a channel's releases (trustmybot/tmb#159),
+// how often tmb looks, the fetch that reads a channel's releases (trustmybot/tmb#159),
 // and the stages an update reports while it runs.
 import { createHash } from "node:crypto";
 import { closeSync, openSync, rmSync, writeSync } from "node:fs";
@@ -7,8 +7,12 @@ import type { Channel } from "../../engine/index.ts";
 
 export { type Channel, channelOf, CHANNELS, isCompiledEntry } from "../../engine/index.ts";
 
-/** A session start looks for an update at most this often. */
-export const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+/**
+ * How long after one look for an update started the next may start, by channel. The machine makes one look
+ * per interval, however many sessions are open. rc's look reads GitHub's API, which answers one address 60 times an hour.
+ */
+export const LOOK_INTERVAL_MS: Readonly<Record<Channel, number>> = { dev: 2 * 60 * 1000, rc: HOUR_MS, stable: HOUR_MS };
 export const FETCH_TIMEOUT_MS = 15_000;
 export const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 export const RC_TAG = /^v(\d+\.\d+\.\d+-rc\.\d+)$/;
@@ -65,10 +69,10 @@ export class AnswerError extends Error {
   }
 }
 
-export async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
+export async function fetchText(url: string): Promise<string> {
   const response = await fetch(url, {
     headers: { "user-agent": "tmb-updater", accept: "application/vnd.github+json, text/plain, */*" },
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!response.ok) throw new AnswerError(url, response.status);
   return response.text();
@@ -76,7 +80,7 @@ export async function fetchText(url: string, signal?: AbortSignal): Promise<stri
 
 /**
  * A stage of an update as it starts, or bytes of the download as they arrive. `tmb update` prints
- * them; the session-start check passes no hook and stays silent.
+ * them; an open session's look passes no hook and stays silent.
  */
 export type UpdateProgress =
   | { stage: "checking"; channel: Channel }
@@ -102,11 +106,11 @@ export function checksumOf(sums: string, name: string): string | null {
  * first, and `gzip` says the body is that copy; a 404 there falls back to the raw asset, so a
  * release published before the `.gz` copies keeps working. Any other failure throws.
  */
-export async function fetchBuild(base: string, asset: string, gzipListed: boolean, signal?: AbortSignal): Promise<{ response: Response & { body: ReadableStream<Uint8Array> }; gzip: boolean }> {
+export async function fetchBuild(base: string, asset: string, gzipListed: boolean): Promise<{ response: Response & { body: ReadableStream<Uint8Array> }; gzip: boolean }> {
   const get = (name: string) =>
     fetch(`${base}/${name}`, {
       headers: { "user-agent": "tmb-updater" },
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]) : AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
   const usable = (response: Response, name: string) => {
     if (!response.ok || !response.body) throw new AnswerError(`${base}/${name}`, response.status);
