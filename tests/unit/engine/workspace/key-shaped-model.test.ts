@@ -560,12 +560,72 @@ describe("a private key that is cut off", () => {
   });
 });
 
+// A key of made-up characters with no order, so a piece of it is in no other text here.
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+let state = 7;
+const line = (length: number): string => Array.from({ length }, () => ALPHABET[(state = (state * 1103515245 + 12345) & 0x7fffffff) >>> 25]!).join("");
+
+describe("two secrets, one right after the other", () => {
+  const word = (length: number): string => line(length).replace(/[+/]/g, "7");
+  const VENDORS: [string, () => string][] = [
+    ...["gh" + "p_", "github" + "_pat_", "gl" + "pat-", "s" + "k-", "s" + "k-ant-", "s" + "k-proj-", "s" + "k-kimi-", "xo" + "xb-", "AI" + "za", "gs" + "k_", "xa" + "i-", "h" + "f_"].map((prefix): [string, () => string] => [prefix, () => `${prefix}${word(40)}`]),
+    ["AK" + "IA", () => `${"AK" + "IA"}${word(16).toUpperCase()}`],
+    ["a JSON Web Token", () => `${"ey" + "J"}${word(20)}.${word(20)}.${word(12)}_${word(12)}`],
+    ["a JSON Web Token with a long header", () => `${"ey" + "J"}${word(12)}-${word(20)}.${word(20)}.${word(24)}`],
+  ];
+  const LINE_ENDS = ["\n", "\r\n", "\\n", " ", "\n> "];
+  const body = (lineEnd: string): string => [PRIVATE_HEADER, `MIIE${line(60)}`, line(64), ""].join(lineEnd);
+  const PRIVATE: [string, () => string][] = LINE_ENDS.flatMap((lineEnd): [string, () => string][] => [
+    [`whole, ${JSON.stringify(lineEnd)}`, () => `${body(lineEnd)}${line(20)}==${lineEnd}${PRIVATE_HEADER.replace("BEGIN", "END")}`],
+    [`cut after a line, ${JSON.stringify(lineEnd)}`, () => body(lineEnd).slice(0, -lineEnd.length)],
+    [`cut in its last line, ${JSON.stringify(lineEnd)}`, () => `${body(lineEnd)}${line(8)}B`],
+    [`cut in a long line, ${JSON.stringify(lineEnd)}`, () => `${body(lineEnd)}${line(30)}`],
+  ]);
+  const BETWEEN = [" ", "\n", "\r\n", "\\n", "\\\\n", "\\r\\n", '"', "'", "> ", "\n> "];
+  // A token's shape may take the letter of an escape before it.
+  const ONLY_MARKS = /^(?:<removed>|\s|\\+[nr]?|["'>])*$/;
+
+  /** Every ordered pair of `first` and `second`, with each of `between`: nothing of either stays. */
+  function expectNothingLeft(first: readonly [string, () => string][], second: readonly [string, () => string][], between: readonly string[]): void {
+    for (const [a, one] of first)
+      for (const [b, two] of second)
+        for (const mark of between) {
+          const left = withoutKeys(`${one()}${mark}${two()}`);
+          if (!ONLY_MARKS.test(left)) throw new Error(`${a}, then ${JSON.stringify(mark)}, then ${b}: ${left.length} characters stay`);
+        }
+  }
+
+  test("a vendor's key after or before a private key goes whole, with nothing between them too", () => {
+    expectNothingLeft(PRIVATE, VENDORS, ["", ...BETWEEN]);
+    expectNothingLeft(VENDORS, PRIVATE, ["", ...BETWEEN]);
+  });
+
+  test("two private keys, and two vendors' keys, go whole", () => {
+    expectNothingLeft(PRIVATE, PRIVATE, ["", ...BETWEEN]);
+    expectNothingLeft(VENDORS, VENDORS, BETWEEN);
+  });
+
+  test("an address keeps its host beside any key", () => {
+    const ADDRESSES: [string, string][] = [
+      [`https://ana:p?key=${PIECE}@h.example/r`, "https://h.example/r"],
+      [`https://ana@corp.example:pa#${PIECE}@h.example/r`, "https://h.example/r"],
+      [`https://h.example/r?token=${PIECE}&b=2`, "https://h.example/r?b=2"],
+      [`ssh://git:${PIECE}@h.example/r`, "ssh://git@h.example/r"],
+    ];
+    for (const [address, clean] of ADDRESSES)
+      for (const [, secret] of [...PRIVATE, ...VENDORS])
+        for (const mark of [" ", "\n", '"']) {
+          expect(withoutKeys(`${address}${mark}${secret()}`)).toBe(`${clean}${mark}<removed>`);
+          expect(withoutKeys(`${secret()}${mark}${address}`)).toBe(`<removed>${mark}${clean}`);
+        }
+  });
+
+  test("a longer word after a cut-off key is no piece of it", () => {
+    for (const after of ["README.md holds it", "Claude-opus", "sk-learn", "Some_name is next"]) expect(withoutKeys(`${PRIVATE_HEADER}\n${line(64)}\n${after}`)).toBe(`<removed>\n${after}`);
+  });
+});
+
 describe("a private key as a value", () => {
-  // A key of made-up characters with no order, so a piece of it is in no other text here.
-  const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let state = 7;
-  const next = (): string => ALPHABET[(state = (state * 1103515245 + 12345) & 0x7fffffff) >>> 25]!;
-  const line = (length: number): string => Array.from({ length }, next).join("");
   const LINES = [`MIIE${line(60)}`, line(64), line(30)];
   const PLACES: [string, string, string][] = [
     ["a query's private_key", "at https://h.example/r?private_key=", "&b=2"],

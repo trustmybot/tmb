@@ -9,6 +9,31 @@
 /** What a key's place says once it is taken out. */
 export const REMOVED = "<removed>";
 
+/** What one shape found in a text as it came, and what stands in its place: nothing for a part of an address. */
+type Span = { start: number; end: number; shown: "" | typeof REMOVED };
+
+/**
+ * `text` without the union of `spans`. Every shape reads the text as it came, so none can spoil it for another. Spans
+ * that touch or overlap are one; it shows as the first does where that one covers the rest.
+ */
+function without(text: string, spans: Span[]): string {
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  let out = "";
+  let done = 0;
+  for (let index = 0; index < spans.length; ) {
+    let { start, end, shown } = spans[index]!;
+    for (index += 1; index < spans.length && spans[index]!.start <= end; index += 1) {
+      const next = spans[index]!;
+      if (next.end <= end) continue;
+      end = next.end;
+      shown ||= next.shown;
+    }
+    out += text.slice(done, start) + shown;
+    done = end;
+  }
+  return out + text.slice(done);
+}
+
 // After an escape such as \n, as a refusal writes a quoted value: its last letter or digit is no part of the word.
 const ESCAPED = String.raw`(?<=\\(?:[bfnrt]|u[0-9a-f]{4}))`;
 const WORD = String.raw`(?:(?<![A-Za-z0-9])|${ESCAPED})`;
@@ -29,7 +54,7 @@ const HASH = "[0-9a-f]{40}(?:[0-9a-f]{24})?";
 const NAME_WORD = "(?:[a-z]{1,15}|[0-9]{1,2})";
 const SK_NAME = new RegExp(`^sk-(?!(?:ant|proj|svcacct|admin|or|None|kimi|cp)-)(?:${HASH}|${NAME_WORD}(?:[-_]${NAME_WORD})+)$`);
 
-/** Every shape but a private key's, with the forms of `sk-` given. Text is cleaned in this order, and a shape that ran sooner could cut a longer key in two. */
+/** Every shape but a private key's, with the forms of `sk-` given. */
 const shapes = (...sk: readonly string[]): readonly string[] => [
   String.raw`${WORD}gh[pousr]_[A-Za-z0-9]{20,}`,
   String.raw`${WORD}github_pat_[A-Za-z0-9_]{20,}`,
@@ -74,8 +99,14 @@ const LINE_ENDS = new RegExp(`${TEXT_LINE_END}*`, "y");
 const ENCRYPTION = new RegExp(encryption(TEXT_LINE_END), "y");
 const KEY_RUN = new RegExp(`${KEY_PART}*`, "y");
 const END_LINE = new RegExp(PRIVATE_END, "y");
+/** What makes a run of key characters the start of a longer word, such as a file's name or a vendor's key. */
+const MORE_OF_WORD = `(?!-----)[_.-]${PART}`;
+const GOES_ON = new RegExp(MORE_OF_WORD, "y");
 /** After a piece of a key: the end of its line, or a mark such as a quote. A commit's hash or a word has more text after it, and an address's scheme a colon. */
-const LINE_DONE = /(?!:)(?![ \t]+\S)/y;
+const LINE_DONE = new RegExp(String.raw`(?!:)(?!${MORE_OF_WORD})(?![ \t]+\S)`, "y");
+/** The end of a run that a vendor's key without a boundary before it goes on from, and the rest of that key. */
+const VENDOR_START = /(?:AIza[A-Za-z0-9]*|eyJ[A-Za-z0-9]*|.(?:gh[pousr]|github|glpat|sk|xox[abeprs]|gsk|xai|hf))$/;
+const REST_OF_WORD = /(?:(?!-----)[_.-]+[A-Za-z0-9]+)*/y;
 
 /** Where `shape`, a sticky one, ends when it is read from `at`; `at` itself when it is not there. */
 function endOf(shape: RegExp, text: string, at: number): number {
@@ -83,9 +114,9 @@ function endOf(shape: RegExp, text: string, at: number): number {
   return shape.test(text) ? shape.lastIndex : at;
 }
 
-function endsLine(text: string, at: number): boolean {
-  LINE_DONE.lastIndex = at;
-  return LINE_DONE.test(text);
+function isAt(shape: RegExp, text: string, at: number): boolean {
+  shape.lastIndex = at;
+  return shape.test(text);
 }
 
 /**
@@ -101,46 +132,49 @@ const isFirstLine = (run: string, encrypted: boolean, alone: boolean): boolean =
  * One pass, since a pattern that looks back over the line ends reads them again at each step.
  */
 function endOfPrivateKey(text: string, start: number): number {
+  // A vendor's key right after a run, with nothing between, goes with it.
+  const endOfRun = (run: string, at: number): number => (isAt(GOES_ON, text, at) && VENDOR_START.test(run) ? endOf(REST_OF_WORD, text, at) : at);
   const afterEnds = endOf(LINE_ENDS, text, start);
   const first = endOf(ENCRYPTION, text, afterEnds);
-  let end = endOf(KEY_RUN, text, first);
-  if (!isFirstLine(text.slice(first, end), first > afterEnds, endsLine(text, end))) return start;
-  let length = end - first;
+  const firstEnd = endOf(KEY_RUN, text, first);
+  const firstRun = text.slice(first, firstEnd);
+  let end = endOfRun(firstRun, firstEnd);
+  if (!isFirstLine(firstRun, first > afterEnds, end > firstEnd || isAt(LINE_DONE, text, firstEnd))) return start;
+  let length = firstRun.length;
   for (;;) {
     const at = endOf(LINE_ENDS, text, end);
     const next = endOf(KEY_RUN, text, at);
     const run = text.slice(at, next);
+    const runEnd = endOfRun(run, next);
     if (at > end && run.length >= 20) {
       length = run.length;
-      end = next;
+      end = runEnd;
       continue;
     }
     // The last piece: with a capital or a `=`; else, after a whole line, alone on its own or, in a key on one line, with a digit or a sign.
-    const isPiece = at > end && run !== "" && (/[A-Z=]/.test(run) || (length >= 40 && (endsLine(text, next) || (text.slice(end, at) === " " && /[0-9+/]/.test(run)))));
-    if (isPiece) end = next;
+    const isPiece =
+      at > end && run !== "" && (runEnd > next || !isAt(GOES_ON, text, next)) && (/[A-Z=]/.test(run) || (length >= 40 && (isAt(LINE_DONE, text, next) || (text.slice(end, at) === " " && /[0-9+/]/.test(run)))));
+    if (isPiece) end = runEnd;
     const beforeEndLine = isPiece ? endOf(LINE_ENDS, text, end) : at;
     const endLine = endOf(END_LINE, text, beforeEndLine);
     return endLine > beforeEndLine ? endLine : end;
   }
 }
 
-/** `text` with every private key replaced by REMOVED, whole or cut off. A header with no key after it stays. */
-function withoutPrivateKeys(text: string): string {
-  const cutOnly = text.replace(WHOLE_PRIVATE_KEY, (found, between: string) => (holdsKeyLine(between) ? REMOVED : found));
-  let out = "";
-  let done = 0;
-  for (const header of cutOnly.matchAll(HEADERS)) {
-    const start = header.index + header[0].length;
-    const end = endOfPrivateKey(cutOnly, start);
-    if (end === start) continue;
-    out += cutOnly.slice(done, header.index) + REMOVED;
-    done = end;
+/** The private keys in `text`, whole or cut off. A header with no key after it is none. */
+function privateKeysIn(text: string): Span[] {
+  const spans: Span[] = [];
+  for (const { index: start, 0: found, 1: between } of text.matchAll(WHOLE_PRIVATE_KEY)) if (holdsKeyLine(between!)) spans.push({ start, end: start + found.length, shown: REMOVED });
+  for (const { index: start, 0: header } of text.matchAll(HEADERS)) {
+    const end = endOfPrivateKey(text, start + header.length);
+    if (end > start + header.length) spans.push({ start, end, shown: REMOVED });
   }
-  return out + cutOnly.slice(done);
+  return spans;
 }
 
-/** `text` with every shape of a key but a private one's replaced by REMOVED. A name that starts with `sk-` stays. */
-const withoutShapes = (text: string): string => IN_TEXT.reduce((out, shape) => out.replace(shape, (found) => (SK_NAME.test(found) ? found : REMOVED)), text);
+/** What the vendors' `shapes` find in `text`. A name that starts with `sk-` is none. */
+const vendorKeysIn = (text: string, shapes: readonly RegExp[]): Span[] =>
+  shapes.flatMap((shape) => [...text.matchAll(shape)].filter(([found]) => !SK_NAME.test(found)).map(({ index: start, 0: found }): Span => ({ start, end: start + found.length, shown: REMOVED })));
 
 /** Where an address's authority may end, besides a slash and white space: at its query or fragment, or at a quote or a bracket of the text around it. */
 const AUTHORITY_END = /["<>?#]/;
@@ -153,25 +187,26 @@ function isHost(text: string): boolean {
 }
 
 /** Whether an ssh login is a token: it has a key's shape, or a run as long as a login may be at most. */
-const isTokenLogin = (login: string): boolean => /[A-Za-z0-9_-]{32}/.test(login) || withoutShapes(login) !== login;
+const isTokenLogin = (login: string): boolean => /[A-Za-z0-9_-]{32}/.test(login) || vendorKeysIn(login, IN_TEXT).length > 0;
 
 /**
- * One address from its `://` to the last `@` before a slash, without the credentials in it. Where the text before a mark
+ * The credentials in one address, whose `://` ends at `from`, up to the last `@` before a slash, `beforeAt` being what stands before it; null for none. Where the text before a mark
  * that may end the authority can be a host, with or without a port, it is one; everything else before the last `@` is
  * credentials and goes. So these stay, as they cannot be told from an address with a host: `login:123?rest@host`,
  * `login?rest@host`, and a password with an `@` and then such a mark after text that can be a host.
  */
-function withoutUser(found: string, ssh: string | undefined, beforeAt: string): string {
+function credentialsOf(ssh: boolean, from: number, beforeAt: string): Span | null {
   const mark = beforeAt.search(AUTHORITY_END);
   const authority = mark === -1 ? "" : beforeAt.slice(0, mark);
   const at = authority.lastIndexOf("@");
   // A quote in a text that is quoted itself has backslashes before it.
   const before = authority.slice(at + 1);
   const host = isHost(beforeAt[mark] === '"' ? before.replace(/(?<!\\)\\+$/, "") : before);
-  if (host && at === -1) return found;
+  if (host && at === -1) return null;
   const credentials = host ? authority.slice(0, at) : beforeAt;
-  const login = ssh === undefined ? "" : credentials.split(":")[0]!;
-  return `${ssh ?? ""}://${login === "" || isTokenLogin(login) ? "" : `${login}@`}${`${beforeAt}@`.slice(credentials.length + 1)}`;
+  const login = ssh ? credentials.split(":")[0]! : "";
+  const end = from + credentials.length;
+  return login === "" || isTokenLogin(login) ? { start: from, end: end + 1, shown: "" } : { start: from + login.length, end, shown: "" };
 }
 
 const FIELD_PART = String.raw`[\w.~%[\]-]`;
@@ -183,11 +218,22 @@ const CREDENTIALS_IN_QUERY = new RegExp(String.raw`(?<=\S)([?&#])${CREDENTIAL}(?
 /** A login of 16 characters or more in the short form of an ssh address, `login@host:path`. */
 const SHORT_FORM_LOGIN = new RegExp(String.raw`(?<![A-Za-z0-9_/@.:-])(${PART}{16,})@(?=[A-Za-z0-9.-]+:)`, "g");
 
-const withoutAddressCredentials = (text: string): string =>
-  text
-    .replace(/(ssh)?:\/\/([^\s/]+)@/gi, withoutUser)
-    .replace(SHORT_FORM_LOGIN, (found, login: string) => (isTokenLogin(login) ? "" : found))
-    .replace(CREDENTIALS_IN_QUERY, (_, mark: string, next: string | undefined) => (next === undefined ? "" : mark));
+/** The credentials in the addresses of `text`. */
+function credentialsIn(text: string): Span[] {
+  const users = [...text.matchAll(/(ssh)?:\/\/([^\s/]+)@/gi)].flatMap(({ index, 0: found, 1: ssh, 2: beforeAt }) => credentialsOf(ssh !== undefined, index + found.length - beforeAt!.length - 1, beforeAt!) ?? []);
+  const logins = [...text.matchAll(SHORT_FORM_LOGIN)].filter(([, login]) => isTokenLogin(login!)).map(({ index: start, 0: found }): Span => ({ start, end: start + found.length, shown: "" }));
+  const fields: Span[] = [];
+  let user = 0;
+  CREDENTIALS_IN_QUERY.lastIndex = 0;
+  for (let found = CREDENTIALS_IN_QUERY.exec(text); found !== null; found = CREDENTIALS_IN_QUERY.exec(text)) {
+    const { index, 1: mark, 2: next } = found;
+    while (user < users.length && users[user]!.end <= index) user += 1;
+    // A password may hold what looks like a field, whose value would then take the host: the query is read on after it.
+    if (user < users.length && users[user]!.start <= index) CREDENTIALS_IN_QUERY.lastIndex = users[user]!.end;
+    else fields.push({ start: next === undefined ? index : index + mark!.length, end: index + found[0].length, shown: "" });
+  }
+  return [...users, ...logins, ...fields];
+}
 
 /**
  * `text` with the credentials taken out of every address in it: `https://name:token@host/x?token=y` becomes
@@ -195,13 +241,12 @@ const withoutAddressCredentials = (text: string): string =>
  * looks like a token. What can only be a key goes wherever it stands.
  */
 export function withoutCredentials(text: string): string {
-  return IN_ADDRESS.reduce((out, shape) => out.replace(shape, REMOVED), withoutAddressCredentials(withoutPrivateKeys(text)));
+  return without(text, [...privateKeysIn(text), ...credentialsIn(text), ...vendorKeysIn(text, IN_ADDRESS)]);
 }
 
 /** `text` with whatever may be a key in it replaced by REMOVED, and with no credentials in an address. */
 export function withoutKeys(text: string): string {
-  // A private key goes first, as a query's value ends at the first space of its header. Not withoutCredentials: its shapes could cut a longer key in two.
-  return withoutShapes(withoutAddressCredentials(withoutPrivateKeys(text)));
+  return without(text, [...privateKeysIn(text), ...credentialsIn(text), ...vendorKeysIn(text, IN_TEXT)]);
 }
 
 /** Whether `name`, a value or a name given in a setting, holds what can only be a key. */
