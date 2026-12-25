@@ -1700,6 +1700,38 @@ describe("cutting outside changes to a budget", () => {
     expect(text).not.toContain("cut to fit");
   });
 
+  test("a session start cut between a checks-failed line and a later failed check counts the failed checks, and every note and the later check are told once", () => {
+    const feature = store.createFeature(PLANNER, { name: "feat/start-cut", baseBranch: "main", baseCommit: "abc1234" });
+    const pr = store.mirror.createMirrored(SYNCER, "pull_request", {
+      repo_id: store.mirror.repoId(SYNCER, "."),
+      url: "https://github.com/o/r/pull/58",
+      state: "open",
+      checks: "pending",
+      remote: "github.com/o/r",
+      remote_id: "P58",
+      feature_id: feature,
+      link_source: "tmb",
+    });
+    const issue = store.createIssue(HUMAN, { title: "Cut at the start" });
+    takeOutsideChanges(store);
+    const failed = (name: string) => ({ remoteId: name, name, headCommit: "fff6666", conclusion: "failure", endedAt: null, url: null, failures: [] });
+    const tags = Array.from({ length: 18 }, (_, n) => `START_NOTE_${String(n).padStart(2, "0")}`);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: "fff6666", checks: "failure" });
+    store.recordFailedChecks(SYNCER, pr, [failed("early-check")]);
+    for (const tag of tags) store.appendComment(HUMAN, { issueId: issue, kind: "note", body: `${tag} ${"n".repeat(70)}` });
+    store.recordFailedChecks(SYNCER, pr, [failed("late-check")]);
+
+    const budget = 4_000;
+    const start = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
+    expect(textSize(start)).toBeLessThanOrEqual(budget);
+    expect(start).toContain('checks failed: "failure" (2 failed checks)');
+    expect(start).toContain(tags[0]!);
+    expect(start).not.toContain(tags.at(-1)!);
+    const all = `${start}\n${takeOutsideChanges(store)}`;
+    for (const tag of tags) expect(all.split(tag)).toHaveLength(2);
+    expect(all.split('"late-check"')).toHaveLength(2);
+  });
+
   test("seeded property test: every cut text stays within budget, tells every change once, and always ends", () => {
     // Deterministic Mulberry32 PRNG with a fixed seed.
     let state = 0x5eeda11;
@@ -1765,11 +1797,11 @@ describe("cutting outside changes to a budget", () => {
         takeOutsideChanges(s);
 
         const expectedMarkers: string[] = [];
-        const failedCheckIds: string[] = [];
+        const failedCheckIds: { id: string; head: string }[] = [];
+        const headsFailed: string[] = [];
         const threadLastState: (boolean | undefined)[] = [undefined, undefined];
         const threadPendingSibling: (boolean | null)[] = [null, null];
-        let expectedResolved = 0;
-        let expectedReopened = 0;
+        const expectedStates: boolean[][] = [[], []];
         let expectedOldIssues = 0;
         let headIndex = 0;
         let currentHead = `head_${trial}_0`;
@@ -1779,6 +1811,7 @@ describe("cutting outside changes to a budget", () => {
         // Always start some trials with checks-failed + long checks so rebuild/cut paths are heavily exercised.
         if (trial % 2 === 0) {
           s.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: currentHead, checks: "failure" });
+          headsFailed.push(currentHead);
           const longCount = int(8, 12);
           s.recordFailedChecks(
             SYNCER,
@@ -1796,7 +1829,7 @@ describe("cutting outside changes to a budget", () => {
               };
             }),
           );
-          for (const fc of s.listFailedChecks(pr, currentHead)) failedCheckIds.push(fc.id);
+          for (const fc of s.listFailedChecks(pr, currentHead)) failedCheckIds.push({ id: fc.id, head: currentHead });
         }
 
         const ops = int(18, 36);
@@ -1822,6 +1855,7 @@ describe("cutting outside changes to a budget", () => {
             headIndex++;
             currentHead = `head_${trial}_${headIndex}`;
             s.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: currentHead, checks: "failure" });
+            headsFailed.push(currentHead);
           } else if (kind === 3 || kind === 4) {
             const isLong = kind === 3;
             const idSeq = checkSeq++;
@@ -1837,7 +1871,7 @@ describe("cutting outside changes to a budget", () => {
               },
             ]);
             const recorded = s.listFailedChecks(pr, currentHead).at(-1)!;
-            failedCheckIds.push(recorded.id);
+            failedCheckIds.push({ id: recorded.id, head: currentHead });
           } else if (kind === 5) {
             const t = int(0, 1);
             const [root, reply] = threadComments[t]!;
@@ -1848,8 +1882,7 @@ describe("cutting outside changes to a budget", () => {
             } else {
               const nextResolved = threadLastState[t] === undefined ? true : !threadLastState[t];
               s.mirror.updateMirrored(SYNCER, "comment", root, { thread_resolved: nextResolved ? 1 : 0, ...(nextResolved ? { thread_resolved_by: "mia" } : {}) });
-              if (nextResolved) expectedResolved++;
-              else expectedReopened++;
+              expectedStates[t]!.push(nextResolved);
               threadLastState[t] = nextResolved;
               // Half the time mark the sibling later so a cut can fall between them.
               if (int(0, 1) === 0) {
@@ -1900,22 +1933,20 @@ describe("cutting outside changes to a budget", () => {
           expect(count).toBe(1);
         }
 
-        // Every failed check is told at most once by id, and either by its own line, named in a checks-failed line, or covered by a counted/shortened checks-failed line.
+        // Every failed check is told once by its id, or its own head commit's checks-failed line counts it or was cut short.
         const allLines = texts.flatMap((text) => listed(text));
-        const hasCountedOrCutChecksLine = allLines.some(
-          (line) => line.includes('checks failed: "failure"') && (/\(\d+ failed checks?\)/.test(line) || /and \d+ earlier/.test(line) || line.includes("cut to fit")),
-        );
-        for (const id of failedCheckIds) {
+        const checksLines = allLines.filter((line) => line.includes('checks failed: "failure"'));
+        expect(checksLines).toHaveLength(headsFailed.length);
+        for (const { id, head } of failedCheckIds) {
           const mentions = allLines.filter((line) => line.includes(`failed check ${id}`)).length;
+          const headLine = checksLines[headsFailed.indexOf(head)] ?? "";
           expect(mentions).toBeLessThanOrEqual(1);
-          expect(mentions === 1 || hasCountedOrCutChecksLine).toBe(true);
+          expect(mentions === 1 || /\(\d+ failed checks?\)|and \d+ earlier|cut to fit/.test(headLine)).toBe(true);
         }
 
-        // Every thread resolve/reopen transition is told once.
-        const resolvedTold = allLines.filter((line) => line.includes("review thread resolved")).length;
-        const reopenedTold = allLines.filter((line) => line.includes("review thread no longer resolved")).length;
-        expect(resolvedTold).toBe(expectedResolved);
-        expect(reopenedTold).toBe(expectedReopened);
+        // Every thread's changes of state are told once each, in order.
+        const statesTold = threadComments.map((ids) => allLines.filter((line) => line.includes("review thread") && ids.some((id) => line.includes(id))).map((line) => line.includes("review thread resolved")));
+        expect(statesTold).toEqual(expectedStates);
 
         // Every old issue is counted once.
         const oldTold = allLines.reduce((sum, line) => {

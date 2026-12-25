@@ -493,15 +493,26 @@ function toolForShortened(store: Store, event: StoredEvent): string {
   return "issue_get";
 }
 
-/** Shortens one line to fit within `limit` in `unit`, keeping its start (reference, link and what changed) and naming the tool that shows the rest only when something was cut; null when there is no room. */
-function shortenItemLine(store: Store, event: StoredEvent, line: string, limit: number, unit: TextUnit): string | null {
+/** Shortens one line to fit within `limit` in `unit`, keeping its start (reference, link and what changed) and naming `tool`, which shows the rest, only when something was cut; null when there is no room. */
+function shortenItemLine(line: string, tool: string, limit: number, unit: TextUnit): string | null {
   if (textSize(line, unit) <= limit) return line;
-  const suffix = `… (cut to fit; ${toolForShortened(store, event)} shows the rest)`;
+  const suffix = `… (cut to fit; ${tool} shows the rest)`;
   const prefixLimit = limit - textSize(suffix, unit);
   if (prefixLimit <= 2) return null;
   const prefix = sliceToSize(line, prefixLimit, unit).trimEnd();
   if (prefix === "" || prefix === "-") return null;
   return `${prefix}${suffix}`;
+}
+
+/** A checks-failed line that counts its head commit's failed checks, and the ids of those the full line names. */
+type CountedLine = { line: string; names: readonly string[] };
+
+/** The counted form of a change's line; null when the change is no failed run or its full line names no failed check. */
+function countedLine(store: Store, change: Change, logins: LoginsByRepo): CountedLine | null {
+  const { event } = change;
+  if (event.recordKind !== "pull_request" || !finishedChecks(store, event) || event.data.checks === CHECKS_PASSED) return null;
+  const names = failedOnHead(store, event).slice(-FAILED_CHECKS_MAX).map((check) => check.id);
+  return names.length === 0 ? null : { line: pullRequestLine(store, change, logins, true), names };
 }
 
 /** One read of outside changes, fitted to any budget without marking them told yet. */
@@ -566,7 +577,13 @@ export function readOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
     "A comment that would change an issue's intent or scope goes to the user. " +
     `Checks that passed leave the pull request ready for whoever merges it: ${whoMerges(settings)}, once every check passed, at the reviewed commit. ` +
     "Checks that failed are yours to sort into fix tasks on that branch.\n\n";
-  const items = events.slice(0, max).map((change) => ({ id: change.event.id, change, line: changeLine(store, change, logins) }));
+  // Every form of a line is built here, as `fit` can run after the store is closed.
+  const items = events.slice(0, max).map((change) => ({
+    id: change.event.id,
+    line: changeLine(store, change, logins),
+    counted: countedLine(store, change, logins),
+    tool: toolForShortened(store, change.event),
+  }));
   const moreLine = events.length > max ? `- …and ${events.length - max} more changes; issue_get shows the issues.` : null;
   const oldLine = old.length > 0 ? oldItemsLine(old) : null;
   const fullLines = [...items.map((item) => item.line), ...(moreLine === null ? [] : [moreLine]), ...(oldLine === null ? [] : [oldLine])];
@@ -589,14 +606,8 @@ export function readOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
   const futureFailedChecks = (through: string): Set<string> =>
     new Set(rawEvents.filter((event) => event.id > through && event.recordKind === "failed_check" && event.type === "created").map((event) => event.recordId));
   /** In a cut text, replaces a checks-failed line that would name a failed check still after the cut with the head commit's count of failed checks, unless that would be longer. */
-  const cutItemLine = (item: (typeof items)[number], future: ReadonlySet<string>, unit: TextUnit): string => {
-    const { event } = item.change;
-    if (future.size === 0 || !checked(event) || event.data.checks === CHECKS_PASSED) return item.line;
-    const failed = failedOnHead(store, event);
-    if (!failed.slice(-FAILED_CHECKS_MAX).some((check) => future.has(check.id))) return item.line;
-    const counted = pullRequestLine(store, item.change, logins, true);
-    return textSize(counted, unit) <= textSize(item.line, unit) ? counted : item.line;
-  };
+  const cutItemLine = ({ line, counted }: (typeof items)[number], future: ReadonlySet<string>, unit: TextUnit): string =>
+    counted !== null && counted.names.some((id) => future.has(id)) && textSize(counted.line, unit) <= textSize(line, unit) ? counted.line : line;
 
   return {
     fit(budget?: number, unit: TextUnit = "characters", shorten: boolean = false) {
@@ -635,7 +646,7 @@ export function readOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
         const prefix = cutOld.length > 0 ? `${oldItemsLine(cutOld)}\n` : "";
         const remaining = budget - textSize(`${header}${prefix}`, unit);
         const baseLine = cutItemLine(first, futureFailedChecks(through), unit);
-        const short = shortenItemLine(store, first.change.event, baseLine, remaining, unit);
+        const short = shortenItemLine(baseLine, first.tool, remaining, unit);
         if (short !== null) {
           const text = `${header}${prefix}${short}`;
           if (textSize(text, unit) <= budget) return { text, through };
