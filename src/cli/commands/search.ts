@@ -1,6 +1,7 @@
 // `tmb search`: search the areas, concepts and code by topic, and the issues, notes, decisions and pull request reviews.
-import { baseBranchOf, baseLayerState, cleanMessageOf, type CodeSearchAnswer, graphProblem, HandlerError, repoOf, resolveRepo, SEARCHED_KINDS, type SearchedKind, type ShownHit } from "../../engine/index.ts";
-import { count, listed, ParsedCommand, parseWithJson, UsageError, words } from "../program/index.ts";
+import { existsSync } from "node:fs";
+import { baseBranchOf, baseCommit, baseLayerState, cleanMessageOf, type CodeSearchAnswer, graphDbPath, graphProblem, HandlerError, hasOlderSchema, repoOf, resolveRepo, SEARCHED_KINDS, type SearchedKind, type ShownHit } from "../../engine/index.ts";
+import { count, listed, type Output, ParsedCommand, parseWithJson, UsageError, words } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 import { asTyped, inRecord, JSON_NOTE, type OpenedRecord, type RecordContext } from "./record.ts";
 
@@ -18,7 +19,10 @@ type SearchRequest = {
 };
 
 /** What a search found; a part not searched is left out. */
-type Found = CodeSearchAnswer & { issues?: ShownHit[] };
+type Found = CodeFound & { issues?: ShownHit[] };
+
+/** code_search's answer, with the code graph's warning when it is incomplete. */
+type CodeFound = { warning?: string } & CodeSearchAnswer;
 
 export class SearchCommand extends ParsedCommand<SearchRequest> {
   readonly name = "search";
@@ -57,35 +61,45 @@ ${JSON_NOTE}`;
       const { query, limit, type, area, repo } = request;
       const issuesToo = type === "issue" || (type === undefined && area === undefined);
       const issues = issuesToo ? { issues: (await record.run("issue_search", { query, limit })) as ShownHit[] } : {};
-      let code: CodeSearchAnswer = {};
+      let code: CodeFound = {};
       if (type !== "issue") {
         if (repo !== undefined) resolveRepo(record.store, record.projectDir, repo);
         try {
-          code = await searchedCode(record, request, type);
+          code = await searchedCode(record, request, type, output);
         } catch (error) {
           if (!issuesToo) throw error;
           output.err(`Areas, concepts and code were not searched: ${asTyped(cleanMessageOf(error))}`);
         }
       }
       const found: Found = { ...code, ...issues };
+      if (!request.json && found.warning !== undefined) output.err(found.warning);
       output.out(request.json ? JSON.stringify(found, null, 2) : formatFound(found, area));
     });
   }
 }
 
-/** code_search's answer for the repo the command names or was typed in; refused while that repo has no built graph, which a search never waits for. */
-async function searchedCode({ store, projectDir, cwd, run }: OpenedRecord, { query, area, limit, repo }: SearchRequest, type: SearchedKind | undefined): Promise<CodeSearchAnswer> {
+/** code_search's answer for the repo the command names or was typed in; refused while that repo has no built graph, which a search never waits for. Says so first when the graph is to be brought up to date. */
+async function searchedCode({ store, projectDir, cwd, run }: OpenedRecord, { query, area, limit, repo }: SearchRequest, type: SearchedKind | undefined, output: Output): Promise<CodeFound> {
   const searched = resolveRepo(store, projectDir, repo ?? repoOf(store, projectDir, cwd)?.name ?? undefined);
-  baseBranchOf(searched);
+  const commit = baseCommit(searched.dir, baseBranchOf(searched));
   const problem = graphProblem(projectDir, searched.name);
   if (problem !== null) throw problem;
-  if (baseLayerState(projectDir, store, searched, null) === null) {
-    const whose = searched.name === null ? "this project" : `the repo ${searched.name}`;
-    throw new HandlerError("refused", `the code graph of ${whose} is not built yet; the dashboard's Code Graph page builds it, as an agent's first lookup does`);
+  const graph = `the code graph of ${searched.name === null ? "this project" : `the repo ${searched.name}`}`;
+  const held = baseLayerState(projectDir, store, searched, commit);
+  if (held === null) {
+    const file = graphDbPath(projectDir, searched.name);
+    const older = existsSync(file) && hasOlderSchema(file);
+    throw new HandlerError(
+      "refused",
+      older
+        ? `${graph} has an older schema than this tmb reads; the dashboard's Code Graph page brings it up to date, as an agent's next lookup does`
+        : `${graph} is not built yet; the dashboard's Code Graph page builds it, as an agent's first lookup does`,
+    );
   }
-  const answer = (await run("code_search", { query, area, limit, types: type === undefined ? undefined : [type], repo: searched.name ?? undefined })) as CodeSearchAnswer;
-  const { topics, code, note, outside } = answer;
-  return { topics, code, note, outside };
+  if (commit !== null && !held.current) output.err(`Bringing ${graph} up to date first, which can take a while.`);
+  const answer = (await run("code_search", { query, area, limit, types: type === undefined ? undefined : [type], repo: searched.name ?? undefined })) as CodeSearchAnswer & { freshness: { warning: string | null } };
+  const { freshness, topics, code, note, outside } = answer;
+  return { warning: freshness.warning ?? undefined, topics, code, note, outside };
 }
 
 function formatFound({ topics = [], code = [], issues = [], note, outside = [] }: Found, area: string | undefined): string {

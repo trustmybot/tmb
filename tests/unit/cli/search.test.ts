@@ -1,11 +1,12 @@
 // `tmb search`: areas, concepts, code and issues by topic, each under its heading; the filters that
 // narrow it; and issues still found when the code graph cannot be read.
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { SearchCommand } from "../../../src/cli/commands/search.ts";
 import { UsageError } from "../../../src/cli/program/index.ts";
 import { git } from "../../lib/git.ts";
-import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
+import { commitFiles, gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { openRecord, runTool, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -64,17 +65,18 @@ async function search(...args: string[]): Promise<{ code: number; out: string; e
 const HEADINGS = ["Areas and concepts:", "Code:", "Issues, notes and decisions:"];
 const headingsOf = (out: string) => out.split("\n").filter((line) => HEADINGS.includes(line));
 
+// The projects here are in shell script, which has no language tool to miss, so their graphs are complete on any machine.
 describe("tmb search in a project with a code graph", () => {
   let issue: string;
 
   beforeEach(async () => {
     const { dir, store } = record;
-    gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.ts": "export function applyDiscount(total: number) {\n  return total;\n}\n", "src/mail.ts": "export function postLetter() {}\n" }, "main", OWN_IDENTITY);
+    gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.sh": "applyDiscount() {\n  echo \"$1\"\n}\n", "src/mail.sh": "postLetter() {\n  echo sent\n}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
     const planner = (tool: string, input: Record<string, unknown>) => runTool(tool, store, PLANNER, input, { projectDir: dir });
     await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", include: ["src/pricing/**"] });
-    await planner("code_graph_area_set", { name: "mail", purpose: "Messages.", include: ["src/mail.ts"] });
-    await planner("code_graph_concept_set", { name: "Discount rule", kind: "rule", body: "It is never negative.", anchors: ["src/pricing/discount.ts#applyDiscount"] });
+    await planner("code_graph_area_set", { name: "mail", purpose: "Messages.", include: ["src/mail.sh"] });
+    await planner("code_graph_concept_set", { name: "Discount rule", kind: "rule", body: "It is never negative.", anchors: ["src/pricing/discount.sh#applyDiscount"] });
     issue = store.createIssue(HUMAN, { title: "The discount is wrong" });
   });
 
@@ -82,9 +84,9 @@ describe("tmb search in a project with a code graph", () => {
     const { code, out, err } = await search("how", "does", "the", "discount", "work");
     expect({ code, err }).toEqual({ code: 0, err: "" });
     expect(headingsOf(out)).toEqual(HEADINGS);
-    expect(out).toContain("concept  Discount rule  (rule, verified)\n  It is never negative.\n  1. src/pricing/discount.ts#applyDiscount");
+    expect(out).toContain("concept  Discount rule  (rule, verified)\n  It is never negative.\n  1. src/pricing/discount.sh#applyDiscount");
     expect(out).toContain("area     pricing\n  Prices and discounts.");
-    expect(out).toContain("function  applyDiscount  src/pricing/discount.ts:1");
+    expect(out).toContain("function  applyDiscount  src/pricing/discount.sh:1");
     expect(out).toContain(`${issue}  open    The discount is wrong`);
   });
 
@@ -140,6 +142,94 @@ describe("tmb search in a project with a code graph", () => {
     const alone = await search("discount", "--type", "code");
     expect(alone).toMatchObject({ code: 1, out: "" });
     expect(alone.err).toContain("is damaged");
+  });
+});
+
+/** Changes the project's graph file by hand. */
+function inGraphFile(change: (db: Database) => void): void {
+  const db = new Database(record.graphFile());
+  try {
+    change(db);
+  } finally {
+    db.close();
+  }
+}
+
+describe("tmb search and what the code graph says of itself", () => {
+  const UPDATING = "Bringing the code graph of this project up to date first, which can take a while.";
+  let issue: string;
+
+  beforeEach(async () => {
+    const { dir, store } = record;
+    gitRepo(dir, { ".gitignore": ".tmb/\n.code-graph/\n", "src/walrus.sh": "walrus() {\n  echo\n}\n" }, "main", OWN_IDENTITY);
+    record.set("base_branch", "main");
+    await runTool("code_graph_area_list", store, PLANNER, {}, { projectDir: dir });
+    issue = store.createIssue(HUMAN, { title: "Walrus plan" });
+  });
+
+  test("an incomplete graph: its warning is on stderr, and with --json in a field of its own", async () => {
+    const note = JSON.stringify(["bash: the type checker of bash cannot run (its tool is missing), so name-based resolution"]);
+    inGraphFile((db) => db.run("UPDATE layers SET strategy_note = ?, actionable_note = ? WHERE layer = 'base'", [note, note]));
+    const { freshness } = (await runTool("code_search", record.store, PLANNER, { query: "walrus" }, { projectDir: record.dir })) as { freshness: { warning: string } };
+    expect(freshness.warning).toStartWith("WARNING, the code graph is incomplete. ");
+
+    const text = await search("walrus");
+    expect(text).toMatchObject({ code: 0, err: freshness.warning });
+    expect(text.out).not.toContain("WARNING");
+    const json = await search("walrus", "--json");
+    expect(json).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(json.out)).toMatchObject({ warning: freshness.warning, issues: [{ id: issue }] });
+  });
+
+  test("a complete graph at the newest commit: no warning and no word of an update", async () => {
+    const { err, out } = await search("walrus", "--json");
+    expect(err).toBe("");
+    expect(JSON.parse(out)).not.toHaveProperty("warning");
+  });
+
+  test("a graph at an older commit: stderr says it is brought up to date, before the wait, and only that once", async () => {
+    commitFiles(record.dir, { "src/seal.sh": "seal() {\n  echo\n}\n" });
+    const commitHeld = () => {
+      const db = new Database(record.graphFile());
+      try {
+        return (db.query("SELECT commit_sha FROM layers WHERE layer = 'base'").get() as { commit_sha: string }).commit_sha;
+      } finally {
+        db.close();
+      }
+    };
+    const was = commitHeld();
+    const [out, err, heldWhenSaid]: [string[], string[], string[]] = [[], [], []];
+    const output = {
+      out: (text: string) => out.push(text),
+      err: (text: string) => {
+        err.push(text);
+        heldWhenSaid.push(commitHeld());
+      },
+    };
+    expect(await new SearchCommand({ output, cwd: () => record.dir }).run(["seal", "--json"])).toBe(0);
+    expect(err).toEqual([UPDATING]);
+    expect(heldWhenSaid).toEqual([was]);
+    expect(commitHeld()).not.toBe(was);
+    expect((JSON.parse(out.join("\n")) as { code: unknown[] }).code).not.toBeEmpty();
+    expect((await search("seal")).err).toBe("");
+  });
+
+  test("a graph an older indexer built: stderr says it is brought up to date", async () => {
+    inGraphFile((db) => db.run("UPDATE layers SET extractor = extractor - 1"));
+    expect(await search("walrus", "--type", "code")).toMatchObject({ code: 0, err: UPDATING });
+  });
+
+  test("a graph file of an older schema is named as such, and the full search still shows issues", async () => {
+    inGraphFile((db) => {
+      const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+      db.run(`PRAGMA user_version = ${version - 1}`);
+    });
+    const reason = "the code graph of this project has an older schema than this tmb reads; the dashboard's Code Graph page brings it up to date, as an agent's next lookup does";
+    const full = await search("walrus");
+    expect(full).toMatchObject({ code: 0, err: `Areas, concepts and code were not searched: ${reason}` });
+    expect(headingsOf(full.out)).toEqual(["Issues, notes and decisions:"]);
+    expect(full.out).toContain(issue);
+    expect(await search("walrus", "--type", "code")).toEqual({ code: 1, out: "", err: `tmb search: ${reason}` });
   });
 });
 
