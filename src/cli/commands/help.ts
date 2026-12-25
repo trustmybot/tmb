@@ -55,7 +55,7 @@ export class HelpCommand implements Command {
 
   /** What a command name no command has prints, on stderr; resolves to its exit code. */
   writeUnknown(name: string): number {
-    this.runtime.ports.stderr.write(unknownCommandText(runningName(), name, this.listedNames(), this.runtime.errPaint(), OTHER_NAMES));
+    this.runtime.errText(unknownCommandText(runningName(), name, this.listedNames(), this.runtime.errPaint(), OTHER_NAMES));
     return 2;
   }
 
@@ -68,7 +68,7 @@ export class HelpCommand implements Command {
     if (command === undefined) return this.writeUnknown(name);
     const { actions } = command;
     if (actions !== undefined && action !== undefined && !actions.includes(action)) {
-      this.runtime.ports.stderr.write(unknownCommandText(`${runningName()} ${name}`, action, actions, this.runtime.errPaint()));
+      this.runtime.errText(unknownCommandText(`${runningName()} ${name}`, action, actions, this.runtime.errPaint()));
       return 2;
     }
     this.runtime.ports.stdout.write(detailHelpText(actionUsage(command.usage(), name, actions === undefined ? undefined : action), this.runtime.outPaint()));

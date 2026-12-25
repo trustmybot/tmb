@@ -5,7 +5,8 @@
 import { useMemo } from 'react';
 import { BORDER, BORDER2, CPAD, GRAPH_CARD, GRAPH_HEADER, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
 import { Breadcrumb, callsText, hasCalls, LINK, lines, placeHref, plural, refPlace, type Place } from './navigation.tsx';
-import type { FunctionData, NodeRef } from './types.ts';
+import { ConceptList } from './PassingConcepts.tsx';
+import type { FunctionData, NodeRef, PassingConcept } from './types.ts';
 
 const COL_W = 280;
 const SPAN = 110;
@@ -15,6 +16,9 @@ const LEFT_X = 0;
 const MID_X = COL_W + SPAN;
 const RIGHT_X = MID_X + MID_W + SPAN;
 const WIDTH = RIGHT_X + COL_W;
+
+/** Whether two places have the same concepts at the same steps. */
+const sameConcepts = (a: PassingConcept[], b: PassingConcept[]) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A row's lines, `12, 15, 20 (+30 more)`, or '' when none is known. */
 function linesText(ref: NodeRef) {
@@ -88,6 +92,8 @@ export function FunctionLevel({ data }: { data: FunctionData }) {
                 </a>
               </p>
             )}
+            <ConceptList concepts={data.concepts} />
+            {!sameConcepts(data.concepts, data.fileConcepts) && <ConceptList concepts={data.fileConcepts} label="Concepts of its file" />}
             <div className="mb-[18px] mt-3.5 grid grid-cols-2 gap-2">
               {(
                 [

@@ -324,7 +324,7 @@ const DEFINITIONS = {
     title: "List the open setting questions",
     permission: "record.read",
     description:
-      "Read the Human's onboarding questions for your host's question UI: issue sync, whose mentions count, the remote's issue lists and role models, plus tmb's values for unasked empty settings. " +
+      "Read the Human's onboarding questions for your host's question UI: the account, issue sync, whose mentions count, the remote's issue lists, role models and how each host is billed, plus tmb's values for unasked empty settings. " +
       "Use it when settings are unset or an answer changes; then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,

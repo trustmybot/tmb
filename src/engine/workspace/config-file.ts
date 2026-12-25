@@ -4,14 +4,14 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { oldRoleModelsHost } from "./host-models.ts";
-import { PROJECT_DIR_NAME } from "../platform/index.ts";
+import { PROJECT_DIR_NAME, withoutKeys } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
 import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { settledSync } from "./sync-preset.ts";
-import { SettingError, validateBilledHosts, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
+import { keyShapeRefusal, SettingError, validateBilledHosts, validateLegacyHost, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
 export { CONFIG_FILE_HEADER, configFileContents };
@@ -145,6 +145,18 @@ function keyLine(lineOf: (path: readonly string[]) => number | null, keyPath: re
   return null;
 }
 
+/** Refuses the key at a path of the file: throws SettingError naming the file, the key's line and the rule. */
+type Refuse = (message: string, keyPath: readonly string[]) => never;
+
+function refuserOf(file: string, text: string): Refuse {
+  return (message, keyPath) => {
+    const line = keyLine(tomlKeyLines(text), keyPath);
+    // A host's name under host_billing may be a key pasted by mistake, so only its line says where it is.
+    const shown = (keyPath[0] === "host_billing" ? keyPath.slice(0, 1) : keyPath).map(withoutKeys);
+    throw new SettingError(line === null ? `${file}: ${shown.join(".")}: ${message}` : `${file}:${line}: ${message}`, shown);
+  };
+}
+
 /**
  * Checks each key the file sets, in the file's order, by the rules a write is checked by, on the
  * value as normalisedSettings reads it (CONFIG.md, Example 9). `labels`, a repo's own included, is
@@ -152,14 +164,7 @@ function keyLine(lineOf: (path: readonly string[]) => number | null, keyPath: re
  * key's line and the rule.
  */
 function checkStoredSettings(file: string, text: string, storedFile: Record<string, unknown>, settings: Settings): void {
-  let lineOf: ((path: readonly string[]) => number | null) | null = null;
-  const refuse = (message: string, keyPath: readonly string[]): never => {
-    lineOf ??= tomlKeyLines(text);
-    const line = keyLine(lineOf, keyPath);
-    // A host's name under host_billing may be a key pasted by mistake, so only its line says where it is.
-    const shown = keyPath[0] === "host_billing" ? keyPath.slice(0, 1) : keyPath;
-    throw new SettingError(line === null ? `${file}: ${shown.join(".")}: ${message}` : `${file}:${line}: ${message}`, [...shown]);
-  };
+  const refuse: Refuse = refuserOf(file, text);
   const table = storedFile[REPO_DEFAULTS_KEY];
   if (REPO_DEFAULTS_KEY in storedFile && (typeof table !== "object" || table === null || Array.isArray(table))) refuse(`${REPO_DEFAULTS_KEY} must be a table, got ${JSON.stringify(table)}`, [REPO_DEFAULTS_KEY]);
   const { flat: stored, inDefaults } = withRepoDefaults(storedFile);
@@ -176,8 +181,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
         validateLegacyHost(stored[key]);
       } catch (error) {
         if (!(error instanceof SettingError)) throw error;
-        lineOf ??= tomlKeyLines(text);
-        const line = lineOf([key]);
+        const line = tomlKeyLines(text)([key]);
         throw new SettingError(line === null ? `${file}: ${key}: ${error.message}` : `${file}:${line}: ${error.message}`, [key]);
       }
       continue;
@@ -207,7 +211,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
 
 /**
  * The settings in the config file in `folder`, every key null when the file is missing. Throws
- * SettingError naming the file and the line when the file does not parse, or when a key breaks the
+ * SettingError naming the file and the line when the file does not parse, when it holds the shape of a key, or when a key breaks the
  * rule a write would check it by: there is no fallback.
  */
 export function readConfigFile(folder: string): Settings {
@@ -221,6 +225,9 @@ export function readConfigFile(folder: string): Settings {
     const line = parseErrorLine(file);
     throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${parseReason((error as Error).message)}; fix that line, or ask the Human to`);
   }
+  // The file as it stands: every key in it, a list's own rule, an old name and an ignored key included.
+  const keyed = keyShapeRefusal(stored);
+  if (keyed !== null) refuserOf(file, text)(keyed.message, keyed.keyPath!);
   const settings = normalisedSettings(stored);
   checkStoredSettings(file, text, stored, settings);
   // After the check, which names the line of a key as the file has it.

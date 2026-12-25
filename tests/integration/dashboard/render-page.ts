@@ -4,9 +4,9 @@
 // gives each such file a fresh React.
 //
 // Usage: bun render-page.ts <base url> '<steps as JSON>' ['<failing paths as JSON>']
-// A step is { hash, texts, selectors, press, fill }: the page goes to `hash`, clicks what each `press`
+// A step is { hash, texts, selectors, press, fill, keys }: the page goes to `hash`, clicks what each `press`
 // selector names, types each `fill` value into the field its selector names and leaves the field, as a
-// person would, or with `pressOutside` presses the page beside it, then waits until it shows every text and
+// person would, or with `pressOutside` presses the page beside it, presses each of `keys` in the field its selector names, then waits until it shows every text and
 // every read it started has answered and been drawn, and reports its text, every aria-label it
 // holds, each link that has one with its address, the API paths it has read so far, its address, the text of each element it scrolled to and, for each selector, the text of each
 // element it matches. An optional third argument, a JSON list of path
@@ -14,13 +14,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[] };
+export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[]; keys?: { selector: string; pressed: string[] } };
 export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; links: { name: string; href: string }[]; reads: string[]; hash: string; scrolledTo: string[] };
 
 type Found = { textContent: string | null; getAttribute(name: string): string | null };
 type Field = Found & { value: string; focus(): void; blur(): void; click(): void; closest(selector: string): Found | null; dispatchEvent(event: Event): boolean };
 type Root = Found & { dispatchEvent(event: Event): boolean; querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Field | null };
-type Dom = { document: { body: Root & { appendChild(child: Root): void }; createElement(tag: string): Root }; window: { location: { hash: string } } };
+type Dom = { KeyboardEvent: new (type: string, init: { key: string; bubbles: boolean; cancelable: boolean }) => Event; document: { body: Root & { appendChild(child: Root): void }; createElement(tag: string): Root }; window: { location: { hash: string } } };
 
 async function main(): Promise<void> {
   const [base, stepsJson, failJson] = process.argv.slice(2);
@@ -85,6 +85,10 @@ async function main(): Promise<void> {
       field.dispatchEvent(new Event("input", { bubbles: true }));
       if (pressOutside) root.dispatchEvent(new Event("pointerdown", { bubbles: true }));
       else field.blur();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    for (const key of step.keys?.pressed ?? []) {
+      (await shown(step.keys!.selector)).dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     let drawn: string | undefined;

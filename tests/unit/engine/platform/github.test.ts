@@ -17,6 +17,7 @@ describe("parseRemoteUrl", () => {
     expect(parseRemoteUrl("https://github.com/example/project.git")).toEqual(REPO);
     expect(parseRemoteUrl("https://github.com/example/project")).toEqual(REPO);
     expect(parseRemoteUrl("https://token@github.com/example/project.git\n")).toEqual(REPO);
+    expect(parseRemoteUrl("https://user:pa@ss@github.com/example/project.git")).toEqual(REPO);
     expect(parseRemoteUrl("ssh://git@github.com/example/project.git")).toEqual(REPO);
     expect(parseRemoteUrl("ssh://git@github.com:22/example/project.git")).toEqual(REPO);
     expect(parseRemoteUrl("git@github.com:example/project.git")).toEqual(REPO);

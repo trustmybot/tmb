@@ -2,7 +2,7 @@
 // question.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { FEEDBACK_HEADING, firstRunAtInit, firstRunSection, markFirstRunTold } from "../../../../src/engine/feedback/first-run.ts";
-import { feedbackStatus, keepLastError, readFeedbackState } from "../../../../src/engine/feedback/index.ts";
+import { feedbackStatus, keepLastError, readFeedbackState, recentLastError } from "../../../../src/engine/feedback/index.ts";
 import { setFeedback } from "../../../../src/engine/feedback/setting.ts";
 import { handleEvent, SKILLS } from "../../../../src/engine/index.ts";
 import { fakeEnv, project, setUpEachTest, STABLE, stateDir } from "./feedback-fixtures.ts";
@@ -24,6 +24,17 @@ describe("the setting", () => {
     expect(feedbackStatus(stateDir, "dev", { DO_NOT_TRACK: "0" })).toMatchObject({ on: true, reason: "setting" });
   });
 
+});
+
+describe("the last error", () => {
+  test("is kept whatever its parts are, and never throws", () => {
+    const at = "2026-11-20T09:30:00Z";
+    const read = () => recentLastError(stateDir, new Date(at));
+    keepLastError(stateDir, { at, command: "doctor", message: { code: 7 }, stack: 7 } as unknown as Parameters<typeof keepLastError>[1]);
+    expect(read()).toEqual({ at, command: "doctor", message: "[object Object]", stack: null });
+    keepLastError(stateDir, { at, command: "init", message: undefined, stack: undefined } as unknown as Parameters<typeof keepLastError>[1]);
+    expect(read()).toEqual({ at, command: "init", message: "undefined", stack: null });
+  });
 });
 
 describe("the first run", () => {

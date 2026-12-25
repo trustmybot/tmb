@@ -1,6 +1,6 @@
 // The statistics of the Insights page's Cost section: what tokens, tasks, merged pull requests, rework and
 // roles cost. An amount rests on the runs that have one, as usageAmountOf counts them, and is never estimated.
-import { type HeldAmount, taskAmountOf } from "./amounts.ts";
+import { type AmountSum, type HeldAmount, taskAmountOf } from "./amounts.ts";
 import { amountShareOf, amountSummary, type AmountUse, byNameNoneLast, DEFAULT_LABEL_GROUP, inOneCurrency, isPriced, labelGroupOf, type RoleUse, type Summary, summaryOf, sumOf, usageAmountOf, type UsageAmount, useOfRun, type WithTally, type WorkIssue } from "./insights.ts";
 
 /** How many tokens the cost of a model is given for. */
@@ -23,7 +23,7 @@ const tokensOfRun = (run: CostRun): number | null => (run.usage === null ? null 
 const runTokens = (runs: readonly CostRun[]) => sumOf(runs.map(tokensOfRun)) ?? 0;
 const isWhollyPriced = (amount: HeldAmount) => isPriced(amount) && !amount.partial;
 /** The one total of runs that are each wholly priced, null when any is not. */
-const wholeAmount = (runs: readonly CostRun[]): HeldAmount | null => (runs.length > 0 && runs.every((run) => isWhollyPriced(run.amount)) ? taskAmountOf(runs.map((run) => run.amount)) : null);
+const wholeAmount = (runs: readonly CostRun[]): AmountSum | null => (runs.length > 0 && runs.every((run) => isWhollyPriced(run.amount)) ? taskAmountOf(runs.map((run) => run.amount)) : null);
 
 /** What a million tokens of one model cost over its wholly priced runs, `pricedTokens` of all kinds in them; null with none, or in several currencies. `partly` priced runs are left out of the figure. */
 export type ModelCost = { model: string | null; perMillion: number | null; pricedTokens: number; amount: UsageAmount; partly: number };

@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { AmountTotal, Row, ShownAmount, TaskAmountTotal } from '../api/index.ts';
+import { AMOUNT_SOURCES_HELP, ESTIMATE_MARK, estimatesIn, REPORTED_BY_VENDOR, runSourceWords, sumSourceWords } from './amountSource.ts';
 import type { Column } from './DataTable.tsx';
 
 const MONEY = 'font-mono text-xs tabular-nums';
@@ -15,22 +16,39 @@ const shortFigure = (value: number) =>
 /** An amount with every digit the record holds. */
 const exactFigure = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 10 });
 
-/** Money with its currency's code: "USD 3.71", or "USD 1.20 to 3.40" when its two ends read apart. */
-function moneyText({ currency, low, high }: AmountTotal, figure: (value: number) => string): string {
+/** Money with its currency's code in the parts a line may break between: "USD 3.71", or "USD 1.20" and "to 3.40" when its two ends read apart. */
+function moneyParts({ currency, low, high }: AmountTotal, figure: (value: number) => string): string[] {
   const [from, to] = [figure(low), figure(high)];
-  return `${currency} ${from === to ? from : `${from} to ${to}`}`;
+  return [`${currency} ${from}`, ...(from === to ? [] : [`to ${to}`])];
 }
+
+const moneyText = (total: AmountTotal, figure: (value: number) => string) => moneyParts(total, figure).join(' ');
 
 const amountTitle = (totals: AmountTotal[], notes: string[]) => [totals.map((total) => moneyText(total, exactFigure)).join(', '), ...notes].join('\n');
 
+/** After an estimate's figure and never on a line without it. */
+const EstimateMark = () => (
+  <span data-estimate className="relative text-xs text-fg-muted">
+    <span aria-hidden="true">&nbsp;{ESTIMATE_MARK}</span>
+    <span className="sr-only"> estimate</span>
+  </span>
+);
+
 /** Each currency's total beside the next, never added, then in words what it leaves out; nothing when nothing was priced. */
-function AmountFigure({ totals, notes, stacked, inline = false, title }: { totals: AmountTotal[]; notes: string[]; stacked: boolean; inline?: boolean; title: string[] }) {
+function AmountFigure({ totals, estimate, notes, stacked, inline = false, title }: { totals: AmountTotal[]; estimate: boolean; notes: string[]; stacked: boolean; inline?: boolean; title: string[] }) {
   if (totals.length === 0) return null;
   return (
     <span data-amount title={amountTitle(totals, title)} className={inline ? undefined : stacked ? 'inline-flex max-w-32 flex-col items-end whitespace-normal' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
       {totals.map((total) => (
-        <span key={total.currency} className={MONEY}>
-          {`${moneyText(total, shortFigure)} `}
+        <span key={total.currency}>
+          {moneyParts(total, shortFigure).map((part, i, parts) => (
+            <Fragment key={part}>
+              <span data-amount-part className="whitespace-nowrap">
+                <span className={MONEY}>{part}</span>
+                {estimate && i === parts.length - 1 ? <EstimateMark /> : null}
+              </span>{' '}
+            </Fragment>
+          ))}
         </span>
       ))}
       {notes.length > 0 ? <span className="text-xs text-fg-muted">{notes.join(', ')}</span> : null}
@@ -43,11 +61,31 @@ const gapText = ({ day, reason }: ShownAmount['gaps'][number]) => (day === null 
 /** A run's stored amount as the record's reads give it; null when it has none. */
 export const amountOf = (run: Row) => (run['amount'] ?? null) as ShownAmount | null;
 
+type VendorCost = NonNullable<ShownAmount['vendorReported']>;
+const vendorTotal = ({ amount, currency }: VendorCost): AmountTotal => ({ currency, low: amount, high: amount });
+
+/** Whether a run has a figure to show: tmb's own, or else the vendor's. */
+export const hasFigure = ({ totals, vendorReported }: ShownAmount) => totals.length > 0 || vendorReported !== null;
+
+/** Whether a run's amount says anything: a figure, or why it has none. */
+export const isExplained = (amount: ShownAmount | null): amount is ShownAmount => amount !== null && (hasFigure(amount) || amount.gaps.length > 0);
+
+/** A run's amount, marked when it is an estimate, or the vendor's own figure when tmb has none. */
 export function RunAmount({ amount, stacked = false }: { amount: ShownAmount; stacked?: boolean }) {
-  return <AmountFigure totals={amount.totals} notes={amount.partial ? ['partial'] : []} stacked={stacked} title={amount.gaps.map(gapText)} />;
+  const { totals, partial, source, vendorReported, gaps } = amount;
+  const ofVendor = totals.length === 0 && vendorReported !== null;
+  return (
+    <AmountFigure
+      totals={ofVendor ? [vendorTotal(vendorReported)] : totals}
+      estimate={source === 'estimate'}
+      notes={ofVendor ? [REPORTED_BY_VENDOR] : partial ? ['partial'] : []}
+      stacked={stacked}
+      title={[runSourceWords(amount) ?? '', ...gaps.map(gapText)].filter(Boolean)}
+    />
+  );
 }
 
-const gapNotes = ({ partial, runs, priced }: TaskAmountTotal) => [...(priced < runs ? [`${priced} of ${runs} runs have an amount`] : []), ...(partial ? ['Some runs have tokens with no price'] : [])];
+const gapNotes = ({ partial, runs, priced }: TaskAmountTotal): string[] => [...(priced < runs ? [`${priced} of ${runs} runs have an amount`] : []), ...(partial ? ['Some runs have tokens with no price'] : [])];
 
 /** The amount of several runs together on one line, to the cent: "USD 4.85". */
 export const amountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) => totals.map((total) => moneyText(total, shortFigure)).join(', ');
@@ -58,11 +96,11 @@ export const exactAmountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) =>
 /** How a chart writes values in one currency, to the cent: "USD 4.85". */
 export const moneyFormat = (currency: string) => (value: number) => moneyText({ currency, low: value, high: value }, shortFigure);
 
-/** The amount of several runs together, with how many of them are priced and how many are left out when not all are; `inline` flows as text, for a line cut where it does not fit. */
+/** The amount of several runs together, marked when any of them is an estimate, with how many of them are priced and how many are left out when not all are; `inline` flows as text, for a line cut where it does not fit. */
 export function TaskAmount({ amount, stacked = false, inline = false }: { amount: TaskAmountTotal; stacked?: boolean; inline?: boolean }) {
   const { totals, partial, runs, priced } = amount;
   const left = runs - priced;
-  return <AmountFigure totals={totals} notes={[...(partial ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} inline={inline} title={gapNotes(amount)} />;
+  return <AmountFigure totals={totals} estimate={estimatesIn(amount) > 0} notes={[...(partial ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} inline={inline} title={[sumSourceWords(amount) ?? '', ...gapNotes(amount)].filter(Boolean)} />;
 }
 
 /** The same in a list's cell, or "not priced" when none of the runs is. */
@@ -124,7 +162,7 @@ function PricedAmount({ amount, cost }: { amount: ShownAmount; cost: unknown }) 
         onClick={() => setPlace(open ? null : panelPlace(button.current!.getBoundingClientRect()))}
         className="cursor-pointer rounded-sm text-right [&_span]:underline [&_span]:decoration-dotted [&_span]:underline-offset-4 hover:[&_span]:decoration-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)"
       >
-        {amount.totals.length > 0 ? <RunAmount amount={amount} stacked /> : NOT_PRICED}
+        {hasFigure(amount) ? <RunAmount amount={amount} stacked /> : NOT_PRICED}
       </button>
       {open &&
         createPortal(
@@ -149,7 +187,7 @@ function PricedAmount({ amount, cost }: { amount: ShownAmount; cost: unknown }) 
 /** A run's amount, which opens the prices or the reasons behind it; "not priced" when nothing of it was. Keyed by the run, so an open panel never passes to another run's row. */
 export const runAmountCell = (r: Row) => {
   const amount = amountOf(r);
-  return amount !== null && amount.totals.length + amount.gaps.length > 0 ? <PricedAmount key={String(r['id'])} amount={amount} cost={r['cost']} /> : NOT_PRICED;
+  return isExplained(amount) ? <PricedAmount key={String(r['id'])} amount={amount} cost={r['cost']} /> : NOT_PRICED;
 };
 
 const totalsIn = (r: Row): AmountTotal[] => (r['amount'] as { totals: AmountTotal[] } | null | undefined)?.totals ?? [];
@@ -166,14 +204,15 @@ function compareAmounts(a: Row, b: Row): number {
   return left.length - right.length;
 }
 
-/** An Amount column, a row with no amount last in both directions. */
-export const amountColumn = (more: Pick<Column, 'cell' | 'title' | 'hideBelow'>): Column => ({
+/** An Amount column, whose heading explains the sources, a row with no amount of tmb's own last in both directions. */
+export const amountColumn = ({ title, ...more }: Pick<Column, 'cell' | 'hideBelow'> & { title: string }): Column => ({
   key: 'amount',
   header: 'Amount',
   align: 'end',
   sortValue: (r) => (totalsIn(r).length > 0 ? totalsIn(r) : null),
   compare: compareAmounts,
   emptyLast: true,
+  title: `${title}. ${AMOUNT_SOURCES_HELP}`,
   ...more,
 });
 
@@ -210,14 +249,17 @@ const addsUp = ({ totals }: ShownAmount, kinds: KindAmount[]) =>
     return off('low', low) < ROUNDING && off('high', high) < ROUNDING;
   });
 
-/** A run's amount, the prices behind it with what each token kind comes to, and each gap's reason. */
+/** Where a run's amount comes from, the amount, the vendor's own figure beside it, the prices behind it with what each token kind comes to, and each gap's reason. */
 export function AmountBreakdown({ amount, cost }: { amount: ShownAmount; cost: unknown }) {
-  const { prices, gaps } = amount;
+  const { totals, prices, gaps, vendorReported } = amount;
+  const source = runSourceWords(amount);
   const kinds = kindAmounts(amount, cost);
   const split = addsUp(amount, kinds);
   return (
     <div data-amount-breakdown className="space-y-1.5">
-      {amount.totals.length > 0 ? <RunAmount amount={amount} /> : NOT_PRICED}
+      {source === null ? null : <p data-amount-source>{source}</p>}
+      {hasFigure(amount) ? <RunAmount amount={amount} /> : NOT_PRICED}
+      {totals.length > 0 && vendorReported !== null ? <p data-vendor-reported title={moneyText(vendorTotal(vendorReported), exactFigure)}>The vendor reported {moneyText(vendorTotal(vendorReported), shortFigure)} for this run.</p> : null}
       {prices.length > 0 ? (
         <div className="overflow-x-auto">
           <table className="tabular-nums">

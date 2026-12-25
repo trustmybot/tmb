@@ -2,7 +2,7 @@
 // key that replaced it, and `tmb doctor --fix` removes it; a key tmb does not know at all is
 // reported apart and never removed (CONFIG.md, "Retired keys").
 import path from "node:path";
-import { configFilePath, configFileText, isKnownKey, PROJECT_DIR_NAME, removeRetiredKey, restoreConfigFile, RETIRED_KEYS } from "../../../engine/index.ts";
+import { configFilePath, configFileText, isKnownKey, PROJECT_DIR_NAME, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, withoutKeys } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { Finding } from "./types.ts";
 
@@ -43,7 +43,7 @@ export function retiredKeysCheck(projectDir: string): Finding[] {
   }
   const unknown = keys.filter((key) => !isKnownKey(key));
   if (unknown.length > 0) {
-    findings.push(finding(CHECK, { status: "warn", summary: `${file} sets ${unknown.length === 1 ? "a key" : "keys"} tmb does not know: ${unknown.join(", ")}`, fix: { say: "check the spelling against the keys the config file writes, or delete the line by hand: tmb never removes a key it does not know" } }));
+    findings.push(finding(CHECK, { status: "warn", summary: `${file} sets ${unknown.length === 1 ? "a key" : "keys"} tmb does not know: ${unknown.map(withoutKeys).join(", ")}`, fix: { say: "check the spelling against the keys the config file writes, or delete the line by hand: tmb never removes a key it does not know" } }));
   }
   if (findings.length === 0) findings.push(finding(CHECK, { status: "ok", summary: "the config file holds no retired or unknown key" }));
   return findings;

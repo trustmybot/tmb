@@ -17,9 +17,9 @@ const GRAPH = {
   commit: "abc",
   baseBranch: "main",
   files: [
-    { path: "src/focus.ts", purpose: "" },
-    { path: LONG, purpose: "" },
-    { path: `${LONG}x`, purpose: "" },
+    { path: "src/focus.ts", purpose: "", concepts: [] },
+    { path: LONG, purpose: "", concepts: [] },
+    { path: `${LONG}x`, purpose: "", concepts: [] },
   ],
   edges: [
     { src: 0, dst: 1, kind: "calls", weight: 12 },
@@ -48,5 +48,9 @@ describe("the dependency graph's weights", () => {
     const names = marked(html, "data-name");
     expect(names.length).toBe(2);
     for (const n of names) expect(n.classes).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+  });
+
+  test("a file in no concept says so in the side panel", async () => {
+    expect(await rendered()).toMatch(/<p data-concepts="Concepts"[^>]*>Concepts: none<\/p>/);
   });
 });

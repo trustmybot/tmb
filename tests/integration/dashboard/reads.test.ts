@@ -234,7 +234,7 @@ describe("the API reads the code graph", () => {
       { language: null, files: 1 },
     ]);
     const src = await api<GraphRead<TreeResult>>("graph/tree?path=src");
-    expect(src.children).toEqual([{ kind: "file", path: "src/theme.ts", name: "theme.ts", lang: "typescript", lane: "product", functions: 3, notParsed: null, area: null }]);
+    expect(src.children).toEqual([{ kind: "file", path: "src/theme.ts", name: "theme.ts", lang: "typescript", lane: "product", functions: 3, notParsed: null, area: null, concepts: [] }]);
   });
 
   test("a file's functions, each inside its container, and one function with its callers and callees", async () => {

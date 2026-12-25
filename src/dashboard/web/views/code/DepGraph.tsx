@@ -7,7 +7,8 @@ import { useApi } from '../../api/index.ts';
 import { Loading } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
 import { graphQuery, open } from './navigation.tsx';
-import { FILE_EDGE_KINDS, type FileEdgeKind, type FileGraph } from './types.ts';
+import { AreaLink, cardLineCount, ConceptCardLines, ConceptList, ConceptTipLines } from './PassingConcepts.tsx';
+import { FILE_EDGE_KINDS, type FileEdgeKind, type FileGraph, type PassingConcept } from './types.ts';
 const TOP = 44;
 const MAXSHOW = 4;
 const DUR = 520;
@@ -16,6 +17,9 @@ const RESIZE_DEBOUNCE = 120;
 const LANE_HEAD = 36;
 const TIP_W = 320;
 const TIP_GAP = 6;
+const FOCUS_H = 96;
+/** What the focus card grows by for each line of concepts: a text-xs line and the gap above it. */
+const FOCUS_CONCEPT_LINE_H = 22;
 
 const DASH: Record<FileEdgeKind, string> = {
   calls: '',
@@ -42,6 +46,7 @@ interface FileNode {
   dirPath: string;
   lang: string;
   summary: string;
+  concepts: PassingConcept[];
 }
 
 interface Link {
@@ -110,7 +115,7 @@ function buildModel(g: FileGraph): Model {
     const cut = f.path.lastIndexOf('/');
     const name = f.path.slice(cut + 1);
     const ext = /\.(\w+)$/.exec(name)?.[1] ?? '';
-    return { i, path: f.path, name, dirPath: cut < 0 ? '' : f.path.slice(0, cut), lang: LANG[ext] ?? ext, summary: f.purpose };
+    return { i, path: f.path, name, dirPath: cut < 0 ? '' : f.path.slice(0, cut), lang: LANG[ext] ?? ext, summary: f.purpose, concepts: f.concepts };
   });
   const out = new Map<number, Map<number, Link>>();
   const inc = new Map<number, Map<number, Link>>();
@@ -260,7 +265,7 @@ function layout(m: Model, focus: number, depth: number, expanded: Set<string>, W
     }
     H = Math.max(H, y);
   }
-  const fh = Math.max(96, NH);
+  const fh = FOCUS_H + cardLineCount(m.files[focus]!.concepts) * FOCUS_CONCEPT_LINE_H;
   H = Math.max(H, TOP + fh + 40);
   next.set(`n:${focus}`, { kind: 'focus', side: 0, id: focus, x: xs.get(0)!, y: Math.max(TOP, Math.min(H / 2 - fh / 2, 220, viewH - fh - CGAP)), w: fw, h: fh });
   visKey.set(focus, `n:${focus}`);
@@ -787,6 +792,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
               >
                 <div className={`mb-1 break-all font-mono text-[11px] ${MUTED}`}>{tipNode.path}</div>
                 {tipNode.summary && <div className="mb-1.5">Area: {tipNode.summary}</div>}
+                <ConceptTipLines concepts={tipNode.concepts} />
                 <div className={MUTED}>Used by {dependents(m, tip.id)} · uses {uses(m, tip.id).length}</div>
               </div>
             )}
@@ -885,6 +891,7 @@ function GraphNode({
     return (
       <div
         ref={bind}
+        data-focus-card
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
         className={`${shell} cursor-default flex-col items-stretch justify-center gap-1 overflow-hidden whitespace-normal border-[1.5px] ${ACCENT_BORDER} bg-(--tmb-graph-focus) shadow-(--tmb-hl) px-3 py-2.5 ${dim ? 'opacity-30!' : ''}`}
@@ -894,7 +901,8 @@ function GraphNode({
           <span className="flex-1 truncate font-mono text-[13px] font-semibold text-fg">{n.name}</span>
         </div>
         <div className={`truncate font-mono text-[11px] ${MUTED}`}>{n.dirPath}</div>
-        {n.summary && <div className="line-clamp-3 text-xs">Area: {n.summary}</div>}
+        {n.summary && <div className="truncate text-xs">Area: <AreaLink name={n.summary} /></div>}
+        <ConceptCardLines concepts={n.concepts} />
       </div>
     );
   }
@@ -973,7 +981,8 @@ function Panel({
     <aside aria-live="polite" className={`flex min-h-0 min-w-0 flex-col border-t px-[18px] pb-[18px] pt-[18px] lg:border-l lg:border-t-0 ${BORDER} ${SURFACE}`}>
       <h2 className="m-0 mb-0.5 shrink-0 break-all font-mono text-sm font-semibold">{n.name}</h2>
       <div className={`shrink-0 break-all font-mono text-[11px] ${MUTED}`}>{n.dirPath}</div>
-      {n.summary && <p className="mt-2.5 line-clamp-3 shrink-0">Area: {n.summary}</p>}
+      {n.summary && <p className="mt-2.5 shrink-0 truncate">Area: <AreaLink name={n.summary} /></p>}
+      <ConceptList concepts={n.concepts} />
       <div className="mb-[18px] mt-3.5 grid shrink-0 grid-cols-2 gap-2">
         {[
           [ub.length, 'Direct dependents'],

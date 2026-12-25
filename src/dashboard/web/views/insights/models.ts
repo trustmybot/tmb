@@ -7,7 +7,7 @@ import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, 
 import { type DrillScope, runsLink } from './drill.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
-import { AMOUNT_COLUMNS, amountFigure, coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, periodsState, type UsageMeasure, usageView } from './measure.ts';
+import { AMOUNT_COLUMNS, amountFigure, coverageWords, DEFAULT_MEASURE, markedFigure, medianAmountTip, medianTokensTip, periodsState, sourcedCoverage, sourcedRemark, type UsageMeasure, usageView } from './measure.ts';
 import { type CardModel, notMeasuredNote, unitsNotMeasuredNote } from './mappings.ts';
 import { spanWords } from './period.ts';
 
@@ -193,7 +193,7 @@ export function boxRow(name: string, spreads: RunSpreads, measure: RunMeasure, b
 /** The table columns that say, beside a usage measure's figures, the other measure. */
 export const otherUsageColumns = (measure: RunMeasure) => (measure === 'durationMs' ? [] : [measure === 'amount' ? 'Median output tokens' : 'Median amount', AMOUNT_COLUMNS[1]!]);
 export const otherUsageCells = ({ outputTokens, amount }: RunSpreads, measure: RunMeasure) =>
-  measure === 'durationMs' ? [] : [measure === 'amount' ? figureCell(outputTokens, outputTokens.median, MEASURES.outputTokens.exact) : amountFigure(amount.median, amount.tally), coverageWords(amount.tally)];
+  measure === 'durationMs' ? [] : [measure === 'amount' ? figureCell(outputTokens, outputTokens.median, MEASURES.outputTokens.exact) : amountFigure(amount.median, amount.tally), sourcedCoverage(amount.tally)];
 
 /** What an amount's finding rests on beside its runs. */
 export const coveredBy = ({ amount }: RunSpreads, measure: RunMeasure) => (measure === 'amount' ? `, ${coverageWords(amount.tally)}` : '');
@@ -289,7 +289,7 @@ export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT
     const tokensText = (value: number | null) => (value === null ? NOT_MEASURED : MEASURES.outputTokens.exact(value));
     return [
       ...TABLE_FIGURES.map((figure) => {
-        const [tokens, money] = [tokensText(outputTokens[figure]), amountFigure(amount[figure], amount.tally)];
+        const [tokens, money] = [tokensText(outputTokens[figure]), (inTokens ? markedFigure : amountFigure)(amount[figure], amount.tally)];
         const tip = `${AVERAGE_NAMES[figure]} ${tokens}${outputTokens[figure] === null ? '' : ' output tokens'}, ${money}, ${coverageWords(amount.tally)}`;
         return inTokens ? { text: outputTokens[figure] === null ? NOT_MEASURED : MEASURES.outputTokens.format(outputTokens[figure]!), tip, ...fewOf(outputTokens) } : { text: money, tip, ...fewOf(amount) };
       }),
@@ -323,14 +323,14 @@ export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT
             ...TABLE_MEASURES.flatMap(({ measure, format }) => [...TABLE_FIGURES.map((figure) => measures[measure][figure]).map((value) => (value === null ? NOT_MEASURED : format(value))), measures[measure].count]),
             ...TABLE_FIGURES.map((figure) => amountFigure(measures.amount[figure], measures.amount.tally)),
             measures.amount.count,
-            coverageWords(measures.amount.tally),
+            sourcedCoverage(measures.amount.tally),
           ]),
         ]),
       ),
       rowLinks: levels.flatMap(({ field, groups }) => groups.map((group) => linkOf(group, field))),
     },
     basis: sampleWords(read.runs, RUNS, minSample),
-    ...(inTokens ? {} : { coverage: coverageWords(read.amount) }),
+    ...(inTokens ? {} : { coverage: sourcedRemark(coverageWords(read.amount), read.amount) }),
     note: unitsNotMeasuredNote({ runs: read.notMeasured, sessions: read.sessionsNotMeasured }),
     leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
     remarks: [
@@ -361,7 +361,7 @@ function changeOf(held: ModelChange, usage: UsageMeasure, place = 1) {
   const amountsOf = ({ value, tally }: ModelChange['amount']['before']) => amountFigure(value, tally);
   const covers = `Period 1 ${coverageWords(amount.before.tally)}, ${periodLabel(place)} ${coverageWords(amount.after.tally)}`;
   return usage === 'tokens'
-    ? { ...held, words: MEASURED_RUNS, shown: [tokensOf(held.before, shortCount), tokensOf(held.after, shortCount)], tip: `median amount ${amountsOf(amount.before)} to ${amountsOf(amount.after)}, ${covers}` }
+    ? { ...held, words: MEASURED_RUNS, shown: [tokensOf(held.before, shortCount), tokensOf(held.after, shortCount)], tip: `median amount ${markedFigure(amount.before.value, amount.before.tally)} to ${markedFigure(amount.after.value, amount.after.tally)}, ${covers}` }
     : { ...amount, words: PRICED_RUNS, shown: [amountsOf(amount.before), amountsOf(amount.after)], tip: `${covers}, median ${tokensOf(held.before, exactCount)} to ${tokensOf(held.after, exactCount)} output tokens` };
 }
 
@@ -411,7 +411,7 @@ export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_
         const held = ofPeriods[0]!;
         const cell = (value: number | null) => (value === null ? NOT_MEASURED : exactCount(value));
         const cells = ({ value, interval, basis }: ModelChange['before']) => [cell(value), interval === null ? NO_INTERVAL : `${exactCount(interval.low)} to ${exactCount(interval.high)}`, basis];
-        const amountCells = ({ value, interval, tally }: ModelChange['amount']['before']) => [amountFigure(value, tally), interval === null ? NO_INTERVAL : `${amountFigure(interval.low, tally)} to ${amountFigure(interval.high, tally)}`, coverageWords(tally)];
+        const amountCells = ({ value, interval, tally }: ModelChange['amount']['before']) => [amountFigure(value, tally), interval === null ? NO_INTERVAL : `${amountFigure(interval.low, tally)} to ${amountFigure(interval.high, tally)}`, sourcedCoverage(tally)];
         return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...ofPeriods.flatMap(({ after }) => cells(after)), ...ofPeriods.map(({ change }, i) => changeText(change, i + 1)), ...amountCells(held.amount.before), ...ofPeriods.flatMap(({ amount }) => amountCells(amount.after)), ...ofPeriods.map(({ amount }, i) => changeText(amount.change, i + 1))];
       }),
     }),

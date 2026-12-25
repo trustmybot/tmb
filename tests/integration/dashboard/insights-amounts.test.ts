@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type InsightHosts, type InsightTokens } from "../../../src/dashboard/record/index.ts";
+import type { UsageAmount } from "../../../src/dashboard/record/insights.ts";
 import { type Actor, type Amount, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { pricedAt, unpriced } from "../../unit/dashboard/usage-amounts.ts";
@@ -20,6 +21,7 @@ const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const HOUR_MS = 3_600_000;
 const NOW = Date.now();
 const hoursAgo = (hours: number) => new Date(NOW - hours * HOUR_MS).toISOString();
+const dayAgo = (days: number) => hoursAgo(days * 24).slice(0, 10);
 
 let scratch: string;
 let dashboard: RunningDashboard;
@@ -50,6 +52,7 @@ beforeAll(async () => {
     run("reviewer", "gpt-6", 50, { lines: [], missing: [missing("gpt-6")] });
     run("reviewer", "qwen", 60, { lines: [line("qwen", 7, "CNY")], missing: [] });
     run("worker", "opus", 5, { lines: [line("opus", 40)], missing: [] }, 60 * 24);
+    store.updateIssue(PLANNER, issueId, { state: "closed" });
   } finally {
     store.close();
   }
@@ -72,8 +75,8 @@ async function read<T>(name: string, query = ""): Promise<T> {
 
 describe("the reads", () => {
   test("an amount sums the priced runs alone, says how many of the figure's runs those are, and follows the filters and the period", async () => {
-    expect((await read<InsightTokens>("tokens", "?model=opus")).amount).toEqual(pricedAt(2.5, 2, 3, { partial: true }));
-    expect((await read<InsightTokens>("tokens", "?model=opus&days=90")).amount).toEqual(pricedAt(42.5, 3, 4, { partial: true }));
+    expect((await read<InsightTokens>("tokens", "?model=opus")).amount).toEqual(pricedAt(2.5, 2, 3, { partial: true, estimates: 2 }));
+    expect((await read<InsightTokens>("tokens", "?model=opus&days=90")).amount).toEqual(pricedAt(42.5, 3, 4, { partial: true, estimates: 3 }));
     expect((await read<InsightTokens>("tokens", "?model=gpt-6")).amount).toEqual(unpriced(1));
   });
 
@@ -82,7 +85,30 @@ describe("the reads", () => {
     expect(mix.amount).toMatchObject({ runs: 5, priced: 3, partial: true });
     expect(mix.amount.totals.map(({ currency, low }) => [currency, low]).sort()).toEqual([["CNY", 7], ["USD", 2.5]]);
     const workers = mix.roles.find(({ role }) => role === "worker")!.hosts[0]!;
-    expect(workers.amount).toMatchObject({ count: 2, tally: pricedAt(2.5, 2, 3, { partial: true }) });
+    expect(workers.amount).toMatchObject({ count: 2, tally: pricedAt(2.5, 2, 3, { partial: true, estimates: 2 }) });
+  });
+
+  /** Every sum of amounts anywhere in an answer. */
+  const sumsIn = (value: unknown): UsageAmount[] => {
+    if (typeof value !== "object" || value === null) return [];
+    return ["priced" in value && "estimates" in value ? [value as UsageAmount] : [], ...Object.values(value).map(sumsIn)].flat();
+  };
+
+  test("every read counts its estimates by how the runs were billed: all of them while it is not known, none once billed by the token", async () => {
+    const reads = ["tokens", "time", "quality", "flow", "work-mix", "models", "hosts", "cost", "summary", "prompts", "explore", "change-impact", "compare"];
+    const counts = async () => Promise.all(reads.map(async (name) => ({ name, sums: sumsIn(await read(name, name === "compare" ? `?days=90&p1_from=${dayAgo(100)}&p1_to=${dayAgo(91)}` : "?days=90")) })));
+    for (const { name, sums } of await counts()) {
+      expect({ name, priced: sums.some(({ priced }) => priced > 0) }).toEqual({ name, priced: true });
+      expect({ name, wrong: sums.filter(({ priced, estimates }) => estimates !== priced) }).toEqual({ name, wrong: [] });
+    }
+    const db = new Database(projectDbPath(scratch));
+    try {
+      db.run("UPDATE runs SET billing = 'api'");
+      for (const { name, sums } of await counts()) expect({ name, estimates: sums.filter(({ estimates }) => estimates > 0) }).toEqual({ name, estimates: [] });
+    } finally {
+      db.run("UPDATE runs SET billing = NULL");
+      db.close();
+    }
   });
 });
 
@@ -111,7 +137,7 @@ describe("the switch", () => {
     expect(chosen!.found[CHOICES]).toEqual(["Tokens", "Amount"]);
     // One of each choice, and the mark of the chosen one.
     expect(chosen!.found[ICONS]).toHaveLength(3);
-    for (const words of chosen!.found[COVERAGE]!) expect(words).toContain("2 of 3 runs priced, some of their tokens with no price");
+    for (const words of chosen!.found[COVERAGE]!) expect(words).toMatch(/^2 of 3 runs priced, some of their tokens with no price(, too few to compare)?\. An estimate: 2 of 2 priced runs are estimates/);
     expect(moved!.hash).toContain("#/insights/hosts");
     expect(moved!.hash).toContain("measure=amount");
     expect(moved!.found[BUTTON]).toEqual(["Measure: Amount"]);

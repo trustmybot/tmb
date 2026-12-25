@@ -101,7 +101,8 @@ function columnCells(rows: Row[], columns: Array<{ key: string }>, column: strin
   return [...body.matchAll(/<tr.*?<\/tr>/gs)].map(([row]) => textOf([...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)][at]![1]!));
 }
 const amountCells = (rows: Row[], columns: Array<{ key: string }>, desc?: boolean) => columnCells(rows, columns, "amount", desc);
-const textOf = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+/** A mark's words for a screen reader are left out: "est." stands for them. */
+const textOf = (html: string) => html.replace(/<span class="sr-only"> estimate<\/span>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const runCells = (desc?: boolean, checks: Row[] = []) => amountCells(runsAndChecks(queries.runs(100), checks), RUN_LIST_COLUMNS, desc);
 
 describe("a stored amount as the reads answer it", () => {
@@ -141,12 +142,13 @@ describe("a task's amount", () => {
   test("is the same total whichever way its runs were billed, and a cost the host reported is not in it", () => {
     const id = task();
     const [api, subscription] = [run(whole(line(1)), id), run(whole(line(2)), id)];
-    const before = [listed(id), queries.runs(100).map((row) => row.amount)];
+    const totals = () => [listed(id).totals, queries.runs(100).map((row) => (row.amount as ShownAmount).totals)];
+    const before = totals();
     db.query("UPDATE runs SET billing = 'api', host_report = ? WHERE id = ?").run(JSON.stringify({ vendorReportedCost: { amount: 50, currency: "USD" } }), api);
     db.query("UPDATE runs SET billing = 'subscription' WHERE id = ?").run(subscription);
     expect([api, subscription].map((each) => store.getRun(each)!.amountSource)).toEqual(["computed", "estimate"]);
-    expect(listed(id)).toEqual({ totals: [{ currency: "USD", low: 3, high: 3 }], partial: false, runs: 2, priced: 2 });
-    expect([listed(id), queries.runs(100).map((row) => row.amount)]).toEqual(before);
+    expect(listed(id)).toEqual({ totals: [{ currency: "USD", low: 3, high: 3 }], partial: false, runs: 2, priced: 2, estimates: 1 });
+    expect(totals()).toEqual(before);
   });
 
   test("adds its own runs, its own reviews and the branch reviews that covered it per currency, over the runs its tokens count", () => {
@@ -156,7 +158,7 @@ describe("a task's amount", () => {
     run(whole(line(2, { high: 3 }), line(5, { currency: "CNY" })), id);
     review({ taskId: id }, run(whole(line(10)), undefined, REVIEWER));
     review({ featureId: branch }, run(whole(line(1000)), undefined, REVIEWER));
-    expect(listed(id)).toEqual({ totals: [{ currency: "CNY", low: 5, high: 5 }, { currency: "USD", low: 1013, high: 1014 }], partial: false, runs: 4, priced: 4 });
+    expect(listed(id)).toEqual({ totals: [{ currency: "CNY", low: 5, high: 5 }, { currency: "USD", low: 1013, high: 1014 }], partial: false, runs: 4, priced: 4, estimates: 4 });
     const row = queries.tasks().find((each) => each.id === id)!;
     expect(row.tokens).toMatchObject({ runs: 4 });
   });
@@ -167,7 +169,7 @@ describe("a task's amount", () => {
     run(NOTHING_PRICED, id);
     run(null, id);
     store.recordSettingChange({ kind: "human" }, { key: "pins.tasks", repo: null, oldValue: null, newValue: JSON.stringify([{ kind: "task", id, at: STARTED }]) });
-    expect(listed(id)).toEqual({ totals: [{ currency: "USD", low: 1, high: 1 }], partial: true, runs: 3, priced: 1 });
+    expect(listed(id)).toEqual({ totals: [{ currency: "USD", low: 1, high: 1 }], partial: true, runs: 3, priced: 1, estimates: 1 });
     expect((queries.taskDetail(id)!.task as Row).amount).toEqual(listed(id));
     expect(queries.pins("tasks").pins.map((pin) => pin.row.amount)).toEqual([listed(id)]);
   });
@@ -179,9 +181,9 @@ describe("a task's amount", () => {
     run(null, some);
     run(NOTHING_PRICED, none);
     task();
-    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs, 1 not priced", "not priced", "not priced"]);
-    expect(amountCells(queries.tasks(), TASK_COLUMNS, true)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs, 1 not priced", "not priced", "not priced"]);
-    expect(amountCells(queries.tasks(), TASK_COLUMNS, false)).toEqual(["USD 1.00 partial, 1 of 2 runs, 1 not priced", "USD 1,234.50", "not priced", "not priced"]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1,234.50 est.", "USD 1.00 est. partial, 1 of 2 runs, 1 not priced", "not priced", "not priced"]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS, true)).toEqual(["USD 1,234.50 est.", "USD 1.00 est. partial, 1 of 2 runs, 1 not priced", "not priced", "not priced"]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS, false)).toEqual(["USD 1.00 est. partial, 1 of 2 runs, 1 not priced", "USD 1,234.50 est.", "not priced", "not priced"]);
   });
 });
 
@@ -205,7 +207,7 @@ describe("the reviews of a task's feature branch", () => {
     seed();
     const cells = (key: string, desc: boolean) => columnCells(queries.tasks(), TASK_COLUMNS, key, desc);
     const tokens = ["5M", "10M", "12M"];
-    const amounts = ["USD 5.00", "USD 91.00", "USD 93.00"];
+    const amounts = ["USD 5.00 est.", "USD 91.00 est.", "USD 93.00 est."];
     expect(cells("tokens", false)).toEqual(tokens);
     expect(cells("tokens", true)).toEqual(tokens.toReversed());
     expect(cells("amount", false)).toEqual(amounts);
@@ -216,7 +218,7 @@ describe("the reviews of a task's feature branch", () => {
     const { small, alone, branch } = seed();
     const page = pageOf(small);
     const top = textOf(page.slice(0, page.indexOf("Tasks are written by the planner")));
-    expect(top).toEndWith("10M tokens USD 91.00");
+    expect(top).toEndWith("10M tokens USD 91.00 est.");
     expect(textOf(/<li[^>]*data-timeline="review".*?<\/summary>/s.exec(page)![0])).toMatch(/review covering 2 tasks.*9M tokens · USD 90\.00/);
     for (const id of [alone, task(branch)]) expect(pageOf(id)).not.toContain("review covering");
   });
@@ -226,7 +228,7 @@ describe("the reviews of a task's feature branch", () => {
     const id = folded(branch);
     run(whole(line(1)), id);
     review({ featureId: branch }, run(null, undefined, REVIEWER));
-    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1.00 1 of 2 runs, 1 not priced"]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1.00 est. 1 of 2 runs, 1 not priced"]);
     expect(columnCells(queries.tasks(), TASK_COLUMNS, "tokens")).toEqual(["2 of 2 runs not measured"]);
     expect(pageOf(id)).toContain("tokens not measured");
   });
@@ -252,13 +254,100 @@ describe("the Amount column of Runs & Gates", () => {
     run({ lines: [line(2)], missing: [EARLY] });
     run(whole(line(1.2, { high: 3.4 })));
     run(whole(line(3.7095988)));
-    expect(runCells()).toEqual(["USD 3.71", "USD 1.20 to 3.40", "USD 2.00 partial", "USD 0.0012"]);
+    expect(runCells()).toEqual(["USD 3.71 est.", "USD 1.20 to 3.40 est.", "USD 2.00 est. partial", "USD 0.0012 est."]);
+  });
+
+  test("keeps a currency, its figure and est. on one line, and lets a range wrap only before its high end", () => {
+    const id = task();
+    run(whole(line(1.29)), id);
+    run(whole(line(1.2, { high: 3.4 })), id);
+    const partsIn = (rows: Row[], columns: Array<{ key: string }>) =>
+      [...renderToStaticMarkup(createElement(DataTable, { rows, columns, filter: false })).matchAll(/<span data-amount-part="true" class="whitespace-nowrap">(.*?)<\/span> /gs)].map(([part]) => textOf(part));
+    expect(partsIn(runsAndChecks(queries.runs(100), []), RUN_LIST_COLUMNS)).toEqual(["USD 1.20", "to 3.40 est.", "USD 1.29 est."]);
+    expect(partsIn(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 2.49", "to 4.69 est."]);
   });
 
   test("sorts by currency, then by the low end and the high end, with runs not priced last in both directions", () => {
     for (const amount of [whole(line(10)), null, whole(line(2)), whole(line(2, { high: 3 })), NOTHING_PRICED, whole(line(50, { currency: "CNY" }))]) run(amount);
-    expect(runCells(false)).toEqual(["CNY 50.00", "USD 2.00", "USD 2.00 to 3.00", "USD 10.00", "not priced", "not priced"]);
-    expect(runCells(true)).toEqual(["USD 10.00", "USD 2.00 to 3.00", "USD 2.00", "CNY 50.00", "not priced", "not priced"]);
+    expect(runCells(false)).toEqual(["CNY 50.00 est.", "USD 2.00 est.", "USD 2.00 to 3.00 est.", "USD 10.00 est.", "not priced", "not priced"]);
+    expect(runCells(true)).toEqual(["USD 10.00 est.", "USD 2.00 to 3.00 est.", "USD 2.00 est.", "CNY 50.00 est.", "not priced", "not priced"]);
+  });
+});
+
+describe("where an amount comes from", () => {
+  const LIST_PRICES = "these tokens at the vendor's list prices.";
+  const billed = (id: string, billing: "api" | "subscription") => db.query("UPDATE runs SET billing = ? WHERE id = ?").run(billing, id);
+  const reports = (id: string, amount: number) => db.query("UPDATE runs SET host_report = ? WHERE id = ?").run(JSON.stringify({ vendorReportedCost: { amount, currency: "USD" } }), id);
+  const cellHtml = (column = "amount") => {
+    const { cell } = RUN_LIST_COLUMNS.find(({ key }: { key: string }) => key === column) as { cell: (row: Row) => never };
+    return renderToStaticMarkup(cell(runsAndChecks(queries.runs(1), [])[0]!)).replaceAll("&#x27;", "'");
+  };
+  const breakdownOf = () => {
+    const [row] = queries.runs(1);
+    return renderToStaticMarkup(createElement(AmountBreakdown, { amount: row!.amount, cost: row!.cost })).replaceAll("&#x27;", "'");
+  };
+  const sourceLine = () => textOf(/<p data-amount-source[^>]*>.*?<\/p>/s.exec(breakdownOf())![0]);
+
+  test("a run billed by the token is bare, and one on a subscription or of unknown billing is est., with why in the cell's title and in full in the breakdown", () => {
+    const id = run(whole(line(3.07)));
+    const cases = [
+      { billing: null, cell: "USD 3.07 est.", source: `An estimate: ${LIST_PRICES} How this run was billed is not known.` },
+      { billing: "subscription", cell: "USD 3.07 est.", source: `An estimate: ${LIST_PRICES} The run was on a subscription.` },
+      { billing: "api", cell: "USD 3.07", source: `Computed: ${LIST_PRICES} The run was billed by the token.` },
+    ] as const;
+    for (const { billing, cell, source } of cases) {
+      if (billing !== null) billed(id, billing);
+      expect(runCells()).toEqual([cell]);
+      expect(cellHtml()).toContain(`title="USD 3.07\n${source}"`);
+      expect(cellHtml().includes('<span class="sr-only"> estimate</span>')).toBe(billing !== "api");
+      expect(sourceLine()).toBe(source);
+      expect(textOf(breakdownOf())).toStartWith(`${source} ${cell}`);
+    }
+  });
+
+  test("a vendor's cost stands beside tmb's own figure, which stays the cell's", () => {
+    const id = run(whole(line(3.07)));
+    reports(id, 1.2);
+    expect(runCells()).toEqual(["USD 3.07 est."]);
+    expect(textOf(breakdownOf())).toContain("USD 3.07 est. The vendor reported USD 1.20 for this run.");
+  });
+
+  test("a vendor's cost shows alone, marked as the vendor's, when tmb has none, and is in no sum", () => {
+    const id = task();
+    run(whole(line(2)), id);
+    for (const amount of [null, NOTHING_PRICED]) {
+      const own = run(amount, id);
+      reports(own, 1.2);
+      expect(runCells()[0]).toBe("USD 1.20 reported by the vendor");
+      expect(textOf(breakdownOf())).toStartWith("This figure is reported by the vendor; tmb has none of its own for this run. USD 1.20 reported by the vendor");
+      expect(breakdownOf()).not.toContain("The vendor reported");
+    }
+    expect(listed(id)).toEqual({ totals: [{ currency: "USD", low: 2, high: 2 }], partial: false, runs: 3, priced: 1, estimates: 1 });
+    expect(textOf(pageOf(id))).toContain("USD 1.20 reported by the vendor");
+  });
+
+  test("the page is given the vendor's figure and not the host's whole report", () => {
+    const id = run(whole(line(1)));
+    reports(id, 1.2);
+    expect(queries.runs(1)[0]).toMatchObject({ amount: { source: "estimate", billing: null, vendorReported: { amount: 1.2, currency: "USD" } } });
+    expect(Object.keys(queries.runs(1)[0]!)).not.toContain("host_report");
+  });
+
+  test("a task's sum is an estimate when any of its runs is, and its title says how many are; with none it is bare", () => {
+    const id = task();
+    const [first, second] = [run(whole(line(1)), id), run(whole(line(2)), id)];
+    billed(first, "api");
+    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 3.00 est."]);
+    expect(pageOf(id)).toContain("An estimate: 1 of 2 priced runs is an estimate");
+    billed(second, "api");
+    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 3.00"]);
+  });
+
+  test("the heading of each Amount column explains the three sources", () => {
+    for (const columns of [RUN_LIST_COLUMNS, TASK_COLUMNS]) {
+      const { title } = columns.find(({ key }: { key: string }) => key === "amount");
+      for (const words of ["computed", '"est."', '"reported by the vendor"']) expect(title).toContain(words);
+    }
   });
 });
 
@@ -292,10 +381,10 @@ describe("a task's page", () => {
     run({ lines: [line(3.7095988, { prices: [1, 2] })], missing: [EARLY] }, id);
     run(null, id);
     const page = pageOf(id);
-    expect(textOf(page.slice(0, page.indexOf("Tasks are written by the planner")))).toContain("USD 3.71 partial, 1 of 2 runs");
-    expect(page).toContain('title="USD 3.7095988\n10 Dec 2026: no price published before 22 Dec 2026 for opus"');
+    expect(textOf(page.slice(0, page.indexOf("Tasks are written by the planner")))).toContain("USD 3.71 est. partial, 1 of 2 runs");
+    expect(page).toContain('title="USD 3.7095988\nAn estimate: these tokens at the vendor&#x27;s list prices. How this run was billed is not known.\n10 Dec 2026: no price published before 22 Dec 2026 for opus"');
     const [first, second] = [...page.matchAll(/<li[^>]*data-timeline="work".*?<\/details>/gs)].map(([entry]) => entry);
-    expect(textOf(/<summary.*?<\/summary>/s.exec(first!)![0])).toEndWith("tokens not measured · USD 3.71 partial");
+    expect(textOf(/<summary.*?<\/summary>/s.exec(first!)![0])).toEndWith("tokens not measured · USD 3.71 est. partial");
     expect([...first!.matchAll(/<tr data-price.*?<\/tr>/gs)].map(([row]) => textOf(row))).toEqual(["opus input USD 4.00 22 Dec 2026", "opus cache write, kept 1h USD 0.075 22 Dec 2026"]);
     expect(first).toContain("10 Dec 2026: no price published before 22 Dec 2026 for opus</li>");
     expect(second).not.toContain("USD");

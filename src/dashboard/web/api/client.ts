@@ -294,10 +294,16 @@ export interface AmountTotal {
   high: number;
 }
 
-/** A run's stored amount: no `totals` when nothing was priced, `partial` when only some of its tokens were. Days and reasons are in words, prices per million tokens. */
+/** Where a figure of tmb's own comes from, as the engine names it. */
+export type AmountSource = 'computed' | 'estimate';
+
+/** A run's stored amount: no `totals` and no `source` when nothing was priced, `partial` when only some of its tokens were. `billing` is null when not known, and `vendorReported` is the vendor's own figure, in no total. Days and reasons are in words, prices per million tokens. */
 export interface ShownAmount {
   totals: AmountTotal[];
   partial: boolean;
+  source: AmountSource | null;
+  billing: 'subscription' | 'api' | null;
+  vendorReported: { amount: number; currency: string } | null;
   prices: Array<{ model: string; kind: string; conditions: string; amount: number; currency: string; validFrom: string }>;
   gaps: Array<{ day: string | null; reason: string }>;
 }
@@ -312,18 +318,20 @@ export interface RunTotals {
   gateDecisions: number;
 }
 
-/** The amount of a task's runs, the reviews of its feature branch included: `priced` of the `runs` have one. */
+/** The amount of a task's runs, the reviews of its feature branch included: `priced` of the `runs` have one, and `estimates` of those are estimates. */
 export interface TaskAmountTotal {
   totals: AmountTotal[];
   partial: boolean;
   runs: number;
   priced: number;
+  estimates: number;
 }
 
 /** What a usage figure's amount adds up to and covers: a total per currency, over the `priced` of its `runs` and the `pricedSessions` of its main `sessions`; what has no price is in no total. `partial` when something priced leaves tokens out. */
 export interface UsageAmount extends TaskAmountTotal {
   sessions: number;
   pricedSessions: number;
+  estimatedSessions: number;
 }
 
 /** A statistic of an amount, over the priced rows in one currency, null when they are in several, and what it covers. */

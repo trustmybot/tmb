@@ -80,6 +80,27 @@ describe("tmb feedback", () => {
   });
 });
 
+describe("a key typed where tmb keeps or prints it", () => {
+  // Made up and put together here, so no secret scanner reads one in the file.
+  const KEY = ["sk", "ant", "Ab1c".repeat(10)].join("-");
+
+  test("is in no part of the last error kept", () => {
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: `init ${KEY}`, message: `unknown host '${KEY}'`, stack: `Error: unknown host '${KEY}'\n    at run (/$bunfs/root/tmb:1:1)` });
+    const kept = readFileSync(path.join(stateDir, "feedback", "last-error.json"), "utf8");
+    expect(kept).not.toContain("Ab1c");
+    expect(JSON.parse(kept)).toMatchObject({ command: "init <removed>", message: "unknown host '<removed>'", stack: "Error: unknown host '<removed>'\n    at run (/$bunfs/root/tmb:1:1)" });
+  });
+
+  test("leaves no piece in a report whose title is cut short inside it", async () => {
+    const out: string[] = [];
+    // The title keeps 119 characters, so it would end a few characters into the key.
+    const text = `${"a word ".repeat(15)}and ${KEY}`;
+    expect(await runFeedbackCommand([text], fakeEnv(), { out: (line) => out.push(line), err: () => {}, ask: null, cwd: project })).toBe(0);
+    expect(out.join("\n")).toContain("Title: a word");
+    expect(out.join("\n")).not.toMatch(/sk-|Ab1c/);
+  });
+});
+
 describe("tmb feedback with matching reports", () => {
   function io(answers: string[]) {
     const out: string[] = [];

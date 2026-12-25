@@ -19,6 +19,8 @@ export type HandFile = {
   /** The language counted for the file, null for one no language is known for. */
   language?: string | null;
   parseError?: string;
+  /** `product` unless said otherwise. */
+  lane?: "product" | "test";
   symbols?: HandSymbol[];
 };
 
@@ -57,11 +59,12 @@ export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: s
 
   const symbol = db.query("INSERT INTO symbols (id, layer, path, kind, qualified_name, name, start_line, end_line, parent_id, unnamed, named_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   for (const [path, file] of Object.entries(graph.files)) {
-    db.query("INSERT INTO files (layer, path, dir, lang, blob, size, lane, parse_error, language) VALUES (?, ?, ?, ?, 'blob', 1, 'product', ?, ?)").run(
+    db.query("INSERT INTO files (layer, path, dir, lang, blob, size, lane, parse_error, language) VALUES (?, ?, ?, ?, 'blob', 1, ?, ?, ?)").run(
       LAYER,
       path,
       parentDir(path),
       file.lang ?? null,
+      file.lane ?? "product",
       file.parseError ?? null,
       file.language ?? null,
     );

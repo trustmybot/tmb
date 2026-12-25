@@ -23,7 +23,9 @@ import {
   installsOff,
   hostsSetUp,
   machinePlaces,
-  lackingRuntime, languageList, missingTools,
+  lackingRuntime,
+  languageList,
+  missingTools,
   openProjectStore,
   otherProjectInRepo,
   projectElsewhereInWorktree,
@@ -41,6 +43,7 @@ import {
   tieProgram,
   tiedProgram,
   version as packageVersion,
+  withoutKeys,
   workingRepos,
   type WorktreeProject,
   worktreeProjectOf,
@@ -444,7 +447,7 @@ export class InitRun extends SetupRun {
     const result = runGit(this.projectDir, ["init", "--quiet"]);
     // Without git, init goes on as it always has: the project works, with the push gate off.
     if (!result.ok) {
-      this.out(`This folder holds no git repo, and git init could not run in it (${result.stderr || result.stdout || "no output"}); tmb goes on without git.`);
+      this.out(`This folder holds no git repo, and git init could not run in it (${withoutKeys(result.stderr || result.stdout) || "no output"}); tmb goes on without git.`);
       return;
     }
     if (!empty) {
@@ -457,7 +460,7 @@ export class InitRun extends SetupRun {
       return;
     }
     // The commit is a convenience: without it init goes on, and its line below says the Human makes the first commit.
-    this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${gitFailure(commit)}), so the Human makes the first commit.`);
+    this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${withoutKeys(gitFailure(commit))}), so the Human makes the first commit.`);
   }
 
   /**

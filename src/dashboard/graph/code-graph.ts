@@ -16,12 +16,15 @@ import {
   FUNCTION_KINDS,
   languageCounts,
   listAreas,
+  listConcepts,
   NODE_LABELS,
   symbolCard,
   UnknownDatabaseError,
+  unplacedFiles,
 } from "../../engine/index.ts";
+import { areaTopic, conceptTopic, rankByTopic, topicWords } from "../../topic-search.ts";
 import { HttpError } from "../http/index.ts";
-import type { DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
+import type { AreasResult, ConceptsResult, DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchHit, SearchResult, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 // Functions, not constants: a tmb whose code-graph did not load still loads this file, so it reads none of code-graph's values before a call.
 const kindList = (): string[] => [...FUNCTION_KINDS];
@@ -33,6 +36,8 @@ const edgeKinds = (): string[] => [...callKinds(), "imports"];
 const drawnKinds = (): string[] => [...kindList(), NODE_LABELS.type];
 
 export const SEARCH_MAX = 30;
+/** The most concepts, and the most areas, a search lists before its link to them all. */
+const TOPIC_MAX = 5;
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
@@ -46,6 +51,34 @@ export function childOf(dir: string, path: string): string | null {
   const slash = path.indexOf("/", dir.length + 1);
   return slash === -1 ? path : path.slice(0, slash);
 }
+
+/** The folder a pattern starts at: its folders before the first one with a wildcard, or the whole of a pattern without one. */
+export function literalStart(pattern: string): string {
+  const parts = pattern.replace(/^\.?\//, "").replace(/\/+$/, "").split("/");
+  const wild = parts.findIndex((part) => /[*?[\]{}]/.test(part));
+  return (wild === -1 ? parts : parts.slice(0, wild)).join("/") || ".";
+}
+
+type Anchor = { path: string; qualifiedName: string };
+
+type Concept = ReturnType<typeof listConcepts>[number];
+
+/** The concepts by the place `placeOf` gives each of their anchors, a file or one function of it, each concept once a place. */
+function conceptsBy(concepts: Concept[], placeOf: (anchor: Anchor) => string): Map<string, PassingConcept[]> {
+  const passing = new Map<string, PassingConcept[]>();
+  for (const { name, kind, status, anchors } of concepts) {
+    const here = new Map<string, number[]>();
+    anchors.forEach((anchor, i) => {
+      const place = placeOf(anchor);
+      here.set(place, [...(here.get(place) ?? []), i + 1]);
+    });
+    for (const [place, steps] of here) passing.set(place, [...(passing.get(place) ?? []), { name, kind, status, steps, of: anchors.length }]);
+  }
+  return passing;
+}
+
+const filePlace = ({ path }: Anchor): string => path;
+const functionPlace = ({ path, qualifiedName }: Anchor): string => `${path}#${qualifiedName}`;
 
 type SymbolRow = {
   id: number;
@@ -61,6 +94,12 @@ type SymbolRow = {
   parent_id: number | null;
   unnamed: number;
 };
+
+type FileRow = { path: string; lang: string | null; lane: string; parse_error: string | null; parsed: number };
+
+/** `parsed` is 1 for a file that holds its own symbol, which every parsed file does. */
+const fileColumns = (): string =>
+  `f.path, f.lang, f.lane, f.parse_error, EXISTS (SELECT 1 FROM symbols m WHERE m.layer = f.layer AND m.path = f.path AND m.kind = '${NODE_LABELS.file}') AS parsed`;
 
 const SYMBOL_COLUMNS = "s.id, s.path, s.kind, s.qualified_name, s.name, s.signature, s.doc, s.start_line, s.end_line, s.exported, s.parent_id, s.unnamed";
 
@@ -78,11 +117,8 @@ export class CodeGraphView {
   }
 
   /** Why a file of a known language holds no symbols, or null when it was parsed. */
-  private notParsedReason(file: { path: string; lang: string | null; parse_error: string | null }): string | null {
-    const { db, layer } = this;
-    if (file.lang === null) return null;
-    const module = db.query(`SELECT 1 FROM symbols WHERE layer = ? AND path = ? AND kind = '${NODE_LABELS.file}'`).get(layer, file.path);
-    return module ? null : (file.parse_error ?? "not parsed");
+  private notParsedReason(file: FileRow): string | null {
+    return file.lang === null || file.parsed === 1 ? null : (file.parse_error ?? "not parsed");
   }
 
   /** One folder: its subfolders and files, how many functions each holds, and the proven edges between them; at the top folder, the files per language too. */
@@ -100,16 +136,12 @@ export class CodeGraphView {
       total += n;
     }
     const dirs = db.query("SELECT path, file_count FROM dirs WHERE layer = ? AND parent = ? ORDER BY path").all(layer, path) as { path: string; file_count: number }[];
-    const files = db.query("SELECT path, lang, lane, parse_error FROM files WHERE layer = ? AND dir = ? ORDER BY path").all(layer, path) as {
-      path: string;
-      lang: string | null;
-      lane: string;
-      parse_error: string | null;
-    }[];
+    const files = db.query(`SELECT ${fileColumns()} FROM files f WHERE f.layer = ? AND f.dir = ? ORDER BY f.path`).all(layer, path) as FileRow[];
     // Every file under the folder, by the child it is under, to name each child's main area.
     const under = db.query(path === "." ? "SELECT path FROM files WHERE layer = ?" : "SELECT path FROM files WHERE layer = ? AND substr(path, 1, ?) = ?");
     const below = (path === "." ? under.all(layer) : under.all(layer, path.length + 1, `${path}/`)) as { path: string }[];
     const mainArea = new Map([...areasOf(db, below.map((r) => r.path))].map(([file, areas]) => [file, areas[0] ?? null]));
+    const concepts = conceptsBy(listConcepts(db), filePlace);
     const childArea = new Map<string, string | null>();
     for (const { path: file } of below) {
       const child = childOf(path, file);
@@ -129,6 +161,7 @@ export class CodeGraphView {
           functions: byChild.get(f.path) ?? 0,
           notParsed: this.notParsedReason(f),
           area: childArea.get(f.path) ?? null,
+          concepts: concepts.get(f.path) ?? [],
         }),
       ),
     ];
@@ -167,6 +200,7 @@ export class CodeGraphView {
     const { db, layer } = this;
     const paths = (db.query("SELECT path FROM files WHERE layer = ? ORDER BY path").all(layer) as { path: string }[]).map((r) => r.path);
     const areas = areasOf(db, paths);
+    const concepts = conceptsBy(listConcepts(db), filePlace);
     const index = new Map(paths.map((p, i) => [p, i]));
     const rows = db
       .query(
@@ -182,19 +216,14 @@ export class CodeGraphView {
       const dst = index.get(r.dst);
       if (src !== undefined && dst !== undefined) edges.push({ src, dst, kind: r.kind, weight: r.n });
     }
-    return { files: paths.map((path) => ({ path, purpose: areas.get(path)?.[0] ?? "" })), edges };
+    return { files: paths.map((path) => ({ path, purpose: areas.get(path)?.[0] ?? "", concepts: concepts.get(path) ?? [] })), edges };
   }
 
   /** One file: its types and functions, each inside its container, with the proven calls between them. */
   file(filePath: string): FileResult | null {
     const { db, layer } = this;
     const path = filePath.replace(/^\.\//, "");
-    const row = db.query("SELECT path, lang, lane, parse_error FROM files WHERE layer = ? AND path = ?").get(layer, path) as {
-      path: string;
-      lang: string | null;
-      lane: string;
-      parse_error: string | null;
-    } | null;
+    const row = db.query(`SELECT ${fileColumns()} FROM files f WHERE f.layer = ? AND f.path = ?`).get(layer, path) as FileRow | null;
     if (!row) return null;
     const rows = db
       .query(`SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.path = ? AND s.kind IN (${drawnKinds().map(() => "?").join(", ")}) ORDER BY s.start_line, s.id`)
@@ -246,6 +275,7 @@ export class CodeGraphView {
       lane: row.lane,
       notParsed: this.notParsedReason(row),
       areas: areasOf(db, [path]).get(path) ?? [],
+      concepts: conceptsBy(listConcepts(db), filePlace).get(path) ?? [],
       functions: symbols.filter((s) => FUNCTION_KINDS.has(s.kind)).length,
       symbols,
       edges: internal.filter((l) => drawn.has(l.src) && drawn.has(l.dst) && l.src !== l.dst).map((l) => ({ from: l.src, to: l.dst, count: l.n })),
@@ -280,6 +310,7 @@ export class CodeGraphView {
     const row = db.query(`SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.id = ? AND s.kind <> '${NODE_LABELS.file}'`).get(layer, id) as SymbolRow | null;
     if (!row) return null;
     const card = symbolCard(db, layer, row);
+    const concepts = listConcepts(db);
     const callers = card.callers.map((c): NodeRef => ({ ...c, id: c.kind === NODE_LABELS.file ? null : this.idOf(c.path, c.qualifiedName, c.kind) }));
     // A call of the symbol's own code has no edge, so it draws none from the symbol to itself.
     const callees = card.callees
@@ -301,6 +332,8 @@ export class CodeGraphView {
       parent: hasParent ? row.parent_id : null,
       parentName: hasParent && parentRow.unnamed === 0 ? parentRow.qualified_name : null,
       card,
+      concepts: row.unnamed === 1 ? [] : (conceptsBy(concepts, functionPlace).get(functionPlace({ path: row.path, qualifiedName: row.qualified_name })) ?? []),
+      fileConcepts: conceptsBy(concepts, filePlace).get(row.path) ?? [],
       callers,
       callees,
       more: { callers: card.more.callers, callees: card.more.callees },
@@ -309,19 +342,34 @@ export class CodeGraphView {
     };
   }
 
-  /** Functions and classes whose name holds `query`, named ones first. */
-  search(query: string): SearchHit[] {
+  /** What `query`, a topic or a name, finds: the concepts and the areas about it, and the functions and types named by it. */
+  search(query: string): SearchResult {
+    const words = topicWords(query);
+    if (words.length === 0) return { concepts: { first: [], total: 0 }, areas: { first: [], total: 0 }, hits: [] };
+    const concepts = rankByTopic(query, this.conceptTexts(), conceptTopic);
+    const areas = rankByTopic(query, listAreas(this.db), ({ name, purpose, include }) => areaTopic({ name, purpose, include: include.map((pattern) => ({ pattern })) }));
+    return {
+      concepts: { first: concepts.slice(0, TOPIC_MAX).map(({ name, kind, body }) => ({ name, kind, body })), total: concepts.length },
+      areas: { first: areas.slice(0, TOPIC_MAX).map(({ name, purpose }) => ({ name, purpose })), total: areas.length },
+      hits: this.namedBy(words),
+    };
+  }
+
+  /** Functions and types whose name holds any of `words`: product code first, then those that hold the most words, named ones first. */
+  private namedBy(words: readonly string[]): SearchHit[] {
     const { db, layer } = this;
-    const q = query.trim();
-    if (q === "") return [];
-    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const patterns = words.map((word) => `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     const rows = db
       .query(
-        `SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.kind IN (${drawnKinds().map(() => "?").join(", ")})
-            AND (s.qualified_name LIKE ? ESCAPE '\\' OR s.name LIKE ? ESCAPE '\\')
-          ORDER BY s.unnamed, s.name = ? COLLATE NOCASE DESC, length(s.qualified_name), s.path LIMIT ?`,
+        `SELECT * FROM (
+           SELECT ${SYMBOL_COLUMNS}, f.lane = 'test' AS is_test,
+                  (SELECT count(*) FROM json_each(?) w WHERE s.qualified_name LIKE w.value ESCAPE '\\' OR s.name LIKE w.value ESCAPE '\\') AS words
+             FROM symbols s JOIN files f ON f.layer = s.layer AND f.path = s.path
+            WHERE s.layer = ? AND s.kind IN (${drawnKinds().map(() => "?").join(", ")}))
+          WHERE words > 0
+          ORDER BY is_test, words DESC, unnamed, name COLLATE NOCASE IN (SELECT value FROM json_each(?)) DESC, length(qualified_name), path LIMIT ?`,
       )
-      .all(layer, ...drawnKinds(), like, like, q, SEARCH_MAX) as SymbolRow[];
+      .all(JSON.stringify(patterns), layer, ...drawnKinds(), JSON.stringify(words), SEARCH_MAX) as SymbolRow[];
     return rows.map((r) => ({
       id: r.id,
       name: r.unnamed === 1 ? r.qualified_name : r.name,
@@ -331,6 +379,78 @@ export class CodeGraphView {
       line: r.start_line,
       unnamed: r.unnamed === 1,
     }));
+  }
+
+  /** Those of `paths` that the graph holds as a file or as a folder, in one query. */
+  private held(table: "files" | "dirs", paths: readonly string[]): Set<string> {
+    const rows = this.db.query(`SELECT path FROM ${table} WHERE layer = ? AND path IN (SELECT value FROM json_each(?))`).all(this.layer, JSON.stringify(paths)) as { path: string }[];
+    return new Set(rows.map(({ path }) => path));
+  }
+
+  /** Where each pattern opens: the file it names, or the folder it starts at; null when the graph holds neither. */
+  private placesOf(patterns: readonly string[]): (pattern: string) => GraphPlace | null {
+    const starts = patterns.map(literalStart);
+    const [dirs, files] = [this.held("dirs", starts), this.held("files", starts)];
+    return (pattern) => {
+      const path = literalStart(pattern);
+      if (dirs.has(path)) return { dir: path };
+      return files.has(path) ? { file: path } : null;
+    };
+  }
+
+  /** The project's areas with where each pattern opens and the concepts that have a step in it, the built-in one last. */
+  areas(): AreasResult {
+    const { db, layer } = this;
+    const concepts = listConcepts(db);
+    const areasByPath = areasOf(db, concepts.flatMap((c) => c.anchors.map((a) => a.path)));
+    const { n: files } = db.query("SELECT count(*) AS n FROM files WHERE layer = ?").get(layer) as { n: number };
+    const areas = listAreas(db);
+    const placeOf = this.placesOf(areas.flatMap((a) => a.include));
+    return {
+      files,
+      unplaced: unplacedFiles(db, layer, 1).count,
+      areas: areas
+        .sort((a, b) => Number(a.builtin) - Number(b.builtin))
+        .map((a) => ({
+          name: a.name,
+          purpose: a.purpose,
+          parent: a.parent,
+          include: a.include.map((pattern) => ({ pattern, place: placeOf(pattern) })),
+          exclude: a.exclude,
+          placements: a.placements.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
+          builtin: a.builtin,
+          status: a.status,
+          statusReason: a.statusReason,
+          files: a.files,
+          concepts: concepts.filter((c) => c.anchors.some((anchor) => anchor.present && areasByPath.get(anchor.path)?.includes(a.name))).map(({ name, kind }) => ({ name, kind })),
+        })),
+    };
+  }
+
+  /** The project's flows and rules, each with its steps in the order stored and the main areas they touch. */
+  private conceptTexts() {
+    const concepts = listConcepts(this.db);
+    const areasByPath = areasOf(this.db, concepts.flatMap((c) => c.anchors.map((a) => a.path)));
+    return concepts.map((c) => {
+      const [page, heading] = c.designPage?.split("#", 2) ?? [];
+      return {
+        name: c.name,
+        kind: c.kind,
+        body: c.body,
+        designPage: page === undefined ? null : { path: page, heading: heading ?? null },
+        status: c.status,
+        statusReason: c.statusReason,
+        steps: c.anchors.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
+        areas: [...new Set(c.anchors.flatMap((a) => (a.present ? (areasByPath.get(a.path)?.slice(0, 1) ?? []) : [])))],
+      };
+    });
+  }
+
+  /** The project's flows and rules, and whether the graph holds each one's design page. */
+  concepts(): ConceptsResult {
+    const concepts = this.conceptTexts();
+    const pages = this.held("files", concepts.flatMap(({ designPage }) => (designPage === null ? [] : [designPage.path])));
+    return { concepts: concepts.map((c) => ({ ...c, designPage: c.designPage && { ...c.designPage, present: pages.has(c.designPage.path) } })) };
   }
 
   /** The project's named databases with their table counts, and how many tables are in no named database. */

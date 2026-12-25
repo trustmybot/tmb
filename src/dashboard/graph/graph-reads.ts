@@ -1,6 +1,6 @@
 // Reads of the code graph at the base branch, each answered at once from the graph as last built. No
 // read builds: one that finds its graph missing or behind the base branch asks the builds for one,
-// which runs in a process of its own, and the page reads again when it ends. The page never sees a
+// but for the areas and the concepts, which ask for none. The build runs in a process of its own, and the page reads again when it ends. The page never sees a
 // task's own changes. In a workspace, `repo` names whose graph; the page shows the repos' cards first,
 // so it always names one when there are several.
 import { existsSync } from "node:fs";
@@ -74,9 +74,10 @@ export class GraphReads {
 
   /**
    * A route that answers with `handler`'s read of the graph as last built, with the commit and base
-   * branch it was read at. A graph behind the base branch still answers, and its build is asked for.
+   * branch it was read at. A graph behind the base branch still answers, and its build is asked for,
+   * unless `asksForBuild` is false: such a read starts none, also of a repo with no graph.
    */
-  route(handler: (graph: CodeGraphView, req: RouteRequest) => unknown): (req: RouteRequest) => Response {
+  route(handler: (graph: CodeGraphView, req: RouteRequest) => unknown, { asksForBuild = true }: { asksForBuild?: boolean } = {}): (req: RouteRequest) => Response {
     return (req) => {
       try {
         this.guard.checkHost(req);
@@ -87,9 +88,9 @@ export class GraphReads {
         const target = baseCommit(repo.dir, baseBranch);
         if (target === null) throw problem("no_commit", `${who} has no commit on its base branch yet, so it has no code to build a graph from`);
         const db = this.openBuilt(repo, who);
-        if (db === null) return this.unbuiltAnswer(repo, who, target);
+        if (db === null) return this.unbuiltAnswer(repo, who, target, asksForBuild);
         try {
-          if (baseLayerState(this.projectDir, this.store, repo, target)?.current !== true) this.builds.forRead(repo, target, true);
+          if (asksForBuild && baseLayerState(this.projectDir, this.store, repo, target)?.current !== true) this.builds.forRead(repo, target, true);
           return db.transaction(() => {
             const body = handler(new CodeGraphView(db, BASE_LAYER), req);
             return body === null ? fail(404, "not_found", "no such path or function in the code graph") : json({ ...(body as Json), commit: layerRow(db, BASE_LAYER)!.commit_sha, baseBranch });
@@ -122,8 +123,10 @@ export class GraphReads {
   }
 
   /** A read of a repo with no graph to answer from: the build it waits for, or why the last one left none. */
-  private unbuiltAnswer(repo: Repo, who: string, target: string): Response {
-    const build = this.builds.forRead(repo, target, false);
+  private unbuiltAnswer(repo: Repo, who: string, target: string, asksForBuild: boolean): Response {
+    const known = this.builds.of(repoKey(repo));
+    const underWay = known?.state === "queued" || known?.state === "running" ? known : null;
+    const build = asksForBuild ? this.builds.forRead(repo, target, false) : underWay;
     if (build !== null) return fail(409, "building" satisfies GraphProblem, `the code graph of ${who} is being built; the page shows it when the build ends`, { build });
     const last = this.builds.of(repoKey(repo));
     return fail(409, "not_indexed" satisfies GraphProblem, `the code graph of ${who} is not built yet${last?.state === "failed" ? `: ${last.reason}` : ""}`);

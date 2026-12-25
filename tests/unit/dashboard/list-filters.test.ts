@@ -637,7 +637,7 @@ describe("the Runs & Gates page", () => {
     const priced = {
       ...RUNS[0]!,
       cost: [{ model: "opus", inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 0, cacheWriteTokens: 50_000 }],
-      amount: { totals: [{ currency: "USD", low: 6.4, high: 6.4 }], partial: false, prices: [price("input", 4), price("output", 20), price("cache write", 8, "kept 1h")], gaps: [] },
+      amount: { totals: [{ currency: "USD", low: 6.4, high: 6.4 }], partial: false, source: "estimate", billing: null, vendorReported: null, prices: [price("input", 4), price("output", 20), price("cache write", 8, "kept 1h")], gaps: [] },
     };
     const [loaded, open, closed] = await render(RUN_LIST, "ServedRunList", { runs: [priced], checks: CHECKS }, "#/runs", [{ openAmount: 0 }, { key: "Escape" }]);
     expect(loaded!.amountPanel).toBeNull();

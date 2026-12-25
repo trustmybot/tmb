@@ -400,11 +400,12 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 
 | Host | What names it | Else |
 |---|---|---|
-| Claude Code | The `provider` beside the run's model in the `result` of a host [tmb started](#a-worker-or-reviewer-on-another-host), such as `firstParty` | Its hooks and transcripts name none, so an interactive session and a subagent are unknown |
+| Claude Code | The last `api-request-route` line of the session's own transcript that names one, such as `anthropic`, read with its next prompt or its end. Claude Code writes the line in an interactive session and in one [tmb started](#a-worker-or-reviewer-on-another-host). A subagent's own transcript holds no such line, so its run gets its session's, read at its stop. Where the transcript of a run tmb started names none, the `provider` beside the model in its `result`, such as `firstParty` | Unknown, as with `unrecorded`, Claude Code's word for a route it did not record, and in a version that writes no such line |
 | Codex | `session_meta.model_provider` in the thread's own rollout, such as `openai` or the name of a provider the Human configured. It is read with the tokens, so a session's comes with its next prompt or its end | Unknown |
 | Antigravity | Nothing in its hooks, transcript or output | Always unknown |
 
-- **Edge case.** Claude Code's `result` also names an `apiKeySource`, a service tier and a region. None is a provider, so tmb takes none of them as one.
+- **Edge case.** Claude Code's `result` also names an `apiKeySource`, a service tier and a region, and its `api-request-route` line a `credential`. None is a provider, so tmb takes none of them as one.
+- **Edge case.** Claude Code uses two words: `firstParty` in a `result` and `anthropic` in a transcript. tmb maps neither to the other, so runs of an older version may hold the first and newer ones the second. The transcript is read first, so the `result`'s word is kept only on a run whose transcript named none.
 - **Edge case.** A forked Codex subagent's rollout holds a copy of its parent's `session_meta` too. The first one, its own, counts.
 
 ## When an agent last did something

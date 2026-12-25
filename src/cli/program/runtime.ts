@@ -3,7 +3,7 @@
 // process itself.
 import { spawnSync } from "node:child_process";
 import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
-import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, type Program, roleStartOf, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
+import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, type Program, roleStartOf, runningProgram, UNATTENDED_VARIABLE, version, versionLine, withoutKeys } from "../../engine/index.ts";
 import type { CodeGraphPorts } from "../code-graph-command/index.ts";
 import type { Output } from "./command.ts";
 import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions, type WiredProgram, wiredProgramAt } from "../updates/index.ts";
@@ -54,8 +54,13 @@ export class Runtime {
   };
 
   readonly err = (text: string): void => {
-    this.ports.stderr.write(`${text}\n`);
+    this.errText(`${text}\n`);
   };
+
+  /** Writes text to stderr as it is, but for anything that may be a key: an error may quote what was typed (trustmybot/tmb#1059). */
+  errText(text: string): void {
+    this.ports.stderr.write(withoutKeys(text));
+  }
 
   get env(): NodeJS.ProcessEnv {
     return this.ports.env;

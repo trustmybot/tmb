@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import { type Column, DataTable, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { DepGraph } from './DepGraph.tsx';
+import { AreaLink, ConceptsInText } from './PassingConcepts.tsx';
 import { Breadcrumb, functionPlace, LINK, lines, placeHref, plural } from './navigation.tsx';
 import type { FileData, FileSymbol } from './types.ts';
 
@@ -83,9 +84,10 @@ export function FileLevel({ data }: { data: FileData }) {
   return (
     <>
       <Breadcrumb path={data.path} last={undefined} />
-      <p className="text-sm text-fg-muted">
+      <p data-file-summary className="text-sm text-fg-muted">
         {plural(data.functions, 'function')} in this file{data.lang ? ` (${data.lang})` : ''}
-        {data.areas.length > 0 ? `, in the area${data.areas.length > 1 ? 's' : ''} ${data.areas.join(', ')}` : ''}.
+        {data.areas.length > 0 && <>, in the area{data.areas.length > 1 && 's'} {data.areas.map((name, i) => <span key={name}>{i > 0 && ', '}<AreaLink name={name} /></span>)}</>}
+        {data.concepts.length > 0 && <>, in the concept{data.concepts.length > 1 && 's'} <ConceptsInText concepts={data.concepts} /></>}.
       </p>
       {data.notParsed !== null && <p className="tmb-tinted tmb-tone-bad rounded-inner px-3 py-2 text-sm text-fg">This file was not parsed: {data.notParsed}.</p>}
       <DepGraph focus={data.path} repo={repo} />

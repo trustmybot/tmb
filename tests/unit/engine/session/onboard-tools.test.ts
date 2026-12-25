@@ -3,8 +3,11 @@
 // settings_set (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { type Question, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
+import { keepBackfillAccount, type Question, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
+import { emptyRepo } from "../../../lib/project.ts";
 import { registerHostModels } from "../../../../src/engine/workspace/index.ts";
 import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
@@ -30,6 +33,24 @@ describe("settings_questions", () => {
     const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
     expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
     expect(result.then).toContain("each under its question's id");
+  });
+
+  test("the tool's description, the reference, the flow and the skill name the same cards", () => {
+    const CARDS = [/account/i, /issue sync/i, /whose mentions count/i, /issue lists/i, /role( models|'s model)/i, /how each host is billed/i];
+    /** The one line of a doc that starts with, or holds, `mark`. */
+    const line = (file: string, mark: string): string => {
+      const found = readFileSync(path.resolve(import.meta.dir, "../../../..", file), "utf8").split("\n").filter((each) => each.includes(mark));
+      expect(found, `${file}: ${mark}`).toHaveLength(1);
+      return found[0]!;
+    };
+    const texts = {
+      description: OPERATIONS.settings_questions.description,
+      "the reference's list": line("docs/reference/README.md", "**It asks you "),
+      "the reference's table": line("docs/reference/README.md", "| `settings_questions` | The onboarding questions"),
+      flow: line("docs/flows/2_ONBOARD.md", "Planner asks the account"),
+      skill: line("prompts/skills/tmb-onboarding/SKILL.md", "Wait for: the cards for the Human"),
+    };
+    for (const [where, text] of Object.entries(texts)) expect(CARDS.filter((card) => !card.test(text)).map(String), where).toEqual([]);
   });
 
   test("takes no recommend and no repos: its schema is empty and closed", async () => {
@@ -361,8 +382,124 @@ describe("how each host is billed (trustmybot/tmb#838)", () => {
     setUp("host-a");
     const error = refusal(() => answer({ "host_billing:host-a": "sk-pasted-0123456789" }));
     expect(error.code).toBe("invalid_input");
-    expect(error.message).toContain("tmb takes no API key");
+    expect(error.message).toContain("tmb takes no key");
     expect(error.message).not.toContain("sk-pasted");
     expect(readSettings(store).host_billing).toBeNull();
+  });
+});
+
+describe("the account card", () => {
+  /** An origin on GitHub, and the login a poll's batched ask named for it. */
+  function signedIn(login: string, repo = project, remote = "octo/shop"): void {
+    execFileSync("git", ["-C", repo, "remote", "add", "origin", `https://github.com/${remote}.git`]);
+    keepBackfillAccount(store, `github.com/${remote}`, login);
+  }
+  const asked = async (more: { unattended?: boolean } = {}) => (await onboardQuestions(store, PLANNER, {}, context({ ui: false, ...more }))).ask as Question[];
+  const accountCard = async () => (await asked()).find((question) => question.id === "account");
+
+  test("is not asked while no login is known", async () => {
+    execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/octo/shop.git"]);
+    expect(await accountCard()).toBeUndefined();
+  });
+
+  test("at a first onboarding, before any poll, proposes the login the same call's read of the lists names", async () => {
+    execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/octo/shop.git"]);
+    const lists: RemoteLists = { labels: [], types: null, fields: null, openMilestone: null };
+    const first = async (viewer?: RemoteLists["viewer"]) => {
+      const result = await onboardQuestions(store, PLANNER, {}, { ...context({ ui: false }), remoteLists: async () => ({ ok: true, lists: { ...lists, ...(viewer === undefined ? {} : { viewer }) } }) });
+      return (result.ask as Question[]).find((question) => question.id === "account")?.options.map((option) => option.value);
+    };
+    expect(await first()).toBeUndefined();
+    expect(await first({ login: "octo", belongs: true })).toEqual(["octo", "none"]);
+    // A poll's login is the newer word on who gh is signed in as.
+    keepBackfillAccount(store, "github.com/octo/shop", "octo-work");
+    expect(await first({ login: "octo", belongs: true })).toEqual(["octo-work", "none"]);
+  });
+
+  test("proposes the login gh is signed in as, says what unset means, and taking it stores it", async () => {
+    signedIn("Octo-Cat");
+    const card = (await asked())[0]!;
+    expect(card).toMatchObject({ id: "account", kind: "pick_one", humanOnly: true, asked: "everywhere" });
+    expect(card.options.map((option) => [option.value, option.recommended ?? false, option.detail])).toEqual([
+      ["Octo-Cat", true, "The login gh is signed in as"],
+      ["none", false, "Every issue counts as yours"],
+    ]);
+    expect(onboardAnswer(store, PLANNER, { answers: { account: "Octo-Cat" } }, context({ ui: false }))).toEqual({ stored: ["Account"], unchanged: [] });
+    expect(readSettings(store).account).toEqual(["Octo-Cat"]);
+    expect(await accountCard()).toBeUndefined();
+  });
+
+  test("takes other logins, stored before the preset that needs them in the same call", () => {
+    signedIn("octo");
+    onboardAnswer(store, PLANNER, { answers: { issue_sync: "participating", account: "ann, ann-work" } }, context({ ui: false }));
+    expect(readSettings(store)).toMatchObject({ account: ["ann", "ann-work"], sync: { preset: "participating" } });
+  });
+
+  test("left unset stores nothing, and refuses what is no login", () => {
+    signedIn("octo");
+    expect(onboardAnswer(store, PLANNER, { answers: { account: "none" } }, context({ ui: false }))).toEqual({ stored: [], unchanged: ["Account"] });
+    expect(readSettings(store).account).toBeNull();
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { account: ["octo", "ann"] } }, context({ ui: false }))).message).toContain("Account");
+    // Built from parts, so no text of a key's shape is in the repo.
+    const pasted = ["ghp", "x".repeat(36)].join("_");
+    for (const bad of ["not a_login!", ",", `octo, ${pasted}`]) {
+      const { message } = refusal(() => onboardAnswer(store, PLANNER, { answers: { account: bad, issue_sync: "ignore" } }, context({ ui: false })));
+      expect(message).toContain("Account: what was given is not a GitHub login (letters, digits and hyphens, up to 39, not starting with a hyphen)");
+      for (const word of ["a_login", pasted]) expect(message).not.toContain(word);
+    }
+    expect(readSettings(store)).toMatchObject({ account: null, sync: null });
+  });
+
+  test("left unset with participating picked is refused, and stores neither", () => {
+    signedIn("octo");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { account: "none", issue_sync: "participating" } }, context({ ui: false }))).message).toContain('sync.preset = "participating" needs the account setting');
+    expect(readSettings(store)).toMatchObject({ account: null, sync: null });
+  });
+
+  test("tells the planner to pass the card's answer with participating, and with no card to settle the login first", async () => {
+    const then = async () => (await onboardQuestions(store, PLANNER, {}, context({ ui: false }))).then;
+    expect(await then()).toContain("If the Human picks participating, settle their GitHub login first");
+    signedIn("octo");
+    expect(await then()).toContain("pass the account card's answer in the same settings_answer call");
+    expect(await then()).not.toContain("settle their GitHub login first");
+  });
+
+  test("an unattended run stores no account it is given", () => {
+    signedIn("octo");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { account: "octo", issue_sync: "ignore" } }, context({ ui: false, unattended: true }))).code).toBe("refused");
+    expect(readSettings(store)).toMatchObject({ account: null, sync: null });
+  });
+
+  test("recommends none of several logins, and in a workspace stores the default beside a repo's own", async () => {
+    for (const repo of ["api", "web", "docs"]) emptyRepo(path.join(project, repo), "main");
+    signedIn("api-login", path.join(project, "api"), "octo/api");
+    signedIn("web-login", path.join(project, "web"), "octo/web");
+    const repos = { api: { base_branch: "main" }, web: { base_branch: "main" }, docs: { base_branch: "main", account: "ann" } };
+    writeSetting(store, HUMAN, "repos", repos);
+    expect((await accountCard())!.options.map((option) => [option.value, option.recommended ?? false, option.detail])).toEqual([
+      ["api-login", false, "One of the logins gh is signed in as"],
+      ["web-login", false, "One of the logins gh is signed in as"],
+      ["none", false, "Every issue counts as yours"],
+    ]);
+    onboardAnswer(store, PLANNER, { answers: { account: "web-login" } }, context({ ui: false }));
+    expect(readSettings(store)).toMatchObject({ account: ["web-login"], repos: { docs: { account: ["ann"] } } });
+    expect(readSettings(store).repos!.api!.account).toBeUndefined();
+  });
+
+  test("is not asked when account is set, or in an unattended run", async () => {
+    signedIn("octo");
+    expect(await asked({ unattended: true })).toEqual([]);
+    writeSetting(store, HUMAN, "account", "ann");
+    expect(await accountCard()).toBeUndefined();
+  });
+
+  test("in a workspace a repo's own account stands: only the logins of the repos without one are proposed", async () => {
+    for (const repo of ["api", "web"]) emptyRepo(path.join(project, repo), "main");
+    signedIn("api-login", path.join(project, "api"), "octo/api");
+    signedIn("web-login", path.join(project, "web"), "octo/web");
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "main", account: "ann" }, web: { base_branch: "main" } });
+    expect((await accountCard())!.options.map((option) => option.value)).toEqual(["web-login", "none"]);
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "main", account: "ann" }, web: { base_branch: "main", account: "bo" } });
+    expect(await accountCard()).toBeUndefined();
   });
 });

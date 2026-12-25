@@ -1,9 +1,10 @@
 // The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
-export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
+export { ESTIMATE_MARK, estimatesIn, sumSourceWords } from './amountSource.ts';
+export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, hasFigure, isExplained, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
 export { EntryRow, hostAndModel, MARKER, MarkerTile, RailEntry, TITLE_LINE } from './EntryRow.tsx';
-export { ENTRY_INSET, EntryKind, EntryTitleLink, FoldEntry } from './FoldEntry.tsx';
+export { ENTRY_INSET, EntryKind, EntryTitleLink, FoldCard, FoldEntry } from './FoldEntry.tsx';
 export { countedTasks, deliveryWords, GroupTasks, joinedFacts, shareLine, statesSummary, taskCount, tasksSummary, TaskTimeline } from './TaskTimeline.tsx';
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
 export { SmallTaskRow, TaskRow } from './TaskRow.tsx';
