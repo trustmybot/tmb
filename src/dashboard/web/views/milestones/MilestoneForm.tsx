@@ -45,15 +45,17 @@ function MilestoneForm({ name, className = '', draft, onChange, blocker, error, 
       }}
     >
       {children}
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem]">
-        <label className="block space-y-1">
-          <span className={CAPTION}>Title</span>
-          <input className={FIELD} autoFocus value={draft.title} onChange={(e) => onChange({ title: e.target.value })} />
-        </label>
-        <label className="block space-y-1">
-          <span className={CAPTION}>Due date (optional)</span>
-          <input type="date" max={LAST_DAY} className={FIELD} value={draft.due_on} onChange={(e) => onChange({ due_on: e.target.value })} />
-        </label>
+      <div className="@container">
+        <div className="grid gap-4 @md:grid-cols-[minmax(0,1fr)_14rem]">
+          <label className="block space-y-1">
+            <span className={CAPTION}>Title</span>
+            <input className={FIELD} autoFocus value={draft.title} onChange={(e) => onChange({ title: e.target.value })} />
+          </label>
+          <label className="block space-y-1">
+            <span className={CAPTION}>Due date (optional)</span>
+            <input type="date" max={LAST_DAY} className={FIELD} value={draft.due_on} onChange={(e) => onChange({ due_on: e.target.value })} />
+          </label>
+        </div>
       </div>
       <label className="block space-y-1">
         <span className={CAPTION}>Description (optional)</span>
