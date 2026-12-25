@@ -107,7 +107,10 @@ function syncBeside(remote: GitHub, from: () => Record<string, any> = remote.iss
 const poll = (remote: GitHub, more: Record<string, unknown> = {}) => syncProject(dir, { askFor: () => remote.ask, issueWriterFor: () => remote.writer, force: true, ...more });
 const issueId = () => withStore((store) => String(store.mirror.findMirrored("issue", "I1")!.id));
 const held = () => withStore((store) => store.getIssue(issueId())!);
-const changes = () => withStore((store) => store.pendingChanges.list(issueId()));
+/** Every change but those a later one took the place of. */
+/** Why a change is discarded once a newer edit or an answer took its place. */
+const REPLACED = "the Human asked for another value later";
+const changes = () => withStore((store) => store.pendingChanges.list(issueId()).filter(({ why }) => why !== REPLACED));
 const guardOf = (field: string) => withStore((store) => store.remoteGuards.get(issueId(), field));
 const only = (): PendingChange => (expect(changes()).toHaveLength(1), changes()[0]!);
 
@@ -877,7 +880,7 @@ describe("a send whose answer was lost", () => {
     expect(only().state).toBe("applied");
   });
 
-  test("of a newer edit by a run that was killed leaves the earlier change unsent, once GitHub changed the field back", async () => {
+  test("of a newer edit by a run that was killed is asked about, and the earlier change is not sent, once GitHub changed the field back", async () => {
     const remote = await synced();
     keep("title", "New", "Old");
     const killed: RemoteIssueWriter = async (target, change, beforeSend) => {
@@ -889,7 +892,7 @@ describe("a send whose answer was lost", () => {
     remote.change({ title: "Old" }, later(60), "RenamedTitleEvent");
     await poll(remote, { now: () => new Date(Date.now() + 3_600_000) });
     expect(remote.sent).toEqual([]);
-    expect(only()).toMatchObject({ value: "New", state: "conflict" });
+    expect(only()).toMatchObject({ value: "Newer", state: "conflict" });
   });
 
   test("and then taken back is sent by no sync, and the row says it may have reached GitHub", async () => {
@@ -1338,17 +1341,19 @@ describe("an edit the Human takes back in a call that also asks GitHub", () => {
     expect(only().state).toBe("waiting");
   });
 
-  test.each(["called off right before the write", "refused as it cannot be kept"])("is said to be dropped too when the call's own change is %s, as an earlier one is being sent", async (how) => {
+  test.each(["called off right before the write", "out of reach"])("is said to be dropped too when the call's own change is %s and waits, as an earlier one is being sent", async (how) => {
     const remote = await synced();
     keep("title", "New", "Old");
     const id = keep("body", "First", "");
     const writer: RemoteIssueWriter = async (...asked) => {
-      withStore((store) => store.pendingChanges.update(SYNCER, id, { sendingUntil: new Date(Date.now() + 60_000).toISOString() }));
-      return how === "refused as it cannot be kept" ? down(...asked) : remote.writer(...asked);
+      const until = new Date(Date.now() + 60_000).toISOString();
+      withStore((store) => (store.pendingChanges.update(SYNCER, id, { sendingUntil: until }), store.remoteGuards.set(issueId(), "body", { setAt: until, sent: true, read: false })));
+      return how === "out of reach" ? down(...asked) : remote.writer(...asked);
     };
-    const { message } = await refusal(edit(writer, { take_remote: ["title"], body: "Mine" }));
-    expect(message).toMatch(/an earlier change to (it|its body) is being sent to GitHub now/);
-    expect(message).toContain("Your earlier change to its title is dropped, as you asked.");
+    const { dropped, changed, pending } = await edit(writer, { take_remote: ["title"], body: "Mine" });
+    expect(dropped).toContain("Your earlier change to its title is dropped, as you asked.");
+    expect(changed).toEqual([]);
+    expect(pending).toMatchObject([{ field: "body", value: "Mine", state: "waiting" }]);
     expect(remote.sent).toEqual([]);
   });
 
@@ -1454,15 +1459,31 @@ describe("the guard of a value on GitHub", () => {
     expect(remote.sent).toHaveLength(2);
   });
 
-  test("of a run that was killed goes with a read that began once the time of its send ran out, and with none before", async () => {
+  test("of a run that was killed stands until the time of its send ran out; the next sync then shows what GitHub holds and asks about the edit", async () => {
     const remote = await synced();
     const killed: RemoteIssueWriter = async (...asked) => (await remote.writer(...asked), Promise.reject(new Error("killed")));
     await refusal(edit(killed, { title: "New" }));
     await poll(remote);
     expect(guardOf("title")).toMatchObject({ sent: true, read: false });
     remote.change({ title: "Old" }, later(60), "RenamedTitleEvent");
+    expect(only()).toMatchObject({ value: "New", state: "sending" });
     await poll(remote, { now: () => new Date(Date.now() + SENDING_MS + 1_000) });
-    expect(guardOf("title")).toBeNull();
+    expect(guardOf("title")).toMatchObject({ sent: false });
+    expect(only()).toMatchObject({ value: "New", state: "conflict", theirs: { value: "Old" } });
+    expect(remote.sent).toHaveLength(1);
+  });
+
+  test("an edit whose run was killed before it was sent is sent by the first sync after its mark ran out, and by none before", async () => {
+    const remote = await synced();
+    await refusal(edit(() => Promise.reject(new Error("killed")), { title: "New" }));
+    expect(await shown()).toBeUndefined();
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    setSystemTime(new Date(Date.now() + SENDING_MS + 1_000));
+    expect(await shown()).toMatchObject([{ value: "New", state: "waiting" }]);
+    await poll(remote);
+    expect(remote.sent).toEqual([{ title: "New" }]);
+    expect(only().state).toBe("applied");
   });
 
   describe("beside whose send another edit of the value is made", () => {
@@ -1493,26 +1514,23 @@ describe("the guard of a value on GitHub", () => {
     });
   });
 
-  test("of a conflict shown while a send that began after it was found is on its way stands once GitHub refuses that send", async () => {
+  test("of a conflict a sync shows while an edit that began after it was found is on its way stands once GitHub refuses that edit", async () => {
     const remote = await synced();
     remote.change({ title: "Theirs" }, "2026-12-01T00:00:00Z", "RenamedTitleEvent");
-    const { conflicts } = await refusal(edit(remote.writer, { title: "Mine" }));
-    await edit(remote.writer, { take_remote: ["title"] });
+    keep("title", "Mine", "Old");
     const [isFound, isSent, isShown] = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-    remote.inTheWay.timeline = (): undefined => {
-      remote.inTheWay.timeline = undefined;
-      isFound.resolve();
-    };
     const slow: RemoteIssueWriter = async (...asked) => {
       const answer = await remote.writer(...asked);
+      isFound.resolve();
       await isSent.promise;
       return answer;
     };
-    const other: Promise<any> = refusal(edit(slow, { title: "Mine 2" })).finally(() => isShown.resolve());
+    const sync = poll(remote, { issueWriterFor: () => slow }).finally(() => isShown.resolve());
     await isFound.promise;
     remote.inTheWay.write = async () => (isSent.resolve(), await isShown.promise, status(422));
-    await refusal(edit(remote.writer, { title: "Mine", replace_remote: { title: conflicts[0].token } }));
-    expect((await other).conflicts).toMatchObject([{ theirs: "Theirs" }]);
+    await refusal(edit(remote.writer, { title: "Mine 2" }));
+    await sync;
+    expect(changes()).toMatchObject([{ value: "Mine", state: "conflict", theirs: { value: "Theirs" } }, { value: "Mine 2", state: "discarded" }]);
     expect(guardOf("title")).toMatchObject({ sent: false });
   });
 
@@ -1723,6 +1741,20 @@ describe("two writes of one value at a time", () => {
     expect(live().map(({ value }) => value).sort()).toEqual(["Second", "Text"]);
   });
 
+  test("labels GitHub takes only in part are what the later labels replace", async () => {
+    const remote = await ready();
+    remote.inTheWay.writing = async () => {
+      remote.inTheWay.writing = undefined;
+      await edit(remote.writer, { labels: [] });
+      remote.change({ labels: [{ name: "area/tests" }] }, later(0));
+    };
+    expect((await refusal(edit(remote.writer, { labels: ["area/tests", "theme/docs-drift"] }))).message).toContain("did not take the change to its labels (it holds area/tests)");
+    expect(live()[0]).toMatchObject({ value: [], base: ["area/tests"], state: "waiting" });
+    await poll(remote);
+    expect(remote.sent.at(-1)).toEqual({ labels: [] });
+    expect(live()).toEqual([]);
+  });
+
   test("a sync beside the first write leaves the later one waiting", async () => {
     const remote = await ready();
     remote.inTheWay.writing = async () => {
@@ -1749,22 +1781,24 @@ describe("two writes of one value at a time", () => {
     expect(live()).toMatchObject([{ field: "priority", value: "low", state: "waiting", sendingUntil }]);
   });
 
-  test("a write whose time ran out does not clear the mark of the send that followed it", async () => {
+  test("a write whose time ran out leaves its change to the sync that took it up", async () => {
     const remote = await ready();
-    const id = keep("title", "Mine", "Old");
-    const sendingUntil = () => new Date(Date.now() + 60_000).toISOString();
     let mark = "";
     remote.inTheWay.writing = () => {
       remote.inTheWay.writing = undefined;
       setSystemTime(new Date(Date.now() + SENDING_MS + 1_000));
-      mark = sendingUntil();
-      withStore((store) => store.pendingChanges.update(SYNCER, id, { sendingUntil: mark }));
+      mark = new Date(Date.now() + 60_000).toISOString();
+      withStore((store) => {
+        const { id } = store.pendingChanges.newest(issueId())[0]!;
+        store.pendingChanges.update(SYNCER, id, { state: "waiting" });
+        store.pendingChanges.update(SYNCER, id, { sendingUntil: mark });
+      });
     };
     await edit(remote.writer, { title: "First" });
-    expect(only()).toMatchObject({ value: "Mine", state: "waiting", sendingUntil: mark });
+    expect(only()).toMatchObject({ value: "First", state: "waiting", sendingUntil: mark });
   });
 
-  test("a call made earlier that ends later without having landed is no newer change: the one that landed stands", async () => {
+  test("a call made earlier that ends later without having landed is not kept, and says so: the one that landed stands", async () => {
     const remote = await ready();
     const slow: RemoteIssueWriter = async (...asked) => {
       await Bun.sleep(5);
@@ -1772,10 +1806,10 @@ describe("two writes of one value at a time", () => {
       await edit(remote.writer, { title: "Later" });
       return down(...asked);
     };
-    await edit(slow, { title: "Earlier" });
+    expect((await refusal(edit(slow, { title: "Earlier" }))).message).toContain("Your change to its title is not kept: another change of yours to it was made while this one was on its way");
     await poll(remote);
     expect(remote.sent).toEqual([{ title: "Later" }]);
-    expect(only()).toMatchObject({ value: "Earlier", state: "superseded" });
+    expect(only()).toMatchObject({ value: "Later", state: "applied" });
   });
 });
 

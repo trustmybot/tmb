@@ -77,7 +77,10 @@ const keep = ({ field, value, theirs, token, why }: Row, state: "waiting" | "con
     issueId: issue, field, value, base: "Old", baseUpdatedAt: null, askedAt: ASKED, state, why: why ?? null,
     theirs: theirs === undefined ? null : { value: theirs, changedAt: "2026-12-24T11:00:00Z", changedBy: "ann", token: token ?? "t1" },
   }).id);
-const rows = () => withStore((store) => store.pendingChanges.list(issueId).map(({ field, value, state }) => [field, value, state]));
+/** The changes but those a later one took the place of. */
+/** Why a change is discarded once a newer edit or an answer took its place. */
+const REPLACED = "the Human asked for another value later";
+const rows = () => withStore((store) => store.pendingChanges.list(issueId).filter(({ why }) => why !== REPLACED).map(({ field, value, state }) => [field, value, state]));
 const events = () => withStore((store) => store.newestEventId());
 
 beforeEach(() => {
@@ -179,11 +182,11 @@ describe("on a terminal", () => {
     keep({ field: "title", value: "Mine", theirs: "Theirs" });
     const refused = await pending(["m"], github({ ok: false, why: "no write access" }).writer);
     expect(refused).toMatchObject({ code: 1, err: expect.stringContaining(`${refused.command}: issue ${issueId} is mirrored from ${REMOTE} and was not changed: no write access`) });
-    expect(rows()).toEqual([["title", "Mine", "conflict"]]);
+    expect(rows()).toEqual([["title", "Mine", "conflict"], ["title", "Mine", "discarded"]]);
     const down = await pending(["m"], github({ ok: false, why: "GitHub could not be reached", temporary: true }).writer);
     expect(down.code).toBe(0);
     expect(down.out).toContain("Your change to its title is kept and waits for GitHub: GitHub could not be reached.");
-    expect(rows()).toEqual([["title", "Mine", "waiting"]]);
+    expect(rows()).toEqual([["title", "Mine", "discarded"], ["title", "Mine", "waiting"]]);
   });
 
   test("keeping one's own of a guarded value meets the guard as any other send: GitHub's value is shown first, and its token sends it", async () => {

@@ -205,6 +205,15 @@ describe("labels, a type and assignees written to a mirrored issue", () => {
     expect(answer).toMatchObject({ ok: true, issue: { labels: ["bug", "area/sync"], assignees: ["octocat"], type: "Bug", remoteUpdatedAt: "2026-11-28T00:00:00Z" } });
   });
 
+  test("one taken only in part, or not at all, is answered with what the remote held before and holds since; one its answer leaves out is not", async () => {
+    const { type: _type, ...after } = rawIssue({ labels: [{ name: "bug" }], assignees: [{ login: "octocat" }] });
+    const answer = await writeIssue({ ask: async () => printed(200, held), send: sending([], after), target: { ...TARGET, base: { labels: ["bug", "area/sync"], assignees: ["octocat"], type: "Bug" } }, edit: { labels: ["bug", "gone"], assignees: ["ghost"], type: "Task" }, now: NOW });
+    expect((answer as { wrote: unknown }).wrote).toMatchObject([
+      { field: "labels", before: { value: ["bug", "area/sync"] }, after: { value: ["bug"] } },
+      { field: "assignees", before: { value: ["octocat"] }, after: { value: ["octocat"] } },
+    ]);
+  });
+
   test("an empty list and a null type are sent as they are, to clear each", async () => {
     const sent: Change[] = [];
     const answer = await writeIssue({ ask: async () => printed(200, held), send: sending(sent, rawIssue({ type: null })), target: { ...TARGET, base: { labels: ["bug", "area/sync"], assignees: ["octocat"], type: "Bug" } }, edit: { labels: [], assignees: [], type: null }, now: NOW });

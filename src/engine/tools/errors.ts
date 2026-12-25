@@ -37,3 +37,6 @@ export class ConflictError extends HandlerError {
     super("refused", message);
   }
 }
+
+/** The refusal of a change to a mirrored issue that nothing but the missing way to its remote stops. */
+export class NoRemoteWriterError extends HandlerError {}

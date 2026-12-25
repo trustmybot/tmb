@@ -56,15 +56,14 @@ function isSameStored(one: FieldValue, other: FieldValue): boolean {
 
 /**
  * A value tmb itself wrote is not somebody else's change. Once a write of tmb's landed, whoever asked for it, each waiting change of a field
- * it set takes the value now held as the one it replaces, where the value it was to replace until then is the one the write replaced; else
+ * it set, on its way or not, takes the value now held as the one it replaces, where the value it was to replace until then is the one the write replaced; else
  * somebody changed the field in between, and the change is judged against its own base as ever. A change in conflict stays the Human's to
- * answer. `askedAt` is when the Human asked for the write, null for one of tmb's own or of a kept change: a change asked for before it is
- * the older of the two, and never replaces it unseen.
+ * answer.
  */
-export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote = [] }: TakenAnswer, askedAt: string | null = null): void {
-  for (const { id, field, state, base, theirs, askedAt: changeAskedAt } of store.pendingChanges.live(issueId)) {
+export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote = [] }: TakenAnswer): void {
+  for (const { id, field, state, base, theirs } of store.pendingChanges.live(issueId)) {
     const written = wrote.find((each) => each.field === field);
-    if (written === undefined || state !== "waiting" || (askedAt !== null && changeAskedAt < askedAt)) continue;
+    if (written === undefined || state === "conflict") continue;
     const { before, after } = written;
     // With a token the change waits to replace the value the Human answered, not its base.
     if (theirs !== null && theirs.token !== null) {

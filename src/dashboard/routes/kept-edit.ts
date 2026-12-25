@@ -2,10 +2,11 @@
 import { changeField, changeLabel, type IssueUpdateResult, runningName } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 
-/** An update's result when it was made; a 409 with the kept changes as `pending` when one it asked for is kept. An older change to another field is no part of it. */
+/** An update's result when it was made; a 409 with the kept changes as `pending` when one it asked for is kept. A change to another field is no part of it, nor is a later one, of a field this update did change. */
 export function madeOrKept(input: Json, result: IssueUpdateResult): IssueUpdateResult {
   const asked = new Set(Object.keys(input).filter((field) => input[field] !== undefined).map(changeField));
-  const pending = (result.pending ?? []).filter(({ field }) => asked.has(field));
+  const made = new Set(result.changed.map(changeField));
+  const pending = (result.pending ?? []).filter(({ field }) => asked.has(field) && !made.has(field));
   if (pending.length === 0) return result;
   const why = [...new Set(pending.flatMap((change) => change.why ?? []))];
   const message = [

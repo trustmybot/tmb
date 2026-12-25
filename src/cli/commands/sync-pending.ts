@@ -70,9 +70,9 @@ class Answers {
     }
   }
 
-  /** The change as the record holds it now; undefined once it is settled. */
-  private now({ change }: PendingItem): PendingItem | undefined {
-    return listPending(this.io.store, { withhold: false }).find((item) => item.change.id === change.id);
+  /** The change of that value as the record holds it now, a newer one in its place among them; undefined once none is left. */
+  private now({ issue, change }: PendingItem): PendingItem | undefined {
+    return listPending(this.io.store, { withhold: false }).find((item) => item.issue.id === issue.id && item.change.field === change.field);
   }
 
   private async choose({ issue, change }: PendingItem): Promise<Choice> {

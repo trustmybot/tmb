@@ -70,17 +70,25 @@ test("a text, a list, none, and a field never read each come back as they were k
   expect(live[3]!.theirs).toEqual({ value: null, changedAt: "2026-12-24T09:30:00Z", changedBy: null, token: "t0" });
 });
 
-test("a newer edit takes the live row over, and one after it was settled makes a new row beside it", () => {
+test("a newer change takes the place of the older ones of its value once it is anything but on its way, and leaves them as they are if it is given up", () => {
   store = openTestStore();
   const issue = mirroredIssue(store);
-  const first = store.pendingChanges.keep(HUMAN, change(issue, { state: "conflict", theirs: { value: "Theirs", changedAt: "2026-12-24T09:30:00Z", changedBy: "ann", token: "t" } }));
-  store.pendingChanges.update(SYNCER, first.id, { sendingUntil: "2026-12-24T10:01:00.000Z" });
-  const second = store.pendingChanges.keep(HUMAN, change(issue, { value: "Newer", base: "Theirs", askedAt: "2026-12-24T11:00:00.000Z" }));
-  expect(second).toEqual({ ...first, value: "Newer", base: "Theirs", askedAt: "2026-12-24T11:00:00.000Z", state: "waiting", theirs: null, sendingUntil: null });
-  store.pendingChanges.update(SYNCER, second.id, { state: "applied", why: null });
-  const third = store.pendingChanges.keep(HUMAN, change(issue, { value: "Last" }));
-  expect(store.pendingChanges.live(issue).map(({ id }) => id)).toEqual([third.id]);
-  expect(store.pendingChanges.list(issue).map(({ value, state }) => [value, state])).toEqual([["Newer", "applied"], ["Last", "waiting"]]);
+  const sendingUntil = "2026-12-24T11:02:00.000Z";
+  const onItsWay = Date.parse("2026-12-24T11:01:00.000Z");
+  const read = () => store!.pendingChanges.list(issue).map(({ value, state, sendingUntil: until }) => [value, state, until]);
+  const waits = (now: number) => store!.pendingChanges.outstanding(issue, now).map(({ value, state }) => [value, state]);
+  store.pendingChanges.keep(HUMAN, change(issue, { value: "Other", field: "body" }));
+  store.pendingChanges.keep(HUMAN, change(issue, { state: "conflict", theirs: { value: "Theirs", changedAt: "2026-12-24T09:30:00Z", changedBy: "ann", token: "t" } }));
+  const second = store.pendingChanges.keep(HUMAN, change(issue, { value: "Newer", state: "sending", sendingUntil }));
+  expect(waits(onItsWay)).toEqual([["Other", "waiting"], ["Mine", "conflict"]]);
+  // Once its time ran out, the run that sent it was killed.
+  expect(waits(Date.parse(sendingUntil))).toEqual([["Other", "waiting"], ["Newer", "waiting"]]);
+  store.pendingChanges.update(HUMAN, second.id, { state: "discarded", why: "no write access" });
+  expect(waits(onItsWay)).toEqual([["Other", "waiting"], ["Mine", "conflict"]]);
+  const third = store.pendingChanges.keep(HUMAN, change(issue, { value: "Last", state: "sending", sendingUntil }));
+  store.pendingChanges.update(HUMAN, third.id, { state: "waiting" });
+  expect(read()).toEqual([["Other", "waiting", null], ["Mine", "discarded", null], ["Newer", "discarded", null], ["Last", "waiting", null]]);
+  expect(store.pendingChanges.newest(issue).map(({ value }) => value)).toEqual(["Other", "Last"]);
   expectRebuildEqual(store);
 });
 

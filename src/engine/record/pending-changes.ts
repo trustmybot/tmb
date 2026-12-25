@@ -1,9 +1,11 @@
-// The Human's changes to mirrored issues that the remote did not take at once: one live row per issue and value, a state with its status
-// being one, kept until the remote took it, the remote's newer change stood, or the Human answered. The issue's own row keeps the remote's value until then.
-// A settled row stays, so what was asked for can still be read. The engine and the syncer decide what becomes of a row
-// (tools/handlers/pending-changes.ts); this file only finds and writes the rows.
+// The Human's changes to mirrored issues: one row per edit and value, a state with its status being one, written before the remote is asked
+// and kept until the remote took it, the remote's newer change stood, or the Human answered. The issue's own row keeps the remote's value until then.
+// Of a value's live rows the newest is the one that counts. An older one stays beneath it only while the newer is on its way, so it is there
+// again, as it is by then, if the newer comes to nothing. A settled row stays, so what was asked for can still be read. The engine and the
+// syncer decide what becomes of a row (tools/handlers/pending-changes.ts); this file only finds and writes the rows.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
+import { newId } from "../platform/index.ts";
 import { LIVE_PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";
 
 /** An issue's state with its status, which say one thing and so are one value; a part a change does not name is left out, and the remote sets it. */
@@ -32,12 +34,12 @@ export type PendingChange = {
   /** Why it waits, or how it was settled, in plain words; null when the state says it all. */
   why: string | null;
   theirs: Theirs | null;
-  /** Until when a send of it that has started may still reach the remote; null when none has. */
+  /** Until when a run may still be sending it: the mark by which that run knows the row as its own; null when none is. */
   sendingUntil: string | null;
 };
 
-/** What a new change, or a newer edit of a live one, sets. */
-export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number] };
+/** What a new change sets. */
+export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number]; sendingUntil?: string };
 
 /** What becomes of a row; a field left out stays as it is. */
 export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "base" | "theirs" | "sendingUntil">>;
@@ -86,15 +88,26 @@ export const changeField = (name: string): string => (name === "status" ? "state
 /** What a change is called to a person: its field, or which of the state and the status it names. */
 export const changeLabel = ({ field, value }: { field: string; value: FieldValue }): string => (field === "state" ? Object.keys(value as StateWithStatus).join(", ") : field);
 
+/** Whether some run is sending the change at `now`. */
+export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean => sendingUntil !== null && Date.parse(sendingUntil) > now;
+
+/** Why a change was settled that the Human asked for another value after. */
+export const REPLACED = "the Human asked for another value later";
+
+/** The newest change of each value, of changes in the order they were asked for. */
+const newestOf = (changes: readonly PendingChange[]): PendingChange[] => changes.filter(({ issueId, field }, at) => !changes.slice(at + 1).some((later) => later.issueId === issueId && later.field === field));
+
 /** The SQL that holds for a live row. */
 export const LIVE_PENDING_CHANGES = `state IN (${LIVE_PENDING_CHANGE_STATES.map((state) => `'${state}'`).join(", ")})`;
 
 export class PendingChangeRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** Keeps a change of one field: a new row, or, when the field has a live one, its new value and base in place of the old ones. */
+  /** Adds a change of one field, newer than every other. */
   keep(actor: Actor, change: NewPendingChange): PendingChange {
     const data = {
+      issue_id: change.issueId,
+      field: change.field,
       value: JSON.stringify(change.value),
       base: change.base === undefined ? null : JSON.stringify(change.base),
       base_updated_at: change.baseUpdatedAt,
@@ -102,25 +115,35 @@ export class PendingChangeRepository {
       state: change.state,
       why: change.why,
       ...theirsColumns(change.theirs),
-      sending_until: null,
+      sending_until: change.sendingUntil ?? null,
     };
     return this.log.transaction(() => {
-      const held = this.live(change.issueId).find((row) => row.field === change.field);
-      if (held === undefined) return this.get(this.log.create(actor, "pending_change", { issue_id: change.issueId, field: change.field, ...data }))!;
-      this.log.update(actor, "pending_change", held.id, data);
-      return this.get(held.id)!;
+      // Its id is after every other one, also after one another process made while its clock was ahead, as the order of the ids says which is newer.
+      const { newest } = this.log.db.query("SELECT max(id) AS newest FROM pending_changes").get() as { newest: string | null };
+      const kept = this.get(this.log.create(actor, "pending_change", data, newId(newest ?? undefined)))!;
+      this.settleOlder(actor, kept);
+      return kept;
     });
   }
 
-  /** Changes a live row; one already settled stays as it is. Writes nothing when nothing differs. */
+  /** Changes a live row; one already settled stays as it is. A new state ends the send that led to it. Writes nothing when nothing differs. */
   update(actor: Actor, id: string, { base, theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
     this.log.transaction(() => {
       const row = this.log.db.query(`SELECT * FROM pending_changes WHERE id = ? AND ${LIVE_PENDING_CHANGES}`).get(id) as Record<string, unknown> | null;
       if (row === null) return;
-      const wanted = { ...rest, ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: sendingUntil };
+      const wanted = { ...rest, ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: rest.state === undefined ? sendingUntil : null };
       const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column] !== value));
       if (Object.keys(data).length > 0) this.log.update(actor, "pending_change", id, data);
+      if (rest.state !== undefined) this.settleOlder(actor, this.get(id)!);
     });
+  }
+
+  /** Once a change is anything but on its way or given up, the older ones of its value are replaced by it. */
+  private settleOlder(actor: Actor, change: PendingChange): void {
+    if (change.state === "sending" || change.state === "discarded") return;
+    for (const { id, field } of this.live(change.issueId)) {
+      if (field === change.field && id < change.id) this.update(actor, id, { state: "discarded", why: REPLACED });
+    }
   }
 
   get(id: string): PendingChange | null {
@@ -128,9 +151,21 @@ export class PendingChangeRepository {
     return row === null ? null : toPendingChange(row);
   }
 
-  /** The issue's live changes, one a field, oldest first. */
+  /** The issue's live changes, oldest first. */
   live(issueId: string): PendingChange[] {
     return (this.log.db.query(`SELECT * FROM pending_changes WHERE issue_id = ? AND ${LIVE_PENDING_CHANGES} ORDER BY id`).all(issueId) as PendingChangeRow[]).map(toPendingChange);
+  }
+
+  /** The issue's newest live change of each value, on its way or not. */
+  newest(issueId: string): PendingChange[] {
+    return newestOf(this.live(issueId));
+  }
+
+  /** What is left to be sent or answered, one a value, of the issue or of every one: an edit on its way is not yet, and one whose run was killed waits. */
+  outstanding(issueId: string | null, now: number = Date.now()): PendingChange[] {
+    const isOnItsWay = (change: PendingChange) => change.state === "sending" && isSending(change, now);
+    const left = (issueId === null ? this.allLive() : this.live(issueId)).filter((change) => !isOnItsWay(change));
+    return newestOf(left).map((change) => (change.state === "sending" ? { ...change, state: "waiting" } : change));
   }
 
   /** Every issue's live changes: one repo's after another's, by path, and in each the oldest first. */
@@ -149,12 +184,12 @@ export class PendingChangeRepository {
     return (this.log.db.query("SELECT * FROM pending_changes WHERE issue_id = ? ORDER BY id").all(issueId) as PendingChangeRow[]).map(toPendingChange);
   }
 
-  /** The issues now mirrored from `remote`, as host/owner/name, that have a change waiting to be sent, the oldest change first. */
+  /** The issues now mirrored from `remote`, as host/owner/name, that have a change to be sent, the oldest change first. */
   issuesWaiting(remote: string): string[] {
     const rows = this.log.db
       .query(
         `SELECT pending_changes.issue_id AS id FROM pending_changes JOIN issues ON issues.id = pending_changes.issue_id JOIN remotes ON remotes.id = issues.remote
-         WHERE pending_changes.state = 'waiting' AND remotes.url = ? GROUP BY pending_changes.issue_id ORDER BY min(pending_changes.id)`,
+         WHERE pending_changes.state IN ('sending', 'waiting') AND remotes.url = ? GROUP BY pending_changes.issue_id ORDER BY min(pending_changes.id)`,
       )
       .all(remote) as { id: string }[];
     return rows.map((row) => row.id);

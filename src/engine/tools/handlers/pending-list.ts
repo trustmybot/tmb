@@ -17,7 +17,7 @@ export type PendingItem = { issue: PendingIssue; change: ListedPendingChange };
 /** All of them, a repo's after another's. `withhold` leaves out a stranger's words, as for any reader but the Human at a terminal; `settings` are the ones in force, read from the store when left out. */
 export function listPending(store: Store, { withhold, settings }: { withhold: boolean; settings?: Settings }): PendingItem[] {
   const withholder = new TextWithholder(store, settings);
-  return store.pendingChanges.allLive().map((pending) => {
+  return store.pendingChanges.outstanding(null).map((pending) => {
     const { issueId, field } = pending;
     const issue = store.getIssue(issueId)!;
     const named: PendingIssue & { title: string } = { id: issueId, title: issue.title, url: issue.remoteUrl, repo: store.repoNameById(issue.repoId), gone: store.mirror.rowOf("issue", issueId)!.remote_gone_at !== null };

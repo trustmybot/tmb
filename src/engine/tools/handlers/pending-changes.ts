@@ -1,11 +1,12 @@
-// A change of the Human's to a mirrored issue that its remote did not take at once is kept until it is settled: the syncer tries a
-// waiting one again after it read the issues, the remote's newer change wins over it, and one that is newer than the remote's waits
-// for the Human. Nothing here sends a value the Human did not type, sends a field twice at a time, or leaves a change with no row
-// that says what became of it. An issue's state and its status are one value, under the field `state`.
+// A change of the Human's to a mirrored issue is in the record from before its remote is asked until it is settled: written as `sending` by
+// the call that asks for it, which says at its end what became of it. The syncer sends one that waits after it read the issues, one whose
+// run was killed among them; the remote's newer change wins over it, and one that is newer than the remote's waits for the Human. Nothing
+// here sends a value the Human did not type, sends a field twice at a time, or leaves a change with no row that says what became of it. An
+// issue's state and its status are one value, under the field `state`.
 //
-// Of two writes at a time, one that ends touches only the changes as they were when it began (`changesAtEnd`): a newer one stays, and an
-// older write that did not land is not kept beside it. And a value tmb itself wrote is not somebody else's change: a waiting change then
-// replaces that value, if it was to replace the one the write replaced (`followOwnWrite`).
+// A run knows a change as its own by the mark it set on it (`IssueWrite.holds`), and only moves on its own. It sends a change only while that
+// is the newest of its value and still replaces the value it was compared with (`IssueWrite.check`). And a value tmb itself wrote is not
+// somebody else's change: every live change that was to replace the one the write replaced then replaces that value (`followOwnWrite`).
 //
 // The one rule for a value tmb cannot be sure of guesses nothing. A guard (record/remote-guards.ts) stands on a value of an issue from
 // right before a write of it is sent, and stays when no answer said what became of it; and from when a conflict over it is shown. While
@@ -17,7 +18,7 @@
 // back a pending change never touches it.
 import { dirname } from "node:path";
 import { GH_TIMEOUT_MS, messageOf } from "../../platform/index.ts";
-import { type Actor, changeField, changeLabel, HUMAN, type MirroredRow, type NewPendingChange, outcomeState, type PendingChange, priorityIn, type RemoteGuard, type StateWithStatus, type Store, SYNCER } from "../../record/index.ts";
+import { type Actor, changeField, changeLabel, HUMAN, isSending, type MirroredRow, outcomeState, type PendingChange, type PendingChangeUpdate, priorityIn, type RemoteGuard, REPLACED, type StateWithStatus, type Store, SYNCER } from "../../record/index.ts";
 import { loginsOf, readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
 import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type BeforeSend, type HumanEditTarget, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
@@ -31,7 +32,7 @@ type Value = PendingChange["value"];
 export const SENDING_MS = 4 * GH_TIMEOUT_MS;
 
 const list = (fields: readonly string[]): string => fields.join(", ");
-const labels = (changes: readonly PendingChange[]): string => list(changes.map(changeLabel));
+const labels = (changes: readonly PendingChange[]): string => list([...new Set(changes.map(changeLabel))]);
 
 /** The values an edit asks for, by field, as a row keeps them; `body` as it was typed. */
 function valuesOf(edit: RemoteIssueEdit): Map<RemoteIssueField, Value> {
@@ -40,18 +41,13 @@ function valuesOf(edit: RemoteIssueEdit): Map<RemoteIssueField, Value> {
   return new Map(Object.entries(values).flatMap(([field, value]) => (value === undefined ? [] : [[field as RemoteIssueField, value]])));
 }
 
-/** The issue's live changes to any of `fields`. */
-const liveOf = (store: Store, issueId: string, fields: Iterable<string>): PendingChange[] => {
-  const kept = new Set([...fields].map(changeField));
-  return store.pendingChanges.live(issueId).filter(({ field }) => kept.has(field));
-};
+/** Those of the changes that are to any of `fields`. */
+function changesOf(changes: readonly PendingChange[], fields: Iterable<string>): PendingChange[] {
+  const named = new Set([...fields].map(changeField));
+  return changes.filter(({ field }) => named.has(field));
+}
 
-const isSending = (change: PendingChange, now: number): boolean => change.sendingUntil !== null && Date.parse(change.sendingUntil) > now;
-
-/** Whether a change is still the one read earlier: not replaced since by a newer edit of the field, which keeps the row's id. */
-const isSameChange = (now: PendingChange, read: PendingChange): boolean => now.id === read.id && now.askedAt === read.askedAt && sameValue(now.value, read.value);
-
-/** Refuses an edit, or an answer, while an earlier change of the same field is on its way to the remote: whichever landed last would win unseen. */
+/** Refuses to take back a change that is on its way to the remote: whether it lands is not known yet. */
 function refuseWhileSending(changes: readonly PendingChange[], issueId: string): void {
   const sending = changes.filter((change) => isSending(change, Date.now()));
   if (sending.length === 0) return;
@@ -66,9 +62,9 @@ const heardOf = ({ named, unheard }: { named?: true; unheard?: true }): Heard =>
 class IssueWrite {
   /** Whether the write was sent. */
   started = false;
-  /** Whether it was called off as another write of one of its values, of which no change is kept, is on its way. */
-  isBehind = false;
-  /** The changes marked as being sent by this write, each with the mark it set. */
+  /** Why the last check called it off, in plain words; null when it did not. */
+  calledOff: string | null = null;
+  /** The changes this write marked anew right before it was sent, each with that mark. */
   private readonly marked = new Map<string, string>();
   private readonly guards = new Map<string, { setAt: string; before: RemoteGuard | null }>();
   /** When this write was made, by `clock` and by the clock that only goes forward. */
@@ -90,26 +86,43 @@ class IssueWrite {
     return now < least ? least + 1 : now;
   }
 
-  /** Whether another write than this one is sending the change now. */
-  isSentByOther(change: PendingChange): boolean {
-    return isSending(change, this.clock().getTime()) && change.sendingUntil !== this.marked.get(change.id);
+  /** Whether a change is still as this write's run read or made it, with no other run sending it. */
+  holds(change: PendingChange): boolean {
+    const now = this.store.pendingChanges.get(change.id)!;
+    return now.state === change.state && now.sendingUntil === (this.marked.get(change.id) ?? change.sendingUntil);
+  }
+
+  /** Whether a change this write holds is still the newest live one of its value. */
+  isNewest({ id }: PendingChange): boolean {
+    return this.store.pendingChanges.newest(this.issueId).some((change) => change.id === id);
+  }
+
+  /** Whether a change is still to replace the value it was compared with: a write of tmb's own that landed since moves it on. */
+  hasSameBase({ id, base, theirs }: PendingChange): boolean {
+    const now = this.store.pendingChanges.get(id)!;
+    return sameValue(now.base ?? null, base ?? null) && now.theirs?.token === theirs?.token;
   }
 
   /**
-   * The one check every write goes through, right before it is sent: the fields in conflict, or false when another write of one of the
-   * live `changes`, or of one of the values, is under way: what GitHub holds may be that write's own value, so nobody is asked about it. With none, and with fields to send, it guards those and marks the changes, in the same transaction, both
-   * until the time the send is given runs out: a run that is killed says no other end, and no read before that ends the guard. A
-   * token counts for one send: after one that was lost, the value is shown again, though it reads as the one the token stands for.
+   * The one check every write goes through, right before it is sent: the fields in conflict, or false when it is called off, for `calledOff`.
+   * It is where one of the changes it sends is not this run's any more, a newer one of the value was made, or another write of one of the
+   * values is under way or landed since the changes were compared: what GitHub holds may be that write's own value, so nobody is asked about
+   * it. With none in conflict, and with fields to send, it guards those and marks the changes, in the same transaction, both until the time
+   * the send is given runs out: a run that is killed says no other end, and no read before that ends the guard. A token counts for one
+   * send: after one that was lost, the value is shown again, though it reads as the one the token stands for.
    */
   check(changes: readonly PendingChange[], { differing, sending }: SendCheck): readonly RemoteIssueField[] | false {
     return this.store.transaction(() => {
-      if (changes.some((change) => this.isSentByOther(change))) return false;
+      const sent = changes.filter(({ field }) => sending.length === 0 || (sending as readonly string[]).includes(field));
       const now = this.clock().toISOString();
-      this.isBehind = differing.some(({ field }) => {
+      const isBehind = differing.some(({ field }) => {
         const guard = this.store.remoteGuards.get(this.issueId, field);
         return guard !== null && guard.sent && guard.setAt > now && guard.setAt !== this.guards.get(field)?.setAt;
       });
-      if (this.isBehind) return false;
+      if (!sent.every((change) => this.holds(change) && this.isNewest(change))) this.calledOff = "it was called off before it was sent";
+      else if (isBehind) this.calledOff = "another change of yours to it is being sent to GitHub now";
+      else this.calledOff = sent.every((change) => this.hasSameBase(change)) ? null : "another write of tmb's to it landed while this one was on its way";
+      if (this.calledOff !== null) return false;
       const inConflict = differing.filter(({ field, over }) => {
         const guard = this.store.remoteGuards.get(this.issueId, field);
         return over === null || (guard !== null && (over === "base" || guard.sent));
@@ -120,7 +133,7 @@ class IssueWrite {
         this.guards.set(field, { setAt, before: this.store.remoteGuards.get(this.issueId, field) });
         this.store.remoteGuards.set(this.issueId, field, { setAt, sent: true, read: false });
       }
-      for (const { id } of changes) {
+      for (const { id } of changes.filter((change) => this.holds(change))) {
         this.store.pendingChanges.update(this.actor, id, { sendingUntil: setAt });
         this.marked.set(id, setAt);
       }
@@ -194,83 +207,84 @@ function recordBase(store: Store, row: MirroredRow, fields: Iterable<RemoteIssue
 /** What a change of these fields is compared by, whoever sends it. */
 const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remote), url: String(row.remote_url ?? ""), logins: loginsOf(accountOf(store, row)) });
 
-/** The Human's edit of a mirrored issue: `target` is what it is compared by, the record's values or those whose token was given, `write` its own send, `askedAt` when it was asked for, and `earlier` the live changes of its fields as they were then. */
-export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: HumanEditTarget; actor: Actor; write: IssueWrite; askedAt: string; earlier: readonly PendingChange[] };
-
-/** An edit made now; `given` holds the tokens of the values it replaces, by field, the state's under `state` or `status`. */
-export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined): HumanEdit {
-  const shown = given && Object.fromEntries(Object.entries(given).map(([field, token]) => [changeField(field), token]));
-  const shownState = shown?.state === undefined ? undefined : liveOf(store, row.id, ["state"])[0]?.theirs?.value;
-  const target = { ...addressOf(store, row), remoteUpdatedAt: readAt(row), base: recordBase(store, row, valuesOf(edit).keys()), shown, shownState };
-  return { row, edit, target, actor, write: new IssueWrite(store, row.id, actor), askedAt: new Date().toISOString(), earlier: liveOf(store, row.id, valuesOf(edit).keys()) };
-}
+/** The Human's edit of a mirrored issue: `target` is what it is compared by, the record's values or those whose token was given, `write` its own send, and `changes` its rows, one a value. */
+export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: HumanEditTarget; actor: Actor; write: IssueWrite; changes: readonly PendingChange[] };
 
 /**
- * The live changes of an edit's fields once its write is over: `own` are those as they were when it began, which it may settle or replace,
- * and `others` those made or replaced since, or being sent by another write, which stay as they are. Refuses an edit that was never sent
- * while one of its own is being sent.
+ * An edit made now, in the record before GitHub is asked. `given` holds the tokens of the values it replaces, by field, the state's under
+ * `state` or `status`; a change made with the token of an earlier conflict's value keeps that value as the one to replace.
  */
-function changesAtEnd(store: Store, { row, edit, write, earlier }: HumanEdit): { own: PendingChange[]; others: PendingChange[] } {
-  const now = liveOf(store, row.id, valuesOf(edit).keys());
-  const same = now.filter((change) => earlier.some((read) => isSameChange(change, read)));
-  if (!write.started) refuseWhileSending(same, row.id);
-  const own = same.filter((change) => !write.isSentByOther(change));
-  return { own, others: now.filter((change) => !own.includes(change)) };
+export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined): HumanEdit {
+  return store.transaction(() => {
+    const shown = given && Object.fromEntries(Object.entries(given).map(([field, token]) => [changeField(field), token]));
+    const values = valuesOf(edit);
+    const earlier = new Map(store.pendingChanges.outstanding(row.id).map(({ field, theirs }) => [field, theirs]));
+    const base = recordBase(store, row, values.keys());
+    // The guards that are over go before the edit leaves a live change behind.
+    store.remoteGuards.endRead(row.id);
+    const now = Date.now();
+    const changes = [...values].map(([field, value]) => {
+      const theirs = earlier.get(field) ?? null;
+      const isAnswered = theirs !== null && theirs.token !== null && shown?.[field] === theirs.token;
+      return store.pendingChanges.keep(actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt: new Date(now).toISOString(), state: "sending", why: null, theirs: isAnswered ? theirs : null, sendingUntil: new Date(now + SENDING_MS).toISOString() });
+    });
+    const target = { ...addressOf(store, row), remoteUpdatedAt: readAt(row), base, shown, shownState: shown?.state === undefined ? undefined : earlier.get("state")?.value };
+    return { row, edit, target, actor, write: new IssueWrite(store, row.id, actor), changes };
+  });
 }
 
-/** For the Human's own send: holds the syncer off an earlier change of the same fields, and is held off by a send of one. */
-export const checkEdit = (store: Store, { row, edit, write }: HumanEdit): BeforeSend => (check) => {
-  store.remoteGuards.endRead(row.id);
-  return write.check(liveOf(store, row.id, valuesOf(edit).keys()), check);
-};
+/** For the Human's own send. */
+export const checkEdit = ({ write, changes }: HumanEdit): BeforeSend => (check) => write.check(changes, check);
 
 /** Ends an edit's write that the remote did not take: `answer` is its refusal, or what it left. */
 export const endEdit = ({ write }: HumanEdit, answer: { named?: true; unheard?: true }): void => write.end(() => heardOf(answer));
 
-/**
- * Keeps an edit the remote did not take, once its write is ended: every field waits for `why`, but one in conflict, which waits for the
- * Human and is guarded. It takes the place of an earlier change to the same field. With the token of an earlier conflict's value, that
- * value stays on the row as the one to replace; with no such token, and GitHub not asked, the earlier conflict is still unanswered and
- * stays one. A field whose change was made or replaced since the edit began is not kept: that change waits, and the fields are answered.
- */
-export function keepEdit(store: Store, asked: HumanEdit, why: string, conflicts: readonly RemoteIssueConflict[] = []): RemoteIssueField[] {
-  const { row, edit, target: { base, shown = {} }, actor, write, askedAt } = asked;
-  const now = new Date();
-  return store.transaction(() => {
-    const { own, others } = changesAtEnd(store, asked);
-    const [unkept, kept] = [true, false].map((isUnkept) => [...valuesOf(edit)].filter(([field]) => others.some((each) => each.field === field) === isUnkept)) as [[RemoteIssueField, Value][], [RemoteIssueField, Value][]];
-    for (const [field, value] of kept) {
-      const before = own.find((each) => each.field === field);
-      const theirs = before?.theirs ?? null;
-      const isAnswered = theirs !== null && theirs.token !== null && shown[field] === theirs.token;
-      const change: NewPendingChange = { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt, state: "waiting", why, theirs: isAnswered ? theirs : null };
-      const conflict = conflicts.find((each) => each.field === field);
-      if (conflict !== undefined) {
-        Object.assign(change, { state: "conflict", why: null, theirs: theirsOf(conflict) });
-        guardShown(store, row.id, field, now);
-      } else if (before?.state === "conflict" && theirs !== null && !isAnswered && !write.started && conflicts.length === 0) {
-        Object.assign(change, { state: "conflict", why: `${why}; and GitHub's value is not the one you were shown, so it waits for your answer`, theirs });
-      } else {
-        const held = heldBack(store, row, change);
-        if (held !== null) change.why = `${why}; and ${held}`;
-        else if (conflicts.length > 0) change.why = `${why}, and ${NEXT_SYNC}`;
-      }
-      store.pendingChanges.keep(actor, change);
-    }
-    return unkept.map(([field]) => field);
+/** Settles each change of the edit's fields that is still this call's, as `outcomeOf` says. One a sync took up, as its mark ran out, or that a newer one replaced is not. */
+function settle(store: Store, { edit, changes, actor, write }: HumanEdit, outcomeOf: (change: PendingChange) => PendingChangeUpdate): void {
+  const fields = valuesOf(edit);
+  store.transaction(() => {
+    for (const change of changes) if (fields.has(change.field as RemoteIssueField) && write.holds(change)) store.pendingChanges.update(actor, change.id, outcomeOf(change));
   });
 }
 
-/** What the Human is told of the fields of an edit that was not kept, as another change of them waits. */
+/**
+ * Keeps an edit the remote did not take: every field waits for `why`, but one in conflict, which waits for the Human and is guarded. With
+ * GitHub not asked, an earlier conflict that the edit gave no token for is still unanswered, so the edit is in that conflict. A field of
+ * which a newer change was made since is not kept, and those fields are answered.
+ */
+export function keepEdit(store: Store, asked: HumanEdit, why: string, conflicts: readonly RemoteIssueConflict[] = []): RemoteIssueField[] {
+  const { row, edit, write, changes } = asked;
+  const now = new Date();
+  settle(store, asked, (change) => {
+    if (!write.isNewest(change)) return { state: "discarded", why: REPLACED };
+    const conflict = conflicts.find((each) => each.field === change.field);
+    if (conflict !== undefined) {
+      guardShown(store, row.id, change.field, now);
+      return { state: "conflict", why: null, theirs: theirsOf(conflict) };
+    }
+    const earlier = store.pendingChanges.outstanding(row.id).find(({ field }) => field === change.field);
+    if (earlier?.state === "conflict" && earlier.theirs !== null && change.theirs === null && !write.started && conflicts.length === 0) {
+      return { state: "conflict", why: `${why}; and GitHub's value is not the one you were shown, so it waits for your answer`, theirs: earlier.theirs };
+    }
+    const held = heldBack(store, row, change);
+    return { state: "waiting", why: held !== null ? `${why}; and ${held}` : conflicts.length > 0 ? `${why}, and ${NEXT_SYNC}` : why };
+  });
+  return changes.filter(({ id, field }) => valuesOf(edit).has(field as RemoteIssueField) && store.pendingChanges.get(id)!.state === "discarded").map(({ field }) => field as RemoteIssueField);
+}
+
+/** Settles an edit GitHub refused for good, for `why`: an earlier change of the field is again the one that counts. */
+export const dropEdit = (store: Store, asked: HumanEdit, why: string): void => settle(store, asked, () => ({ state: "discarded", why }));
+
+/** What the Human is told of the fields of an edit that was not kept, as a newer change of them was made. */
 export function notKept(edit: RemoteIssueEdit, fields: readonly RemoteIssueField[]): string {
   const values = valuesOf(edit);
-  return `Your change to its ${list(fields.map((field) => changeLabel({ field, value: values.get(field)! })))} is not kept: another change of yours to it was made while this one was on its way, and that one waits.`;
+  return `Your change to its ${list(fields.map((field) => changeLabel({ field, value: values.get(field)! })))} is not kept: another change of yours to it was made while this one was on its way, and takes its place.`;
 }
 
 const NEXT_SYNC = "the next sync sends it";
 /** What becomes of the issue's waiting changes of these fields, in plain words, with the fields of each: the next sync sends them, or asks first, or why none does. */
 export function outlooks(store: Store, row: MirroredRow, fields: Iterable<string>): { fields: string[]; sent: boolean; text: string }[] {
-  const waiting = liveOf(store, row.id, fields).filter(({ state }) => state === "waiting");
+  const waiting = changesOf(store.pendingChanges.outstanding(row.id), fields).filter(({ state }) => state === "waiting");
   const unheard = "the next sync looks whether GitHub holds it, and asks you if not";
   const byReason = Map.groupBy(waiting, (change) => heldBack(store, row, change) ?? (isUnheard(store, row.id, change.field) ? unheard : NEXT_SYNC));
   return [...byReason].map(([text, changes]) => ({ fields: changes.map(changeLabel), sent: text === NEXT_SYNC || text === unheard, text }));
@@ -284,20 +298,16 @@ const theirsOf = ({ theirs, changedAt, changedBy, token }: RemoteIssueConflict):
 /** What a refused field holds on the remote, by the field its change is kept under. */
 const untakenOf = (untaken: readonly NotTaken[], field: string): NotTaken | undefined => untaken.find((each) => changeField(each.field) === field);
 
-/**
- * Settles the issue's changes of the fields the remote now holds as the Human asked, as they were when the edit began, with the value it took;
- * one of a field it did not take waits on as it was. One made since stays, and is to replace what this edit wrote.
- */
+const refusalOf = (names: readonly string[]): string => `GitHub did not take the change and holds ${list(names) || "none"}: your account may have no push access there`;
+const leavesOut = (field: string): string => `GitHub's answer leaves out its ${field}, so it is not known whether it took the change`;
+
+/** Settles an edit the remote answered: each field it now holds as the Human asked is made, and one it did not take is dropped. */
 export function settleEdit(store: Store, asked: HumanEdit, untaken: readonly NotTaken[], answer: TakenAnswer): void {
-  const { row, edit, target: { base }, actor, askedAt } = asked;
-  const values = valuesOf(edit);
-  for (const { id, field, value: before } of changesAtEnd(store, asked).own) {
-    if (untakenOf(untaken, field) !== undefined) continue;
-    const value = values.get(field as RemoteIssueField)!;
-    if (!sameValue(before, value)) store.pendingChanges.keep(actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt, state: "waiting", why: null, theirs: null });
-    store.pendingChanges.update(actor, id, { state: "applied", why: null });
-  }
-  followOwnWrite(store, actor, row.id, answer, askedAt);
+  settle(store, asked, ({ field }) => {
+    const refused = untakenOf(untaken, field);
+    return refused === undefined ? { state: "applied", why: null } : { state: "discarded", why: refused.names === null ? leavesOut(field) : refusalOf(refused.names) };
+  });
+  followOwnWrite(store, asked.actor, asked.row.id, answer);
 }
 
 /** What an answer to a write says of a field: no more than a refusal of the priority says of it, and nothing where it leaves the field out. */
@@ -308,7 +318,7 @@ export const endTaken = ({ write }: HumanEdit, { left }: TakenAnswer, untaken: r
 
 /** The live changes the Human takes back by keeping the remote's value of `fields`; refused while one of them is being sent. */
 export function changesTakenBack(store: Store, issueId: string, fields: Iterable<string>): PendingChange[] {
-  const changes = liveOf(store, issueId, fields);
+  const changes = changesOf(store.pendingChanges.live(issueId), fields);
   refuseWhileSending(changes, issueId);
   return changes;
 }
@@ -324,7 +334,7 @@ export function takeBack(store: Store, actor: Actor, changes: readonly PendingCh
     if (now.length === 0) return null;
     const { issueId } = now[0]!;
     refuseWhileSending(now, issueId);
-    const moved = now.filter(({ state, askedAt }, at) => state === "applied" || askedAt !== changes[at]!.askedAt);
+    const moved = now.filter(({ state, why }) => state === "applied" || why === REPLACED);
     if (moved.length > 0) throw new HandlerError("refused", `issue ${issueId} was not changed: your earlier change to its ${labels(moved)} was sent to GitHub or replaced just now. Look at the issue again.`);
     const inDoubt = now.filter(({ field }) => isUnheard(store, issueId, field));
     for (const change of now) {
@@ -359,8 +369,8 @@ export function shownChange(store: Store, { id, issueId, field, value, base, sta
 
 /** The issue's live changes as an answer gives them; with `fields`, only those of them. */
 export function shownPending(store: Store, issueId: string, fields?: Iterable<string>): ShownPendingChange[] {
-  const changes = fields === undefined ? store.pendingChanges.live(issueId) : liveOf(store, issueId, fields);
-  return changes.map((change) => shownChange(store, change));
+  const changes = store.pendingChanges.outstanding(issueId);
+  return (fields === undefined ? changes : changesOf(changes, fields)).map((change) => shownChange(store, change));
 }
 
 /** That the issue's repo has issue sync off, in plain words; null when it is on. */
@@ -441,10 +451,16 @@ class IssueSend {
     return this.send(row, this.allowed(row, waiting));
   }
 
-  /** The issue's changes to send: waiting, and with no send of one under way. */
+  /** The issue's changes to send: the newest of each value, waiting, and with no send of one under way. One whose run was killed waits from here on. */
   private waiting(): PendingChange[] {
     const now = this.clock().getTime();
-    return this.store.pendingChanges.live(this.issueId).filter((change) => change.state === "waiting" && !isSending(change, now));
+    return this.store.transaction(() => {
+      for (const { id, state, why, sendingUntil } of this.store.pendingChanges.newest(this.issueId)) {
+        if (sendingUntil === null || Date.parse(sendingUntil) > now) continue;
+        this.store.pendingChanges.update(SYNCER, id, { state: state === "sending" ? "waiting" : state, why: why ?? "the run that sent it ended before it was over" });
+      }
+      return this.store.pendingChanges.newest(this.issueId).filter(({ state, sendingUntil }) => state === "waiting" && sendingUntil === null);
+    });
   }
 
   /** Those the settings and the issue's tasks allow now; each other one says why it waits. */
@@ -519,7 +535,7 @@ class IssueSend {
         this.note(changes, { why: `${MOVED}${check.remote} on GitHub, so the change is sent once tmb syncs its issues from there` });
         return false;
       }
-      if (!changes.every((change) => this.isUnchanged(change) && this.isSameBase(change)) || changes.some((change) => heldBack(this.store, row, change) !== null)) return false;
+      if (changes.some((change) => heldBack(this.store, row, change) !== null)) return false;
       return this.write.check(changes, check);
     });
   }
@@ -537,8 +553,8 @@ class IssueSend {
       for (const change of others) {
         const refused = untakenOf(untaken, change.field);
         if (refused === undefined) this.note([change], { state: "applied", why: null });
-        else if (refused.names === null) this.note([change], { why: `GitHub's answer leaves out its ${change.field}, so it is not known whether it took the change` });
-        else this.note([change], { state: "conflict", why: `GitHub did not take the change and holds ${list(refused.names) || "none"}: your account may have no push access there` });
+        else if (refused.names === null) this.note([change], { why: leavesOut(change.field) });
+        else this.note([change], { state: "conflict", why: refusalOf(refused.names) });
       }
       followOwnWrite(this.store, SYNCER, this.issueId, answer);
     });
@@ -549,20 +565,9 @@ class IssueSend {
     await closeIssuesIfDone(this.store, SYNCER, [this.issueId], this.writer);
   }
 
-  /**
-   * Whether the Human named the issue's state or status at `since` or later, in a change that waits, is in conflict or was sent. One the
-   * remote took at once left no change, only the Human's own event of the issue; a sync's send writes such an event too, at its own time,
-   * so one that a sync wrote for a change asked for earlier does not count.
-   */
+  /** Whether the Human named the issue's state or status at `since` or later, in a change that was not refused, taken back or given up. */
   private isStateNamedSince(since: string): boolean {
-    const asked = this.store.pendingChanges.list(this.issueId).filter(({ field, state }) => changeField(field) === "state" && ["waiting", "conflict", "applied"].includes(state));
-    if (asked.some(({ askedAt }) => askedAt >= since)) return true;
-    const bySync = asked.flatMap(({ id, askedAt }) => {
-      const applied = this.store.history(id).findLast(({ data, actor }) => data.state === "applied" && actor.kind === "tmb");
-      return applied === undefined ? [] : [{ askedAt, id: applied.id }];
-    });
-    const named = this.store.history(this.issueId).filter(({ actor, at, data }) => actor.kind === "human" && at >= since && ("state" in data || "status" in data));
-    return named.some((event) => !bySync.some((sent) => sent.askedAt <= event.at && event.id < sent.id));
+    return this.store.pendingChanges.list(this.issueId).some(({ field, state, askedAt }) => changeField(field) === "state" && state !== "discarded" && state !== "superseded" && askedAt >= since);
   }
 
   /** Settles the changes in conflict: with no guard on the value, the remote's stands when it was made after the change was asked for, or may have been; else the Human is asked. Returns the others. */
@@ -571,7 +576,7 @@ class IssueSend {
     this.store.transaction(() => {
       for (const change of changes) {
         const conflict = against.get(change.field);
-        if (conflict === undefined || !this.isUnchanged(change) || !this.isSameBase(change)) continue;
+        if (conflict === undefined || !this.write.holds(change) || !this.write.hasSameBase(change)) continue;
         const guard = this.store.remoteGuards.get(this.issueId, change.field);
         // GitHub's times have whole seconds, so a change asked for within the same second may be the older one.
         const isOlder = guard === null && Date.parse(conflict.changedAt) >= Math.floor(Date.parse(change.askedAt) / 1000) * 1000;
@@ -584,20 +589,9 @@ class IssueSend {
   }
 
   /** Writes what became of these changes; not of one the Human replaced, took back or is sending since this run read it. */
-  private note(changes: readonly PendingChange[], update: Parameters<Store["pendingChanges"]["update"]>[2]): void {
+  private note(changes: readonly PendingChange[], update: PendingChangeUpdate): void {
     this.store.transaction(() => {
-      for (const change of changes.filter((each) => this.isUnchanged(each))) this.store.pendingChanges.update(SYNCER, change.id, update);
+      for (const change of changes.filter((each) => this.write.holds(each))) this.store.pendingChanges.update(SYNCER, change.id, update);
     });
-  }
-
-  /** Whether a change is still to replace the value this run compared it by: a write of tmb's own that landed since moves it on. */
-  private isSameBase({ id, base }: PendingChange): boolean {
-    return sameValue(this.store.pendingChanges.get(id)?.base ?? null, base ?? null);
-  }
-
-  /** Whether a change still waits as this run read it, with no other run sending it. */
-  private isUnchanged(change: PendingChange): boolean {
-    const now = this.store.pendingChanges.get(change.id);
-    return now !== null && now.state === "waiting" && isSameChange(now, change) && !this.write.isSentByOther(now);
   }
 }

@@ -1,7 +1,7 @@
 // The Human's change to a mirrored issue that its remote did not take: kept as a pending change, shown, answered and taken back.
 // The writer is a stand-in, so no remote and no sync; the syncer's later try is tested in tests/unit/syncer/pending-changes.test.ts.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { type RemoteIssueEdit, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../../../src/engine/index.ts";
+import { listPending, type RemoteIssueEdit, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { RemoteIssueConflict } from "../../../../../src/engine/tools/handlers/common.ts";
 import { ConflictError } from "../../../../../src/engine/tools/index.ts";
@@ -101,23 +101,23 @@ describe("a change GitHub cannot take now", () => {
     await run("issue_update", HUMAN, { id, title: "New" }, down);
     store.mirror.updateMirrored(SYNCER, "issue", id, { title: "Theirs" });
     await run("issue_update", HUMAN, { id, title: "Newer" }, down);
-    expect(store.pendingChanges.list(id)).toMatchObject([{ value: "Newer", base: "Theirs", state: "waiting" }]);
+    expect(store.pendingChanges.list(id)).toMatchObject([{ value: "New", state: "discarded", why: "the Human asked for another value later" }, { value: "Newer", base: "Theirs", state: "waiting" }]);
   });
 
-  test("a later edit GitHub takes settles it as applied, with the value it took", async () => {
+  test("a later edit GitHub takes is applied, and takes its place", async () => {
     const id = mirrored();
     await run("issue_update", HUMAN, { id, title: "New" }, down);
     const answer = await run("issue_update", HUMAN, { id, title: "Newer" }, taking);
     expect(answer).toMatchObject({ changed: ["title"], issue: { title: "Newer" } });
     expect(answer).not.toHaveProperty("pending");
-    expect(rows(id)).toEqual([["title", "Newer", "applied"]]);
+    expect(rows(id)).toEqual([["title", "New", "discarded"], ["title", "Newer", "applied"]]);
   });
 
-  test("a refusal that trying again would not change keeps nothing, and leaves an earlier change waiting", async () => {
+  test("a refusal that trying again would not change leaves nothing to send but an earlier change, as it was", async () => {
     const id = mirrored();
     const lasting: RemoteIssueWriter = async (target, edit, beforeSend) => (beforeSend?.(sendCheck(target, edit)), { ok: false, why: "no write access" });
     expect((await refusal(run("issue_update", HUMAN, { id, title: "New" }, lasting))).message).toContain("no write access");
-    expect(rows(id)).toEqual([]);
+    expect(store.pendingChanges.list(id)).toMatchObject([{ value: "New", state: "discarded", why: "no write access" }]);
     await run("issue_update", HUMAN, { id, title: "New" }, down);
     await refusal(run("issue_update", HUMAN, { id, title: "Newer" }, lasting));
     expect(store.pendingChanges.live(id)).toMatchObject([{ value: "New", state: "waiting", sendingUntil: null }]);
@@ -162,13 +162,13 @@ describe("a change in conflict with GitHub's", () => {
     expect(store.pendingChanges.live(id)[1]!.why).toBe("it was held back with its title; and issue sync is off for this project, so no sync sends it");
   });
 
-  test("answered with the token replaces GitHub's value and settles it as applied", async () => {
+  test("answered with the token replaces GitHub's value, and the answer takes its place", async () => {
     const id = mirrored();
     await refusal(run("issue_update", HUMAN, { id, title: "Mine" }, conflicting(conflict("title", "Theirs"))));
     let shown: unknown;
     await run("issue_update", HUMAN, { id, title: "Mine", replace_remote: { title: "token-title" } }, (target, ...rest) => ((shown = target.shown), taking(target, ...rest)));
     expect(shown).toEqual({ title: "token-title" });
-    expect(rows(id)).toEqual([["title", "Mine", "applied"]]);
+    expect(rows(id)).toEqual([["title", "Mine", "discarded"], ["title", "Mine", "applied"]]);
   });
 
   test("answered with take_remote is discarded, and GitHub is asked nothing", async () => {
@@ -199,7 +199,7 @@ describe("a change in conflict with GitHub's", () => {
     expect(message).toContain("did not take the change to its labels (it holds a)");
     expect(message).toEndWith("The remote did take its title, which is recorded. Your earlier change to its labels is kept and still waits.");
     expect(store.getIssue(id)!.title).toBe("New");
-    expect(rows(id)).toEqual([["labels", ["area/tests"], "waiting"]]);
+    expect(rows(id)).toEqual([["labels", ["area/tests"], "waiting"], ["title", "New", "applied"], ["labels", ["area/tests"], "discarded"]]);
   });
 
   test("is only the Human's to answer", async () => {
@@ -246,12 +246,10 @@ describe("taking a pending change back", () => {
   });
 });
 
-test("a guard that is over is gone before an edit leaves a live change behind, and a call that sends and keeps nothing leaves it", async () => {
+test("a guard that is over goes with the next edit, before it leaves a live change behind", async () => {
   const id = mirrored();
   const over = () => store.remoteGuards.set(id, "title", { setAt: SYNCED, sent: true, read: true });
   over();
-  await refusal(run("issue_update", HUMAN, { id, title: "New" }, async () => ({ ok: false, why: "refused" })));
-  expect(store.remoteGuards.get(id, "title")).toMatchObject({ read: true });
   await run("issue_update", HUMAN, { id, title: "New" }, down);
   expect(store.remoteGuards.get(id, "title")).toBeNull();
   await run("issue_update", HUMAN, { id, take_remote: ["title"] }, down);
@@ -264,17 +262,45 @@ describe("while an earlier change of the field is on its way to GitHub", () => {
   const sending = async () => {
     const id = mirrored();
     await run("issue_update", HUMAN, { id, title: "New" }, down);
-    store.pendingChanges.update(SYNCER, store.pendingChanges.live(id)[0]!.id, { sendingUntil: new Date(Date.now() + 60_000).toISOString() });
+    const until = new Date(Date.now() + 60_000).toISOString();
+    store.pendingChanges.update(SYNCER, store.pendingChanges.live(id)[0]!.id, { sendingUntil: until });
+    store.remoteGuards.set(id, "title", { setAt: until, sent: true, read: false });
     return id;
   };
 
-  test("a new edit, one to keep and an answer are refused, and the change stays as it is", async () => {
+  test.each([["in reach", taking], ["out of reach", down]])("with GitHub %s a new edit waits in its place, and the change is not taken back", async (_how, writer) => {
     const id = await sending();
-    for (const call of [run("issue_update", HUMAN, { id, title: "Newer" }, taking), run("issue_update", HUMAN, { id, title: "Newer" }, down), run("issue_update", HUMAN, { id, take_remote: ["title"] })]) {
-      expect((await refusal(call)).message).toMatch(/being sent to GitHub now.*in a minute/);
-    }
+    for (const call of [{ take_remote: ["title"] }, { title: "Old" }]) expect((await refusal(run("issue_update", HUMAN, { id, ...call }))).message).toMatch(/being sent to GitHub now.*in a minute/);
     expect(rows(id)).toEqual([["title", "New", "waiting"]]);
+    expect(await run("issue_update", HUMAN, { id, title: "Newer" }, writer)).toMatchObject({ changed: [], pending: [{ value: "Newer", state: "waiting" }] });
+    expect(rows(id)).toEqual([["title", "New", "discarded"], ["title", "Newer", "waiting"]]);
     expect(store.getIssue(id)!.title).toBe("Old");
+  });
+
+  test("the edit itself is in the record before GitHub is asked, and no reader is told of it until the call is over", async () => {
+    const id = mirrored();
+    await run("issue_update", HUMAN, { id, title: "Kept" }, down);
+    let during: unknown[] = [];
+    const watching: RemoteIssueWriter = async (...asked) => {
+      during = [rows(id), store.pendingChanges.live(id).at(-1)!.sendingUntil, (await run("issue_get", HUMAN, { id })).pending.map(({ value }: { value: string }) => value), listPending(store, { withhold: false }).map(({ change }) => change.value)];
+      return down(...asked);
+    };
+    await run("issue_update", HUMAN, { id, title: "New" }, watching);
+    expect(during).toEqual([[["title", "Kept", "waiting"], ["title", "New", "sending"]], expect.any(String), ["Kept"], ["Kept"]]);
+    expect(rows(id)).toEqual([["title", "Kept", "discarded"], ["title", "New", "waiting"]]);
+  });
+
+  test("two edits that both come to nothing leave the change kept before them, though the older one ends first", async () => {
+    const id = mirrored();
+    await run("issue_update", HUMAN, { id, title: "Kept" }, down);
+    const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const refusing = (until: Promise<void>): RemoteIssueWriter => async () => (await until, { ok: false, why: "no write access" });
+    const calls = [refusal(run("issue_update", HUMAN, { id, title: "First" }, refusing(first.promise))), refusal(run("issue_update", HUMAN, { id, title: "Second" }, refusing(second.promise)))];
+    first.resolve();
+    await calls[0];
+    second.resolve();
+    expect((await calls[1]!).message).toContain("no write access");
+    expect(rows(id)).toEqual([["title", "Kept", "waiting"], ["title", "First", "discarded"], ["title", "Second", "discarded"]]);
   });
 
   test("an edit of another field goes through", async () => {

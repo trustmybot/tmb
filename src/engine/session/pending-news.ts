@@ -20,7 +20,7 @@ export function takePendingNews(store: Store, atStart: boolean): string {
     const told = store.pendingToldThrough() ?? BEFORE_ANY_EVENT;
     const newest = store.newestEventId();
     if (newest === null) return "";
-    const live = store.pendingChanges.allLive();
+    const live = store.pendingChanges.outstanding(null);
     const events = newest > told ? store.outsideEvents(told, ["pending_change"]) : [];
     const gaveWay = events.filter(({ data }) => data.state === "superseded");
     const changes = gaveWay.map(({ recordId }) => store.pendingChanges.get(recordId)!);

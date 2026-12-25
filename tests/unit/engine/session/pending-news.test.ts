@@ -59,6 +59,15 @@ test("each session start counts what waits, a state with its status as one, and 
   expect(turn()).not.toContain(PENDING_NEWS_HEADING);
 });
 
+test("an edit on its way is no news and is not counted; it is once it waits", () => {
+  const id = mirrored();
+  const sending = store.pendingChanges.keep(HUMAN, { issueId: id, field: "title", value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state: "sending", why: null, theirs: null, sendingUntil: new Date(Date.now() + 60_000).toISOString() });
+  expect(turn()).not.toContain(PENDING_NEWS_HEADING);
+  expect(start()).not.toContain(PENDING_NEWS_HEADING);
+  store.pendingChanges.update(HUMAN, sending.id, { state: "waiting" });
+  expect(turn()).toContain("Waiting for the Human's answer: 0. Waiting for GitHub: 1.");
+});
+
 test("a change that gave way is named once with its field and issue, whichever of two sessions asks, and again at no start or resume", () => {
   const id = mirrored();
   const changes = [keep(id, "title"), keep(id, "state")];

@@ -225,14 +225,13 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
   });
 }
 
-/** The values of the fields sent that the remote holds since as they were asked for, each with the one it held before. */
-function writtenValues(target: RemoteIssueTarget, edit: RemoteIssueEdit, sent: readonly RemoteIssueField[], before: RemoteIssue, after: RemoteIssue): WrittenValue[] {
-  const untaken = compareFields(target, edit, after).map(({ field }) => field);
+/** What the remote holds since of each field sent, taken whole, in part or not at all, with the value it held before. */
+function writtenValues(target: RemoteIssueTarget, sent: readonly RemoteIssueField[], before: RemoteIssue, after: RemoteIssue): WrittenValue[] {
   const valueOf = (held: RemoteIssue, field: RemoteIssueField) => {
     const value = field === "body" ? textOf(held, held.body, target.logins ?? null) : valueIn(held, field);
     return { value, token: tokenOf(target.url, field, value) };
   };
-  return sent.filter((field) => !untaken.includes(field)).map((field) => ({ field, before: valueOf(before, field), after: valueOf(after, field) }));
+  return sent.map((field) => ({ field, before: valueOf(before, field), after: valueOf(after, field) }));
 }
 
 /** The issue's timeline, where one of these fields is on it; undefined when none is, or it cannot be read. */
@@ -346,9 +345,11 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     const why = refusalOf(answer, repo, now);
     if (why !== null) return { ...refused(why, answer, now), ...unheardOf(answer) };
     try {
-      const after = toIssue(JSON.parse((answer as Sent).body), target.remote);
+      const said = JSON.parse((answer as Sent).body) as Record<string, unknown>;
+      const after = toIssue(said, target.remote);
       issue = stateOf(after);
-      wrote = writtenValues(target, edit, sending, held, after);
+      // Of a field its answer leaves out nothing is known.
+      wrote = writtenValues(target, sending.filter((field) => field in said), held, after);
     } catch {
       return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds", temporary: true, unheard: true };
     }
@@ -358,7 +359,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   const untaken = heldUp ?? (await sendPriority(options, repo, path, priority, now));
   if (untaken === null) {
     issue = withPriority(issue, held.fields!, priority.option);
-    return { ok: true, issue, remoteUpdatedAtBeforeWrite, wrote: [...wrote, ...writtenValues(target, edit, ["priority"], held, { ...held, fields: issue.fields! })] };
+    return { ok: true, issue, remoteUpdatedAtBeforeWrite, wrote: [...wrote, ...writtenValues(target, ["priority"], held, { ...held, fields: issue.fields! })] };
   }
   // With nothing else asked for, the whole change was not taken.
   if (Object.entries(edit).every(([field, value]) => value === undefined || field === "priority")) return untaken;

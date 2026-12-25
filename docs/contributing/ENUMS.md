@@ -180,13 +180,14 @@ The engine checks it.
 
 | Value | Meaning |
 |---|---|
+| `sending` | On its way in the Human's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
 | `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
 | `conflict` | The remote holds another value, or refused this one on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the Human settles it |
 | `applied` | The remote took it, or already held the value |
 | `superseded` | The remote's own change is the newer one, so its value stands |
-| `discarded` | The Human kept the remote's value, or took the change back |
+| `discarded` | The Human kept the remote's value, took the change back or asked for another value later, or the remote refused it for good in the call that asked for it |
 
-Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first two are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).
+Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).
 
 ### `pull_requests.state` — a pull request on the remote
 
