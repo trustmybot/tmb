@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // tmb's entry: builds the running tmb from this process, and runs the call by the command table.
-import { cleanMessageOf, codeGraphLoadFailure, keepLastError, messageOf } from "../engine/index.ts";
+import { cleanMessageOf, codeGraphLoadFailure, keepLastError, messageOf, stackOf } from "../engine/index.ts";
 import { answerWithoutCodeGraph, takeRunAgainMark } from "./code-graph-command/index.ts";
 import { CommandLine, CommandTable } from "./dispatch/index.ts";
 import { type ProcessPorts, Runtime } from "./program/index.ts";
@@ -50,7 +50,7 @@ try {
       at: new Date().toISOString(),
       command: failedCommand(argv),
       message: messageOf(error),
-      stack: error instanceof Error ? (error.stack ?? null) : null,
+      stack: stackOf(error),
     });
   } catch {
     // The error above is what matters.

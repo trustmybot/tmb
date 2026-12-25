@@ -77,8 +77,8 @@ export function fetchedRefs(projectDir: string, remotes: readonly string[], base
 /** Parses https://host/owner/name(.git), ssh://user@host[:port]/owner/name(.git) and user@host:owner/name(.git). */
 export function parseRemoteUrl(url: string): GithubRepo | null {
   const trimmed = url.trim();
-  const withScheme = /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(trimmed);
-  const scpLike = /^(?:[^@/]+@)?([^/:]+):(?!\/)([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(trimmed);
+  const withScheme = /^(?:https?|ssh|git):\/\/(?:[^/]+@)?([^/:@]+)(?::\d+)?\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(trimmed);
+  const scpLike = /^(?:[^/]+@)?([^/:@]+):(?!\/)([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(trimmed);
   const found = withScheme ?? scpLike;
   if (found === null) return null;
   const [, host, owner, name] = found;

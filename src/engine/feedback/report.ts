@@ -62,9 +62,9 @@ export function cleanText(text: string, paths: CleanPaths): string {
   let out = text;
   if (paths.project) out = replaceFolder(out, paths.project, "<project>");
   if (paths.home) out = replaceFolder(out, paths.home, "~");
-  out = withoutKeys(out);
   // Credentials in a URL: scheme://user:password@host.
   out = out.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, `$1${REMOVED}@`);
+  out = withoutKeys(out);
   // An authorization header's value.
   out = out.replace(/\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{12,}/g, `$1 ${REMOVED}`);
   // name=value and name: value where the name says it is a secret.

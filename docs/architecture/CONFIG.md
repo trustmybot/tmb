@@ -139,7 +139,6 @@ base_branch = "main" # a branch name
 - **Example.** A check that needs a key reads it from the environment: `test -n "$API_KEY" && bun test` is taken, and `API_KEY=<the key itself> bun test` is refused.
 - **If `config.toml` already holds a key**, stored before tmb refused it, every read of the settings is refused, and so every write through tmb. Take the key out of that line by hand, then revoke it with its vendor, as it stood in a plain file.
 - **Known limit: a key with no known prefix is not caught.** Nor is an `sk-` key with hyphens in it and no vendor's word, since it looks like a name.
-- **Known limit: a name can have a key's shape.** `sk-` and 20 or more letters, digits or underscores in a row, as in a branch `sk-<commit hash>`, is refused.
 - **Known limit: a key stored before stays in the setting history**, in the record. tmb takes no old row out, which is one more reason to revoke it.
 
 ## Keys

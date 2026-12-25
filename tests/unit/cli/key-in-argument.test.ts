@@ -1,9 +1,10 @@
 // A key typed as an argument (trustmybot/tmb#1059): when the command fails on it, neither what tmb
 // prints nor any file it writes, the last error kept for `tmb feedback` included, holds it.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { tmbProcesses } from "../../lib/tmb-processes.ts";
+import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 
 setDefaultTimeout(30_000);
 
@@ -79,5 +80,48 @@ describe("a key typed as an argument of a command that fails on it", () => {
     const { stderr } = processes.run(["init", "--host", "made-up-host-name"], project);
     expect(stderr).toContain("made-up-host-name");
     expect(filesHolding("made-up-host-name")).toEqual([lastError]);
+  });
+});
+
+describe("a push to an address with credentials", () => {
+  const SECRET = "made-up-secret";
+
+  /** Pushes `branch` to `address`, which git reads as a bare repository beside the project, so nothing goes to the network. */
+  function push(address: string, branch: string) {
+    const bare = `${project}-bare.git`;
+    processes.git(processes.scratch, "init", "-q", "--bare", bare);
+    return spawnSync("git", ["-c", `url.${bare}.insteadOf=${address}`, "push", address, branch], { cwd: project, env: processes.env, encoding: "utf8", timeout: 30_000 });
+  }
+
+  test.each([
+    ["a password", `https://ana:${SECRET}@example.com/o/r.git`, "https://example.com/o/r.git"],
+    ["a token alone", `https://${SECRET}@example.com/o/r.git`, "https://example.com/o/r.git"],
+    ["a password over ssh", `ssh://git:${SECRET}@example.com/o/r.git`, "ssh://git@example.com/o/r.git"],
+  ])("with %s leaves them in no row, file or line, refused or taken", (_, address, shown) => {
+    const refused = push(address, "main");
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain(`tmb refused the push to ${shown}: `);
+    processes.git(project, "branch", "-f", "scratch");
+    const taken = push(address, "scratch");
+    expect(taken.status).toBe(0);
+    for (const { stdout, stderr } of [refused, taken]) expect(stdout + stderr).not.toContain(SECRET);
+    expect(filesHolding(SECRET)).toEqual([]);
+    expect(filesHolding(`"remote":"${shown}"`.replaceAll('"', '\\"')).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a command that fails on an error of an odd shape", () => {
+  test.each([
+    ["whose message is an object", "Object.assign(new Error(), { message: { code: 7 } })", "[object Object]"],
+    ["with no message", "Object.assign(new Error(), { message: undefined, stack: 7 })", "undefined"],
+    ["that is no error and has no text", "Object.create(null)", "an error with no text"],
+    ["whose parts cannot be read", "Object.defineProperties(new Error(), { message: { get() { throw 1; } }, stack: { get() { throw 1; } } })", "an error with no text"],
+  ])("prints it, keeps it and exits 1: %s", (_, thrown, said) => {
+    const preload = path.join(processes.scratch, "throws.ts");
+    writeFileSync(preload, `Bun.stdin.text = () => { throw ${thrown}; };\n`);
+    const { status, stderr } = spawnSync(process.execPath, ["--preload", preload, CLI, "pre-push", "origin"], { cwd: project, env: processes.env, input: "", encoding: "utf8", timeout: 30_000 });
+    expect(stderr).toBe(`tmb: ${said}\n`);
+    expect(status).toBe(1);
+    expect(JSON.parse(readFileSync(lastError, "utf8"))).toMatchObject({ command: "pre-push origin", message: said });
   });
 });

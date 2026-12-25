@@ -2,7 +2,7 @@
 // can put it in a report while it is recent.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { withoutKeys } from "../platform/index.ts";
+import { cleanMessageOf, withoutKeys } from "../platform/index.ts";
 import { draftsDir, writeAtomic } from "./drafts.ts";
 
 /** The last error a tmb command gave on this machine, kept so `tmb feedback` can report it. */
@@ -17,8 +17,9 @@ function lastErrorFile(stateDir: string): string {
 
 /** Keeps the error a command failed with, cleaned of anything that may be a key, as it may quote a typed argument (trustmybot/tmb#1059); best effort, as it must never hide the error itself. */
 export function keepLastError(stateDir: string, error: LastError): void {
-  const cleaned: LastError = { at: error.at, command: withoutKeys(error.command), message: withoutKeys(error.message), stack: error.stack === null ? null : withoutKeys(error.stack) };
   try {
+    // A thrown value's parts can be of any shape, whatever their type says.
+    const cleaned: LastError = { at: error.at, command: withoutKeys(error.command), message: cleanMessageOf(error.message), stack: typeof error.stack === "string" ? withoutKeys(error.stack) : null };
     writeAtomic(lastErrorFile(stateDir), JSON.stringify(cleaned, null, 2) + "\n");
   } catch {
     // A state folder that cannot be written loses only this note.

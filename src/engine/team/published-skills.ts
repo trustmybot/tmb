@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addExcludeLine, ExcludeError, excludeFileOf, excludeLineOf, gitFailure, removeExcludeLine, runGit, runningName, GIT_ENV } from "../platform/index.ts";
+import { addExcludeLine, ExcludeError, excludeFileOf, excludeLineOf, gitFailure, removeExcludeLine, runGit, runningName, GIT_ENV, withoutCredentials } from "../platform/index.ts";
 import { type Actor, type Store, ValueError } from "../record/index.ts";
 import {
   attachableRoles,
@@ -54,9 +54,9 @@ const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /** git never asks for a password on a terminal here: a source that needs one fails with git's error. */
 
-/** The source an installed published skill is recorded under. */
+/** The source an installed published skill is recorded under, with no credentials of its address. */
 export function publishedSkillSource(url: string, folder: string, commit: string): string {
-  return `${url}#${folder}@${commit}`;
+  return `${withoutCredentials(url)}#${folder}@${commit}`;
 }
 
 function urlOf(url: string): string {
@@ -97,7 +97,7 @@ function fetchCommit(dir: string, url: string, ref: string): string {
     return result.stdout;
   };
   git(["init", "-q"], "preparing a folder to fetch into");
-  git(["fetch", "-q", "--depth", "1", "--no-tags", url, ref], `fetching ${ref} from ${url}`);
+  git(["fetch", "-q", "--depth", "1", "--no-tags", url, ref], `fetching ${ref} from ${withoutCredentials(url)}`);
   const commit = git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], `resolving ${ref}`);
   git(["-c", "advice.detachedHead=false", "checkout", "-q", "--detach", commit], `checking out ${commit}`);
   return commit;
@@ -224,11 +224,12 @@ export function vetPublishedSkill(host: ProjectSkillHost, url: string, folder?: 
   const inRepo = folderOf(folder);
   const wanted = ref === undefined || ref.trim() === "" ? "HEAD" : ref.trim();
   if (wanted.startsWith("-")) throw new ValueError(`a ref does not start with "-", got ${JSON.stringify(ref)}`);
+  const shown = withoutCredentials(source);
   return inTemporaryFolder((dir) => {
     const commit = fetchCommit(dir, source, wanted);
     const checked = checkFolder(dir, inRepo, host);
-    const install = [runningName(), "skill", "install", checked.name, "--role", "<role>", "--from", shellWord(source), ...(inRepo === "" ? [] : ["--path", shellWord(inRepo)]), "--commit", commit];
-    return { tier: "unlisted", name: checked.name, url: source, path: inRepo, commit, files: checked.files, allowedTools: checked.allowedTools, install: install.join(" ") };
+    const install = [runningName(), "skill", "install", checked.name, "--role", "<role>", "--from", shellWord(shown), ...(inRepo === "" ? [] : ["--path", shellWord(inRepo)]), "--commit", commit];
+    return { tier: "unlisted", name: checked.name, url: shown, path: inRepo, commit, files: checked.files, allowedTools: checked.allowedTools, install: install.join(" ") };
   });
 }
 
@@ -283,7 +284,7 @@ export function installPublishedSkill(store: Store, host: ProjectSkillHost, proj
   }
   return inTemporaryFolder((dir) => {
     const fetched = fetchCommit(dir, url, commit);
-    if (fetched !== commit) throw new ValueError(`${url} resolved ${commit} to ${fetched}; install the commit the vet printed`);
+    if (fetched !== commit) throw new ValueError(`${withoutCredentials(url)} resolved ${commit} to ${fetched}; install the commit the vet printed`);
     const checked = checkFolder(dir, inRepo, host);
     if (checked.name !== skill) throw new ValueError(`the skill at this source is named ${checked.name}, not ${skill}; install it as ${checked.name}`);
     const sha256 = filesHash(checked.dir, checked.files);

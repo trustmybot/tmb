@@ -162,6 +162,34 @@ describe("vetPublishedSkill", () => {
   });
 });
 
+describe("a published skill at an address with credentials", () => {
+  const SECRET = "made-up-secret";
+  const ADDRESS = `https://ana:${SECRET}@example.com/o/r.git`;
+  const from = { url: ADDRESS, path: "skills/pdf-forms" };
+
+  // git reads the local repository in the address's place, so nothing goes to the network.
+  beforeEach(() => {
+    Object.assign(process.env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${url}.insteadOf`, GIT_CONFIG_VALUE_0: ADDRESS });
+  });
+  afterEach(() => {
+    for (const name of ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"]) delete process.env[name];
+  });
+
+  test("is vetted and installed, and neither the answers nor the record hold them", () => {
+    const vet = vetPublishedSkill(host, ADDRESS, from.path);
+    expect(vet.url).toBe("https://example.com/o/r.git");
+    expect(vet.install).toContain("--from https://example.com/o/r.git ");
+    const installed = withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["worker"], { ...from, commit: tagged }, HUMAN));
+    expect(installed.source).toBe(`https://example.com/o/r.git#skills/pdf-forms@${tagged}`);
+    const events = withStore((store) => JSON.stringify(store["log"].db.query("SELECT * FROM events").all()));
+    expect(JSON.stringify([vet, installed, skillRows()]) + events).not.toContain(SECRET);
+  });
+
+  test("is refused without them when the fetch fails", () => {
+    expect(() => vetPublishedSkill(host, ADDRESS, from.path, "no-such-ref")).toThrow("fetching no-such-ref from https://example.com/o/r.git failed");
+  });
+});
+
 describe("installPublishedSkill", () => {
   test("copies the folder, keeps it out of git once, and records one row with its source, roles, commit and hash", () => {
     const skill = install("pdf-forms", ["worker", "designer"], tagged);

@@ -455,13 +455,46 @@ describe("the shape of a key in a setting", () => {
     expect(hasKeyShape(`KEY='${key}'`)).toBe(true);
   });
 
-  test("a private key's header alone has none, and is still cleaned from text", () => {
+  test("a private key's header alone has none", () => {
     expect(hasKeyShape(PRIVATE_HEADER)).toBe(false);
-    expect(withoutKeys(PRIVATE_HEADER)).toBe("<removed>");
   });
 
   test.each(["sk-add_retry_to_uploader", "sk-translations_and_fonts_for_every_locale", "sk-add_oauth2_to_uploader"])("is not a branch of plain words: %s", (name) => {
     expect(hasKeyShape(`users/${name}`)).toBe(false);
+  });
+});
+
+describe("a private key in a text that is cleaned", () => {
+  const END = PRIVATE_HEADER.replace("BEGIN", "END");
+  const AFTER = "\n  1a2b3c4 fix the parser\nReview the branch first, then push again.";
+
+  test.each([
+    ["at the end", `scan for ${PRIVATE_HEADER}`],
+    ["before other commits and the way on", `it brings 2 commits:\n  9f8e7d6 refuse ${PRIVATE_HEADER}${AFTER}`],
+    ["before a whole commit hash", `${PRIVATE_HEADER}\n${"1a2b3c4d".repeat(5)} fix the parser`],
+    ["before a path", `${PRIVATE_HEADER} src/components/authentication/providers holds it`],
+    ["twice", `${PRIVATE_HEADER}\n${PRIVATE_HEADER}${AFTER}`],
+    ["with its end line quoted too", `from ${PRIVATE_HEADER} to ${END}${AFTER}`],
+  ])("a header with no key after it is kept, with all the text: %s", (_, text) => {
+    expect(withoutKeys(text)).toBe(text);
+  });
+
+  test.each([
+    ["whole", PRIVATE_KEY],
+    ["whole, on one line", PRIVATE_KEY.replaceAll("\n", " ")],
+    ["whole, its line ends escaped", PRIVATE_KEY.replaceAll("\n", "\\n")],
+    ["whole, with Windows line ends", PRIVATE_KEY.replaceAll("\n", "\r\n")],
+    ["whole, each line quoted", PRIVATE_KEY.replaceAll("\n", "\n> ")],
+    ["whole, encrypted", PRIVATE_KEY.replace("\n", `\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n`)],
+    ["cut after a line", `${PRIVATE_HEADER}\n${PRIVATE_BODY}`],
+    ["cut within a line", `${PRIVATE_HEADER}\n${PRIVATE_BODY}\n${PIECE}`],
+    ["cut within its first line", `${PRIVATE_HEADER}\n${PIECE}`],
+  ])("a key is removed, and the text around it stays: %s", (_, key) => {
+    const text = `a header, ${PRIVATE_HEADER}, then a key:\n${key}${AFTER}`;
+    const clean = withoutKeys(text);
+    expect(clean).not.toContain(PIECE);
+    expect(clean).toStartWith(`a header, ${PRIVATE_HEADER}, then a key:\n<removed>`);
+    expect(clean).toEndWith(AFTER);
   });
 });
 
