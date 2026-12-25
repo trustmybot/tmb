@@ -1,5 +1,5 @@
 // The Human's changes to mirrored issues: one row per edit and value, a state with its status being one, written before the remote is asked
-// and kept until the remote took it, the remote's newer change stood, or the Human answered. The issue's own row keeps the remote's value until then.
+// and kept until the remote took it or the Human answered. The issue's own row keeps the remote's value until then.
 // Of a value's live rows the newest is the one that counts. A row ends by what the remote did with it. The older rows of its value end with
 // it once the remote took it, whole or in part, or once it is kept itself, as it then takes their place; while it is on its way they stay
 // beneath it, one that waits since then too, and one of them counts again if the remote takes nothing of it. A settled row stays, so what was
@@ -17,7 +17,7 @@ export type StateWithStatus = { state?: string; status?: string | null };
 /** A field's value: a text, a list of names, a state with its status, or null for none. */
 export type FieldValue = string | readonly string[] | StateWithStatus | null;
 
-/** The remote's value a change is in conflict with, gave way to, or, while it waits, is to replace as the Human answered. */
+/** The remote's value a change is in conflict with or, while it waits, is to replace as the Human answered. */
 type Theirs = { value: FieldValue; changedAt: string; changedBy: string | null; token: string | null };
 
 export type PendingChange = {
@@ -25,9 +25,9 @@ export type PendingChange = {
   issueId: string;
   /** The field, `state` for a state with its status. */
   field: string;
-  /** The value asked for, as it is sent: a milestone by the remote's own id. */
+  /** The value asked for, as it is sent: a milestone by the remote's own id, a list or a body once merged with the remote's changes. */
   value: FieldValue;
-  /** What the record held of the field when the change was asked for; undefined when it had never read it from the remote. */
+  /** The value it is to replace: what the record held of the field when the change was asked for, then the remote's value it was merged onto or a write of tmb's left; undefined when the record had never read it. */
   base: FieldValue | undefined;
   /** The remote's update time of the issue as the record held it then; null when it held none. */
   baseUpdatedAt: string | null;
@@ -49,7 +49,7 @@ export type PendingChange = {
 export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number] | "applied"; sendingUntil?: string };
 
 /** What becomes of a row; a field left out stays as it is. */
-export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "base" | "theirs" | "sendingUntil">>;
+export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "value" | "base" | "theirs" | "sendingUntil">>;
 
 type PendingChangeRow = {
   id: string;
@@ -157,13 +157,13 @@ export class PendingChangeRepository {
   }
 
   /** Changes a live row; one already settled stays as it is, but for `mayBecome`, and for how its own send ends, given alone. Writes nothing when nothing differs. */
-  update(actor: Actor, id: string, { base, theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
+  update(actor: Actor, id: string, { value, base, theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
     this.log.transaction(() => {
       const row = this.log.db.query("SELECT * FROM pending_changes WHERE id = ?").get(id) as PendingChangeRow | null;
-      const isMarkAlone = [base, theirs, ...Object.values(rest)].every((value) => value === undefined);
+      const isMarkAlone = [value, base, theirs, ...Object.values(rest)].every((given) => given === undefined);
       if (row === null || !(isMarkAlone || mayBecome(row, rest.state))) return;
-      const wanted = { ...rest, ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: sendingUntil };
-      const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column as keyof PendingChangeRow] !== value));
+      const wanted = { ...rest, ...(value === undefined ? {} : { value: JSON.stringify(value) }), ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: sendingUntil };
+      const data = Object.fromEntries(Object.entries(wanted).filter(([column, given]) => given !== undefined && row[column as keyof PendingChangeRow] !== given));
       if (Object.keys(data).length > 0) this.log.update(actor, "pending_change", id, data);
       if (rest.state !== undefined) this.settleOlder(actor, this.get(id)!);
     });

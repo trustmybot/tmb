@@ -217,14 +217,14 @@ describe("a waiting change", () => {
 });
 
 describe("a change GitHub's own meets", () => {
-  test("made after the edit: GitHub's value stands, and the edit is kept as superseded with both values", async () => {
+  test("made after the edit: it does not win by its time, and the edit waits as a conflict with both values", async () => {
     const remote = await synced();
     keep("title", "Mine", "Old", { askedAt: "2026-12-01T00:00:00.000Z" });
     remote.change({ title: "Theirs" }, "2026-12-01T01:00:00Z", "RenamedTitleEvent");
     await poll(remote);
     expect(remote.sent).toEqual([]);
     expect(held().title).toBe("Theirs");
-    expect(only()).toMatchObject({ value: "Mine", base: "Old", state: "superseded", theirs: { value: "Theirs", changedAt: "2026-12-01T01:00:00Z", changedBy: "bo" } });
+    expect(only()).toMatchObject({ value: "Mine", base: "Old", state: "conflict", theirs: { value: "Theirs", changedAt: "2026-12-01T01:00:00Z", changedBy: "bo" } });
   });
 
   test("made before the edit: it waits as a conflict, and no later sync sends it", async () => {
@@ -237,7 +237,7 @@ describe("a change GitHub's own meets", () => {
     expect(only()).toMatchObject({ state: "conflict", theirs: { value: "Theirs", token: expect.any(String) } });
   });
 
-  test("a status changed without its state after an earlier reopening: the issue's time decides, and nobody is named", async () => {
+  test("a status changed without its state after an earlier reopening: the issue's time is shown, and nobody is named", async () => {
     const remote = await synced();
     remote.change({ state: "closed" }, "2026-12-01T00:00:00Z", "ClosedEvent");
     remote.change({ state: "open", status: { name: "Todo" } }, "2026-12-01T01:00:00Z", "ReopenedEvent");
@@ -245,7 +245,7 @@ describe("a change GitHub's own meets", () => {
     keep("state", { state: "closed", status: "done" }, { state: "open", status: null }, { askedAt: "2026-12-02T00:00:00.000Z" });
     await poll(remote);
     expect(remote.sent).toEqual([]);
-    expect(only()).toMatchObject({ state: "superseded", theirs: { value: { state: "open", status: "in_review" }, changedAt: "2026-12-03T00:00:00Z", changedBy: null } });
+    expect(only()).toMatchObject({ state: "conflict", theirs: { value: { state: "open", status: "in_review" }, changedAt: "2026-12-03T00:00:00Z", changedBy: null } });
   });
 
   test("a conflict that waits names nobody once only the status changed since it was shown, and who changed the state once that did", async () => {
@@ -261,22 +261,22 @@ describe("a change GitHub's own meets", () => {
     expect(only()).toMatchObject({ state: "conflict", theirs: { value: { state: "open", status: "todo" }, changedAt: "2026-12-03T00:00:00Z", changedBy: "bo" } });
   });
 
-  test("a body's time is the issue's, so GitHub's stands in doubt", async () => {
+  test("a body's time is the issue's, and names nobody", async () => {
     const remote = await synced();
     keep("body", "Mine", "", { askedAt: "2026-12-01T00:00:00.000Z" });
     remote.change({ body: "Theirs" }, "2026-12-01T00:00:00Z");
     await poll(remote);
-    expect(only()).toMatchObject({ state: "superseded", theirs: { value: "Theirs", changedBy: null } });
+    expect(only()).toMatchObject({ state: "conflict", theirs: { value: "Theirs", changedAt: "2026-12-01T00:00:00Z", changedBy: null } });
   });
 
-  test("a label added on GitHub since is never dropped", async () => {
+  test("a label added on GitHub since is sent back with the edit's, and nobody is asked", async () => {
     const remote = await synced();
     keep("labels", ["a", "b"], ["a"], { askedAt: "2026-12-02T00:00:00.000Z" });
     remote.change({ labels: [{ name: "a" }, { name: "c" }] }, "2026-12-01T00:00:00Z", "LabeledEvent");
     await poll(remote);
-    expect(remote.sent).toEqual([]);
-    expect(held().labels).toEqual(["a", "c"]);
-    expect(only()).toMatchObject({ state: "conflict", theirs: { value: ["a", "c"] } });
+    expect(remote.sent).toEqual([{ labels: ["a", "c", "b"] }]);
+    expect(held().labels).toEqual(["a", "c", "b"]);
+    expect(only()).toMatchObject({ value: ["a", "c", "b"], base: ["a", "c"], state: "applied", theirs: null });
   });
 
   test("leaves the issue's other changes to be sent in the same run", async () => {
@@ -286,7 +286,7 @@ describe("a change GitHub's own meets", () => {
     remote.change({ title: "Theirs" }, "2026-12-01T01:00:00Z", "RenamedTitleEvent");
     await poll(remote);
     expect(remote.sent).toEqual([{ labels: ["a", "b"] }]);
-    expect(changes().map(({ state }) => state)).toEqual(["superseded", "applied"]);
+    expect(changes().map(({ state }) => state)).toEqual(["conflict", "applied"]);
   });
 });
 
@@ -619,10 +619,10 @@ describe("a waiting priority, which is a write of its own", () => {
     expect(remote.asked.filter(({ graphql }) => graphql !== undefined)).toEqual([]);
   });
 
-  test.each<[string, string, string]>([
-    ["just after GitHub's change, before the time of its event, is the newer one and waits for the Human", "2026-12-01T00:00:01.500Z", "conflict"],
-    ["just before GitHub's change gives way to it", "2026-11-30T23:59:59.500Z", "superseded"],
-  ])("asked for %s", async (_when, askedAt, state) => {
+  test.each([
+    ["after", "2026-12-01T00:00:01.500Z"],
+    ["before", "2026-11-30T23:59:59.500Z"],
+  ])("asked for just %s GitHub's change waits for the Human, who is shown when that was made and not the time of its event", async (_when, askedAt) => {
     const remote = await prioritized();
     keep("priority", "low", "high", { askedAt });
     remote.change({ issue_field_values: [priorityValue("Urgent")] }, "2026-12-01T00:00:00Z");
@@ -630,7 +630,7 @@ describe("a waiting priority, which is a write of its own", () => {
     remote.change({ title: "Theirs" }, "2026-12-01T00:10:00Z", "RenamedTitleEvent");
     await poll(remote);
     expect(remote.sent).toEqual([]);
-    expect(only()).toMatchObject({ value: "low", state, theirs: { value: "urgent", changedAt: "2026-12-01T00:00:00Z", changedBy: "bo" } });
+    expect(only()).toMatchObject({ value: "low", state: "conflict", theirs: { value: "urgent", changedAt: "2026-12-01T00:00:00Z", changedBy: "bo" } });
   });
 
   test("in conflict follows GitHub's next change, made before the event of the one shown", async () => {
@@ -665,18 +665,23 @@ const dies = () => {
 };
 const names = (...labels: string[]) => labels.map((name) => ({ name }));
 
-/** One field as GitHub holds it: the edit, the value first held, and what GitHub's becomes, twice. */
-const FIELDS: { field: string; mine: PendingChange["value"]; event?: string; first: Record<string, unknown>; second: Record<string, unknown>; shownFirst: unknown; shownSecond: unknown }[] = [
+/** Sets the guard a conflict that was shown leaves: a list, which merges, is asked about only then. */
+const guard = (field: string) => withStore((store) => store.remoteGuards.set(issueId(), field, { setAt: new Date().toISOString(), sent: false, read: false }));
+
+/** One field as GitHub holds it: the edit, the value first held, and what GitHub's becomes, twice; `by` is null where GitHub names nobody. */
+const FIELDS: { field: string; mine: PendingChange["value"]; event?: string; isGuarded?: true; by?: null; first: Record<string, unknown>; second: Record<string, unknown>; shownFirst: unknown; shownSecond: unknown }[] = [
   { field: "title", mine: "Mine", event: "RenamedTitleEvent", first: { title: "Theirs" }, second: { title: "Theirs again" }, shownFirst: "Theirs", shownSecond: "Theirs again" },
-  { field: "labels", mine: ["area/tests"], event: "LabeledEvent", first: { labels: names("a", "z1") }, second: { labels: names("a", "z1", "z2") }, shownFirst: ["a", "z1"], shownSecond: ["a", "z1", "z2"] },
+  { field: "body", mine: "Mine", by: null, first: { body: "Theirs" }, second: { body: "Theirs again" }, shownFirst: "Theirs", shownSecond: "Theirs again" },
+  { field: "labels", mine: ["area/tests"], isGuarded: true, event: "LabeledEvent", first: { labels: names("a", "z1") }, second: { labels: names("a", "z1", "z2") }, shownFirst: ["a", "z1"], shownSecond: ["a", "z1", "z2"] },
   { field: "priority", mine: "low", first: { issue_field_values: [priorityValue("High")] }, second: { issue_field_values: [priorityValue("Urgent")] }, shownFirst: "high", shownSecond: "urgent" },
 ];
 
-describe.each(FIELDS)("a conflict of the $field, with a sync between the showing and the answer", ({ field, mine, event, first, second, shownFirst, shownSecond }) => {
+describe.each(FIELDS)("a conflict of the $field, with a sync between the showing and the answer", ({ field, mine, event, isGuarded, by = "bo", first, second, shownFirst, shownSecond }) => {
   async function conflicted() {
     const remote = await synced();
     remote.change({ issue_field_values: [priorityValue("Someday")] }, "2026-11-27T00:00:00Z");
     await poll(remote);
+    if (isGuarded) guard(field);
     remote.change(first, "2026-12-01T00:00:00Z", event);
     const error = await refusal(edit(remote.writer, { [field]: mine }));
     expect(error.conflicts).toMatchObject([{ field, theirs: shownFirst }]);
@@ -688,7 +693,7 @@ describe.each(FIELDS)("a conflict of the $field, with a sync between the showing
   test("shows GitHub's newest value with its token, and the token shown before replaces nothing", async () => {
     const { remote, old } = await conflicted();
     const [now] = await shown();
-    expect(now).toMatchObject({ field, state: "conflict", theirs: shownSecond, theirsChangedAt: "2026-12-02T00:00:00Z", theirsChangedBy: "bo" });
+    expect(now).toMatchObject({ field, state: "conflict", theirs: shownSecond, theirsChangedAt: "2026-12-02T00:00:00Z", theirsChangedBy: by });
     expect(now.token).not.toBe(old);
     const again = await refusal(edit(remote.writer, { [field]: mine, replace_remote: { [field]: old } }));
     expect(again.conflicts).toMatchObject([{ theirs: shownSecond, token: now.token }]);
@@ -1767,7 +1772,7 @@ describe("two writes of one value at a time", () => {
     const sentBefore = remote.sent.length;
     await poll(remote);
     expect(remote.sent).toHaveLength(sentBefore);
-    expect(changes().map(({ state }) => state)).toEqual(["applied", "superseded"]);
+    expect(changes().map(({ state }) => state)).toEqual(["applied", "conflict"]);
   });
 
   test.each(["out of reach", "in conflict"])("an older edit that was never sent, %s, leaves the newer title and says what of it is kept", async (how) => {
@@ -2038,15 +2043,16 @@ describe("a newer edit GitHub takes only in part, or not at all, over an older c
     expect(guardOf("priority")).toMatchObject({ sent: true });
   });
 
-  /** An edit of the assignees that met someone's change to cy, and its token. */
+  /** An edit of the assignees to bob that met someone adding cy to ann, and its token. */
   async function inConflict(): Promise<{ remote: GitHub; token: string }> {
     const remote = await ready();
-    remote.change({ assignees: names("login", ["cy"]) }, later(0), "AssignedEvent");
-    const { conflicts } = await refusal(edit(remote.writer, { assignees: ["ann", "bob"] }));
+    guard("assignees");
+    remote.change({ assignees: names("login", ["ann", "cy"]) }, later(0), "AssignedEvent");
+    const { conflicts } = await refusal(edit(remote.writer, { assignees: ["bob"] }));
     return { remote, token: conflicts[0].token };
   }
 
-  test.each([{ how: "a part", part: { assignees: names("login", ["dan"]) }, answer: ["dan", "ghost"] }, { how: "a part GitHub held already", part: {}, answer: ["cy", "ghost"] }])("an answer to a conflict taken in $how leaves no conflict with the value and token from before it", async ({ part, answer }) => {
+  test.each([{ how: "a part", part: { assignees: names("login", ["dan"]) }, answer: ["dan", "ghost"] }, { how: "a part GitHub held already", part: {}, answer: ["ann", "ghost"] }])("an answer to a conflict taken in $how leaves no conflict with the value and token from before it", async ({ part, answer }) => {
     const { remote, token } = await inConflict();
     takes(remote, part);
     expect((await refusal(edit(remote.writer, { assignees: answer, replace_remote: { assignees: token } }))).message).toContain(REPLACED_IT);
@@ -2146,14 +2152,14 @@ describe("a close that waits while tmb itself moves the issue's status", () => {
     expect(remote.issue()).toMatchObject({ state: "closed" });
   });
 
-  test("gives way to somebody's change, though tmb moved the status after it", async () => {
+  test("waits for the Human after somebody's change, though tmb moved the status after it", async () => {
     const remote = await waiting();
     remote.change({ status: { name: "Backlog" } }, later(30));
     setSystemTime(new Date(Date.now() + 60_000));
     await move(remote, "in_progress");
     await poll(remote);
     expect(remote.issue()).toMatchObject({ state: "open", status: { name: "In progress" } });
-    expect(only()).toMatchObject({ state: "superseded", base: { status: "todo" } });
+    expect(only()).toMatchObject({ state: "conflict", base: { status: "todo" } });
   });
 
   test("a move that lands between a sync's read of the change and its write leaves it waiting for the next sync", async () => {

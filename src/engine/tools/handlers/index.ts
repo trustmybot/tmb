@@ -56,5 +56,6 @@ export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 
 export { closeIssuesIfDone, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
 export { followBody } from "./mirrored-issue.ts";
+export { MERGED_FIELDS, mergeValue } from "./value-merge.ts";
 export { sendPendingChanges, shownPending } from "./pending-changes.ts";
 export { type ListedPendingChange, listPending, type PendingItem } from "./pending-list.ts";

@@ -3,6 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { type Actor, attributionColumns, attributionOf, type FieldValue, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, SYNCER, writeAttribution } from "../../record/index.ts";
 import { attributionOn, loginsOf, settingsByRepo } from "../../workspace/index.ts";
+import { isMergedField, isSameMerged, mergeValue } from "./value-merge.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
 
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
@@ -77,15 +78,20 @@ function isSameStored(one: FieldValue, other: FieldValue): boolean {
  * not, takes the value now held as the one it replaces. It does where the Human asked for it after one of the changes the write `sent`: they
  * had seen the value that one replaced, though the record may not have read it. It does too where the value it was to replace until then is
  * the one the write replaced; else somebody changed the field in between, and the change is judged against its own base as ever. A change in
- * conflict stays the Human's to answer. An answer that says what it wrote shows
- * the body too, as a read that began at `began` (`followBody`).
+ * conflict stays the Human's to answer. One of a list or a body asked for later is first merged with what the write found on the remote
+ * (`followOwnMerge`). An answer that says what it wrote shows the body too, as a read that began at `began` (`followBody`).
  */
 export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote }: TakenAnswer, sent: readonly PendingChange[], began: string): void {
-  for (const { id, field, state, base, theirs } of store.pendingChanges.live(issueId)) {
+  for (const change of store.pendingChanges.live(issueId)) {
+    const { id, field, state, base, theirs } = change;
     const written = wrote?.find((each) => each.field === field);
     if (written === undefined || state === "conflict") continue;
     const { before, after } = written;
-    const isLater = sent.some((change) => change.field === field && change.id < id);
+    const isLater = sent.some((each) => each.field === field && each.id < id);
+    if (isLater && isMergedField(field)) {
+      followOwnMerge(store, actor, change, written, issue.remoteUpdatedAt);
+      continue;
+    }
     // With a token the change waits to replace the value the Human answered, not its base.
     if (theirs !== null && theirs.token !== null) {
       if (isLater || theirs.token === before.token) store.pendingChanges.update(actor, id, { base: after.value, theirs: { value: after.value, changedAt: issue.remoteUpdatedAt, changedBy: null, token: after.token } });
@@ -94,6 +100,29 @@ export function followOwnWrite(store: Store, actor: Actor, issueId: string, { is
   const own = sent.find(({ field }) => field === "body");
   if (wrote !== undefined || own !== undefined) followBody(store, actor, issueId, issue.body, began, own?.id);
 }
+
+/** The value a change replaces: with a token, the one the Human answered, else its base. */
+export const replacedBy = ({ base, theirs }: Pick<PendingChange, "base" | "theirs">): FieldValue | undefined => (theirs !== null && theirs.token !== null ? theirs.value : base);
+
+/**
+ * A list or a body the Human asked for after the change a write of tmb's sent, once that write landed at `landedAt`. It takes the place of
+ * that change, and not of what the write found on the remote and merged in: it is brought onto that value, and then replaces the one the
+ * write left. One asked for over a value the record read after the write landed has seen both, and one that cannot be merged is
+ * left for the next sync to compare, so nothing of the remote's is replaced unseen.
+ */
+function followOwnMerge(store: Store, actor: Actor, change: PendingChange, { before, after }: WrittenValue, landedAt: string): void {
+  const { id, issueId, field, value, base, baseUpdatedAt, theirs } = change;
+  const isAnswered = theirs !== null && theirs.token !== null;
+  const isLandingRead = !isAnswered && base != null && isMergedField(field) && !isSameMerged(field, base, before.value) && baseUpdatedAt !== null && Date.parse(baseUpdatedAt) >= Date.parse(landedAt);
+  const merged = isLandingRead ? null : mergeValue(field, replacedBy(change), value, before.value);
+  if (merged === null) return;
+  const held = { value: after.value, changedAt: landedAt, changedBy: null, token: after.token };
+  if (!merged.isConflict) return store.pendingChanges.update(actor, id, { value: merged.value, base: after.value, ...(isAnswered ? { theirs: held } : {}) });
+  store.pendingChanges.update(actor, id, { value: merged.value, base: after.value, theirs: held, state: "conflict", why: BOTH_CHANGED });
+  store.remoteGuards.set(issueId, field, { setAt: new Date().toISOString(), sent: false, read: false });
+}
+/** Why a change waits for the Human where no earlier send of tmb's plays a part. */
+export const BOTH_CHANGED = "GitHub's value was changed too, so it waits for your answer";
 
 /**
  * What a read of the issue that began at `began` and showed `body` says of the ticks the Human asked for, by their marks (`mayHaveLanded`). One they

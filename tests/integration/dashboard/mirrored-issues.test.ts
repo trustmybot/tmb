@@ -61,7 +61,7 @@ test("a close the remote took is recorded as the Human's", async () => {
   };
   const { status, sent } = await close(answer);
   expect(status).toBe(200);
-  expect(sent).toEqual([{ target: { remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-11-26T00:00:00Z", base: { state: { state: "open", status: null } }, logins: null, isStatusRead: false }, edit: { state: "closed" } }]);
+  expect(sent).toEqual([{ target: { remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-11-26T00:00:00Z", base: { state: { state: "open", status: null } }, logins: null, isStatusRead: false, rebase: expect.any(Function) }, edit: { state: "closed" } }]);
   expect(recorded()).toMatchObject({ state: "closed", actor: { kind: "human" }, events: 2 });
 });
 
@@ -155,6 +155,8 @@ test("a sync between the conflict shown and its answer sends nothing over the ne
   const remote = github();
   dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
   const names = (...labels: string[]) => ({ labels: labels.map((name) => ({ name })) });
+  // A list merges, so it is asked about only while an earlier conflict guards it.
+  onRecord((store) => store.remoteGuards.set(issueId, "labels", { setAt: "2026-11-26T00:00:00Z", sent: false, read: false }));
   remote.change(names("a", "z1"), "LabeledEvent");
   const first = await save("edit", { labels: ["area/tests"] });
   remote.change(names("a", "z1", "z2"), "LabeledEvent");

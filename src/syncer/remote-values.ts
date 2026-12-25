@@ -1,7 +1,7 @@
 // A field of an issue as the remote holds it: when two values say the same, the token that stands for one, and the kept conflicts that
 // follow it. The writer compares by these and the fold keeps a conflict's value by them, so a token means one thing wherever it was made.
 import { createHash } from "node:crypto";
-import { type FieldValue, followBody, type MirroredRow, namesKey, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store } from "../engine/index.ts";
+import { type FieldValue, followBody, type MirroredRow, mergeValue, namesKey, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store } from "../engine/index.ts";
 import { changeTime, newestChange } from "./change-accounts.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
 
@@ -66,7 +66,7 @@ const syncer = { kind: "tmb", source: "syncer" } as const;
 
 /**
  * What a read of an issue that began at `began` says of its pending changes. A conflict that waits for the Human follows it: `theirs` and
- * its token become the remote's value now, which is guarded as one shown. Then each guard it was read since is told so. A read that began
+ * its token become the remote's value now, which is guarded as one shown, and a list or a body is merged with it. Then each guard it was read since is told so. A read that began
  * before a guard was set, or at a time not known, says nothing of that value. `before` is the row as it was until this read.
  */
 export function followRead(store: Store, row: MirroredRow, before: MirroredRow, held: RemoteIssue, logins: ReadonlySet<string> | null, timeline: readonly TimelineItem[] | undefined, began: string | null): void {
@@ -78,7 +78,8 @@ export function followRead(store: Store, row: MirroredRow, before: MirroredRow, 
     const url = String(row.remote_url ?? "");
     const { theirs: value, ...theirs } = theirsIn(url, held, field, milestoneTitle(store, held.milestoneRemoteId), logins, timeline, before.remote_updated_at, change.theirs?.value ?? change.base);
     if (theirs.token === (change.theirs === null ? change.base !== undefined && tokenOf(url, field, change.base) : change.theirs.token)) continue;
-    store.pendingChanges.update(syncer, change.id, { theirs: { value, ...theirs } });
+    const merged = mergeValue(field, change.base, change.value, value);
+    store.pendingChanges.update(syncer, change.id, { ...(merged === null ? {} : { value: merged.value, base: value }), theirs: { value, ...theirs } });
     if (guard === null || guard.sent) store.remoteGuards.set(row.id, field, { setAt: began ?? new Date().toISOString(), sent: false, read: false });
   }
   if (began === null) return;
