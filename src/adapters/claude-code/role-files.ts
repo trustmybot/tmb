@@ -285,8 +285,11 @@ export function interactiveCommand(
   const wired = projectDir === undefined ? null : toolServer.wiredCommand(projectDir);
   const allowedTools = [...LOCAL_RUN.plannerAllowedTools, `Bash(${startOnCommandPrefix(wired ?? undefined)} *)`];
   // List flags (--mcp-config, --tools, --disallowedTools, --allowedTools) are separated by non-list
-  // flags, with --allowedTools last before `-- <prompt>` so the prompt is never read as an option,
-  // a subcommand, or an allowed tool.
+  // flags, with --allowedTools last before `-- <prompt>` so the prompt is never read as an option or
+  // an allowed tool. Claude Code 2.1.353 still matches a single-word operand after `--` against its
+  // subcommands (e.g. `mcp`), so a one-word prompt carries a trailing newline.
+  const trimmed = prompt.trim();
+  const openingPrompt = trimmed === "" ? [] : ["--", /\s/.test(trimmed) ? prompt : `${trimmed}\n`];
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.model,
@@ -305,7 +308,7 @@ export function interactiveCommand(
     LOCAL_RUN.plannerPermissionMode,
     ROLE_RUN.allowedTools,
     ...allowedTools,
-    ...(prompt.trim() === "" ? [] : ["--", prompt]),
+    ...openingPrompt,
   ];
   return { argv, env, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }

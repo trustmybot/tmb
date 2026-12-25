@@ -1549,5 +1549,14 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
     expect(nested.captured.env.TMB_LOCAL_SERVER).toBe(serverUrl());
     expect(nested.captured.env.TMB_LOCAL_MODEL).toBe("qwen3:8b");
     expect(Object.hasOwn(nested.captured.env, "TMB_LOCAL_EFFORT")).toBe(false);
+
+    // One-word opening prompt on Claude Code gets a trailing newline after `--`; multi-word stays unchanged.
+    const oneWord = await runWithCapture(["planner", "--host", "claude-code", "--server", serverUrl(), "--model", "qwen3:8b", "mcp"]);
+    expect(oneWord.status).toBe(0);
+    expect(oneWord.captured.args.slice(-2)).toEqual(["--", "mcp\n"]);
+
+    const optionLike = await runWithCapture(["planner", "--host", "claude-code", "--server", serverUrl(), "--model", "qwen3:8b", "--", "-", "list", "issues"]);
+    expect(optionLike.status).toBe(0);
+    expect(optionLike.captured.args.slice(-2)).toEqual(["--", "- list issues"]);
   });
 });

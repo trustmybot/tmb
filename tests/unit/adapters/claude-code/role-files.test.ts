@@ -865,10 +865,16 @@ describe("roleCommand", () => {
       expect(sourceAllowed).toEqual(["mcp__tmb", `Bash('${fromSource[0]}' '${fromSource[1]}' role start *)`]);
       expect(sourceCmd.argv.slice(-2)).toEqual(["--", "plan it"]);
 
-      // Opening prompts that look like options or subcommands stay last after `--`.
-      for (const tricky of ["- list issues", "mcp", "features"]) {
-        const trickyCmd = adapter.interactiveCommand!(planner, tricky, project, project);
-        expect(trickyCmd.argv.slice(-2)).toEqual(["--", tricky]);
+      // Opening prompts stay last after `--`; a one-word prompt gets a trailing newline so Claude Code does not match it as a subcommand.
+      for (const [input, expected] of [
+        ["- list issues", "- list issues"],
+        ["mcp", "mcp\n"],
+        ["  mcp  ", "mcp\n"],
+        ["mcp\n", "mcp\n"],
+        ["features", "features\n"],
+      ] as const) {
+        const trickyCmd = adapter.interactiveCommand!(planner, input, project, project);
+        expect(trickyCmd.argv.slice(-2)).toEqual(["--", expected]);
         expectSafeListFlags(trickyCmd.argv);
       }
 
