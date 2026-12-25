@@ -1,11 +1,12 @@
-// The lock of the updater and of what brings a code-graph (src/cli/updates/update-state.ts): one holder at a
-// time, also when many find a dead one's lock at once, and no crash leaves a lock nobody can take.
+// Exclusive file locks (src/engine/platform/lock.ts): one holder at a time, also when many find a
+// dead one's lock at once, no crash leaves a lock nobody can take, and an optional note is kept
+// beside the pid.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { takeLock } from "../../../../src/cli/updates/update-state.ts";
+import { isLocked, isProcessRunning, readLock, takeLock } from "../../../../src/engine/platform/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -57,4 +58,31 @@ test("a lock that names no process is held for five seconds, then taken over; so
   age("update.lock.takeover", 6);
   takeLock(lock())!();
   expect(readdirSync(dir)).toEqual([]);
+});
+
+test("takeLock writes an optional note beside the pid, readLock reads both, and isLocked stays true", () => {
+  const file = path.join(dir, "close.lock");
+  const startedAt = "2026-12-24T20:32:24.000Z";
+  const release = takeLock(file, startedAt)!;
+  expect(release).not.toBeNull();
+  expect(readFileSync(file, "utf8")).toBe(`${process.pid}\n${startedAt}`);
+  expect(readLock(file)).toEqual({ pid: process.pid, detail: startedAt });
+  expect(isLocked(file)).toBe(true);
+  expect(takeLock(file, startedAt)).toBeNull();
+  release();
+  expect(readLock(file)).toBeNull();
+  expect(isLocked(file)).toBe(false);
+});
+
+test("readLock handles a bare pid, missing file and invalid content; non-positive pids are never running", () => {
+  const file = path.join(dir, "bare.lock");
+  expect(readLock(file)).toBeNull();
+  writeFileSync(file, String(process.pid));
+  expect(readLock(file)).toEqual({ pid: process.pid, detail: null });
+
+  writeFileSync(file, "0\n2026-01-01T00:00:00.000Z");
+  expect(readLock(file)).toBeNull();
+  expect(isProcessRunning(0)).toBe(false);
+  expect(isProcessRunning(-1)).toBe(false);
+  expect(isProcessRunning(Number.NaN)).toBe(false);
 });

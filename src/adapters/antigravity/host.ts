@@ -21,6 +21,8 @@ export const RELOAD_TOOLS = "A new agy session";
 
 /** The object of tool servers in agy's tool server config, one entry per server with `command` and `args`. */
 export const SERVERS_KEY = "mcpServers";
+/** How long agy waits for one tmb tool call before ending it (default 3 minutes); a worker's `task_close` runs checks that may each take 10 minutes. */
+export const TOOL_TIMEOUT_SECONDS = 3600;
 
 /**
  * The rule that lets agy call tmb's tools with no question per call, and where the Human puts it: agy reads
