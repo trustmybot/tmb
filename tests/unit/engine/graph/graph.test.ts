@@ -84,9 +84,9 @@ const concept = {
   anchors: ["src/cart.ts#Cart.total", "src/pricing/discount.ts#applyDiscount"],
 };
 
-/** A lookup's tool name before schema 16: the same name without the code_ prefix. */
 /** The lookups whose former names a graph from before schema 16 holds; code_search came later. */
 const RENAMED_LOOKUPS = GRAPH_LOOKUPS.filter((lookup) => lookup.startsWith("code_graph_"));
+/** A lookup's tool name before schema 16: the same name without the code_ prefix. */
 const nameBefore16 = (lookup: string): string => lookup.replace(/^code_/, "");
 
 const lookups = (db: Database): string[] => (db.query("SELECT lookup FROM misses ORDER BY id").all() as { lookup: string }[]).map((row) => row.lookup);
