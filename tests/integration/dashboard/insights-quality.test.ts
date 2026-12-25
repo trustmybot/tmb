@@ -11,6 +11,7 @@ import { type Actor, openProjectStore, type StopCause, writeSetting } from "../.
 import type { InsightQuality } from "../../../src/dashboard/web/api/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { writeGateDecision } from "../../lib/record-rows.ts";
 import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -98,7 +99,7 @@ beforeAll(async () => {
     const verdict = (value: string) => store.backdated(at(2), () => store.appendReview(REVIEWER, { taskId: ids.dear, commitSha: COMMIT, verdict: value, carriedFrom: null }));
     for (const value of ["fail", "pass", "pass"]) verdict(value);
 
-    const decide = (daysAgo: number, event: string, decision: "allow" | "deny", reason: string, runId?: string) => store.backdated(at(daysAgo), () => store.appendGateDecision(WORKER, { event, decision, reason, runId: runId ?? null }));
+    const decide = (daysAgo: number, event: string, decision: "allow" | "deny", reason: string, runId?: string) => store.backdated(at(daysAgo), () => writeGateDecision(store, WORKER, { event, decision, reason, runId: runId ?? null }));
     decide(3, push("shop"), "deny", "the push brings a commit no review passed:\n  abc one");
     decide(2, push("shop"), "deny", "the push brings a commit no review passed:\n  def two");
     decide(1, JSON.stringify({ type: "before-agent-start", role: "worker" }), "deny", "the start prompt names no task");

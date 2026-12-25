@@ -6,6 +6,7 @@ import { costCheck } from "../../../src/cli/commands/doctor/whole-record-checks.
 import type { RunEnd } from "../../../src/engine/record/index.ts";
 import { COMMAND, commit, env, git, HUMAN, LATER, newRecord, PLANNER, repo, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 import { testHost } from "./doctor-host.ts";
+import { writeImport } from "../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -141,7 +142,7 @@ describe("runs and sessions with a measure missing", () => {
     endedRun(31);
     endedRun(90);
     expect(check()).toMatchObject({ status: "ok", details: ["before the last 30 days: 2 runs and 0 sessions with a measure missing"] });
-    withStore(project, (store) => store.recordImport(HUMAN, { source: "plugin", detail: {} }));
+    withStore(project, (store) => writeImport(store, HUMAN, { source: "plugin", detail: {} }));
     endedRun(29);
     const finding = check();
     expect(finding.status).toBe("warn");

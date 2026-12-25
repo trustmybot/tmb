@@ -9,6 +9,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { git } from "../../../lib/git.ts";
+import { writeImport } from "../../../lib/record-rows.ts";
 import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -127,8 +128,8 @@ describe("setting changes and imports name their repo by repo_id (trustmybot/tmb
     const s = (store = openTestStore());
     s.recordSettingChange(HUMAN, { key: "review_mode", repo: "web", oldValue: null, newValue: '"truest"' });
     s.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: '"agile"' });
-    s.recordImport(HUMAN, { source: "plugin", repo: "web", detail: {} });
-    s.recordImport(HUMAN, { source: "plugin", detail: {} });
+    writeImport(s, HUMAN, { source: "plugin", repo: "web", detail: {} });
+    writeImport(s, HUMAN, { source: "plugin", detail: {} });
     expect(s.newestSettingChange("review_mode", "web")?.newValue).toBe('"truest"');
     expect(s.newestSettingChange("review_mode")?.newValue).toBe('"agile"');
     expect(s.listImports("plugin").map((entry) => entry.repo)).toEqual(["web", null]);

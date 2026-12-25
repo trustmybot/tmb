@@ -20,6 +20,7 @@ import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { usingStore } from "../../lib/record.ts";
 import { humanTmb } from "../../lib/tmb-command.ts";
+import { gateDecisionsOf } from "../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -235,8 +236,8 @@ for (const harness of HARNESSES) {
       // A worker whose start names no open task is denied in the host's own terms; a reviewer goes through.
       expect(raise(project, { type: "before-agent-start", role: "worker", prompt: "fix the bug" }).deny).toContain("task_id=<id>");
       expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: "Review the branch." }).deny).toBeNull();
-      expect(withStore(project, (store) => store.listGateDecisions().map((row) => row.decision))).toEqual(["deny", "allow"]);
-      const decisions = withStore(project, (store) => store.listGateDecisions());
+      expect(withStore(project, (store) => gateDecisionsOf(store).map((row) => row.decision))).toEqual(["deny", "allow"]);
+      const decisions = withStore(project, (store) => gateDecisionsOf(store));
       expect(decisions.length).toBeGreaterThan(0);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });
@@ -268,7 +269,7 @@ for (const harness of HARNESSES) {
       const task = withStore(project, (store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "t" }), title: "t", spec: "{}", state: "in_progress", worktree }));
       expect(raise(project, { type: "worker-in-folder", task, folder: worktree }).deny).toBeNull();
       expect(raise(project, { type: "worker-in-folder", task, folder: worktree, closing: true }).deny).toBeNull();
-      const decisions = withStore(project, (store) => store.listGateDecisions());
+      const decisions = withStore(project, (store) => gateDecisionsOf(store));
       expect(decisions.map((row) => row.decision)).toEqual(["allow", "allow"]);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });

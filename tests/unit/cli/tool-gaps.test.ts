@@ -8,7 +8,7 @@ import { graphChecks } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { warnedLanguages } from "../../../src/cli/commands/code-languages.ts";
 import { buildGraphs } from "../../../src/cli/commands/graph-build.ts";
-import { runToolsCommand } from "../../../src/cli/commands/tools.ts";
+import { ToolsCommand } from "../../../src/cli/commands/tools.ts";
 import { chooseCodeGraph, replaceNewerCodeGraph } from "../../lib/code-graph-release.ts";
 import { restoreEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
@@ -58,7 +58,7 @@ function doctor() {
 const install = () => ({ places: { searchPath: bin, stateDir: state, program: "tmb" } });
 const tools = async (...args: string[]) => {
   const { lines, output } = sink();
-  return { code: await runToolsCommand(args, project, output, install()), ...lines };
+  return { code: await new ToolsCommand({ output, cwd: () => project }, install()).run(args), ...lines };
 };
 
 /** The base layer as a newer reader left it, behind its base branch. */
