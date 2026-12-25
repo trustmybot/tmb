@@ -7,6 +7,7 @@ import path from "node:path";
 import { openProjectStore, type TmbEvent } from "../../../../src/engine/index.ts";
 import type { Actor, GateDecision, Store } from "../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 export let project: string;
 
@@ -35,7 +36,7 @@ export function gateDecisions(): GateDecision[] {
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
   try {
-    return opened.store.listGateDecisions();
+    return gateDecisionsOf(opened.store);
   } finally {
     opened.store.close();
   }

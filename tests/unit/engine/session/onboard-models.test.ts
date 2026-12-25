@@ -2,7 +2,7 @@
 // the host adapter offers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { onboardAnswer } from "../../../../src/engine/tools/handlers/index.ts";
-import { defaultAnswer, type ModelAdvice, onboardQuestionnaire, readSettings, sessionQuestions, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { type ModelAdvice, onboardQuestionnaire, readSettings, sessionQuestions, type Settings, type SubagentRole, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, questions, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
 
@@ -29,8 +29,7 @@ describe("the questions on each role's model", () => {
     expect(worker.question).toBe("Model and effort for the worker?");
     expect(worker.other).toBe("a model, or model:effort");
     expect(modelQuestion("reviewer").question).toBe("Model and effort for the reviewer?");
-    // Enter takes the recommended pair; only the Human takes this step.
-    expect(defaultAnswer(worker)).toBe("model-a:mid");
+    // Only the Human takes this step.
     expect(worker.humanOnly).toBe(true);
   });
 
@@ -47,16 +46,14 @@ describe("the questions on each role's model", () => {
       ["model-a:mid", false],
       ["session", false],
     ]);
-    expect(defaultAnswer(modelQuestion("worker"))).toBe("model-b");
     // The reviewer has nothing stored, so it runs on its header's pair and no option is the stored one.
     expect(modelQuestion("reviewer").options.some((option) => option.stored)).toBe(false);
-    expect(defaultAnswer(modelQuestion("reviewer"))).toBe("model-a:mid");
+    expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "model-a:mid", recommended: true });
     writeSetting(store, HUMAN, "role_models", { "host-a": { reviewer: { model: "session" } } });
     expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "session", label: "Same as this session", stored: true });
     expect(modelQuestion("reviewer").options.filter((option) => option.stored)).toHaveLength(1);
     writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "own-model", effort: "deep" } } });
     expect(modelQuestion("worker").options[0]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", stored: true });
-    expect(defaultAnswer(modelQuestion("worker"))).toBe("own-model:deep");
   });
 
   test("settings_answer stores the pairs, a typed one, and the session's word as the role's own", () => {

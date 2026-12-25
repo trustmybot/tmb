@@ -6,7 +6,7 @@ import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
-import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
@@ -76,12 +76,57 @@ export type SkillEvaluator = {
   read(runId: string): SkillEvalState | Promise<SkillEvalState>;
 };
 
+/** The fields of a mirrored issue a change writes to its remote. */
+export type RemoteIssueField = "title" | "body" | "state" | "status" | "milestone" | "type" | "labels" | "assignees" | "priority";
+
+/**
+ * What the record holds of each edited field, as the syncer's fold stores it; the milestone by the remote's own id, null for
+ * none. A field left out was never read from the remote, so the writer cannot tell whether it changed there.
+ */
+export type RemoteIssueBase = {
+  title?: string;
+  body?: string;
+  /** With its status: the two are one value. */
+  state?: StateWithStatus;
+  milestone?: string | null;
+  type?: string | null;
+  labels?: readonly string[];
+  assignees?: readonly string[];
+  priority?: string | null;
+};
+
 /**
  * Which remote issue a write is for: the remote repository as host/owner/name, the issue's address
- * there, and the `updated_at` the remote showed at the last sync (null when the record holds none),
- * which the writer compares with the remote before it writes.
+ * there, and the `updated_at` the remote showed at the last sync (null when the record holds none).
  */
-export type RemoteIssueTarget = { remote: string; url: string; remoteUpdatedAt: string | null };
+type RemoteIssueAddress = { remote: string; url: string; remoteUpdatedAt: string | null };
+
+/** The target of the Human's edit, sent at once or by a sync: the writer compares each edited field with the remote by it. Every key is required, so none can be left out unsaid. */
+export type HumanEditTarget = RemoteIssueAddress & {
+  base: RemoteIssueBase;
+  /** The project's account's logins in lower case: only its own post has an attribution line, which is no part of a body compared. */
+  logins: ReadonlySet<string> | null;
+  /** By field, the token of the remote's value the person was shown and chose to replace: that value alone is replaced, whatever `base` holds. */
+  shown: Readonly<Record<string, unknown>> | undefined;
+  /** The state with its status the person was shown and answered with a token: the value the edit is to replace, in place of `base`'s. Undefined with no such token. */
+  shownState: FieldValue | undefined;
+};
+
+/** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
+export type OwnMoveTarget = RemoteIssueAddress & { [key in Exclude<keyof HumanEditTarget, keyof RemoteIssueAddress>]?: undefined };
+
+export type RemoteIssueTarget = HumanEditTarget | OwnMoveTarget;
+
+/**
+ * An edited field whose value on the remote is not the one asked for and may not be replaced unseen; a state with its status is `state`.
+ * `theirs` is that value, a milestone by its title; `changedAt` when it was set, or the issue's update time when the remote does not say;
+ * `changedBy` the login that set it, null when the remote names none; `token` stands for the value, to replace it once shown. `asRead`: it
+ * is the value the record read, so only a guard on it makes it a conflict.
+ */
+export type RemoteIssueConflict = { field: RemoteIssueField; theirs: FieldValue; changedAt: string; changedBy: string | null; token: string; asRead?: true };
+
+/** A list of label names or logins as one text, whatever its order and letter case, as GitHub reads a label's name and a login. */
+export const namesKey = (names: readonly string[]): string => JSON.stringify([...new Set(names.map((name) => name.toLowerCase()))].sort());
 
 /** A change to a mirrored issue as the remote takes it. A milestone is named by the remote's own id; null removes it. */
 export type RemoteIssueEdit = {
@@ -102,7 +147,15 @@ export type RemoteIssueEdit = {
   assignees?: readonly string[];
   /** The issue type by its name on the remote; null removes it. */
   type?: string | null;
+  /** The value of the remote's issue field `Priority`, in the record's word; null removes it. */
+  priority?: string | null;
 };
+
+/** What an edit asks of the state and the status, which are one value; a status names its state too. Undefined when it names neither. */
+export function wantedState({ state, status }: RemoteIssueEdit): StateWithStatus | undefined {
+  if (status === undefined) return state === undefined ? undefined : { state };
+  return { state: state ?? ((CLOSED_ISSUE_STATUSES as readonly string[]).includes(status) ? "closed" : "open"), status };
+}
 
 /** What the remote holds after it took the change, in the columns the syncer folds, so the next poll finds nothing new. */
 export type RemoteIssueState = {
@@ -121,6 +174,8 @@ export type RemoteIssueState = {
   type?: string | null;
   labels?: string[];
   assignees?: string[];
+  /** The issue's fields by name, its `Priority` among them; absent when the answer does not say. */
+  fields?: Readonly<Record<string, string>>;
   remoteUpdatedAt: string;
 };
 
@@ -132,17 +187,36 @@ export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueSta
   return status !== null && (ISSUE_STATUSES as readonly string[]).includes(status) ? { status, status_category: statusCategory } : {};
 }
 
+/** A value a write set on the remote: what the remote held right before it, and what it holds since, each as the record stores it and with the token that stands for it. */
+export type WrittenValue = { field: RemoteIssueField; before: { value: FieldValue; token: string }; after: { value: FieldValue; token: string } };
+
 /**
  * The remote took the change, or it did not and `why` says so in plain words.
- * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`).
+ * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`, or a `base`).
+ * With `conflicts`, one for each field in conflict, nothing was sent. `temporary` marks a cause that can pass, such as no network or a
+ * lost answer, so the same change may be taken later; `waitUntil` is when the remote said to ask again. `stopped`: the write was called
+ * off right before it was sent. The priority is a write of its own, after the other fields: with `left` the remote took those, or held
+ * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change. `unheard`: the
+ * write may have reached the remote though no answer said so; without it the remote took none of it. `named`: the answer to a refused priority names the value the remote holds instead.
+ * `wrote`: the values this write set on the remote, each with the one it replaced; absent or empty when nothing was sent.
  */
-export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"] } | { ok: false; why: string };
+export type RemoteIssueAnswer =
+  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; wrote?: readonly WrittenValue[]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string; unheard?: true; named?: true } }
+  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true; unheard?: true; named?: true };
+/**
+ * What a write is about to do, as asked right before it: the remote repository the issue was just read from; each edited field whose
+ * value there is not the one asked for, with what the write would replace it `over`, the token given for it, the record's value, or
+ * neither; and the fields it sends now, none while it only asks.
+ */
+export type SendCheck = { remote: string; differing: readonly { field: RemoteIssueField; over: "token" | "base" | null }[]; sending: readonly RemoteIssueField[] };
+/** Answers the fields in conflict, for which nothing is sent; false calls the write off. */
+export type BeforeSend = (check: SendCheck) => readonly RemoteIssueField[] | false;
 
 /**
  * Writes a change to a mirrored issue on its remote, through the user's own login. The engine
  * names no remote: the command line hands it the syncer's writer.
  */
-export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit) => Promise<RemoteIssueAnswer>;
+export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit, beforeSend?: BeforeSend) => Promise<RemoteIssueAnswer>;
 
 /** One issue to bring in: the registered repo it is asked for in, its remote repository and number, and whether only open issues are copied. */
 export type RemoteIssueLookup = { repo: { path: string; dir: string }; remote: GithubRepo; number: number; openOnly: boolean };

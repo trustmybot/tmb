@@ -14,6 +14,7 @@ import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { readSessionId } from "../../../lib/session-meta.ts";
 import { allDone, reviewTicks } from "../../../lib/checklist.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -135,7 +136,7 @@ describe("a main session's claim of a task", () => {
     const task = startTask();
     prompt(`task_id=${task.id}\nThe secret plan.`, task.worktree);
     handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: "session-2", folder: project, prompt: "Another secret." });
-    expect(JSON.stringify(store.listGateDecisions())).not.toContain("secret");
+    expect(JSON.stringify(gateDecisionsOf(store))).not.toContain("secret");
   });
 
   test("is refused the close of another task from its worktree", () => {
@@ -476,7 +477,7 @@ describe("the role a session started as a role writes in", () => {
     const row = started("agent=designer", project, "as-designer");
     const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
     expect(writers(row, run!)).toEqual(written("designer"));
-    expect(store.listGateDecisions().map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "designer", host: HOST, session: row.id }]);
+    expect(gateDecisionsOf(store).map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "designer", host: HOST, session: row.id }]);
   });
 
   test("is a created role's on the run a typed start line opens, in a session whose row its host's role opened", () => {
@@ -490,7 +491,7 @@ describe("the role a session started as a role writes in", () => {
 
   test("stays the planner's for a subagent that is not a tmb role", () => {
     decide({ type: "before-agent-start", projectDir: project, host: HOST, hostSessionId: SESSION, role: "Explore", action: "Look around." });
-    expect(store.listGateDecisions().map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "planner", host: HOST, session: session().id }]);
+    expect(gateDecisionsOf(store).map((decision) => decision.createdBy)).toEqual([{ kind: "agent", role: "planner", host: HOST, session: session().id }]);
   });
 });
 
@@ -502,7 +503,7 @@ describe("a main session its host says was started as a role, which claimed no r
     const [task, other] = [startTask(), startTask()];
     expect(close(other.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "deny", worktreeOwner: task.id });
     expect(close(task.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "allow" });
-    const decisions = store.listGateDecisions();
+    const decisions = gateDecisionsOf(store);
     expect(decisions).toHaveLength(2);
     for (const decision of decisions) {
       expect(JSON.parse(decision.event)).toMatchObject({ type: "worker-in-folder", role: "worker" });
@@ -514,13 +515,13 @@ describe("a main session its host says was started as a role, which claimed no r
     const [task, other] = [startTask(), startTask()];
     expect(close(other.id, task.worktree)).toEqual({ decision: "allow" });
     expect(close(other.id, task.worktree, { runner: "Explore" })).toEqual({ decision: "allow" });
-    expect(store.listGateDecisions()).toEqual([]);
+    expect(gateDecisionsOf(store)).toEqual([]);
   });
 
   test("leaves a subagent's event judged in the role its host names", () => {
     const [task, other] = [startTask(), startTask()];
     expect(decide({ type: "worker-in-folder", projectDir: project, host: HOST, hostSessionId: SESSION, role: "worker", hostAgentId: "agent-1", action: task.worktree, task: other.id, closing: true })).toMatchObject({ decision: "deny", worktreeOwner: task.id });
-    expect(JSON.parse(store.listGateDecisions()[0]!.event)).toMatchObject({ role: "worker", hostAgentId: "agent-1" });
+    expect(JSON.parse(gateDecisionsOf(store)[0]!.event)).toMatchObject({ role: "worker", hostAgentId: "agent-1" });
   });
 
   test("keeps the role of the run it claimed over the agent its host names", () => {
@@ -528,7 +529,7 @@ describe("a main session its host says was started as a role, which claimed no r
     const [task, other] = [startTask(), startTask()];
     prompt("agent=designer", project);
     expect(close(other.id, task.worktree, { runner: "worker" })).toMatchObject({ decision: "allow" });
-    expect(JSON.parse(store.listGateDecisions().at(-1)!.event)).toMatchObject({ role: "designer" });
+    expect(JSON.parse(gateDecisionsOf(store).at(-1)!.event)).toMatchObject({ role: "designer" });
   });
 });
 

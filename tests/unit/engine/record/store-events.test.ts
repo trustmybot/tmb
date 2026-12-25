@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
 import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
 import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { writeGateDecision, writeImport } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -65,7 +66,7 @@ describe("events", () => {
       verdict: "pass",
       findings: [{ id: "F1", severity: "nit" }],
     });
-    s.appendGateDecision(PLANNER, { event: "push", decision: "deny", reason: "no review" });
+    writeGateDecision(s, PLANNER, { event: "push", decision: "deny", reason: "no review" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "def5678", reason: "skip a check once" });
     s.recordWaiver(PLANNER, { taskId, commitSha: "fed8765", reason: "skip a check once", carriedFrom: waiverId, detail: { from: "def5678", to: "fed8765" } });
     const reviewed = s.appendReview(PLANNER, { taskId, verdict: "pass", commitSha: "def5678" });
@@ -77,7 +78,7 @@ describe("events", () => {
     const freeze = s.recordFreeze(HUMAN, { reason: "stop the agents" });
     s.liftFreeze(HUMAN, freeze, "2026-11-18T00:00:02.000Z");
     s.recordFeedbackReport(PLANNER, { route: "issue", url: "https://github.com/trustmybot/tmb/issues/1", detail: { title: "t" } });
-    s.recordImport(HUMAN, { source: "plugin", repo: "web", detail: { repo: "web", ids: {} } });
+    writeImport(s, HUMAN, { source: "plugin", repo: "web", detail: { repo: "web", ids: {} } });
     s.recordRoleChange(HUMAN, { role: "worker", permission: "task.abandon", change: "grant" });
     const designer = s.createRole(PLANNER, { name: "designer", purpose: "Draws the screens", prompt: "You draw screens." });
     s.createRole(PLANNER, { name: "tester", purpose: "Tests", prompt: "You test." });
@@ -100,6 +101,8 @@ describe("events", () => {
     s.pullRequestCommits.recordCommits(synced, pullRequestId, ["abc1234", "def5678"], false);
     s.pullRequestTasks.recordTasks(synced, pullRequestId, [{ task: taskId, linkSource: "commit" }]);
     s.passedChecks.recordPassedChecks(synced, pullRequestId, [{ remoteId: "CR2", name: "test", workflow: "CI", headCommit: "abc1234", conclusion: "success", suiteAttempt: 2, startedAt: null, endedAt: "2026-11-18T01:00:00Z", url: null }]);
+    const waiting = s.pendingChanges.keep(HUMAN, { issueId: mirrored, field: "title", value: "Mine", base: "From the remote", baseUpdatedAt: remote.remote_updated_at, askedAt: "2026-11-18T00:00:04.000Z", state: "waiting", why: "no network", theirs: null });
+    s.pendingChanges.update(synced, waiting.id, { state: "superseded", why: null, theirs: { value: "Theirs", changedAt: "2026-11-18T00:00:05Z", changedBy: "ann", token: null } });
     s.linkIssues(issueId, "blocked_by", other, PLANNER);
     s.linkIssues(issueId, "parent", mirrored, PLANNER);
     s.unlinkIssues(issueId, "parent", mirrored, HUMAN);

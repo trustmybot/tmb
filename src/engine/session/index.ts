@@ -1,5 +1,5 @@
 // The entry point to what a session is told. Other engine folders import this folder only through this file.
-export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
+export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
 export { fitted, joined, type ListSizes, listSizes } from "./fit.ts";
 export { frozenLine } from "./freeze-line.ts";
 export { EXCEPTION_CAUSES, type ExceptionCause, type FeatureBaseHeldBy, type FeatureTip, type FeatureTipOf, type FeatureTips, memoisedTipOf, needsAttention, type PendingException, pendingExceptions } from "./needs-attention.ts";
@@ -12,6 +12,7 @@ export { accountBelongs } from "./account-role.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, STALL_JUDGMENTS, STALLED_RUNS_MAX, type StalledRun, stalledAmong, stalledRunLine, stalledRuns, stalledRunsPart, type StallJudgment } from "./stalled-runs.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
+export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./pending-news.ts";
 export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";

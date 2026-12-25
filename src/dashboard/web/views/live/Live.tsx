@@ -17,18 +17,18 @@ const liveStats = (work: LiveWork, now: number): Stat[] => [
   { label: 'Tasks not in a pull request yet', value: work.tasks_in_no_pull_request, href: pageHref('tasks', { delivery: 'none' }), icon: GitPullRequestIcon, iconClass: 'text-fg-muted' },
 ];
 
-function SessionCards({ work, sessions, now, children }: { work: LiveWork; sessions: readonly LiveSession[]; now: number; children?: ReactNode }) {
+function SessionCards({ work, sessions, now, inWorkspace, children }: { work: LiveWork; sessions: readonly LiveSession[]; now: number; inWorkspace: boolean; children?: ReactNode }) {
   return (
     <div className="grid min-w-0 items-start gap-6 min-[861px]:grid-cols-2">
       {sessions.map((session) => (
-        <SessionCard key={session.id} session={session} runs={work.runs.filter((run) => run.session_id === session.id)} now={now} />
+        <SessionCard key={session.id} session={session} runs={work.runs.filter((run) => run.session_id === session.id)} now={now} inWorkspace={inWorkspace} />
       ))}
       {children}
     </div>
   );
 }
 
-function Sessions({ work, now }: { work: LiveWork; now: number }) {
+function Sessions({ work, now, inWorkspace }: { work: LiveWork; now: number; inWorkspace: boolean }) {
   const known = new Set(work.sessions.map((session) => session.id));
   const unnamed = work.runs.filter((run) => run.session_id === null || !known.has(run.session_id));
   const live = work.sessions.filter((session) => session.live);
@@ -37,13 +37,13 @@ function Sessions({ work, now }: { work: LiveWork; now: number }) {
     <section className="min-w-0 space-y-3" data-tour="live-sessions">
       <h2 className="text-xl font-normal text-fg">Sessions</h2>
       {live.length === 0 && unnamed.length === 0 && <p className="text-sm text-fg-muted">No session is live.</p>}
-      <SessionCards work={work} sessions={live} now={now}>
+      <SessionCards work={work} sessions={live} now={now} inWorkspace={inWorkspace}>
         {unnamed.length > 0 && <NoSessionCard runs={unnamed} now={now} />}
       </SessionCards>
       {silent.length > 0 && (
         <div data-live-silent="">
           <Disclosure summary={<h3 className="text-sm font-semibold text-fg">{`${NOT_LIVE_LABEL} (${silent.length})`}</h3>}>
-            <SessionCards work={work} sessions={silent} now={now} />
+            <SessionCards work={work} sessions={silent} now={now} inWorkspace={inWorkspace} />
           </Disclosure>
         </div>
       )}
@@ -51,8 +51,8 @@ function Sessions({ work, now }: { work: LiveWork; now: number }) {
   );
 }
 
-/** The work in progress now, as the record holds it; it reads only, and changes nothing. */
-export function Live({ work }: { work: LiveWork }) {
+/** The work in progress now, as the record holds it; it reads only, and changes nothing. `inWorkspace` is false in a project of one repo. */
+export function Live({ work, inWorkspace }: { work: LiveWork; inWorkspace: boolean }) {
   const now = useMinute();
   const repo = useChosenRepo();
   const isIdle = work.sessions.length === 0 && work.runs.length === 0 && work.tasks.length === 0;
@@ -84,7 +84,7 @@ export function Live({ work }: { work: LiveWork }) {
         </Box>
       ) : (
         <>
-          <Sessions work={work} now={now} />
+          <Sessions work={work} now={now} inWorkspace={inWorkspace} />
           <section className="min-w-0 space-y-3">
             <h2 className="text-xl font-normal text-fg">{OPEN_TASKS_LABEL}</h2>
             {work.tasks.length === 0 ? <p className="text-sm text-fg-muted">No task is in progress or in review.</p> : <LiveTasks tasks={work.tasks} runs={work.runs} now={now} />}

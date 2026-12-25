@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createIdFactory, idTime, isId, newId } from "../../../../src/engine/platform/ids.ts";
-import { type Actor, ActorError, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, ActorError, SCHEMA_VERSION, SHAPE_WRITER_KEY, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { upgradeAdvice } from "../../../../src/engine/platform/program.ts";
 import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
@@ -20,15 +20,17 @@ function open(): Store {
 }
 
 describe("the shape's writer (trustmybot/tmb#89)", () => {
+  const shapeWriter = (db: Database) => JSON.parse((db.query("SELECT value FROM meta WHERE key = ?").get(SHAPE_WRITER_KEY) as { value: string }).value) as unknown;
+
   test("a new or upgraded database names the tmb that wrote its shape", () => {
     const made = openStore(dbPath, { create: true, writer: { version: "1.0.0-dev.3", program: "tmb-dev" } });
     if (!made.ok) throw made.error;
-    expect(made.store.shapeWriter()).toEqual({ version: "1.0.0-dev.3", program: "tmb-dev" });
+    expect(peek(shapeWriter)).toEqual({ version: "1.0.0-dev.3", program: "tmb-dev", shape: SCHEMA_VERSION });
     made.store.close();
     // Opening at the same shape signs nothing again.
     const again = openStore(dbPath, { create: false, writer: { version: "1.0.0", program: "tmb" } });
     if (!again.ok) throw again.error;
-    expect(again.store.shapeWriter()).toEqual({ version: "1.0.0-dev.3", program: "tmb-dev" });
+    expect(peek(shapeWriter)).toEqual({ version: "1.0.0-dev.3", program: "tmb-dev", shape: SCHEMA_VERSION });
     again.store.close();
   });
 

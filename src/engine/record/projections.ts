@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { ACCOUNT_ROLES, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { ACCOUNT_ROLES, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -36,6 +36,7 @@ export const RECORD_KINDS = [
   "release",
   "passed_check",
   "account",
+  "pending_change",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -105,6 +106,9 @@ const MILESTONE_FIELDS = ["number", "url", "open_issues", "closed_issues", "remo
 
 /** What the syncer keeps of a release; a tag with none has only its name and commit. */
 const RELEASE_FIELDS = ["tag_name", "name", "commit_sha", "target_branch", "draft", "prerelease", "remote_created_at", "published_at", "url", "remote_author", ...REMOTE_COLUMNS] as const;
+
+/** What an event may set of a pending change; `value`, `base` and `theirs` are JSON text, so a text, a list and none each read back as they were. */
+const PENDING_CHANGE_FIELDS = ["value", "base", "base_updated_at", "asked_at", "state", "why", "theirs", "theirs_changed_at", "theirs_changed_by", "token", "sending_until"] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
@@ -292,6 +296,16 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: false,
     mirroredLists: { role: ACCOUNT_ROLES },
+  },
+  // One field of a mirrored issue the Human changed and the remote did not take yet. A newer edit of the field replaces its value and
+  // base while it is live; once settled it stays as it was.
+  pending_change: {
+    table: "pending_changes",
+    columns: ["issue_id", "field", ...PENDING_CHANGE_FIELDS],
+    updatable: PENDING_CHANGE_FIELDS,
+    hasUpdatedAt: true,
+    searchable: false,
+    lists: { state: PENDING_CHANGE_STATES },
   },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end; its role changes once, when it claims a run.
   session: {

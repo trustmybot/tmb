@@ -1,5 +1,5 @@
 export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRoleName, isShippedRole, MAIN_AGENT, ROLES, type Role, type RoleName, SHIPPED_ROLES, type ShippedRole, TMB_SOURCES, type TmbSource, UNNAMED_AGENT } from "./actor.ts";
-export { ABANDONED, APPROVED, type Billing, BILLINGS, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, FAILED_CHECK_ENDINGS, type FailedCheckEnding, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, MILESTONE_STATES, OPEN, PANEL_REPORT, RENAMED_STATES, REWORK_CAUSES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, AMOUNT_SOURCES, type AmountSource, EFFORT_SOURCES, type EffortSource, isDay, ValueError } from "./values.ts";
+export { ABANDONED, APPROVED, type Billing, BILLINGS, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, FAILED_CHECK_ENDINGS, type FailedCheckEnding, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, PRIORITY_FIELD, priorityIn, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, MILESTONE_STATES, OPEN, PANEL_REPORT, RENAMED_STATES, REWORK_CAUSES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, AMOUNT_SOURCES, type AmountSource, EFFORT_SOURCES, type EffortSource, isDay, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, unwritableRecord } from "./open.ts";
 export { type Attribution, attributionColumns, CODE_FENCE, attributionLines, attributionOf, authorName, DECIDED_BY, type DecidedBy, readAttribution, readOwnAttribution, writeAttribution } from "./attribution.ts";
 export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts";
@@ -14,7 +14,6 @@ export {
   type FeedbackReport,
   type ImportEntry,
   type NewFeedbackReport,
-  type NewImport,
   type NewReviewMark,
   type NewProjectRole,
   type NewRoleChange,
@@ -34,11 +33,6 @@ export {
   type MirroredRow,
   type HeldPullRequest,
   type SyncRow,
-  type CostAmounts,
-  type CostGap,
-  type CostLine,
-  type CostPeriod,
-  type CostSource,
   type ExchangeDay,
   type PriceCopyState,
   type PricesAdded,
@@ -86,7 +80,6 @@ export {
   type NewCheckRun,
   type NewDoc,
   type NewComment,
-  type NewGateDecision,
   type NewIssue,
   type NewReview,
   type Review,
@@ -137,10 +130,13 @@ export { type PullRequest, pullRequestRefOf, type UngatedPullRequest } from "./p
 export type { EvidenceMatch, LinkEvidence } from "./pull-request-links.ts";
 export type { LinkedTask } from "./pull-request-tasks.ts";
 export type { PullRequestLinkSource } from "./values.ts";
-export type { CommitCheck, NewPassedCheck } from "./passed-checks.ts";
+export type { NewPassedCheck } from "./passed-checks.ts";
+export { changeField, changeLabel, type FieldValue, isSending, mayBecome, type NewPendingChange, type PendingChange, type PendingChangeUpdate, REPLACED, type StateWithStatus } from "./pending-changes.ts";
+export type { RemoteGuard } from "./remote-guards.ts";
+export { LIVE_PENDING_CHANGE_STATES, PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
 export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
-export { HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./actor.ts";
+export { HUMAN, PLANNER_ROLE, REVIEWER, SYNCER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";
 export { IN_REVIEW, ISSUE_STATES } from "./values.ts";
 export { SYNTHETIC_MODEL } from "./usage.ts";

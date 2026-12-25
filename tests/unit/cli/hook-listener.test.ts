@@ -15,6 +15,7 @@ import { git } from "../../lib/git.ts";
 import { wireCodexInProject } from "../../lib/real-host.ts";
 import { existingRecord, openRecord, roleStartEnvironment, syncRowOf } from "../../lib/record.ts";
 import { useParentClimb } from "../../lib/test-flag.ts";
+import { gateDecisionsOf } from "../../lib/record-rows.ts";
 import { noPoll } from "./session-sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -346,7 +347,7 @@ describe("the hook all projects share (--shared)", () => {
       expect(await hook("pre-tool-use", input, standIns().seams, undefined, hostArgs)).toEqual({ code: 0, out: "", err: "" });
     }
     expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
-    expect(withStore((store) => store.listGateDecisions().filter((decision) => decision.event.includes("before-agent-start")))).toHaveLength(1);
+    expect(withStore((store) => gateDecisionsOf(store).filter((decision) => decision.event.includes("before-agent-start")))).toHaveLength(1);
   });
 });
 

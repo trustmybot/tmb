@@ -2,7 +2,7 @@
 
 The issue labels on trustmybot/tmb, tmb's own board, as [`.github/labels.toml`](../../.github/labels.toml) holds them, and how a contributor uses them. The design of fields and labels is in [ISSUES.md](../architecture/ISSUES.md).
 
-Type and status are not labels: GitHub stores both, as its issue type (trustmybot/tmb#403) and its [issue status](#status--exactly-one). Priority is an [issue field](#priority--exactly-one) of the organization. The local tmb priority is separate and does not sync with it. `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
+Type and status are not labels: GitHub stores both, as its issue type (trustmybot/tmb#403) and its [issue status](#status--exactly-one). Priority is an [issue field](#priority--exactly-one) of the organization. tmb's own priority follows it. `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
 
 ## Rule: one area label, the Priority field and the issue type
 
@@ -40,7 +40,7 @@ Status is GitHub's issue status, set on the issue, not a label: Draft, Backlog, 
 
 ### Priority — exactly one
 
-Priority is an issue field on GitHub, which the organization defines, not a label. A change to it leaves the value in tmb's record unchanged ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
+Priority is an issue field on GitHub, which the organization defines, not a label. A change to it comes into tmb's record with the next sync ([TRAJECTORY.md](../architecture/TRAJECTORY.md#the-priority-follows-githubs-field)).
 
 | Value | Means |
 |---|---|

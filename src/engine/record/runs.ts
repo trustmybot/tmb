@@ -579,12 +579,6 @@ export class RunRepository {
     this.log.update(actor, "run", id, { provider });
   }
 
-  /** The report stored by setHostReport; null on a run tmb did not start the host of. */
-  hostReport(id: string): (HostReport & HostProcess) | null {
-    const row = this.log.db.query("SELECT host_report FROM runs WHERE id = ?").get(id) as { host_report: string | null } | null;
-    return row === null || row.host_report === null ? null : (JSON.parse(row.host_report) as HostReport & HostProcess);
-  }
-
   /** True when a run of the same role started after `run` and names the same task and feature branch: a newer start superseded it. */
   hasLaterRun(run: Run): boolean {
     return this.log.db.query("SELECT 1 FROM runs WHERE role = ? AND id > ? AND task_id IS ? AND feature_id IS ? LIMIT 1").get(run.role, run.id, run.taskId, run.featureId) !== null;

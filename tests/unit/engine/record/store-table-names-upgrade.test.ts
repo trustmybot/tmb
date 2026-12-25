@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentRecordKind, storedRecordKinds } from "../../../../src/engine/record/projections.ts";
 import { atV52, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
+import { gateDecisionsOf, writeGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -36,7 +37,7 @@ function writeRecord(s: Store): Written {
   s.askGateDecision(WORKER, '{"type":"before-agent-start"}');
   const denied = s.askGateDecision(WORKER, '{"type":"before-tool"}');
   s.answerGateDecision(WORKER, denied, "deny", "no task named");
-  s.appendGateDecision(PLANNER, { event: "{}", decision: "allow", reason: "at once" });
+  writeGateDecision(s, PLANNER, { event: "{}", decision: "allow", reason: "at once" });
   return { issueId, note, decision, mirrored, pullRequestId, onPullRequest };
 }
 
@@ -52,7 +53,7 @@ function downgradeToV31(): void {
 }
 
 const tableNames = (db: Database): string[] =>
-  (db.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND (name LIKE '%discussion%' OR name LIKE '%guard%' OR name LIKE '%comment%' OR name LIKE '%gate%') ORDER BY name").all() as { name: string }[]).map((row) => row.name);
+  (db.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND (name LIKE '%discussion%' OR name LIKE '%guard_decision%' OR name LIKE '%comment%' OR name LIKE '%gate%') ORDER BY name").all() as { name: string }[]).map((row) => row.name);
 
 describe("an upgrade from v31 to the adopted table names", () => {
   test("a v31 record holding rows in discussions and guard_decisions opens at v32 with the same rows in comments and gate_decisions; its events stay as written and a rebuild gives the same rows", () => {
@@ -123,7 +124,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
     expect(s.newestDecision(written.issueId)?.id).toBe(written.decision);
     expect(s.history(written.note).at(-1)!.data.remote_url).toBe(COMMENT_URL);
     expect(s.mirror.findMirrored("comment", "IC_12")?.id).toBe(written.mirrored);
-    expect(s.listGateDecisions().map((gate) => gate.decision)).toEqual(["pending", "deny", "allow"]);
+    expect(gateDecisionsOf(s).map((gate) => gate.decision)).toEqual(["pending", "deny", "allow"]);
     expect(s.history(written.note).map((event) => event.recordKind)).toEqual(["comment", "comment"]);
     // The issue and its two comments match, so they answer as one hit.
     expect(s.search("widget").map((hit) => [hit.issueId, hit.more])).toEqual([[written.issueId, 2]]);

@@ -23,3 +23,8 @@ export function makeOlderRecord(dir: string): { path: string; version: number } 
 export function runStepTo(db: Database, version: number): void {
   runStep(db, SCHEMA_STEPS[version - 1]!);
 }
+
+/** Runs every schema step from the one to `version` to the newest; the caller sets the user_version. */
+export function runStepsFrom(db: Database, version: number): void {
+  for (const step of SCHEMA_STEPS.slice(version - 1)) runStep(db, step);
+}

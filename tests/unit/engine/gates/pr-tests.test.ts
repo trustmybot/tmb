@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, missingTests, parseJunit, parseJunitReport, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
+import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, missingTests, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -50,9 +50,9 @@ const JEST_REPORT = `<?xml version="1.0" encoding="UTF-8"?>
   <testcase classname="math divides" name="math divides" time="0.001"><failure><![CDATA[Error: <expected> 2]]></failure></testcase>
 </testsuite>`;
 
-describe("parseJunitReport", () => {
+describe("parseJunit", () => {
   test("reads bun's report: nested suites key each test, its classname left out as it repeats them, failure, skipped and entities read", () => {
-    expect(parseJunitReport(BUN_REPORT)).toEqual({
+    expect(parseJunit(BUN_REPORT).outcomes).toEqual({
       'a.test.ts > outer > inner & <x> > ok "q"': "passed",
       "a.test.ts > outer > inner & <x> > bad": "failed",
       "a.test.ts > outer > sk": "skipped",
@@ -61,7 +61,7 @@ describe("parseJunitReport", () => {
   });
 
   test("reads pytest's report: an error counts as failed", () => {
-    expect(parseJunitReport(PYTEST_REPORT)).toEqual({
+    expect(parseJunit(PYTEST_REPORT).outcomes).toEqual({
       "pytest > tests.test_a.TestA > test_ok": "passed",
       "pytest > tests.test_a > test_err": "failed",
       "pytest > tests.test_a > test_skip": "skipped",
@@ -69,16 +69,16 @@ describe("parseJunitReport", () => {
   });
 
   test("reads jest's report, a testsuite root with comments and CDATA", () => {
-    expect(parseJunitReport(JEST_REPORT)).toEqual({ "math > math adds > math adds": "passed", "math > math divides > math divides": "failed" });
+    expect(parseJunit(JEST_REPORT).outcomes).toEqual({ "math > math adds > math adds": "passed", "math > math divides > math divides": "failed" });
   });
 
   test("an empty suite reads as no tests", () => {
-    expect(parseJunitReport('<?xml version="1.0"?><testsuites name="none"/>')).toEqual({});
+    expect(parseJunit('<?xml version="1.0"?><testsuites name="none"/>').outcomes).toEqual({});
   });
 
   test("a test reported twice fails when either run failed", () => {
     const twice = `<testsuite name="s"><testcase name="t"/><testcase name="t"><failure/></testcase></testsuite>`;
-    expect(parseJunitReport(twice)).toEqual({ "s > t": "failed" });
+    expect(parseJunit(twice).outcomes).toEqual({ "s > t": "failed" });
   });
 
   test("refuses what is not a JUnit report: an empty text, another root, an unclosed or mismatched tag", () => {
@@ -90,8 +90,8 @@ describe("parseJunitReport", () => {
       ["<testsuites><testcase name=x/></testsuites>", "a malformed tag"],
       ["not xml at all", "text outside the root element"],
     ] as const) {
-      expect(() => parseJunitReport(text)).toThrow(JunitParseError);
-      expect(() => parseJunitReport(text)).toThrow(says);
+      expect(() => parseJunit(text)).toThrow(JunitParseError);
+      expect(() => parseJunit(text)).toThrow(says);
     }
   });
 });

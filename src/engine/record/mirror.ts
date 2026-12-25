@@ -8,7 +8,7 @@
 // Each row names its remote repository by its `remotes` row (trustmybot/tmb#467). Callers pass and
 // read the remote as its text, host/owner/name: this file finds or makes the row on a write and
 // reads its text back through a join.
-import type { Actor } from "./actor.ts";
+import { type Actor, SYNCER } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
@@ -70,9 +70,6 @@ const toSyncRow = (row: SyncStateRow): SyncRow => ({
   claimUntil: row.claim_until,
   lastError: row.last_error,
 });
-
-/** Who makes a `remotes` row that a sync_state write needs: only the syncer's rows and onboard's kept lists are written to sync_state. */
-const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 
 /** The SQL that reads rows of `table` with `remote` as the remote's text; the join's column comes last, so it wins over the id. */
 const withRemoteText = (table: string): string => `SELECT ${table}.*, remotes.url AS remote FROM ${table} LEFT JOIN remotes ON remotes.id = ${table}.remote`;
@@ -220,6 +217,16 @@ export class MirrorRepository {
          WHERE remotes.url = ? AND ${table}.remote_id IS NOT NULL AND ${table}.remote_gone_at IS NULL ORDER BY ${table}.id`,
       )
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
+  }
+
+  /** The issues mirrored from one remote whose `fields` hold a value of the issue field of that name, with it and their priority. */
+  issuesWithField(remote: string, field: string): { id: string; priority: string | null; held: string }[] {
+    return this.log.db
+      .query(
+        `SELECT issues.id, issues.priority, kept.value AS held FROM issues JOIN remotes ON remotes.id = issues.remote, json_each(issues.fields) AS kept
+         WHERE remotes.url = ? AND issues.remote_id IS NOT NULL AND kept.key = ? AND kept.type = 'text' ORDER BY issues.id`,
+      )
+      .all(remote, field) as { id: string; priority: string | null; held: string }[];
   }
 
   /** The remote ids of the pull requests tmb linked to a feature branch or a task on one remote, not gone from it, the newest opened first. */

@@ -45,6 +45,7 @@ import {
   SYNTHETIC_MODEL,
   TRIAGE_LABEL,
   WORKER,
+  shownPending,
 } from "../../engine/index.ts";
 import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
@@ -1265,6 +1266,7 @@ export class RecordQueries {
     const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
       issue: shape(issue, { labels: [], assignees: [], linked_branches: [] }),
+      pending: shownPending(this.store, id),
       repo: (this.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
       relationships: this.relationships(id),
       intent: workIntents(this.db).of({ issue: id }).find((intent) => intent.id !== id) ?? null,
@@ -3446,7 +3448,7 @@ export class RecordQueries {
 
   /** The open sessions and those `named` by a run without an end, newest activity first. */
   private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, repo?: string): LiveSession[] {
-    const rows = this.all("SELECT id, host, role, cost, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
+    const rows = this.all("SELECT id, host, role, cost, launch_folder, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
     const ids = JSON.stringify(rows.map((s) => s.id));
     const lastEvents = new Map(this.all("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session", ids).map((e) => [e.id, String(e.at)]));
     const repos = Map.groupBy(this.all(SESSION_REPOS_SQL, ids), (r) => r.session_id);

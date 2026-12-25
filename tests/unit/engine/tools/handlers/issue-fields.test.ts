@@ -232,7 +232,7 @@ describe("a mirrored issue", () => {
     for (const change of [{ priority: "high" }, { type: "bug" }, { labels: [] }, { assignees: ["octocat"] }, { title: "new", labels: ["bug", "theme/regression"] }]) {
       const error = await refused(update({ id, ...change }));
       expect(error.code).toBe("refused");
-      expect(error.message).toContain("priority" in change ? "cannot write its priority to the remote yet" : 'sync.issues.direction = "bidirectional"');
+      expect(error.message).toContain('sync.issues.direction = "bidirectional"');
     }
     expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "From the remote", priority: null, type: null, labels: ["bug"], assignees: [] });
     expect(history(store, HUMAN, { id })).toHaveLength(1);

@@ -9,6 +9,7 @@ import path from "node:path";
 import { COMPARE_CARDS, INSIGHT_SECTIONS, TOKEN_KIND_CARDS } from "../../../src/dashboard/web/views/insights/sections.ts";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { writeGateDecision } from "../../lib/record-rows.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import type { InsightTaskTokens } from "../../../src/dashboard/web/api/index.ts";
@@ -65,7 +66,7 @@ beforeAll(async () => {
       const stopped = run(WORKER, taskId, 74, "stopped");
       move(72, "done", "folded");
       review({ taskId }, i === 0 ? "fail" : "pass", 70, run(REVIEWER, taskId, 71));
-      store.backdated(hoursAgo(74), () => store.appendGateDecision(WORKER, { event: "PreToolUse", decision: "deny", reason: "outside the worktree", runId: stopped }));
+      store.backdated(hoursAgo(74), () => writeGateDecision(store, WORKER, { event: "PreToolUse", decision: "deny", reason: "outside the worktree", runId: stopped }));
       store.backdated(hoursAgo(60), () => store.updateIssue(HUMAN, issueId, { state: "closed" }));
     }
     issueOf("Still open");

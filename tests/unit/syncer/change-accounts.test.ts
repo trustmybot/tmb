@@ -90,11 +90,57 @@ test.each([
   ["locked", true, "locked"],
   ["locked", false, "unlocked"],
   ["pinned", false, "unpinned"],
+  ["priority", "high", "issue_field_added"],
+  ["priority", "high", "issue_field_changed"],
+  ["priority", null, "issue_field_removed"],
 ])("%s set to %p is named by a %s item, and no other column is", (column, value, kind) => {
-  const timeline = [{ kind, account: "bob", at: at(2) }];
+  const timeline = [{ kind, account: "bob", at: at(2), ...(column === "priority" ? { field: "Priority", value: value === null ? null : "High" } : {}) }];
   expect(accountOfChange({ [column]: value }, timeline, at(1), at(3))).toBe("bob");
   expect(accountOfChange({ body: "x" }, timeline, at(1), at(3))).toBeNull();
   expect(accountOfChange({ [column]: value }, [{ ...timeline[0]!, kind: "renamed_title" }], at(1), at(3))).toBeNull();
+});
+
+describe("the priority, whose event GitHub dates 2 seconds later than the issue's updated_at", () => {
+  /** `hour` o'clock and so many seconds. */
+  const secondsPast = (hour: number, seconds: number): string => at(hour).replace("00Z", `${String(seconds).padStart(2, "0")}Z`);
+  const event = (login: string, createdAt: string, value: string | null, name = "Priority"): Raw => ({ __typename: value === null ? "IssueFieldRemovedEvent" : "IssueFieldChangedEvent", createdAt, actor: { login }, issueField: { name }, ...(value === null ? {} : { newValue: value }) });
+  const prioritized = (updatedAt: string, name: string): Raw => issue(0, { updated_at: updatedAt, issue_field_values: name === "" ? [] : [{ issue_field_name: "Priority", single_select_option: { name } }] });
+  const withFields = (...nodes: Raw[]) => ({ I1: { ...issueWith([]), fieldTimeline: { nodes } } });
+
+  test("a fold names who set the value it reads, by the event of that very change, and nobody by another field's", () => {
+    fold(lists([issue(1)]));
+    const high = event("bob", secondsPast(3, 2), "High");
+    fold(lists([prioritized(at(3), "High")]), withFields(high, event("eve", secondsPast(3, 3), "High", "Effort")));
+    fold(lists([prioritized(at(5), "Low")]), withFields(high, event("eve", secondsPast(5, 2), "Low", "Effort")));
+    fold(lists([prioritized(at(7), "")]), withFields(high, event("carol", secondsPast(7, 2), null)));
+    expect(accounts()).toEqual(["ann", "bob", null, "carol"]);
+  });
+
+  test("of changes seconds apart the one of the value read is named, and the newest where it came back to the same word", () => {
+    fold(lists([issue(1)]));
+    fold(lists([prioritized(at(3), "High")]), withFields(event("bob", secondsPast(3, 2), "High"), event("eve", secondsPast(3, 4), "Low")));
+    fold(lists([prioritized(secondsPast(5, 4), "Low")]), withFields(event("bob", secondsPast(5, 2), "Low"), event("eve", secondsPast(5, 4), "High"), event("carol", secondsPast(5, 6), "Low")));
+    expect(accounts()).toEqual(["ann", "bob", "carol"]);
+  });
+
+  test("an earlier change's event, later than the time held, lends no login to a change whose own event is not there yet", () => {
+    const [high, low] = [event("bob", secondsPast(3, 2), "High"), event("eve", secondsPast(3, 3), "Low")];
+    fold(lists([issue(1)]));
+    fold(lists([prioritized(secondsPast(3, 1), "Low")]), withFields(high, low));
+    fold(lists([prioritized(at(5), "High")]), withFields(high, low));
+    expect(accounts()).toEqual(["ann", "eve", null]);
+  });
+
+  test("the backfill names held changes so too, and none by an event later than that change was read", async () => {
+    set("account", "ann");
+    fold(lists([issue(1)]));
+    fold(lists([prioritized(at(3), "High")]));
+    fold(lists([prioritized(at(5), "Low")]));
+    const nodes = withFields(event("bob", secondsPast(3, 2), "High"), event("carol", secondsPast(5, 2), "Low"), event("eve", "2100-01-01T00:00:00Z", "High"), event("dan", "2100-01-01T00:01:00Z", "Low"));
+    const asks = recordedAsk([["graphql", graphqlStandIn(nodes)]]);
+    expect(await runBackfill(dir, dir, KIND, { askFor: () => asks.ask })).toMatchObject({ read: 1, stopped: null });
+    expect(accounts()).toEqual(["ann", "bob", "carol"]);
+  });
 });
 
 describe("the timeline group", () => {
@@ -103,6 +149,9 @@ describe("the timeline group", () => {
   test("asks for the last 30 items of the kinds the fold keeps", () => {
     const query = detailsQuery();
     expect(query.match(/timeline: timelineItems\(itemTypes: \[[A-Z_, ]+\], last: 30\)/g)).toHaveLength(2);
+    expect(query.match(/fieldTimeline: timelineItems\(itemTypes: \[ISSUE_FIELD_ADDED_EVENT, ISSUE_FIELD_CHANGED_EVENT, ISSUE_FIELD_REMOVED_EVENT\], last: 30\)/g)).toHaveLength(1);
+    expect(query).toContain("... on IssueFieldAddedEvent { createdAt actor { login } issueField { ... on IssueFieldCommon { name } } value }");
+    expect(query).toContain("... on IssueFieldChangedEvent { createdAt actor { login } issueField { ... on IssueFieldCommon { name } } newValue }");
     for (const type of ["RENAMED_TITLE_EVENT", "PINNED_EVENT", "CONVERT_TO_DRAFT_EVENT", "READY_FOR_REVIEW_EVENT", "REVIEW_REQUEST_REMOVED_EVENT", "MERGED_EVENT"]) expect(query).toContain(type);
     expect(detailsQuery(false, ALL_BUT_TIMELINE)).not.toContain("reviewThreads");
   });
@@ -123,6 +172,16 @@ describe("the timeline group", () => {
     expect(asks.asked).toHaveLength(2);
     expect(asks.asked[1]!.graphql!.query).toContain("reviewThreads");
   });
+});
+
+test.each([
+  { message: "No such type IssueFieldAddedEvent, so it can't be a fragment condition", extensions: { code: "undefinedType", typeName: "IssueFieldAddedEvent" } },
+  { message: "Argument 'itemTypes' on Field 'timelineItems' has an invalid value ([ISSUE_FIELD_ADDED_EVENT, ISSUE_FIELD_CHANGED_EVENT, ISSUE_FIELD_REMOVED_EVENT]).", extensions: { code: "argumentLiteralsIncompatible", argumentName: "itemTypes" } },
+])("a remote that lacks the issue fields' events still names every other change: $message", async (error) => {
+  const asks = recordedAsk([["graphql", (request) => (request.graphql!.query.includes("fieldTimeline") ? { sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [error] }) } : graphqlStandIn({ I1: issueWith([did("LabeledEvent", "bob", 3)]) })(request))]]);
+  const answer = await readDetails({ repo: { host: "github.com", owner: "trustmybot", name: "tmb" }, ask: asks.ask, ids: ["I1"] });
+  expect(answer.found.get("I1")!.timeline).toEqual([{ kind: "labeled", account: "bob", at: at(3) }]);
+  expect(asks.asked).toHaveLength(2);
 });
 
 describe("the backfill", () => {

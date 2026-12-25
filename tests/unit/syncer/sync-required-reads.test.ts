@@ -129,7 +129,7 @@ describe("rows held before the values were read", () => {
       new Folder(store, ".").fold(again);
       expect(store.mirror.rowOf("issue", issueId)!.fields).toBe('{"Priority":"High"}');
       expect(pull()).toMatchObject({ labels: "[]", milestone_id: null });
-      expect(written(issueId)).toEqual(["fields", "remote_updated_at"]);
+      expect(written(issueId)).toEqual(["fields", "priority", "remote_updated_at"]);
       expect(written(pull().id as string)).toEqual(["labels", "milestone_id", "remote_updated_at"]);
       store.rebuildProjections();
       expect(store.mirror.rowOf("issue", issueId)!.fields).toBe('{"Priority":"High"}');
