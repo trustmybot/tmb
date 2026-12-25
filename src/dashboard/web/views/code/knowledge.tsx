@@ -3,7 +3,7 @@
 import { CodeIcon, FileCodeIcon, type Icon, LawIcon, SearchIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useEffect, useRef, useState } from 'react';
 import { searchedWordsNote } from '../../../../topic-search.ts';
-import { Badge, freshHref, hrefWith, replaceHash, useListParams } from '../../shared/index.ts';
+import { Badge, freshHref, hashPath, hrefWith, replaceHash, useListParams } from '../../shared/index.ts';
 import { Blankslate, ExpandingSearch } from '../../ui/index.ts';
 import { LINK, placeParams, type Place } from './navigation.tsx';
 import type { CodeAnchor, Concept } from './types.ts';
@@ -11,6 +11,9 @@ import type { CodeAnchor, Concept } from './types.ts';
 export const AREAS_PATH = 'code/areas';
 export const CONCEPTS_PATH = 'code/concepts';
 export const areaHref = (name: string) => freshHref(AREAS_PATH, { area: name });
+/** The parameter of the Code graph view's address that names the area its search is limited to. */
+export const SEARCH_AREA_PARAM = 'area';
+
 export const conceptHref = (name: string) => freshHref(CONCEPTS_PATH, { concept: name });
 
 /** The link from an area or a concept to a place in the Code graph view, without what this view has open. */
@@ -37,10 +40,10 @@ export function PartSearch({ label }: { label: string }) {
 /** The search in the address. */
 export const usePartSearch = () => (useListParams().get(SEARCH_PARAM) ?? '').trim();
 
-/** Says above a search's results that only the first words of a long query were searched. */
-export function SearchedWords({ query }: { query: string }) {
+/** Says above a search's results that only the first words of a long query were searched, and `where` when that is not so of all of them. */
+export function SearchedWords({ query, where = '' }: { query: string; where?: string }) {
   const note = searchedWordsNote(query);
-  return note === null ? null : <p role="status" data-searched-words className="px-3 py-2 text-sm text-fg-muted">{note}</p>;
+  return note === null ? null : <p role="status" data-searched-words className="px-3 py-2 text-sm text-fg-muted">{`${note}${where}`}</p>;
 }
 
 const SEARCHED_IN = {
@@ -84,6 +87,17 @@ export function useOpenEntries(param: EntryParam) {
       setOpened(next);
     },
   });
+}
+
+/** Opens the Code graph view's search inside an area: over the place shown there now, or afresh from another view. */
+export function SearchInArea({ name }: { name: string }) {
+  const limit = { [SEARCH_AREA_PARAM]: name };
+  return (
+    <a data-search-in={name} className={`${LINK} inline-flex items-center gap-1`} href={hashPath() === 'code' ? hrefWith(limit) : freshHref('code', limit)}>
+      <SearchIcon size={12} className="shrink-0" aria-hidden="true" />
+      <span className="min-w-0 wrap-anywhere">{`Search in ${name}`}</span>
+    </a>
+  );
 }
 
 export const anchorIcon = ({ qualifiedName }: CodeAnchor): Icon => (qualifiedName === '' ? FileCodeIcon : CodeIcon);

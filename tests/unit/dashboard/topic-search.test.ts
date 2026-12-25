@@ -6,6 +6,7 @@ import path from "node:path";
 import { upsertArea, upsertConcept } from "@trustmybot/code-graph";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { searchCode } from "../../../src/engine/index.ts";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -129,7 +130,7 @@ afterAll(() => {
   record.close();
 });
 
-const search = (query: string) => new CodeGraphView(db, LAYER).search(query);
+const search = (query: string, area?: string) => new CodeGraphView(db, LAYER).search(query, area);
 const namesOf = (entries: { name: string }[]) => entries.map((entry) => entry.name);
 
 const BASE = { commit: "1234567890", baseBranch: "main" };
@@ -170,12 +171,13 @@ describe("the page's search", () => {
     expect(search(query).areas.first[0]?.name).toBe(name);
   });
 
-  test("gives what an entry shows, at most five concepts, and counts them all", () => {
+  test("gives what an entry shows, at most five concepts, and says when there may be more", () => {
     const { concepts, areas } = search("sync");
     expect(concepts.first[0]).toEqual({ name: "Remote sync", kind: "flow", body: CONCEPTS.at(-1)!.body });
     expect(areas.first[0]).toEqual({ name: "syncer", purpose: AREAS.at(-1)!.purpose });
     const every = search("sync syncer issue check").concepts;
-    expect([every.first.length, every.total]).toEqual([5, 6]);
+    expect([every.first.length, every.mayHaveMore]).toEqual([5, true]);
+    expect(concepts.mayHaveMore).toBe(false);
   });
 
   test("ranks the name before the text before the code, and a word before another form of it", () => {
@@ -185,16 +187,59 @@ describe("the page's search", () => {
   });
 
   test("lists product code before test code, whatever its name", () => {
-    expect(search("sync").hits.map((hit) => hit.qualifiedName)).toEqual(["syncProject", "syncTrigger", "syncProjectFeature", "sync", "callback of `test` 'the syncer folds'"]);
+    expect(search("sync").hits.map((hit) => hit.qualifiedName)).toEqual(["syncTrigger", "syncProject", "syncProjectFeature", "sync"]);
   });
 
   test("finds the names that hold any word of a query, those that hold more first", () => {
-    expect(search("feature project remote").hits.map((hit) => hit.qualifiedName)).toEqual(["syncProjectFeature", "readRemote", "syncProject", "remoteIssueWriter"]);
+    expect(search("feature project remote").hits.map((hit) => hit.qualifiedName)).toEqual(["syncProjectFeature", "syncProject", "readRemote", "remoteIssueWriter"]);
   });
 
   test("a query of question words alone searches for them, and one of no word finds nothing", () => {
     expect(namesOf(search("when").concepts.first)).toContain("Pull request end settles the work");
-    for (const query of ["", "  ", "?", "zzz"]) expect(search(query)).toEqual({ concepts: { first: [], total: 0 }, areas: { first: [], total: 0 }, hits: [] });
+    for (const query of ["", "  ", "?", "zzz"]) expect(search(query)).toEqual({ concepts: { first: [], mayHaveMore: false }, areas: { first: [], mayHaveMore: false }, hits: [] });
+  });
+});
+
+describe("the page's search and tmb's own", () => {
+  const engine = (words: string, type: "concept" | "area", area?: string) => namesOf(searchCode(db, LAYER, { words, area, types: [type], limit: 5 }).topics!);
+
+  test.each(["sync", "how does sync work", "sync syncer issue check", "merg", "record", "askThroughGh"])('"%s" gives the same concepts and areas in the same order', (words) => {
+    for (const area of [undefined, "engine", "syncer"]) {
+      const { concepts, areas } = search(words, area);
+      expect([namesOf(concepts.first), namesOf(areas.first)]).toEqual([engine(words, "concept", area), engine(words, "area", area)]);
+    }
+  });
+
+  test("a half-typed word finds what it starts in every group", () => {
+    const { concepts, areas, hits } = search("sy");
+    expect(namesOf(concepts.first)).toContain("Remote sync");
+    expect(namesOf(areas.first)).toContain("syncer");
+    expect(namesOf(hits)).toContain("syncProject");
+  });
+});
+
+describe("a search inside an area", () => {
+  test("finds only what is in it or in an area nested in it", () => {
+    const { concepts, areas, hits, note } = search("record remote sync tool", "engine");
+    expect(namesOf(concepts.first).toSorted()).toEqual(["MCP tool call", "Mirrored issue change", "Remote sync"]);
+    expect(namesOf(areas.first).toSorted()).toEqual(["engine", "record"]);
+    expect(hits.map((hit) => hit.path)).toEqual(["src/engine/tools/server.ts"]);
+    expect(note).toBeUndefined();
+  });
+
+  test("with nothing in it that matches, gives the engine's note and what matches outside", () => {
+    const found = search("mcp", "syncer");
+    expect(found).toMatchObject({ concepts: { first: [] }, areas: { first: [] }, hits: [] });
+    expect(found.note).toBe("No concept or area in the area syncer matches, and no code in it does; search again without the area.");
+    expect(found.outside).toEqual([{ kind: "concept", name: "MCP tool call" }, { kind: "area", name: "engine" }]);
+    expect(groupsOf(found, "mcp", "syncer")).toMatchObject([{ label: "Outside syncer", first: 0, entries: [{ kind: "Concept", name: "MCP tool call" }, { kind: "Area", name: "engine" }] }]);
+  });
+
+  test("an unknown area is a 404 that names the closest, with words and without", () => {
+    for (const words of ["sync", ""]) {
+      expect(() => search(words, "sincer")).toThrow(expect.objectContaining({ status: 404, code: "not_found", message: 'no area "sincer" in the code graph; the closest is syncer', data: { areas: ["syncer"] } }));
+    }
+    expect(search("", "syncer").hits).toEqual([]);
   });
 });
 
@@ -203,10 +248,11 @@ describe("a query of more words than are searched", () => {
   const ten = filler.slice(0, 10);
   const NOTE = "Searched the first 12 words";
 
-  test("searches the first 12 distinct ones, two of them in syncProject, in the matcher and in the functions' names", () => {
+  test("searches the first 12 distinct ones, two of them in syncProject, for the concepts and the areas", () => {
     const kept = [...ten, ...ten, "syncProject", ...filler.slice(10), "mcp", "main"].join(" ");
-    expect(search(kept)).toEqual(search("syncProject"));
-    expect(search([...filler.slice(0, 12), "syncProject"].join(" "))).toEqual(search("zzz"));
+    const topics = (query: string) => ({ ...search(query), hits: [] });
+    expect(topics(kept)).toEqual(topics("syncProject"));
+    expect(topics([...filler.slice(0, 12), "syncProject"].join(" "))).toEqual(topics("zzz"));
   });
 
   test("says so, and a query of 12 words says nothing", () => {
@@ -263,16 +309,20 @@ describe("the words a concept is also asked as", () => {
 });
 
 describe("the link to every match of a group", () => {
-  const found = (listed: number, total: number) => ({
-    concepts: { first: Array.from({ length: listed }, (_, i) => ({ name: `c${i}`, kind: "flow", body: "It polls." })), total },
-    areas: { first: Array.from({ length: listed }, (_, i) => ({ name: `a${i}`, purpose: "It polls." })), total },
-    hits: [{ id: 1, name: "poll", qualifiedName: "poll", kind: "function", path: "src/a.ts", line: 1, unnamed: false }],
+  const found = (listed: number, mayHaveMore: boolean) => ({
+    concepts: { first: Array.from({ length: listed }, (_, i) => ({ name: `c${i}`, kind: "flow", body: "It polls." })), mayHaveMore },
+    areas: { first: Array.from({ length: listed }, (_, i) => ({ name: `a${i}`, purpose: "It polls." })), mayHaveMore },
+    hits: [{ id: 1, name: "poll", qualifiedName: "poll", kind: "function", path: "src/a.ts", line: 1 }],
   });
-  const linksOf = (listed: number, total: number) => groupsOf(found(listed, total), "poll").map((group: { first: number; all?: { text: string } }) => [group.first, group.all?.text]);
+  const linksOf = (listed: number, mayHaveMore: boolean, area: string | null = null) =>
+    groupsOf(found(listed, mayHaveMore), "poll", area).map((group: { first: number; all?: { text: string } }) => [group.first, group.all?.text]);
 
-  test("shows only when the view holds more than are listed, and takes a place among the results only then", () => {
-    expect(linksOf(1, 1)).toEqual([[0, undefined], [1, undefined], [2, undefined]]);
-    expect(linksOf(5, 5)).toEqual([[0, undefined], [5, undefined], [10, undefined]]);
-    expect(linksOf(5, 6)).toEqual([[0, "Show all 6 in Concepts"], [6, "Show all 6 in Areas"], [12, undefined]]);
+  test("shows only when the view may hold more than are listed, and takes a place among the results only then", () => {
+    expect(linksOf(1, false)).toEqual([[0, undefined], [1, undefined], [2, undefined]]);
+    expect(linksOf(5, true)).toEqual([[0, "Show all in Concepts"], [6, "Show all in Areas"], [12, undefined]]);
+  });
+
+  test("does not show in an area, as the views list the whole project's", () => {
+    expect(linksOf(5, true, "shop")).toEqual([[0, undefined], [5, undefined], [10, undefined]]);
   });
 });

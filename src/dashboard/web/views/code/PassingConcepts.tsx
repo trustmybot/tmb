@@ -2,7 +2,7 @@
 // them beside the code: each linked to its own entry in the Concepts or the Areas view.
 import { Badge } from '../../shared/index.ts';
 import { MUTED } from './graphStyle.ts';
-import { areaHref, BROKEN, CONCEPT_KINDS, conceptHref } from './knowledge.tsx';
+import { areaHref, BROKEN, CONCEPT_KINDS, conceptHref, SearchInArea } from './knowledge.tsx';
 import { LINK } from './navigation.tsx';
 import type { PassingConcept } from './types.ts';
 
@@ -38,6 +38,24 @@ const State = ({ concept }: { concept: PassingConcept }) => (stateOf(concept) ==
 
 export function AreaLink({ name, title = name, className = '' }: { name: string; title?: string; className?: string }) {
   return <a className={`${LINK} ${className}`} href={areaHref(name)} title={title}>{name}</a>;
+}
+
+/** The function panel's areas, each with the link that searches inside it. */
+export function AreaLabels({ areas }: { areas: readonly string[] }) {
+  if (areas.length === 0) return null;
+  return (
+    <section data-areas className="mt-1.5 shrink-0">
+      <h3 className="m-0 text-[13px] font-normal">Areas:</h3>
+      <ul aria-label="Areas" className="m-0 list-none p-0">
+        {areas.map((name) => (
+          <li key={name} className="flex min-w-0 flex-wrap items-center gap-x-2 py-1">
+            <AreaLink name={name} className="min-w-0 wrap-anywhere" />
+            <SearchInArea name={name} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function ConceptLink({ concept, className = '' }: { concept: PassingConcept; className?: string }) {

@@ -113,7 +113,7 @@ test("the page's search groups what a topic finds, and the arrow keys and Enter 
     { hash: "#/code", texts: ["One charge"], keys: { selector: GRAPH_SEARCH, pressed: ["ArrowUp"] }, selectors: [CHOSEN] },
     { hash: "#/code", texts: ["Takes the money."], fill: [{ selector: GRAPH_SEARCH, value: "money" }], selectors: [OPTIONS] },
     { hash: "#/code", texts: ["Takes the money."], keys: { selector: GRAPH_SEARCH, pressed: ["ArrowDown", "Enter"] }, selectors: [`[data-area="payments"] ${OPEN}`] },
-    { hash: "#/code", texts: ["Show all 6 in Concepts"], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "ledger" }] },
+    { hash: "#/code", texts: ["Show all in Concepts"], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "ledger" }] },
     { hash: "#/code", texts: ["Ledger 1"], keys: { selector: GRAPH_SEARCH, pressed: [...Array(6).fill("ArrowDown"), "Enter"] } },
     { hash: "#/code", texts: ["Nothing matches “zzz”. The search looks in concepts, areas, and functions and types."], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "zzz" }], selectors: [OPTIONS] },
   ]);
@@ -127,4 +127,68 @@ test("the page's search groups what a topic finds, and the arrow keys and Enter 
   expect(area!.found[`[data-area="payments"] ${OPEN}`]).toHaveLength(1);
   expect(all!.hash).toBe("#/code/concepts?q=ledger");
   expect(none!.found[OPTIONS]).toEqual([]);
+});
+
+const SCOPE = "[data-search-scope]";
+const REMOVE = `${SCOPE} button`;
+const OUTSIDE = '[data-search-group="Outside payments"] [role="option"]';
+
+test("the search opened from an open area searches inside it, and its label goes with a press or with Backspace", () => {
+  const [opened, inside, pressed, , backspaced, kept, , escaped] = renderSteps(base, [
+    { hash: "#/code/areas?area=payments", texts: ["One charge"], press: ['[data-area="payments"] [data-search-in]'], selectors: [SCOPE, OPTIONS] },
+    { hash: "#/code?area=payments", texts: ["Functions and types"], fill: [{ selector: GRAPH_SEARCH, value: "ch" }], selectors: [OPTIONS] },
+    { hash: "#/code?area=payments", texts: ["The cart charges the card."], press: [REMOVE], selectors: [SCOPE] },
+    { hash: "#/code?area=shop", texts: ["in shop"], fill: [{ selector: GRAPH_SEARCH, value: "" }] },
+    { hash: "#/code?area=shop", texts: [], keys: { selector: GRAPH_SEARCH, pressed: ["Backspace"] }, selectors: [SCOPE, GRAPH_SEARCH] },
+    { hash: "#/code?area=shop", texts: ["Functions and types"], fill: [{ selector: GRAPH_SEARCH, value: "charge" }], keys: { selector: GRAPH_SEARCH, pressed: ["Backspace"] }, selectors: [SCOPE] },
+    { hash: "#/code?area=shop", texts: ["in shop"], selectors: [SCOPE] },
+    { hash: "#/code?area=shop", texts: [], keys: { selector: GRAPH_SEARCH, pressed: ["Escape"] }, selectors: [SCOPE, GRAPH_SEARCH] },
+  ]);
+  expect(opened!.hash).toBe("#/code?area=payments");
+  expect(opened!.found[SCOPE]).toEqual(["in payments"]);
+  expect(opened!.found[OPTIONS]).toEqual(["FlowCheckout", "RuleOne charge"]);
+  expect(opened!.labels).toContain("Remove “in payments” from the search");
+  expect(inside!.found[OPTIONS]!.at(-1)).toBe("chargesrc/pay/card.ts:1");
+  expect(inside!.found[OPTIONS]!.join()).not.toContain("src/cart.ts");
+  expect(pressed!.hash).toBe("#/code");
+  expect(pressed!.found[SCOPE]).toEqual([]);
+  expect(backspaced!.hash).toBe("#/code");
+  expect(backspaced!.found[SCOPE]).toEqual([]);
+  expect(backspaced!.found[GRAPH_SEARCH]).toHaveLength(1);
+  expect(kept!.hash).toBe("#/code?area=shop");
+  expect(kept!.found[SCOPE]).toEqual(["in shop"]);
+  expect(escaped!.hash).toBe("#/code");
+  expect(escaped!.found[GRAPH_SEARCH]).toEqual([]);
+});
+
+test("the area label of a file and of a function searches in the area with the code still open", () => {
+  const [file, fn] = renderSteps(base, [
+    { hash: "#/code?file=src%2Fcart.ts", texts: ["Functions and types"], press: ['[data-file-summary] [data-search-in="shop"]'], selectors: [SCOPE] },
+    { hash: "#/code?file=src%2Fpay%2Fcard.ts&fn=charge", texts: ["Callers and calls"], press: ['[data-areas] [data-search-in="payments"]'], selectors: [SCOPE] },
+  ]);
+  expect(file!.hash).toBe("#/code?file=src%2Fcart.ts&area=shop");
+  expect(file!.found[SCOPE]).toEqual(["in shop"]);
+  expect(fn!.hash).toBe("#/code?file=src%2Fpay%2Fcard.ts&fn=charge&area=payments");
+  expect(fn!.found[SCOPE]).toEqual(["in payments"]);
+});
+
+test("a search that finds nothing in its area says so and lists what is outside apart, and an unknown area links the closest", () => {
+  const [nothing, unknown, chosen] = renderSteps(base, [
+    { hash: "#/code?area=payments", texts: ["No concept or area in the area payments matches", "Outside payments"], fill: [{ selector: GRAPH_SEARCH, value: "ledger" }], selectors: [OUTSIDE, OPTIONS] },
+    { hash: "#/code?area=paymens", texts: ['no area "paymens" in the code graph; the closest is payments'], fill: [{ selector: GRAPH_SEARCH, value: "" }], selectors: ["[data-closest-area]"] },
+    { hash: "#/code?area=paymens", texts: ["One charge"], press: ["[data-closest-area]"], selectors: [SCOPE] },
+  ]);
+  expect(nothing!.found[OUTSIDE]).toEqual(["ConceptLedger 1", "ConceptLedger 2", "ConceptLedger 3"]);
+  expect(nothing!.found[OPTIONS]).toHaveLength(3);
+  expect(unknown!.found["[data-closest-area]"]).toEqual(["payments"]);
+  expect(chosen!.hash).toBe("#/code?area=payments");
+  expect(chosen!.found[SCOPE]).toEqual(["in payments"]);
+});
+
+test("the search answers with one request, and an unknown area with a 404 that names the closest", async () => {
+  const [typed] = renderSteps(base, [{ hash: "#/code?area=payments", texts: ["Functions and types"], fill: [{ selector: GRAPH_SEARCH, value: "charge" }] }]);
+  expect(typed!.reads.filter((read) => read.includes("graph/search"))).toHaveLength(1);
+  const unknown = await fetch(new URL("api/graph/search?q=charge&area=paymens", base));
+  expect(unknown.status).toBe(404);
+  expect(await unknown.json()).toMatchObject({ error: "not_found", areas: ["payments"] });
 });
