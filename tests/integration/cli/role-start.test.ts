@@ -14,6 +14,7 @@ import { CLI_ENTRY } from "../../lib/paths.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { type Replay, type ReplayedStart, withReplayingHost } from "../../lib/replaying-host.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
+import { hostReportOf } from "../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -77,7 +78,7 @@ for (const host of HOSTS) {
         // The recorded Codex run names no model, and with no transcript nothing says which one its tokens are of.
         if (host.model !== null) expect(run).toMatchObject({ usageSource: "host_report", cost: [{ model: host.model }] });
         expect(run!.toolCalls).toBeGreaterThan(0);
-        expect(store.runs.hostReport(run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false, turns: expect.any(Number), tokens: [{ model: host.model }] });
+        expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false, turns: expect.any(Number), tokens: [{ model: host.model }] });
         expect(store.sessionOf(host.id, hostRunSession(host.id))).toMatchObject({ role: "worker", endedAt: expect.any(String) });
       });
     });
@@ -92,7 +93,7 @@ for (const host of HOSTS) {
       withStore((store) => {
         const [run] = store.listTaskRuns(task);
         expect(run).toMatchObject({ outcome: "stopped", stopCause: "failed", stopDetail: "the host exited with code 7", endedAt: expect.any(String) });
-        expect(store.runs.hostReport(run!.id)).toMatchObject({ exitCode: 7, status: null });
+        expect(hostReportOf(store, run!.id)).toMatchObject({ exitCode: 7, status: null });
       });
     });
   });

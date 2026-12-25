@@ -62,7 +62,7 @@ export function storedAmountOf(text: string | null): Amount | null {
 export type ListPriceSource = Exclude<AmountSource, "vendor_reported">;
 
 /** The source of a figure at list prices for use billed this way: only use billed by the token is computed; not known is an estimate. */
-export const listPriceSourceOf = (billing: Billing | null): ListPriceSource => (billing === "api" ? "computed" : "estimate");
+const listPriceSourceOf = (billing: Billing | null): ListPriceSource => (billing === "api" ? "computed" : "estimate");
 
 /** The source of a run's or session's amount; null when it has none, or one with nothing priced, so no figure to name a source of. */
 export const amountSourceOf = (amount: Amount | null, billing: Billing | null): ListPriceSource | null =>

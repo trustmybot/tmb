@@ -25,12 +25,9 @@ export type SettingChange = {
 export type ActiveFreeze = { id: string; reason: string; createdBy: Actor; createdAt: string };
 export type NewFeedbackReport = { route: string; url?: string | null; issueId?: string | null; detail?: EntryDetail };
 export type FeedbackReport = { id: string; route: string; url: string | null; issueId: string | null; createdBy: Actor; createdAt: string };
-export type NewImport = { source: string; repo?: string | null; detail: unknown };
 export type ImportEntry = { id: string; source: string; repo: string | null; detail: unknown; createdBy: Actor; createdAt: string };
 /** The gate's answer to one event. */
 export type GateAnswer = "allow" | "deny";
-/** A gate decision made and answered at once. */
-export type NewGateDecision = { event: string; decision: GateAnswer; reason: string; runId?: string | null };
 /** A gate decision is `pending`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
 export type GateDecision = {
   id: string;
@@ -190,10 +187,6 @@ export class AuditRepository {
     }));
   }
 
-  recordImport(actor: Actor, entry: NewImport): string {
-    return this.log.create(actor, "import", { source: entry.source, repo_id: repoIdOfNamed(this.log, actor, entry.repo ?? null), detail: entry.detail });
-  }
-
   /** Every import from `source`, oldest first. */
   listImports(source: string): ImportEntry[] {
     const rows = this.log.db.query(`${IMPORT_SELECT} WHERE source = ? ORDER BY imports.id`).all(source) as ImportRow[];
@@ -205,12 +198,6 @@ export class AuditRepository {
       createdBy: actorOf(row.created_by),
       createdAt: row.created_at,
     }));
-  }
-
-  /** A gate decision made and answered in one write, for a decision no gate work stands between; it names its writer's session. */
-  appendGateDecision(actor: Actor, guard: NewGateDecision): string {
-    assertAnswer(guard.decision);
-    return this.log.create(actor, "gate_decision", { event: guard.event, decision: guard.decision, reason: guard.reason, session_id: this.knownSession(actor), run_id: guard.runId ?? null });
   }
 
   /**
@@ -253,12 +240,6 @@ export class AuditRepository {
   hasSessionDecision(sessionId: string, type: string): boolean {
     // A push's event is git's text, not always JSON, and json_extract throws on what is not.
     return this.log.db.query("SELECT 1 FROM gate_decisions WHERE session_id = ? AND CASE WHEN json_valid(event) THEN json_extract(event, '$.type') END = ? LIMIT 1").get(sessionId, type) !== null;
-  }
-
-  /** Every gate decision, oldest first. */
-  listGateDecisions(): GateDecision[] {
-    const rows = this.log.db.query("SELECT * FROM gate_decisions ORDER BY id").all() as GateDecisionRow[];
-    return rows.map(toGateDecision);
   }
 
   /** The gate's denials whose event names `taskId`, in any case, oldest first: a start prompt or a folder that names the task. */

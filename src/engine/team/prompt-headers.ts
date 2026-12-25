@@ -120,16 +120,6 @@ export function namingOf(
   return description === undefined ? { name, body } : { name, description, body };
 }
 
-/**
- * Parses a role's or a skill's file: a header of `name` and, when `description` is wanted, `description`,
- * one per line between `---` lines, then the body. `name` must be the file's own name. Throws naming the
- * file when the header is missing or malformed.
- */
-export function parsePromptFile(file: string, text: string, expected: { name: string; description: boolean }): PromptFile {
-  const { fields, body, fail } = readHeader(file, text, NAMING_FIELDS);
-  return namingOf(fields, body, fail, expected);
-}
-
 /** A list field's items: comma-separated, each trimmed; none when the field is empty. Throws on an empty item or one given twice. */
 function listOf(key: string, value: string, fail: Fail): string[] {
   if (value === "") return [];

@@ -14,7 +14,6 @@ export {
   type FeedbackReport,
   type ImportEntry,
   type NewFeedbackReport,
-  type NewImport,
   type NewReviewMark,
   type NewProjectRole,
   type NewRoleChange,
@@ -34,11 +33,6 @@ export {
   type MirroredRow,
   type HeldPullRequest,
   type SyncRow,
-  type CostAmounts,
-  type CostGap,
-  type CostLine,
-  type CostPeriod,
-  type CostSource,
   type ExchangeDay,
   type PriceCopyState,
   type PricesAdded,
@@ -86,7 +80,6 @@ export {
   type NewCheckRun,
   type NewDoc,
   type NewComment,
-  type NewGateDecision,
   type NewIssue,
   type NewReview,
   type Review,
@@ -136,7 +129,7 @@ export { type PullRequest, pullRequestRefOf, type UngatedPullRequest } from "./p
 export type { EvidenceMatch, LinkEvidence } from "./pull-request-links.ts";
 export type { LinkedTask } from "./pull-request-tasks.ts";
 export type { PullRequestLinkSource } from "./values.ts";
-export type { CommitCheck, NewPassedCheck } from "./passed-checks.ts";
+export type { NewPassedCheck } from "./passed-checks.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
 export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
 export { HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./actor.ts";

@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { isId, newId } from "../../../../src/engine/platform/ids.ts";
 import { SNIPPET_MAX, type Store } from "../../../../src/engine/record/index.ts";
 import { HUMAN, PLANNER, WORKER, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { writeGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -202,13 +203,16 @@ describe("the other records", () => {
     const plannerRun = s.appendRun(PLANNER, { role: "planner" });
     const checkId = s.appendCheckRun(WORKER, { taskId, commitSha: "deadbeef" });
     const reviewId = s.appendReview(PLANNER, { taskId, commitSha: "deadbeef", verdict: "fail", findings: [] });
-    const guardId = s.appendGateDecision(PLANNER, { event: "edit", decision: "allow", reason: "in scope" });
+    const guardId = writeGateDecision(s, PLANNER, { event: "edit", decision: "allow", reason: "in scope" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "deadbeef", reason: "a typo" });
 
-    for (const id of [taskId, runId, plannerRun, checkId, reviewId, guardId, waiverId]) {
+    for (const id of [taskId, runId, plannerRun, checkId, reviewId, waiverId]) {
       expect(isId(id)).toBe(true);
       expect(s.history(id).map((event) => event.type)).toEqual(["created"]);
     }
+    expect(isId(guardId)).toBe(true);
+    // A gate decision is written pending, then answered.
+    expect(s.history(guardId).map((event) => event.type)).toEqual(["created", "updated"]);
     peek((db) => {
       expect(db.query("SELECT issue_id, state, created_by FROM tasks").get()).toEqual({
         issue_id: issueId,

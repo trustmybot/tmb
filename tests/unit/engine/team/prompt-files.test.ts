@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, plannerRole, reviewerRole, type RoleHeader, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, skillOf, withRules } from "../../../../src/engine/index.ts";
+import { parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, plannerRole, reviewerRole, type RoleHeader, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, skillOf, withRules } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
 setDefaultTimeout(30_000);
@@ -12,16 +12,17 @@ const SKILL = "---\nname: tmb-fixture\ndescription: For a test: when a test runs
 
 describe("headers", () => {
   test("name and description come from the header, word for word, and the body is the rest", () => {
-    expect(parsePromptFile("prompts/skills/tmb-fixture/SKILL.md", SKILL, { name: "tmb-fixture", description: true })).toEqual({
+    expect(parseSkillFolder("tmb-fixture", SKILL)).toEqual({
       name: "tmb-fixture",
       description: "For a test: when a test runs, with a colon",
       body: "# Fixture\n\nRead [the table](table.md).\n",
+      references: [],
     });
   });
 
   test("a header with its name only is the planner's: it has no description", () => {
-    expect(parsePromptFile("prompts/roles/planner/ROLE.md", "---\nname: planner\n---\n\n# You plan\n", { name: "planner", description: false })).toEqual({ name: "planner", body: "# You plan\n" });
-    expect(() => parsePromptFile("prompts/roles/planner/ROLE.md", "---\nname: planner\ndescription: Plans.\n---\n\nBody\n", { name: "planner", description: false })).toThrow(
+    expect(parseRoleFolder("planner", "---\nname: planner\n---\n\n# You plan\n", { subagent: false })).toEqual({ name: "planner", body: "# You plan\n", references: [] });
+    expect(() => parseRoleFolder("planner", "---\nname: planner\ndescription: Plans.\n---\n\nBody\n", { subagent: false })).toThrow(
       "prompts/roles/planner/ROLE.md: header has a description",
     );
   });
@@ -39,8 +40,8 @@ describe("headers", () => {
     ["no body", "---\nname: tmb-fixture\ndescription: When.\n---\n\n", "has no body"],
     ["a description over 1,024 characters", `---\nname: tmb-fixture\ndescription: ${"x".repeat(1_025)}\n---\n\nBody\n`, "over 1024 characters"],
   ])("a header with %s fails, naming the file", (_case, text, why) => {
-    expect(() => parsePromptFile("prompts/skills/tmb-fixture/SKILL.md", text, { name: "tmb-fixture", description: true })).toThrow(`prompts/skills/tmb-fixture/SKILL.md: `);
-    expect(() => parsePromptFile("prompts/skills/tmb-fixture/SKILL.md", text, { name: "tmb-fixture", description: true })).toThrow(why);
+    expect(() => parseSkillFolder("tmb-fixture", text)).toThrow(`prompts/skills/tmb-fixture/SKILL.md: `);
+    expect(() => parseSkillFolder("tmb-fixture", text)).toThrow(why);
   });
 });
 
@@ -133,7 +134,7 @@ describe("a skill's header, by the Agent Skills spec", () => {
   });
 
   test("a role's header still refuses the skill fields", () => {
-    expect(() => parsePromptFile("prompts/roles/planner/ROLE.md", "---\nname: planner\nlicense: MIT\n---\n\nBody\n", { name: "planner", description: false })).toThrow(
+    expect(() => parseRoleFolder("planner", "---\nname: planner\nlicense: MIT\n---\n\nBody\n", { subagent: false })).toThrow(
       'prompts/roles/planner/ROLE.md: header field "license" is not one tmb reads',
     );
   });

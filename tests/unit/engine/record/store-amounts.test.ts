@@ -1,9 +1,10 @@
 // The amounts of runs and sessions in the record: written with each cost, computed again when a price
-// arrives, and read back per period with every gap named.
+// arrives, and read back with its source.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { type Amount, type Billing, type CostGap, type CostLine, type HostRunReading, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
+import { type Amount, type Billing, type HostRunReading, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
 import { WORKER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { hostReportOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -232,110 +233,6 @@ describe("an amount names its source", () => {
     expect(s.getRun(both)).toMatchObject({ amount: whole(line(3, [1])), amountSource: "estimate", vendorReportedCost });
     expect(s.getRun(alone)).toMatchObject({ amount: null, amountSource: null, vendorReportedCost });
     expect(s.getRun(neither)!.vendorReportedCost).toBeNull();
-    expect(s.runs.hostReport(both)!.vendorReportedCost).toEqual({ amount: 0.5, currency: "USD" });
-    const { lines, missing } = s.costAmounts({ from: "2026-12-01" });
-    expect(lines.map(({ id, low, source }) => [id, low, source])).toEqual([[both, 3, "estimate"]]);
-    expect(missing.map(({ id, why }) => [id, why])).toEqual([[alone, "not_measured"], [neither, "not_measured"]]);
+    expect(hostReportOf(s, both)!.vendorReportedCost).toEqual({ amount: 0.5, currency: "USD" });
   });
-});
-
-describe("costAmounts", () => {
-  const source = (s: Store, id: string) => {
-    const run = s.getRun(id);
-    return run === null
-      ? { of: "session" as const, id, role: "planner", host: "host-a", taskId: null, sessionId: id }
-      : { of: "run" as const, id, role: "worker", host: "host-b", taskId: null, sessionId: null };
-  };
-  const costLine = (s: Store, id: string, low: number, day: string, model = "a"): CostLine => ({ ...source(s, id), model, day, currency: "USD", low, high: low, source: "estimate" });
-  const gap = (s: Store, id: string, why: CostGap["why"], model: string | null, day: string | null = null): CostGap => ({ ...source(s, id), model, day, why });
-
-  test("gives each line of the days asked for, both included, by day, kind, id and model", () => {
-    const s = open();
-    const session = openSession(s);
-    s.sessions.recordUsage("host-a", "s", [used("a", part(DAY_1))]);
-    const first = endedRun(s, [used("b", part(DAY_1)), used("a", part(DAY_2), part(DAY_1))]);
-    const second = endedRun(s, [used("a", part(DAY_1))]);
-    s.prices.addPrices({ prices: [price(), price({ model: "b", amount: 1 })], days: [] });
-
-    const dayOne = [costLine(s, first, 3, "2026-12-21"), costLine(s, first, 1, "2026-12-21", "b"), costLine(s, second, 3, "2026-12-21"), costLine(s, session, 3, "2026-12-21")];
-    const dayTwo = [costLine(s, first, 3, "2026-12-22")];
-    expect(s.costAmounts()).toEqual({ lines: [...dayOne, ...dayTwo], missing: [] });
-    expect(s.costAmounts({ to: "2026-12-21" }).lines).toEqual(dayOne);
-    expect(s.costAmounts({ from: "2026-12-22" }).lines).toEqual(dayTwo);
-    expect(s.costAmounts({ from: "2026-12-21", to: "2026-12-22" }).lines).toEqual([...dayOne, ...dayTwo]);
-    expect(s.costAmounts({ from: "2026-12-23" }).lines).toEqual([]);
-  });
-
-  test("names every gap with its reason; one with no day falls on the day its run started", () => {
-    const s = open();
-    const started = "2026-12-21T23:30:00-02:00"; // December 22 in UTC.
-    const notMeasured = endedRun(s, null, started);
-    const notSplit = endedRun(s, [unsplit("old"), unsplit("unused", 0), used("a", part(DAY_2))], started);
-    const early = endedRun(s, [used("a", part("2026-11-30T10:00:00.000Z"))]);
-    const noPrice = endedRun(s, [used("b", part(DAY_2))]);
-    s.appendRun(WORKER, { role: "worker" });
-    openSession(s);
-    s.prices.addPrices({ prices: [price()], days: [] });
-
-    const undated = [gap(s, notMeasured, "not_measured", null), gap(s, notSplit, "not_split", "old")];
-    const lateGaps = [...undated, gap(s, noPrice, "no_price", "b", "2026-12-22")];
-    const earlyGap = gap(s, early, "before_first_price", "a", "2026-11-30");
-    expect(s.costAmounts()).toEqual({ lines: [costLine(s, notSplit, 3, "2026-12-22")], missing: [earlyGap, ...lateGaps] });
-    expect(s.costAmounts({ from: "2026-12-22", to: "2026-12-22" }).missing).toEqual(lateGaps);
-    expect(s.costAmounts({ to: "2026-12-21" })).toEqual({ lines: [], missing: [earlyGap] });
-  });
-
-  test("one task's api run and subscription run on one model and day are two lines, each with its source", () => {
-    const s = open();
-    withPrices(s, price());
-    const issueId = s.createIssue(WORKER, { title: "an issue" });
-    const taskId = s.appendTask(WORKER, { issueId, title: "a task", state: "in_progress", kind: "code" });
-    const run = (billing: Billing) => {
-      const id = s.appendRun(WORKER, { role: "worker", taskId, startedAt: DAY_1, billing });
-      s.endRun(WORKER, id, { outcome: "finished", cost: [used("a", part(DAY_1))] });
-      return id;
-    };
-    const [api, subscription] = [run("api"), run("subscription")];
-    // An amount the record holds none for is priced at the read, with its source.
-    raw(`UPDATE runs SET amount = NULL WHERE id = '${api}'`);
-    openSession(s, "s", "api");
-    s.sessions.recordUsage("host-a", "s", [used("a", part(DAY_1))]);
-    const { lines } = s.costAmounts({ from: "2026-12-21" });
-    expect(lines.map(({ of, id, low, source }) => [of, id, low, source])).toEqual([["run", api, 3, "computed"], ["run", subscription, 3, "estimate"], ["session", s.sessionOf("host-a", "s")!.id, 3, "computed"]]);
-    expect(lines.slice(0, 2)).toMatchObject([{ taskId, model: "a", day: "2026-12-21" }, { taskId, model: "a", day: "2026-12-21" }]);
-  });
-
-  test("an ended session with no cost is not measured", () => {
-    const s = open();
-    const id = openSession(s);
-    s.endSession("host-a", "s");
-    expect(s.costAmounts()).toEqual({ lines: [], missing: [gap(s, id, "not_measured", null)] });
-  });
-
-  test("usage without parts is not split whatever amount is stored, and split usage with none stored is priced", () => {
-    const s = open();
-    withPrices(s, price());
-    const old = endedRun(s, [unsplit("a")]);
-    const run = endedRun(s, [used("a", part(DAY_1))]);
-    raw(`UPDATE runs SET amount = '${JSON.stringify(whole(line(3, [1])))}' WHERE id = '${old}'`);
-    for (const stored of ["NULL", "'[]'"]) {
-      raw(`UPDATE runs SET amount = ${stored} WHERE id = '${run}'`);
-      expect(s.costAmounts({ from: "2026-12-01" })).toEqual({ lines: [costLine(s, run, 3, "2026-12-21")], missing: [gap(s, old, "not_split", "a")] });
-    }
-  });
-
-  test("an empty record has no line and no gap", () => {
-    expect(open().costAmounts()).toEqual({ lines: [], missing: [] });
-  });
-});
-
-test("exchangeRatesOn gives the day's rates, else the last day's before it, else null", () => {
-  const s = open();
-  const friday = { date: "2026-12-18", base: "EUR", rates: { USD: 1.07 }, fetchedAt: DAY_1 };
-  const monday = { ...friday, date: "2026-12-21", rates: { USD: 1.08 } };
-  s.prices.addPrices({ prices: [], days: [monday, friday] });
-  expect(s.exchangeRatesOn("2026-12-21")).toEqual(monday);
-  expect(s.exchangeRatesOn("2026-12-20")).toEqual(friday);
-  expect(s.exchangeRatesOn("2026-12-18")).toEqual(friday);
-  expect(s.exchangeRatesOn("2026-12-17")).toBeNull();
 });

@@ -12,6 +12,7 @@ import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../s
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -152,7 +153,7 @@ describe("a gate decision names its session and run (trustmybot/tmb#406)", () =>
       try {
         const session = reopened.store.sessionOf("host-a", "cc-1")!.id;
         const [run] = reopened.store.openRuns("reviewer");
-        const [guard] = reopened.store.listGateDecisions();
+        const [guard] = gateDecisionsOf(reopened.store);
         expect(guard).toMatchObject({ sessionId: session, runId: run!.id });
       } finally {
         reopened.store.close();

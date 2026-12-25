@@ -57,13 +57,9 @@ type Frame = { tag: string; name: string | null; testcase?: { key: string; outco
  * Each test's outcome in a JUnit XML report, as bun, jest, vitest and pytest write it: testsuites
  * holding testsuite elements, nested or not, holding testcase elements, each failed by a failure or
  * an error child and skipped by a skipped child. Throws JunitParseError when the text is not
- * well-formed XML or holds no testsuites or testsuite root.
+ * well-formed XML or holds no testsuites or testsuite root. Keeps where each test lives, for the
+ * missing-test rule.
  */
-export function parseJunitReport(xml: string): TestOutcomes {
-  return parseJunit(xml).outcomes;
-}
-
-/** Like parseJunitReport, and keeps where each test lives, for the missing-test rule. */
 export function parseJunit(xml: string): Required<TestReport> {
   const outcomes: TestOutcomes = {};
   const origins: Record<string, TestOrigin> = {};
