@@ -205,9 +205,10 @@ type Differing = SendCheck["differing"][number];
 /**
  * Compares each edited field with what the remote holds now, a state with its status as one; a field that already holds the value asked
  * for is left out. One is written over the value whose token was given, whatever the record holds, else over the record's own; over
- * any other it is a conflict, as is a field of `inConflict`, whose merge left one. `beforeSend` has the last word, by the guards.
+ * any other it is a conflict, as is a field of `inConflict`, whose merge left one. One of `underWay`, which another write of tmb's is about to
+ * replace, is never held already. `beforeSend` has the last word, by the guards.
  */
-function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue, inConflict: readonly RemoteIssueField[]): Differing[] {
+function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue, { inConflict, underWay }: Pick<ReturnType<typeof rebased>, "inConflict" | "underWay">): Differing[] {
   const logins = target.logins ?? null;
   const { title, body, type, labels, assignees, priority } = edit;
   const milestone = edit.milestone === null ? null : edit.milestone?.remoteId;
@@ -217,6 +218,7 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
     const field = name as RemoteIssueField;
     const value = valueIn(held, field);
     // A state asked for with no status is held whatever the status is.
+    if (underWay.includes(field)) return [{ field, over: null }];
     if (keyOf(field, field === "state" ? { ...(value as StateWithStatus), ...(wanted as StateWithStatus) } : wanted) === keyOf(field, value)) return [];
     // A body is held without its attribution line, or with it when it was read before the account was set.
     const stored = field === "body" ? textOf(held, held.body, logins) : value;
@@ -232,12 +234,12 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
 }
 
 /** The target and the edit once each list and body of it is merged with what the remote holds (`HumanEditTarget.rebase`), and the fields that merge left in conflict. */
-function rebased(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue): { target: RemoteIssueTarget; edit: RemoteIssueEdit; inConflict: readonly RemoteIssueField[] } {
+function rebased(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue): { target: RemoteIssueTarget; edit: RemoteIssueEdit; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] } {
   const fields = MERGED_FIELDS.filter((field) => edit[field] !== undefined);
-  if (target.rebase === undefined || fields.length === 0) return { target, edit, inConflict: [] };
+  if (target.rebase === undefined || fields.length === 0) return { target, edit, inConflict: [], underWay: [] };
   const valueOf = (field: RemoteIssueField) => (field === "body" ? textOf(held, held.body, target.logins) : valueIn(held, field));
   const merged = target.rebase(Object.fromEntries(fields.map((field) => [field, { value: valueOf(field), token: tokenOf(target.url, field, valueOf(field)) }])));
-  return { target: { ...target, base: { ...target.base, ...merged.base }, shown: merged.shown }, edit: { ...edit, ...merged.edit }, inConflict: merged.inConflict };
+  return { target: { ...target, base: { ...target.base, ...merged.base }, shown: merged.shown }, edit: { ...edit, ...merged.edit }, inConflict: merged.inConflict, underWay: merged.underWay };
 }
 
 /** What the remote holds since of each field sent, taken whole, in part or not at all, with the value it held before. */
@@ -340,7 +342,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
     const merged = rebased(target, edit, held);
     ({ target, edit } = merged);
-    differing = compareFields(target, edit, held, merged.inConflict);
+    differing = compareFields(target, edit, held, merged);
     if (differing.length === 0) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite, wrote: [] };
   } else if (target.remoteUpdatedAt !== null && raw.updated_at !== target.remoteUpdatedAt) {
     return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };

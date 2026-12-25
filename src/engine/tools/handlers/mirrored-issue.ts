@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { type Actor, attributionColumns, attributionOf, type FieldValue, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, SYNCER, writeAttribution } from "../../record/index.ts";
 import { attributionOn, loginsOf, settingsByRepo } from "../../workspace/index.ts";
-import { isMergedField, isSameMerged, mergeValue } from "./value-merge.ts";
+import { isMergedField, isSameMerged, type Merged, type MergedField, mergeValue } from "./value-merge.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
 
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
@@ -79,17 +79,18 @@ function isSameStored(one: FieldValue, other: FieldValue): boolean {
  * had seen the value that one replaced, though the record may not have read it. It does too where the value it was to replace until then is
  * the one the write replaced; else somebody changed the field in between, and the change is judged against its own base as ever. A change in
  * conflict stays the Human's to answer. One of a list or a body asked for later is first merged with what the write found on the remote
- * (`followOwnMerge`). An answer that says what it wrote shows the body too, as a read that began at `began` (`followBody`).
+ * (`followOwnMerge`); `wasGuarded` says of a field whether its value was guarded before that write. An answer that says what it wrote shows the body too, as a read that began at `began` (`followBody`).
  */
-export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote }: TakenAnswer, sent: readonly PendingChange[], began: string): void {
+export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote }: TakenAnswer, sent: readonly PendingChange[], began: string, wasGuarded: (field: string) => boolean = () => false): void {
   for (const change of store.pendingChanges.live(issueId)) {
     const { id, field, state, base, theirs } = change;
     const written = wrote?.find((each) => each.field === field);
     if (written === undefined || state === "conflict") continue;
     const { before, after } = written;
-    const isLater = sent.some((each) => each.field === field && each.id < id);
+    const landed = sent.find((each) => each.field === field && each.id < id);
+    const isLater = landed !== undefined;
     if (isLater && isMergedField(field)) {
-      followOwnMerge(store, actor, change, written, issue.remoteUpdatedAt);
+      followOwnMerge(store, actor, change, written, issue.remoteUpdatedAt, { isGuarded: wasGuarded(field), before: landed.id });
       continue;
     }
     // With a token the change waits to replace the value the Human answered, not its base.
@@ -104,17 +105,73 @@ export function followOwnWrite(store: Store, actor: Actor, issueId: string, { is
 /** The value a change replaces: with a token, the one the Human answered, else its base. */
 export const replacedBy = ({ base, theirs }: Pick<PendingChange, "base" | "theirs">): FieldValue | undefined => (theirs !== null && theirs.token !== null ? theirs.value : base);
 
+/** The mark of a change that no run is sending any more. One whose run was killed before it sent anything has none: a send guards the value with the same mark. */
+export const sentUntil = (store: Store, { issueId, field, state, sendingUntil }: PendingChange): string | null =>
+  state !== "sending" || store.remoteGuards.get(issueId, field)?.setAt === sendingUntil ? sendingUntil : null;
+
+/**
+ * A change merged with the value the remote holds; null where it cannot be. The one rule for the base: a change is merged from the value it was
+ * made over (`replacedBy`), and what the user's own older sends made of the remote's value since is no change of somebody else's, so it is
+ * taken out of `held` first, the newest send first: `from` is what is left. Where the value is not guarded, no such send is in doubt. Only sends
+ * older than `before` count.
+ */
+export function mergeOnto(store: Store, change: PendingChange, held: FieldValue, { isGuarded, before = change.id }: { isGuarded: boolean; before?: string }): (Merged & { from: FieldValue }) | null {
+  const { field, value } = change;
+  if (!isMergedField(field)) return null;
+  const base = replacedBy(change);
+  let theirs = held;
+  for (const older of isGuarded ? unseenSends(store, change, before) : []) {
+    const replaced = replacedBy(older);
+    const without = replaced === undefined ? null : mergeValue(field, older.value, theirs, replaced);
+    if (without === null) return null;
+    if (without.isBlockWhole) {
+      // Its lines cannot be told from somebody else's there, so the user is asked, with their newest text for that block.
+      const over = mergeValue(field, base, value, replaced!);
+      const asked = over && mergeValue(field, older.value, over.value, theirs);
+      return asked && { ...asked, isConflict: true, from: held };
+    }
+    theirs = without.value;
+  }
+  const merged = mergeValue(field, base, value, theirs);
+  return merged && { ...merged, from: theirs };
+}
+
+/** The user's older sends of the value that the remote may hold and the value `change` was made over does not show, the newest first. */
+function unseenSends(store: Store, change: PendingChange, before: string): PendingChange[] {
+  const { issueId, field, theirs, askedAt, baseUpdatedAt } = change;
+  const base = replacedBy(change);
+  const token = theirs?.token ?? null;
+  const shown = token === null ? null : store.pendingChanges.shownWith(issueId, field, token);
+  if (base === undefined || (token !== null && shown === null)) return [];
+  const unseen: PendingChange[] = [];
+  for (const older of store.pendingChanges.list(issueId).reverse()) {
+    if (older.field !== field || older.id >= before) continue;
+    // The value a conflict showed was read once every send before it was over.
+    if (shown !== null && older.id <= shown.changeId) break;
+    const until = sentUntil(store, older);
+    if (until === null) continue;
+    if (shown === null) {
+      const isAnswered = (older.state === "applied" || older.state === "applied_in_part") && until <= askedAt;
+      const isRead = older.baseUpdatedAt !== baseUpdatedAt && baseUpdatedAt !== null && Date.parse(until) < Date.parse(baseUpdatedAt);
+      if (isAnswered || isRead) break;
+    }
+    const landed = mergeValue(field, replacedBy(older), older.value, base);
+    if (landed === null || landed.isConflict || !isSameMerged(field as MergedField, landed.value, base)) unseen.push(older);
+  }
+  return unseen;
+}
+
 /**
  * A list or a body the Human asked for after the change a write of tmb's sent, once that write landed at `landedAt`. It takes the place of
  * that change, and not of what the write found on the remote and merged in: it is brought onto that value, and then replaces the one the
  * write left. One asked for over a value the record read after the write landed has seen both, and one that cannot be merged is
  * left for the next sync to compare, so nothing of the remote's is replaced unseen.
  */
-function followOwnMerge(store: Store, actor: Actor, change: PendingChange, { before, after }: WrittenValue, landedAt: string): void {
-  const { id, issueId, field, value, base, baseUpdatedAt, theirs } = change;
+function followOwnMerge(store: Store, actor: Actor, change: PendingChange, { before, after }: WrittenValue, landedAt: string, sends: { isGuarded: boolean; before: string }): void {
+  const { id, issueId, field, base, baseUpdatedAt, theirs } = change;
   const isAnswered = theirs !== null && theirs.token !== null;
   const isLandingRead = !isAnswered && base != null && isMergedField(field) && !isSameMerged(field, base, before.value) && baseUpdatedAt !== null && Date.parse(baseUpdatedAt) >= Date.parse(landedAt);
-  const merged = isLandingRead ? null : mergeValue(field, replacedBy(change), value, before.value);
+  const merged = isLandingRead ? null : mergeOnto(store, change, before.value, sends);
   if (merged === null) return;
   const held = { value: after.value, changedAt: landedAt, changedBy: null, token: after.token };
   if (!merged.isConflict) return store.pendingChanges.update(actor, id, { value: merged.value, base: after.value, ...(isAnswered ? { theirs: held } : {}) });

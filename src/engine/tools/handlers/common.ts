@@ -127,8 +127,8 @@ export type HumanEditTarget = RemoteIssueAddress & {
 
 /** What the remote holds of the edited fields that are merged, each with the token that stands for it; a body without the account's attribution line. */
 export type HeldValues = Partial<Record<RemoteIssueField, { value: FieldValue; token: string }>>;
-/** Merges the edit with what the remote holds: the values to send and what they are compared by in place of the earlier ones, and the fields both sides changed in ways that do not merge. */
-export type Rebase = (held: HeldValues) => { edit: RemoteIssueEdit; base: RemoteIssueBase; shown: HumanEditTarget["shown"]; inConflict: readonly RemoteIssueField[] };
+/** Merges the edit with what the remote holds: the values to send and what they are compared by in place of the earlier ones, the fields both sides changed in ways that do not merge, and those another write of tmb's is about to replace. */
+export type Rebase = (held: HeldValues) => { edit: RemoteIssueEdit; base: RemoteIssueBase; shown: HumanEditTarget["shown"]; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] };
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
 export type OwnMoveTarget = RemoteIssueAddress & { [key in Exclude<keyof HumanEditTarget, keyof RemoteIssueAddress>]?: undefined };

@@ -68,6 +68,9 @@ type PendingChangeRow = {
   sending_until: string | null;
 };
 
+const theirsOfRow = (row: PendingChangeRow): Theirs | null =>
+  row.theirs === null ? null : { value: JSON.parse(row.theirs) as FieldValue, changedAt: row.theirs_changed_at!, changedBy: row.theirs_changed_by, token: row.token };
+
 const toPendingChange = (row: PendingChangeRow): PendingChange => ({
   id: row.id,
   issueId: row.issue_id,
@@ -78,7 +81,7 @@ const toPendingChange = (row: PendingChangeRow): PendingChange => ({
   askedAt: row.asked_at,
   state: row.state,
   why: row.why,
-  theirs: row.theirs === null ? null : { value: JSON.parse(row.theirs) as FieldValue, changedAt: row.theirs_changed_at!, changedBy: row.theirs_changed_by, token: row.token },
+  theirs: theirsOfRow(row),
   sendingUntil: row.sending_until,
 });
 
@@ -219,6 +222,20 @@ export class PendingChangeRepository {
   /** Every change of the issue, settled ones too, oldest first. */
   list(issueId: string): PendingChange[] {
     return (this.log.db.query("SELECT * FROM pending_changes WHERE issue_id = ? ORDER BY id").all(issueId) as PendingChangeRow[]).map(toPendingChange);
+  }
+
+  /** The remote's value that a conflict of this field last showed the Human under `token`, and the change it was shown for, by the events of the changes; null where none did. */
+  shownWith(issueId: string, field: string, token: unknown): { theirs: Theirs; changeId: string } | null {
+    for (const { id } of this.list(issueId).filter((change) => change.field === field).reverse()) {
+      let row = {} as PendingChangeRow;
+      let shown: Theirs | null = null;
+      for (const { data } of this.log.history(id)) {
+        row = { ...row, ...data };
+        if (row.state === "conflict" && row.theirs !== null && row.token === token) shown = theirsOfRow(row);
+      }
+      if (shown !== null) return { theirs: shown, changeId: id };
+    }
+    return null;
   }
 
   /** The open issues of which the Human changed or named the state, or changed the body: what may have kept them open. */

@@ -2432,6 +2432,102 @@ describe("both sides' changes to a list or a body", () => {
     expect(remote.sent).toHaveLength(1);
   });
 
+  /** Each edit in turn while the one before it is lost, asked about, answered with its token, and followed by a last one as the answer is sent. */
+  test.each<[string, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]>([
+    ["label", { labels: ["a", "theme/tech-debt", ADDED] }, { labels: names("a", "theme/tech-debt", ADDED, "x") }, { labels: ["a", "theme/tech-debt", ADDED_LATER] }, { labels: ["a", "theme/tech-debt"] }, { labels: ["a", "theme/tech-debt", "x"] }],
+    ["line", { body: MINE }, { body: BOTH }, { body: CHECKLIST.replace("Intro", "My intro") }, { body: CHECKLIST }, { body: THEIRS }],
+  ])("a %s of a lost send that the newest edit, made while an answer is being sent, lacks stays off, and what GitHub got since stays", async (_part, lost, theirs, second, last, end) => {
+    const remote = await ready();
+    const [field] = Object.keys(lost) as ["labels" | "body"];
+    remote.inTheWay.writing = dies;
+    await edit(remote.writer, lost);
+    remote.inTheWay.writing = undefined;
+    remote.change(theirs, later(5));
+    const { conflicts } = await refusal(edit(remote.writer, second));
+    remote.inTheWay.writing = async () => {
+      remote.inTheWay.writing = undefined;
+      expect(await edit(remote.writer, last)).toMatchObject({ pending: [{ field, state: "waiting" }] });
+    };
+    await edit(remote.writer, { [field]: conflicts[0].mine, replace_remote: { [field]: conflicts[0].token } });
+    await poll(remote);
+    expect(remote.sent).toHaveLength(3);
+    expect(remote.sent[2]).toEqual(end);
+    expect(held()).toMatchObject(end);
+    expect(guarded()).toEqual([]);
+  });
+
+  test.each<[string, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]>([
+    ["labels", { labels: names("a", "theme/tech-debt", "x", ADDED) }, { labels: ["a", "theme/tech-debt", ADDED_LATER] }, { labels: ["a", "theme/tech-debt", ADDED] }],
+    ["body", { body: THEIRS.replace("Intro", "Their intro") }, { body: CHECKLIST.replace("Intro", "My intro") }, { body: CHECKLIST.replace("Intro", "Their intro") }],
+  ])("an edit of the %s to what GitHub holds, with no token after a conflict was shown, is made with nothing asked or sent", async (field, theirs, first, second) => {
+    const remote = await ready();
+    if (field === "labels") guard(field);
+    remote.change(theirs, later(0));
+    await refusal(edit(remote.writer, first));
+    await edit(remote.writer, second);
+    expect(remote.sent).toEqual([]);
+    expect(only().state).toBe("applied");
+  });
+
+  describe.each([["at once"], ["out of reach"]])("made %s", (writes) => {
+    test.each<[string, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>, unknown]>([
+      ["labels", { labels: names("a", "theme/tech-debt", "x") }, { labels: names("a", "x", "y") }, { labels: ["a", "theme/tech-debt", ADDED] }, ["a", "x", "y", ADDED]],
+      ["body", { body: CHECKLIST.replace("Intro", "Their intro") }, { body: THEIRS.replace("Intro", "Their intro") }, { body: CHECKLIST.replace("Intro", "My intro") }, THEIRS.replace("Intro", "My intro")],
+    ])("an answer about the %s with the token shown before a sync keeps what GitHub got since, and is asked about with the new token", async (field, first, second, mine, merged) => {
+      const remote = await ready();
+      if (field === "labels") guard(field);
+      remote.change(first, later(0));
+      const { conflicts } = await refusal(edit(remote.writer, mine));
+      remote.change(second, later(5));
+      await poll(remote);
+      const answer = { [field]: conflicts[0].mine, replace_remote: { [field]: conflicts[0].token } };
+      if (writes === "at once") expect((await refusal(edit(remote.writer, answer))).conflicts).toMatchObject([{ mine: merged }]);
+      else await edit(down, answer);
+      const [now] = await shown();
+      expect(now).toMatchObject({ field, value: merged, state: "conflict" });
+      expect(now.token).not.toBe(conflicts[0].token);
+      await edit(remote.writer, { [field]: now.value, replace_remote: { [field]: now.token } });
+      expect(remote.sent).toEqual([{ [field]: merged }]);
+    });
+  });
+
+  test("an answer with a token that was never shown is refused, and the change that waits stays as it was", async () => {
+    const remote = await ready();
+    remote.change({ body: THEIRS.replace("Intro", "Their intro") }, later(0));
+    await refusal(edit(remote.writer, { body: CHECKLIST.replace("Intro", "My intro") }));
+    const before = await shown();
+    const { message } = await refusal(edit(remote.writer, { body: CHECKLIST.replace("Intro", "My other intro"), replace_remote: { body: "0000" } }));
+    expect(message).toContain("the token given for its body stands for no value of GitHub's that you were shown");
+    expect(await shown()).toEqual(before);
+    expect(remote.sent).toEqual([]);
+  });
+
+  test("a value GitHub holds while an answer that replaces it is being sent is not made yet: it waits, and is set after it", async () => {
+    const remote = await ready();
+    guard("labels");
+    remote.change({ labels: names("a", "theme/tech-debt", ADDED) }, later(0));
+    const { conflicts } = await refusal(edit(remote.writer, { labels: ["a", ADDED_LATER] }));
+    remote.inTheWay.write = async () => {
+      remote.inTheWay.write = undefined;
+      expect(await edit(remote.writer, { labels: ["a", "theme/tech-debt", ADDED] })).toMatchObject({ changed: [], pending: [{ state: "waiting" }] });
+      return undefined;
+    };
+    await edit(remote.writer, { labels: conflicts[0].mine, replace_remote: { labels: conflicts[0].token } });
+    await poll(remote);
+    expect([...held().labels].sort()).toEqual(["a", ADDED, "theme/tech-debt"].sort());
+  });
+
+  test("lines of a lost send that somebody changed with others around them are asked about, with the user's newest text there", async () => {
+    const remote = await ready();
+    remote.inTheWay.writing = dies;
+    await edit(remote.writer, { body: CHECKLIST.replace("- [ ] one\n", "") });
+    remote.inTheWay.writing = undefined;
+    const theirs = CHECKLIST.replace("- [ ] one\n- [ ] two", "- [ ] two of theirs\n- [ ] three").replace("End", "Their end");
+    remote.change({ body: theirs }, later(5));
+    const { conflicts } = await refusal(edit(remote.writer, { body: CHECKLIST.replace("Intro", "My intro") }));
+    expect(conflicts).toMatchObject([{ mine: CHECKLIST.replace("Intro", "My intro").replace("End", "Their end"), theirs }]);
+  });
+
   test("an answer that keeps a label only GitHub had, and which is outside the project's list, is sent", async () => {
     const remote = await ready();
     guard("labels");

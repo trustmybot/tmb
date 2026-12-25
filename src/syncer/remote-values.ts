@@ -1,7 +1,7 @@
 // A field of an issue as the remote holds it: when two values say the same, the token that stands for one, and the kept conflicts that
 // follow it. The writer compares by these and the fold keeps a conflict's value by them, so a token means one thing wherever it was made.
 import { createHash } from "node:crypto";
-import { type FieldValue, followBody, type MirroredRow, mergeValue, namesKey, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store } from "../engine/index.ts";
+import { type FieldValue, followBody, type MirroredRow, mergeOnto, namesKey, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store } from "../engine/index.ts";
 import { changeTime, newestChange } from "./change-accounts.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
 
@@ -78,7 +78,9 @@ export function followRead(store: Store, row: MirroredRow, before: MirroredRow, 
     const url = String(row.remote_url ?? "");
     const { theirs: value, ...theirs } = theirsIn(url, held, field, milestoneTitle(store, held.milestoneRemoteId), logins, timeline, before.remote_updated_at, change.theirs?.value ?? change.base);
     if (theirs.token === (change.theirs === null ? change.base !== undefined && tokenOf(url, field, change.base) : change.theirs.token)) continue;
-    const merged = mergeValue(field, change.base, change.value, value);
+    // One kept out of reach was merged with the value shown last, less what the user's own lost sends made of it.
+    const isGuarded = change.theirs !== null && change.base !== undefined && tokenOf(url, field, change.base) !== change.theirs.token;
+    const merged = mergeOnto(store, { ...change, theirs: null }, value, { isGuarded });
     store.pendingChanges.update(syncer, change.id, { ...(merged === null ? {} : { value: merged.value, base: value }), theirs: { value, ...theirs } });
     if (guard === null || guard.sent) store.remoteGuards.set(row.id, field, { setAt: began ?? new Date().toISOString(), sent: false, read: false });
   }

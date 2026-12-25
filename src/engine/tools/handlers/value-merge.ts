@@ -9,8 +9,11 @@ export const MERGED_FIELDS = ["labels", "assignees", "body"] as const;
 export type MergedField = (typeof MERGED_FIELDS)[number];
 export const isMergedField = (field: string): field is MergedField => (MERGED_FIELDS as readonly string[]).includes(field);
 
-/** A merged value. In conflict it holds the user's version of what both sides changed differently, and the remote's changes everywhere else. */
-export type Merged = { value: FieldValue; isConflict: boolean };
+/**
+ * A merged value. In conflict it holds the user's version of what both sides changed differently, and the remote's changes everywhere else.
+ * `isBlockWhole` where one such block of a body could not be told apart line by line, so all of it is the user's.
+ */
+export type Merged = { value: FieldValue; isConflict: boolean; isBlockWhole?: true };
 
 const isNames = (value: FieldValue | undefined): value is readonly string[] => Array.isArray(value);
 
@@ -56,7 +59,7 @@ type Block = { mine: string[]; base: string[]; theirs: string[] };
 /** The fewest characters git writes a conflict's marker with. */
 const MARKER_MIN = 7;
 
-function mergeLines(base: string, mine: string, theirs: string, merge: typeof mergeFile): { value: string; isConflict: boolean } | null {
+function mergeLines(base: string, mine: string, theirs: string, merge: typeof mergeFile): (Merged & { value: string }) | null {
   const files = { base, mine, theirs };
   for (const side of ["base", "mine", "theirs"] as const) if (files[side] !== "") files[side] += "\n";
   // Longer than any run in the texts, so no line of theirs reads as a marker.
@@ -68,7 +71,7 @@ function mergeLines(base: string, mine: string, theirs: string, merge: typeof me
   const lines: string[] = [];
   let block: Block | null = null;
   let side: keyof Block = "mine";
-  let [blocks, isConflict] = [0, false];
+  let [blocks, isConflict, isBlockWhole] = [0, false, false];
   for (const line of merged.text.split("\n")) {
     if (line === marks.mine) [block, side] = [{ mine: [], base: [], theirs: [] }, "mine"];
     else if (block === null) lines.push(line);
@@ -78,20 +81,22 @@ function mergeLines(base: string, mine: string, theirs: string, merge: typeof me
       const settled = settleBlock(block);
       lines.push(...settled.lines);
       isConflict ||= settled.isConflict;
+      isBlockWhole ||= settled.isWhole;
       [block, blocks] = [null, blocks + 1];
     } else block[side].push(line);
   }
   // A program that is not git, or an answer cut short, is no merge.
   if (block !== null || (blocks === 0) !== merged.isClean) return null;
-  return { value: normalBody(lines.join("\n")), isConflict };
+  return { value: normalBody(lines.join("\n")), isConflict, ...(isBlockWhole ? { isBlockWhole } : {}) };
 }
 
 /** Git reports edits of neighbouring lines as one conflict. Where all three versions have as many lines, each line is settled by itself; else the user's stand. */
-function settleBlock({ mine, base, theirs }: Block): { lines: string[]; isConflict: boolean } {
-  if (mine.length !== base.length || theirs.length !== base.length) return { lines: mine, isConflict: true };
+function settleBlock({ mine, base, theirs }: Block): { lines: string[]; isConflict: boolean; isWhole: boolean } {
+  if (mine.length !== base.length || theirs.length !== base.length) return { lines: mine, isConflict: true, isWhole: true };
   const isTheirs = (at: number) => mine[at] === base[at];
   return {
     lines: mine.map((line, at) => (isTheirs(at) ? theirs[at]! : line)),
     isConflict: mine.some((line, at) => !isTheirs(at) && theirs[at] !== base[at] && theirs[at] !== line),
+    isWhole: false,
   };
 }
