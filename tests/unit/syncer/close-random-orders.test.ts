@@ -23,6 +23,8 @@ beforeEach(() => set("sync", { issues: { state: "all", direction: "bidirectional
 
 const ORDERS = Number(process.env.ORDERS ?? 400);
 const SEED = Number(process.env.SEED ?? 1);
+/** Orders that showed a wrong end while the rule was being built, played beside the first ones. */
+const FOUND = process.env.ORDERS === undefined ? [409, 489, 626, 2051, 2098, 2426, 2692, 3985, 21656, 36020, 38749, 40212, 42361, 50677, 56605, 56662, 61373, 78935] : [];
 const HUMAN = { kind: "human" } as const;
 const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
 const START = Date.parse("2026-12-01T00:00:00Z");
@@ -414,16 +416,6 @@ class Play {
     await run();
     this.look();
     await this.settle();
-    this.trace();
-  }
-
-  private trace(): void {
-    if (process.env.TRACE === undefined) return;
-    const i = this.store.getIssue(this.issueId)!;
-    const w = this.world;
-    const t = (x: string) => x.slice(23, 36);
-    console.log("*", this.story.at(-1), "| gh", t(w.github.body), w.github.state, w.github.status, "| tmb", t(i.body), i.state, i.status, "| merged", w.mergedAt, "reop", JSON.stringify(w.reopened), w.isStateInDoubt ? "DOUBT" : "", w.hasCloseFailed ? "CF" : "", w.tick === null ? "-" : `holds ${this.holds()} settled ${w.tick.seq}${w.tick.asked === null ? "read" : ""}`, "| B", w.bodies.map((b) => `${b.seq}${t(b.text)}${b.isLive ? "L" : ""}${b.may ? "M" : ""}`).join(","), "| S", w.states.map((b) => `${b.seq}${b.isClose ? "close" : b.isReopening ? "reopen" : "open"}${b.isKept ? "K" : ""}${b.isOver ? "O" : ""}`).join(","));
-    if (process.env.TRACE === "2") for (const r of (dbOf(this.store) as any).query("SELECT field, state, why, sending_until, value FROM pending_changes WHERE issue_id = ?").all(this.issueId)) console.log("     ", r.field, r.state, (r.why ?? "").slice(0, 60), r.sending_until?.slice(11, 19), r.value.slice(-24));
   }
 
   async order(): Promise<void> {
@@ -506,7 +498,7 @@ test(`in ${ORDERS} random orders from seed ${SEED} on, tmb closes a finished iss
   // One transaction that is never committed, so nothing waits for the disk.
   db.query("BEGIN").run();
   try {
-    for (let seed = SEED; seed < SEED + ORDERS; seed++) {
+    for (const seed of [...Array.from({ length: ORDERS }, (_, at) => SEED + at), ...FOUND]) {
       const random = randomFrom(seed);
       const play = await played(store, random, random() < 0.7 ? "open" : "closed", (each) => each.order());
       closes += play.closes;
@@ -515,6 +507,6 @@ test(`in ${ORDERS} random orders from seed ${SEED} on, tmb closes a finished iss
   } finally {
     db.query("ROLLBACK").run();
   }
-  console.log(`${ORDERS} orders, ${closes} closes, ${wrong.length} wrong`);
+  if (process.env.ORDERS !== undefined) console.log(`${ORDERS} orders, ${closes} closes, ${wrong.length} wrong`);
   expect(wrong.slice(0, 20).join("\n\n")).toBe("");
 }, 3_600_000);

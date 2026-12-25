@@ -562,7 +562,7 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 | `discarded`, as replaced | Yes, a reopening too that a later status took the place of; no longer once they take that one back |
 | `discarded`, as taken back, or `superseded` | No: they gave it up, or GitHub's newer change stands |
 
-A wish to close holds nothing back, whatever became of it, and ends the ones before it.
+A wish to close holds nothing back, whatever became of it, and ends the ones before it. Once no wish holds an issue open any more, the next sync closes it.
 
 - **Edge case.** A call names the state the issue shows already, with a new body, while one waits, while the issue's outcomes are settled, or while a close of tmb's own is under way or failed. That state is no change to send, so its row is `applied` from the start, and it holds the close back as any other does. At any other time no row is written.
 
@@ -1251,7 +1251,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `why` | TEXT | nullable | Why it waits, or how it was settled, in plain words |
 | `theirs`, `theirs_changed_at`, `theirs_changed_by` | TEXT | nullable | The remote's value it is in conflict with, gave way to or, while it waits, is to replace as the Human answered, as JSON, a milestone by its title, with when it was set and by which login |
 | `token` | TEXT | nullable | Stands for `theirs`, for the Human's answer |
-| `sending_until` | TEXT | nullable | Set with a `sending` row and right before each send: until then the run that set it may still send the change, so no other does. It stays with the row, settled or replaced too, as the time the send ended where the remote took the value or its answer never came, and is NULL where no send may have reached the remote, or the remote took nothing |
+| `sending_until` | TEXT | nullable | Set with a `sending` row and right before each send: until then the run that set it may still send the change, so no other does. It stays with the row, settled or replaced too, as the time the send ended where the remote took the value or its answer never came, and is NULL where no send may have reached the remote, or the remote took nothing. A body the remote was read to hold already is marked with the time that read began. Of a body that settles the outcomes the mark goes once the issue, read after that time, [holds one unticked](ISSUES.md#closing-an-issue). A time further ahead than a send can last, as after a clock was put back, holds nothing up |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is the Human who asked for it |
 
 #### `remote_guards`
