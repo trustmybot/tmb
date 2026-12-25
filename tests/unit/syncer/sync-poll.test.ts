@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { type Answer, type Ask, syncProject } from "../../../src/syncer/index.ts";
-import { batchedAsks, dir, eventCount, everyList, issueFieldAsks, listRows, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "./sync-fixtures.ts";
+import { batchedAsks, dir, eventCount, everyList, listRows, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "./sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 
 setDefaultTimeout(30_000);
@@ -23,11 +23,10 @@ describe("polling the remote", () => {
     const second = recordedAsk(nothingChanged());
     const [again] = await syncProject(dir, { askFor: () => second.ask, force: true });
     expect(again).toMatchObject({ ok: true, changed: false, count: { created: 0, updated: 0 } });
-    // The open pull requests whose checks are not known to have passed are asked about again, in one batched ask, and the open issues' fields in another.
+    // The open pull requests whose checks are not known to have passed are asked about again, in one batched ask.
     const lists = second.asked.filter((request) => request.path !== "graphql");
     expect(lists.every((request) => request.tag !== undefined && request.tag !== null)).toBe(true);
     expect(batchedAsks(second.asked)).toHaveLength(1);
-    expect(issueFieldAsks(second.asked)).toHaveLength(1);
     expect(eventCount()).toBe(before);
   });
 

@@ -50,13 +50,13 @@ function refuseWhileSending(changes: readonly PendingChange[], issueId: string):
 type Claimed = Map<string, string | null>;
 
 /**
- * Marks these fields' live changes as being sent: until when, and GitHub's update time of the issue right before, or for the priority
- * GitHub's own clock, so a run that dies from here on leaves the send in doubt and not unsaid. Null, with nothing marked, when one is being sent already.
+ * Marks these fields' live changes as being sent: until when, and GitHub's update time of the issue right before, so a run that dies from
+ * here on leaves the send in doubt and not unsaid. Null, with nothing marked, when one is being sent already.
  */
-function startSending(store: Store, actor: Actor, changes: readonly PendingChange[], { updatedAt, readAt }: Parameters<BeforeSend>[0], now: number): Claimed | null {
+function startSending(store: Store, actor: Actor, changes: readonly PendingChange[], sentAfter: string, now: number): Claimed | null {
   if (changes.some((change) => isSending(change, now))) return null;
   const sendingUntil = new Date(now + SENDING_MS).toISOString();
-  for (const { id, field } of changes) store.pendingChanges.update(actor, id, { sendingUntil, sentAfter: field === "priority" ? readAt : updatedAt });
+  for (const { id } of changes) store.pendingChanges.update(actor, id, { sendingUntil, sentAfter });
   return new Map(changes.map((change) => [change.id, change.sentAfter]));
 }
 
@@ -79,8 +79,8 @@ export function lastShown(store: Store, issueId: string, edit: RemoteIssueEdit, 
 }
 
 /** For the Human's own send: holds the syncer off an earlier change of the same fields, and is held off by a send of one. */
-export const claimForEdit = (store: Store, asked: HumanEdit): BeforeSend => (held) => {
-  const claimed = store.transaction(() => startSending(store, asked.actor, liveOf(store, asked.row.id, valuesOf(asked.edit).keys()), held, Date.now()));
+export const claimForEdit = (store: Store, asked: HumanEdit): BeforeSend => ({ updatedAt }) => {
+  const claimed = store.transaction(() => startSending(store, asked.actor, liveOf(store, asked.row.id, valuesOf(asked.edit).keys()), updatedAt, Date.now()));
   if (claimed !== null) asked.claimed = claimed;
   return claimed !== null;
 };
@@ -358,15 +358,14 @@ class IssueSend {
   }
 
   /** Right before the write: whether each change still waits as it was read, the settings still allow it, and no other run sends it. Then marks them as being sent. */
-  private start(row: MirroredRow, changes: readonly PendingChange[], held: Parameters<BeforeSend>[0]): boolean {
-    const heldOn = held.remote;
+  private start(row: MirroredRow, changes: readonly PendingChange[], { remote: heldOn, updatedAt }: Parameters<BeforeSend>[0]): boolean {
     return this.store.transaction(() => {
       if (heldOn.toLowerCase() !== String(row.remote).toLowerCase()) {
         this.note(changes, { why: `${MOVED}${heldOn} on GitHub, so the change is sent once tmb syncs its issues from there` });
         return false;
       }
       if (!changes.every((change) => this.isUnchanged(change)) || changes.some((change) => heldBack(this.store, row, change) !== null)) return false;
-      const claimed = startSending(this.store, SYNCER, changes, held, this.clock().getTime());
+      const claimed = startSending(this.store, SYNCER, changes, updatedAt, this.clock().getTime());
       claimed?.forEach((before, id) => this.claimed.set(id, before));
       return claimed !== null;
     });
@@ -401,11 +400,10 @@ class IssueSend {
         if (against === undefined) continue;
         const doubted = against.every(({ inDoubt }) => inDoubt === true);
         // GitHub's times have whole seconds, so a change asked for within the same second may be the older one.
-        const isOlder = against.some(({ changedAt, inDoubt }) => inDoubt !== true && changedAt !== null && Date.parse(changedAt) >= Math.floor(Date.parse(change.askedAt) / 1000) * 1000);
-        const undated = against.some(({ changedAt }) => changedAt === null);
+        const isOlder = against.some(({ changedAt, inDoubt }) => inDoubt !== true && Date.parse(changedAt) >= Math.floor(Date.parse(change.askedAt) / 1000) * 1000);
         const own = against.find(({ field }) => field === change.field);
         const beside = own === undefined ? goesWith(against[0]!.field) : null;
-        const why = beside ?? (isOlder ? "GitHub's change is newer, so its value stands" : doubted ? "an earlier send of it may have reached GitHub and been changed back since, so it waits for your answer" : undated ? "GitHub does not say when its own was made, so it waits for your answer" : "your change is newer than GitHub's, so it waits for your answer");
+        const why = beside ?? (isOlder ? "GitHub's change is newer, so its value stands" : doubted ? "an earlier send of it may have reached GitHub and been changed back since, so it waits for your answer" : "your change is newer than GitHub's, so it waits for your answer");
         this.note([change], { state: isOlder ? "superseded" : "conflict", why, theirs: own === undefined ? null : theirsOf(own), sendingUntil: null, sentAfter: null });
       }
     });

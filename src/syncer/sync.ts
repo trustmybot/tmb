@@ -43,7 +43,6 @@ import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
-import { followIssueFields } from "./issue-fields.ts";
 import { followLists } from "./lists.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
@@ -476,13 +475,6 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   try {
     // While the remote asked for a wait, on any of its rows, nothing more is asked of it.
     const waiting = (): boolean => store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
-    const followFields = async (): Promise<void> => {
-      if (lists.includes("issues") && !lookupHeld && !waiting()) await followIssueFields({ store, remote, repo, ask, folder, clock, fullPass });
-    };
-    // With a change waiting to be sent, before it, so a waiting priority meets the one GitHub holds now; else after the batched ask, so a
-    // poll given up during either has kept what that one is for.
-    const fieldsFirst = store.pendingChanges.issuesWaiting(remote).length > 0;
-    if (fieldsFirst) await followFields();
     // The issues are read and folded, so a change that waited is judged by what the remote holds now. Still under the claim, so no other
     // poll sends beside this one; with none waiting it asks the remote nothing.
     if (writer !== undefined && lists.includes("issues") && !lookupHeld && !waiting()) {
@@ -513,7 +505,6 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
       await folder.closeSettledIssues(writer);
     }
-    if (!fieldsFirst) await followFields();
     // Still under the claim, so no other poll reads the lists beside this one.
     if (!lookupHeld && !waiting()) await followLists(store, remote, repo, ask, clock(), sync.labels.enabled, wider.labels);
     // After the settings row kept the teams this poll counted, so a team read now is a change to the next poll.

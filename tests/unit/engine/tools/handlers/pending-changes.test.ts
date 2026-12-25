@@ -44,7 +44,7 @@ const conflict = (field: RemoteIssueConflict["field"], theirs: RemoteIssueConfli
 const conflicting = (...conflicts: RemoteIssueConflict[]): RemoteIssueWriter => async () => ({ ok: false, why: "not shown", conflicts });
 /** A remote that takes the change, asking the hook first as the real one does. */
 const taking: RemoteIssueWriter = async (target, edit, beforeSend) => {
-  if (beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "", readAt: target.remoteUpdatedAt ?? "" }) === false) return { ok: false, why: "called off", stopped: true };
+  if (beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" }) === false) return { ok: false, why: "called off", stopped: true };
   return {
     ok: true,
     remoteUpdatedAtBeforeWrite: target.remoteUpdatedAt ?? undefined,
@@ -113,7 +113,7 @@ describe("a change GitHub cannot take now", () => {
 
   test("a refusal that trying again would not change keeps nothing, and leaves an earlier change waiting", async () => {
     const id = mirrored();
-    const lasting: RemoteIssueWriter = async (target, _edit, beforeSend) => (beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "", readAt: target.remoteUpdatedAt ?? "" }), { ok: false, why: "no write access" });
+    const lasting: RemoteIssueWriter = async (target, _edit, beforeSend) => (beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" }), { ok: false, why: "no write access" });
     expect((await refusal(run("issue_update", HUMAN, { id, title: "New" }, lasting))).message).toContain("no write access");
     expect(rows(id)).toEqual([]);
     await run("issue_update", HUMAN, { id, title: "New" }, down);

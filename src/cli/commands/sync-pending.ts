@@ -139,7 +139,7 @@ function changeLines(change: ListedPendingChange, waits: string, issue: PendingI
   const { field, value, held, theirs, theirsChangedAt, theirsChangedBy, askedAt, why } = change;
   const withheld = issue.textWithheld !== undefined && (field === "title" || field === "body");
   const reason = why ?? (change.state === "conflict" ? "GitHub's value is not the one tmb last read" : undefined);
-  const when = theirsChangedAt === undefined ? ", as last synced" : theirsChangedAt === null ? ", GitHub does not say when it changed" : `, changed ${theirsChangedBy ? `at ${theirsChangedAt} by ${theirsChangedBy}` : `at ${theirsChangedAt} or before`}`;
+  const when = theirsChangedAt === undefined ? ", as last synced" : `, changed ${theirsChangedBy ? `at ${theirsChangedAt} by ${theirsChangedBy}` : `at ${theirsChangedAt} or before`}`;
   return [
     `  ${field}, since ${askedAt}: ${waits}`,
     ...valueLines("yours", value),

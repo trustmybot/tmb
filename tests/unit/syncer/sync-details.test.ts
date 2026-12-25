@@ -520,14 +520,14 @@ describe("one poll with the batched ask", () => {
   test("a close and a merge on the remote are written by events naming who did them, from one batched ask for the changed items", async () => {
     const first = poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ I1: issueNode(null), P2: pullRequestNode() })));
     expect((await first.done)[0]).toMatchObject({ ok: true });
-    const graphql = batchedAsks(first.recorded.asked);
+    const graphql = first.recorded.asked.filter((request) => request.path === "graphql");
     // The new issue, for its links, and the new pull request are asked for in one ask after the fold.
     expect(graphql.map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
 
     const nodes = { I1: issueNode("alice"), P2: pullRequestNode({ state: "MERGED", mergedBy: "bob", closes: [1], reviewDecision: "APPROVED", checks: "SUCCESS" }) };
     const second = poll(remoteLists([raw.issue("closed", "2026-11-28T00:00:00Z")], [raw.pull("merged", "2026-11-28T00:00:00Z")], graphqlStandIn(nodes)));
     expect((await second.done)[0]).toMatchObject({ ok: true });
-    expect(batchedAsks(second.recorded.asked).map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
+    expect(second.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
     withStore((store) => {
       const issue = store.mirror.findMirrored("issue", "I1")!;
       expect(store.history(issue.id).at(-1)).toMatchObject({ actor: { ...SYNCER, remote: "alice" }, data: { state: "closed" } });
@@ -544,7 +544,7 @@ describe("one poll with the batched ask", () => {
     const before = eventCount();
     const again = poll(nothingChanged());
     expect((await again.done)[0]).toMatchObject({ ok: true, changed: false });
-    expect(batchedAsks(again.recorded.asked)).toEqual([]);
+    expect(again.recorded.asked.some((request) => request.path === "graphql")).toBe(false);
     expect(eventCount()).toBe(before);
   });
 
@@ -563,7 +563,7 @@ describe("one poll with the batched ask", () => {
     // The lists say nothing changed; only what was missed is asked for again.
     const again = poll([["graphql", graphqlStandIn({ I1: issueNode("alice") })], ...nothingChanged()]);
     expect((await again.done)[0]).toMatchObject({ ok: true });
-    expect(batchedAsks(again.recorded.asked).map((request) => request.graphql!.variables.ids)).toEqual([["I1"]]);
+    expect(again.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["I1"]]);
     withStore((store) => {
       const events = store.history(id);
       expect(events.filter((event) => event.data.state === "closed")).toHaveLength(1);
@@ -574,7 +574,7 @@ describe("one poll with the batched ask", () => {
     // Nothing missed any more: the next poll asks nothing.
     const quiet = poll(nothingChanged());
     await quiet.done;
-    expect(batchedAsks(quiet.recorded.asked)).toEqual([]);
+    expect(quiet.recorded.asked.some((request) => request.path === "graphql")).toBe(false);
   });
 
   test("a rate-limited batched ask keeps the remote's wait on its own row: the next poll reads the lists but makes no batched ask until the wait ends", async () => {
@@ -592,7 +592,7 @@ describe("one poll with the batched ask", () => {
     const held = poll(remoteLists([raw.issue("closed", "2026-11-28T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ I1: issueNode("alice"), P2: pullRequestNode() })), "2026-11-30T00:05:00Z");
     expect((await held.done)[0]).toMatchObject({ ok: true });
     expect(held.recorded.asked.some((request) => request.path.includes("/issues"))).toBe(true);
-    expect(batchedAsks(held.recorded.asked)).toEqual([]);
+    expect(held.recorded.asked.some((request) => request.path === "graphql")).toBe(false);
     withStore((store) => expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ state: "closed" }));
     expect(detailsRow()).toMatchObject({ waitUntil: "2026-11-30T00:10:00.000Z" });
     expect(resumeOf().map((entry) => entry.remoteId).sort()).toEqual(["I1", "P2"]);
@@ -662,7 +662,7 @@ describe("one poll with the batched ask", () => {
 
     const next = poll([["graphql", graphqlStandIn({ I1: issueNode(null), P2: pullRequestNode({ reviewDecision: "APPROVED" }) })], ...nothingChanged()]);
     expect((await next.done)[0]).toMatchObject({ ok: true });
-    expect(batchedAsks(next.recorded.asked).map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
+    expect(next.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
     withStore((store) => expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ review_decision: "approved" }));
     expect(detailsRow()).toMatchObject({ resume: null, lastError: null });
   });
@@ -675,7 +675,7 @@ describe("one poll with the batched ask", () => {
     // Changed again but still merged: asked before the fold with close:false, and missed again.
     const again = poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("merged", "2026-11-29T00:00:00Z")], down));
     expect((await again.done)[0]).toMatchObject({ ok: true });
-    expect(batchedAsks(again.recorded.asked).map((request) => request.graphql!.variables.ids)).toEqual([["P2"]]);
+    expect(again.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["P2"]]);
     expect(resumeOf()).toEqual([{ kind: "pull_request", remoteId: "P2", close: true }]);
     const answered = poll([["graphql", graphqlStandIn({ P2: pullRequestNode({ state: "MERGED", mergedBy: "bob" }) })], ...nothingChanged()]);
     expect((await answered.done)[0]).toMatchObject({ ok: true });

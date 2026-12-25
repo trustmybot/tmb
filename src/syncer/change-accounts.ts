@@ -40,23 +40,6 @@ export function newestChange(changed: Record<string, unknown>, timeline: readonl
 }
 
 /**
- * The newest event that gave an issue field the value it holds, null for none; one whose event names no value counts by its kind. No time
- * of the issue bounds it: GitHub leaves an issue's `updated_at` as it was when only a field changes. Null when the timeline names none.
- */
-export function fieldChange(field: string, value: string | null, timeline: readonly TimelineItem[] | undefined): TimelineItem | null {
-  const kinds = value === null ? ["issue_field_removed"] : ["issue_field_added", "issue_field_changed"];
-  return (timeline ?? []).findLast((item) => item.field === field && kinds.includes(item.kind) && (item.value === undefined || item.value?.toLowerCase() === value?.toLowerCase())) ?? null;
-}
-
-/** The later of two changes; null when neither is there. */
-export const laterOf = (one: TimelineItem | null, other: TimelineItem | null): TimelineItem | null => (one === null || (other !== null && Date.parse(other.at) > Date.parse(one.at)) ? other : one);
-
-/** The change of what a fold wrote into a row: the newest matching one (newestChange), the priority's by its own events (fieldChange). */
-export function changeRead({ priority, ...changed }: Record<string, unknown>, timeline: readonly TimelineItem[] | undefined, after: unknown, until: unknown): TimelineItem | null {
-  return laterOf(newestChange(changed, timeline, after, until), priority === undefined ? null : fieldChange(PRIORITY_FIELD, priority as string | null, timeline));
-}
-
-/**
  * The login of the newest matching change (newestChange); null when none matches, or the match names no login: it is never guessed.
  */
 export function accountOfChange(changed: Record<string, unknown>, timeline: readonly TimelineItem[] | undefined, after: unknown, until: unknown): string | null {

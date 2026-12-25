@@ -118,7 +118,7 @@ describe("the timeline group", () => {
     const query = detailsQuery();
     expect(query.match(/timeline: timelineItems\(itemTypes: \[[A-Z_, ]+\], last: 30\)/g)).toHaveLength(2);
     expect(query.match(/fieldTimeline: timelineItems\(itemTypes: \[ISSUE_FIELD_ADDED_EVENT, ISSUE_FIELD_CHANGED_EVENT, ISSUE_FIELD_REMOVED_EVENT\], last: 30\)/g)).toHaveLength(1);
-    expect(query).toContain("... on IssueFieldAddedEvent { createdAt actor { login } issueField { ... on IssueFieldCommon { name } } value }");
+    expect(query).toContain("... on IssueFieldAddedEvent { createdAt actor { login } issueField { ... on IssueFieldCommon { name } } }");
     for (const type of ["RENAMED_TITLE_EVENT", "PINNED_EVENT", "CONVERT_TO_DRAFT_EVENT", "READY_FOR_REVIEW_EVENT", "REVIEW_REQUEST_REMOVED_EVENT", "MERGED_EVENT"]) expect(query).toContain(type);
     expect(detailsQuery(false, ALL_BUT_TIMELINE)).not.toContain("reviewThreads");
   });

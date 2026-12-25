@@ -1,7 +1,7 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, issueFieldsQuery, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, reviewedPath, SEARCH_RESULTS_MAX, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
+import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, reviewedPath, SEARCH_RESULTS_MAX, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
@@ -438,10 +438,9 @@ export async function readReviewed(options: { repo: Repo; ask: Ask; login: strin
  * its errors name, and so is every later batch of this call; what those hold is then left out. So are the
  * Projects when the sign-in lacks their scope. With `lacksProjectScope` they are left out from the first ask, until an
  * answer's headers say the scope is granted: that batch is then asked once more with them.
- * `without` names groups the caller does not want, and `listFields` asks also for what the lists give of an item. With `issueFields` it asks for the
- * issue fields and their changes alone, and a remote that knows none is not asked again: the answer says so in `lacksIssueFields`. Never throws.
+ * `without` names groups the caller does not want, and `listFields` asks also for what the lists give of an item. Never throws.
  */
-export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName>; listFields?: boolean; issueFields?: boolean };
+export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName>; listFields?: boolean };
 export async function readDetails(options: ReadDetailsOptions): Promise<DetailsAnswer> {
   const { repo, ask } = options;
   const now = options.now ?? new Date();
@@ -454,11 +453,10 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
   let leftOutUnasked = options.lacksProjectScope === true && !without.has("projects");
   if (leftOutUnasked) without.add("projects");
   let lacksScope: boolean | undefined;
-  let lacksIssueFields = false;
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {
     try {
-      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: options.issueFields === true ? issueFieldsQuery(without) : detailsQuery(options.linkState, without, options.listFields), variables: { ids: batch } } });
+      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: detailsQuery(options.linkState, without, options.listFields), variables: { ids: batch } } });
       requests += 1;
       const refusal = refusalOf(answer, repo, now);
       if (refusal !== null) return { refusal, whole: answer.sent && (answer.status === 502 || answer.status === 504), namesNode: false };
@@ -474,10 +472,6 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
       else if ("nodes" in read && !without.has("projects")) lacksScope = false;
       // Each time leaves out one group more at least, so this ends.
       const lacked = "lacked" in read ? read.lacked.filter((group) => !without.has(group)) : [];
-      if (options.issueFields === true && lacked.includes("issueFieldValues")) {
-        lacksIssueFields = true;
-        return { refusal: { cannot: "failed", why: "the remote's server knows no issue fields in GraphQL", waitUntil: null }, whole: false, namesNode: false };
-      }
       if (lacked.length > 0) {
         for (const group of lacked) without.add(group);
         return await askOnce(batch);
@@ -531,7 +525,7 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
     const failure = await askBatch(ids.slice(at, at + DETAILS_BATCH));
     if (failure !== null) {
       const dropped = new Set(rejected.map((entry) => entry.id));
-      return { found, missed: ids.filter((id) => !answered.has(id) && !dropped.has(id)), requests, failure, rejected, lacksProjectScope: lacksScope, ...(lacksIssueFields ? { lacksIssueFields } : {}) };
+      return { found, missed: ids.filter((id) => !answered.has(id) && !dropped.has(id)), requests, failure, rejected, lacksProjectScope: lacksScope };
     }
   }
   return { found, missed: [], requests, failure: null, rejected, lacksProjectScope: lacksScope };

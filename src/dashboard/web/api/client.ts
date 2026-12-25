@@ -111,7 +111,7 @@ export interface PendingChange {
   why?: string;
   askedAt: string;
   theirs?: string | string[] | null;
-  theirsChangedAt?: string | null;
+  theirsChangedAt?: string;
   theirsChangedBy?: string | null;
   /** Replaces GitHub's value when sent back as `replace_remote`. */
   token?: string;

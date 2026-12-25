@@ -100,14 +100,8 @@ export const annotationsAnswer = (...annotations: [title: string | null, level: 
   body: JSON.stringify({ data: { node: { annotations: { nodes: annotations.map(([title, annotationLevel]) => ({ title, annotationLevel })) } } } }),
 });
 
-/** Whether a request is a whole poll's ask for the issue fields of the open issues the record mirrors. */
-const asksIssueFields = (request: Request): boolean => request.graphql?.query.includes("issueFieldValues(") === true;
-
-/** Those asks among the requests made. */
-export const issueFieldAsks = (asked: readonly Request[]): Request[] => asked.filter(asksIssueFields);
-
-/** The batched asks for what the lists leave out, among the requests made: without the asks for issue fields or for one pull request's failed checks. */
-export const batchedAsks = (asked: readonly Request[]): Request[] => asked.filter((request) => request.graphql?.variables.ids !== undefined && !asksIssueFields(request));
+/** The batched asks among the requests made, without the asks for one pull request's failed checks. */
+export const batchedAsks = (asked: readonly Request[]): Request[] => asked.filter((request) => request.graphql?.variables.ids !== undefined);
 
 /** The rows of the lists a poll reads, without those of the asks that follow it. */
 export const listRows = (store: Store): SyncRow[] => store.mirror.syncRows(REMOTE).filter((row) => (LISTS as readonly string[]).includes(row.list));

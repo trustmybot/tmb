@@ -41,8 +41,8 @@ describe("a sync of an issue by one login with a comment by another", () => {
   test("leaves a row for each, asks for no user, and a rebuild from the events gives the same rows", async () => {
     set("account", "ann");
     const asked = await poll();
-    // One request a list, the batched ask for the issue's details and the ask for its issue fields, as a poll that keeps no account sends.
-    expect(asked.map((request) => (request.graphql === undefined ? /repos\/[^/]+\/[^/]+\/([^?]+)/.exec(request.path)![1] : "graphql")).sort()).toEqual(["graphql", "graphql", "issues", "issues/comments", "milestones", "pulls", "pulls/comments"]);
+    // One request a list and the batched ask for the issue's details, as a poll that keeps no account sends.
+    expect(asked.map((request) => (request.graphql === undefined ? /repos\/[^/]+\/[^/]+\/([^?]+)/.exec(request.path)![1] : "graphql")).sort()).toEqual(["graphql", "issues", "issues/comments", "milestones", "pulls", "pulls/comments"]);
     expect(accounts()).toEqual([
       { login: "Ann", login_key: "ann", role: "CONTRIBUTOR", own: 1, first_seen_at: "2026-12-01T08:00:00Z", last_seen_at: "2026-12-01T08:00:00Z" },
       { login: "bo", login_key: "bo", role: "MEMBER", own: 0, first_seen_at: "2026-12-02T08:00:00Z", last_seen_at: "2026-12-02T08:00:00Z" },

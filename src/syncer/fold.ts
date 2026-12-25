@@ -8,10 +8,10 @@
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { accountTeams, attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
-import { accountOfChange, changeRead, fieldChange, laterOf } from "./change-accounts.ts";
+import { accountOfChange } from "./change-accounts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
-import { followConflicts, followPriorityConflict, UNTITLED } from "./remote-values.ts";
+import { followConflicts, UNTITLED } from "./remote-values.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -136,9 +136,6 @@ function detailColumns(details: RemoteDetails): Record<string, unknown> {
   return columns;
 }
 
-/** The issue fields a row's `fields` hold, without the Projects beside them. */
-const ownFields = (fields: Record<string, unknown>): Record<string, string> => Object.fromEntries(Object.entries(fields).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-
 /**
  * An issue's `fields`: the issue fields the list gave, `listed`, and the batched ask's Projects under `projects`, each
  * as the held row has it when its read gave none. An issue field of that very name keeps its place. Nothing when
@@ -149,7 +146,7 @@ function fieldsColumn(held: MirroredRow | null, listed: RemoteIssue["fields"], p
   const inProjects = projects ?? (typeof before?.projects === "object" ? before.projects : null) ?? {};
   const none = Object.keys(inProjects).length === 0;
   if (listed === null && (projects === undefined || (before === null && none))) return {};
-  const own = listed ?? ownFields(before ?? {});
+  const own = listed ?? Object.fromEntries(Object.entries(before ?? {}).filter(([, value]) => typeof value === "string"));
   return { fields: { ...(none ? {} : { projects: inProjects }), ...own } };
 }
 
@@ -411,9 +408,7 @@ export class Folder {
         continue;
       }
       const closing = held.state !== "closed" && issue.state === "closed";
-      // A priority may have changed though the issue's time did not, and the ask names who changed it.
-      const prioritized = Object.keys(differences(held, priorityColumn(held, issue.fields))).length > 0;
-      if (closing || prioritized || held.remote_updated_at !== issue.remoteUpdatedAt) beforeFold.push({ kind: "issue", remoteId: issue.remoteId, close: closing });
+      if (closing || held.remote_updated_at !== issue.remoteUpdatedAt) beforeFold.push({ kind: "issue", remoteId: issue.remoteId, close: closing });
     }
     for (const pullRequest of changes.pullRequests) {
       const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
@@ -499,37 +494,6 @@ export class Folder {
         const named = priorityIn({ [PRIORITY_FIELD]: held });
         if (named !== null && named !== priority) this.store.mirror.updateMirrored(syncerActor(null), "issue", id, { priority: named });
       }
-    });
-  }
-
-  /**
-   * Folds the issue fields an ask for them read of held issues, and the priority with them: a value that differs is written by one event that
-   * names who set it, and one the record holds already by none. An issue whose fields were not read stays as it is, as does one whose row
-   * changed since `before`, its `fields` when the ask was made: that is the newer read. The remote's time stays, as such a change does not move it.
-   */
-  foldIssueFields(details: ReadonlyMap<string, RemoteDetails>, before: ReadonlyMap<string, string | null>): void {
-    this.store.transaction(() => {
-      for (const [remoteId, { issueFields, timeline }] of details) {
-        const held = issueFields === undefined ? null : this.store.mirror.findMirrored("issue", remoteId);
-        if (issueFields === undefined || held === null || (held.fields ?? null) !== (before.get(remoteId) ?? null)) continue;
-        const own = typeof held.fields === "string" ? ownFields(JSON.parse(held.fields) as Record<string, unknown>) : null;
-        const { values, whole } = issueFields;
-        const taken = (name: string): boolean => (timeline ?? []).findLast(({ field }) => field === name)?.value === null;
-        // Where some value could not be read, a field is gone only when its newest event says so.
-        const read = whole ? values : { ...Object.fromEntries(Object.entries(own ?? {}).filter(([name]) => !taken(name))), ...values };
-        if (own === null && Object.keys(read).length === 0) continue;
-        const changed = differences(held, { ...fieldsColumn(held, read, undefined), ...priorityColumn(held, read) });
-        if (Object.keys(changed).length > 0) {
-          const names = [...new Set([...Object.keys(own ?? {}), ...Object.keys(read)])].filter((name) => own?.[name] !== read[name]);
-          const made = names.map((name) => fieldChange(name, read[name] ?? null, timeline)).reduce(laterOf, null);
-          const account = made?.account ?? null;
-          this.store.mirror.updateMirrored(syncerActor(account), "issue", held.id, changed);
-          if (made !== null) this.see(account, made.at);
-          this.count.updated += 1;
-        }
-        followPriorityConflict(this.store, held, priorityIn(read), timeline);
-      }
-      this.keepSeen();
     });
   }
 
@@ -739,7 +703,7 @@ export class Folder {
     // matching change on the item's timeline since it was last held, else the one the batched ask says closed or merged it, else none. A comment has no updated_at of its own, so a comment's edit carries the remote's time.
     const edited = kind === "comment" && "body" in changed ? { updated_at: item.remoteUpdatedAt } : {};
     const closing = "state" in changed && changed.state !== "open";
-    const account = changeRead(changed, details?.timeline, held.remote_updated_at, item.remoteUpdatedAt)?.account ?? (closing ? (details?.closedBy ?? null) : null);
+    const account = accountOfChange(changed, details?.timeline, held.remote_updated_at, item.remoteUpdatedAt) ?? (closing ? (details?.closedBy ?? null) : null);
     this.store.mirror.updateMirrored(syncerActor(account), kind, held.id, { ...changed, ...edited, remote_updated_at: item.remoteUpdatedAt });
     if (closing && account !== null) this.named.add(item.remoteId);
     if (account !== null) this.see(account, closing ? (next.remote_closed_at ?? item.remoteUpdatedAt) : item.remoteUpdatedAt);
