@@ -24,6 +24,11 @@ afterEach(() => record.close());
 describe("tmb search", () => {
   beforeEach(() => void git(record.dir, "init", "-q"));
 
+  test("its help names everything it searches, pull request reviews included", () => {
+    const usage = new SearchCommand({ output: { out: () => undefined, err: () => undefined }, cwd: () => record.dir }).usage();
+    expect(usage.replace(/\s+/g, " ")).toContain("then the issues, notes, decisions and pull request reviews;");
+  });
+
   test("shows how many more entries of an issue matched, only when there are any", async () => {
     const { store, dir } = record;
     const many = store.createIssue(HUMAN, { title: "Walrus plan" });

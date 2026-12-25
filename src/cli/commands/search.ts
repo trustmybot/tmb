@@ -36,11 +36,13 @@ export class SearchCommand extends ParsedCommand<SearchRequest> {
   usage(): string {
     return `  tmb search <words> [--area <name>] [--type concept|area|code|issue] [--limit <n>] [--repo <name>]
                             Search by topic: up to three concepts and three areas,
-                            then the code, then the issues, notes and decisions;
-                            --area keeps to one area and those nested in it, without
-                            issues; --type searches one of them; --limit is the most
-                            of each, concepts and areas counted apart; --repo names the repo whose code is searched, in a
-                            workspace, when it is not the one you are in
+                            then the code, then the issues, notes, decisions and
+                            pull request reviews; --area keeps to one area and
+                            those nested in it, without issues; --type searches one
+                            of them; --limit is the most of each, concepts and
+                            areas counted apart; --repo names the repo whose code
+                            is searched, in a workspace, when it is not the one
+                            you are in
 ${JSON_NOTE}`;
   }
 

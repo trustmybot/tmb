@@ -1,4 +1,4 @@
-import { DeviceDesktopIcon, SyncIcon } from '@primer/octicons-react';
+import { AlertIcon, ClockIcon, DeviceDesktopIcon, SyncIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { RemoteLink } from '../../shared/index.ts';
 
@@ -19,20 +19,26 @@ export function remoteNumber(row: Row): number | undefined {
   return digits === undefined ? undefined : Number(digits);
 }
 
-const SYNC_LOOK = { local: { name: 'Local', icon: DeviceDesktopIcon }, synced: { name: 'Synced', icon: SyncIcon } } as const;
+const SYNC_LOOK = { local: { name: 'Local', icon: DeviceDesktopIcon }, synced: { name: 'Synced', icon: SyncIcon }, pending: { name: 'Pending', icon: ClockIcon }, conflict: { name: 'Conflict', icon: AlertIcon } } as const;
 
 type SyncStatusName = keyof typeof SYNC_LOOK;
 
 export const SYNC_STATUS_ORDER = Object.keys(SYNC_LOOK) as SyncStatusName[];
 
-/** An issue's sync status: `local` while only the record holds it, `synced` once the record holds its address on the remote. */
-export const syncStatus = (row: Row): SyncStatusName => (remoteUrl(row) === null ? 'local' : 'synced');
+/** An issue's sync status: `local` while only the record holds it, `synced` once the record holds its address on the remote, but `conflict` while a change to it waits for the person's answer, and else `pending` while one waits for the remote. */
+export function syncStatus(row: Row): SyncStatusName {
+  if (row['pending_change'] === 'conflict') return 'conflict';
+  if (row['pending_change']) return 'pending';
+  return remoteUrl(row) === null ? 'local' : 'synced';
+}
 
 export const syncStatusName = (status: string): string => (status in SYNC_LOOK ? SYNC_LOOK[status as SyncStatusName].name : status);
 
 /** The issue's sync status as a word with its icon. */
-export function SyncStatus({ row }: { row: Row }) {
-  const status = syncStatus(row);
+export const SyncStatus = ({ row }: { row: Row }) => <SyncStatusLook status={syncStatus(row)} />;
+
+/** A sync status, of an issue or of one change to it, as a word with its icon. */
+export function SyncStatusLook({ status }: { status: SyncStatusName }) {
   const { name, icon: StatusIcon } = SYNC_LOOK[status];
   return (
     <span data-sync-status={status} className="inline-flex items-center gap-1 whitespace-nowrap">

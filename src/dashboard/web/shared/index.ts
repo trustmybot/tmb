@@ -9,6 +9,7 @@ export { countedTasks, deliveryWords, GroupTasks, joinedFacts, shareLine, states
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
 export { SmallTaskRow, TaskRow } from './TaskRow.tsx';
 export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';
+export { Dialog } from './Dialog.tsx';
 export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
 export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, MUTED_DASH, NO_MODEL_CELL, RUN_COLUMNS, runDurationCell, runModelCell, runModelText, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
@@ -23,7 +24,7 @@ export { Loading } from './Loading.tsx';
 export { checksStatus, endingStatus, endingWord, MayComeFrom, PullRequestLink, pullRequestName, pullRequestStatus, RemoteLink, TaskLinks } from './remoteChecks.tsx';
 export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';
 export { RepoFilter } from './RepoFilter.tsx';
-export { ACCOUNT_PARAM, freshHref, hashParams, hrefWith, pageHref, REPO_PARAM, replaceHash, subscribeHash, useHashParam } from './route.ts';
+export { ACCOUNT_PARAM, freshHref, hashParams, hashPath, hrefWith, pageHref, REPO_PARAM, replaceHash, subscribeHash, useHashParam } from './route.ts';
 export { loginAsSpelled, useAccountRead, useSelectedAccount } from './account.ts';
 export { ICON_BUTTON, PageHelp } from './PageHelp.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';

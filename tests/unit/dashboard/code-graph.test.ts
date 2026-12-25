@@ -222,10 +222,10 @@ describe("a small project", () => {
     expect(view.unresolved).toBe(2);
   });
 
-  test("search finds a function by part of its name, named ones first", () => {
+  test("search finds a function by the start of its name or of a word in it, and no unnamed one", () => {
     expect(new CodeGraphView(db, layer).search("applyDisc").hits.map((h) => h.qualifiedName)).toEqual(["applyDiscount"]);
-    expect(new CodeGraphView(db, layer).search("cart").hits.map((h) => h.qualifiedName)).toEqual(["Cart", "makeCart", "Cart.total", "callback of `test` 'a cart'"]);
-    expect(new CodeGraphView(db, layer).search("callback").hits.every((h) => h.unnamed)).toBe(true);
+    expect(new CodeGraphView(db, layer).search("cart").hits.map((h) => h.qualifiedName)).toEqual(["Cart", "Cart.total", "makeCart"]);
+    expect(new CodeGraphView(db, layer).search("callback").hits).toEqual([]);
     expect(new CodeGraphView(db, layer).search("%").hits).toEqual([]);
     expect(new CodeGraphView(db, layer).search("  ").hits).toEqual([]);
   });

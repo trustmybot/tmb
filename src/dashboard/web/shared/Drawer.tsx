@@ -1,8 +1,9 @@
 // A drawer: a modal dialog that slides in from the right over the page, which stays behind a dimmed backdrop.
 import { XIcon } from '@primer/octicons-react';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
-import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useId, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useModalFocus } from './modalFocus.ts';
 import { ICON_BUTTON } from './PageHelp.tsx';
 
 /** The part of the viewport's width a drawer takes on a wide screen. */
@@ -22,8 +23,6 @@ const NO_MOTION = { initial: false } as const;
 export const drawerSlide = (calm: boolean) => (calm ? NO_MOTION : SLIDE);
 /** How the backdrop comes in and leaves, beside the drawer's slide. */
 export const backdropFade = (calm: boolean) => (calm ? NO_MOTION : FADE);
-
-const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface SurfaceProps {
   /** The dialog's name, shown as its heading. */
@@ -51,37 +50,7 @@ function DrawerSurface({ label, onClose, returnFocus, children }: SurfaceProps) 
   const panel = useRef<HTMLDivElement>(null);
   const calm = useReducedMotion() === true;
 
-  const onKey = useEffectEvent((e: KeyboardEvent) => {
-    const box = panel.current;
-    if (box === null) return;
-    if (e.key === 'Escape') {
-      // A control inside the drawer takes its own Escape first, and marks it handled.
-      if (e.defaultPrevented) return;
-      e.preventDefault();
-      onClose();
-      return;
-    }
-    if (e.key !== 'Tab') return;
-    const stops = [...box.querySelectorAll<HTMLElement>(TABBABLE)].filter((stop) => stop.closest('[hidden]') === null);
-    const from = document.activeElement;
-    const wraps = stops.length === 0 || !box.contains(from) || (e.shiftKey ? from === stops[0] || from === box : from === stops.at(-1));
-    if (!wraps) return;
-    e.preventDefault();
-    ((e.shiftKey ? stops.at(-1) : stops[0]) ?? box).focus();
-  });
-  const focusAfter = useEffectEvent((opener: Element | null) => (returnFocus ? returnFocus() : opener instanceof HTMLElement ? opener : null)?.focus());
-
-  useEffect(() => {
-    if (!present) return;
-    const opener = document.activeElement;
-    const keyed = (e: KeyboardEvent) => onKey(e);
-    if (!panel.current?.contains(opener)) panel.current?.focus({ preventScroll: true });
-    document.addEventListener('keydown', keyed);
-    return () => {
-      document.removeEventListener('keydown', keyed);
-      focusAfter(opener);
-    };
-  }, [present]);
+  useModalFocus(panel, { active: present, onClose, returnFocus });
 
   return (
     <div data-drawer="" inert={!present} className="fixed inset-0 z-[60]">
