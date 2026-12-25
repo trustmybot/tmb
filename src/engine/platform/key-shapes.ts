@@ -99,11 +99,8 @@ const LINE_ENDS = new RegExp(`${TEXT_LINE_END}*`, "y");
 const ENCRYPTION = new RegExp(encryption(TEXT_LINE_END), "y");
 const KEY_RUN = new RegExp(`${KEY_PART}*`, "y");
 const END_LINE = new RegExp(PRIVATE_END, "y");
-/** What makes a run of key characters the start of a longer word, such as a file's name or a vendor's key. */
-const MORE_OF_WORD = `(?!-----)[_.-]${PART}`;
-const GOES_ON = new RegExp(MORE_OF_WORD, "y");
 /** After a piece of a key: the end of its line, or a mark such as a quote. A commit's hash or a word has more text after it, and an address's scheme a colon. */
-const LINE_DONE = new RegExp(String.raw`(?!:)(?!${MORE_OF_WORD})(?![ \t]+\S)`, "y");
+const LINE_DONE = /(?!:)(?![ \t]+\S)/y;
 /** The end of a run that a vendor's key without a boundary before it goes on from, and the rest of that key. */
 const VENDOR_START = /(?:AIza[A-Za-z0-9]*|eyJ[A-Za-z0-9]*|.(?:gh[pousr]|github|glpat|sk|xox[abeprs]|gsk|xai|hf))$/;
 const REST_OF_WORD = /(?:(?!-----)[_.-]+[A-Za-z0-9]+)*/y;
@@ -133,7 +130,7 @@ const isFirstLine = (run: string, encrypted: boolean, alone: boolean): boolean =
  */
 function endOfPrivateKey(text: string, start: number): number {
   // A vendor's key right after a run, with nothing between, goes with it.
-  const endOfRun = (run: string, at: number): number => (isAt(GOES_ON, text, at) && VENDOR_START.test(run) ? endOf(REST_OF_WORD, text, at) : at);
+  const endOfRun = (run: string, at: number): number => (VENDOR_START.test(run) ? endOf(REST_OF_WORD, text, at) : at);
   const afterEnds = endOf(LINE_ENDS, text, start);
   const first = endOf(ENCRYPTION, text, afterEnds);
   const firstEnd = endOf(KEY_RUN, text, first);
@@ -152,8 +149,7 @@ function endOfPrivateKey(text: string, start: number): number {
       continue;
     }
     // The last piece: with a capital or a `=`; else, after a whole line, alone on its own or, in a key on one line, with a digit or a sign.
-    const isPiece =
-      at > end && run !== "" && (runEnd > next || !isAt(GOES_ON, text, next)) && (/[A-Z=]/.test(run) || (length >= 40 && (isAt(LINE_DONE, text, next) || (text.slice(end, at) === " " && /[0-9+/]/.test(run)))));
+    const isPiece = at > end && run !== "" && (/[A-Z=]/.test(run) || (length >= 40 && (isAt(LINE_DONE, text, next) || (text.slice(end, at) === " " && /[0-9+/]/.test(run)))));
     if (isPiece) end = runEnd;
     const beforeEndLine = isPiece ? endOf(LINE_ENDS, text, end) : at;
     const endLine = endOf(END_LINE, text, beforeEndLine);

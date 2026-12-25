@@ -620,8 +620,10 @@ describe("two secrets, one right after the other", () => {
         }
   });
 
-  test("a longer word after a cut-off key is no piece of it", () => {
-    for (const after of ["README.md holds it", "Claude-opus", "sk-learn", "Some_name is next"]) expect(withoutKeys(`${PRIVATE_HEADER}\n${line(64)}\n${after}`)).toBe(`<removed>\n${after}`);
+  test("the last piece of a cut-off key goes whatever stands after it", () => {
+    for (const lineEnd of LINE_ENDS)
+      for (const piece of ["Ab", "Ab1cAb1cAb1", "ab3cde", `${line(18)}B`])
+        for (const after of ["_name", "-name", ".md", ".md holds it", "@h", "--", "...", "_", "."]) expect(withoutKeys(`${body(lineEnd)}${piece}${after}`)).toBe(`<removed>${after}`);
   });
 });
 
