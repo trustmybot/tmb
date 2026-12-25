@@ -1,5 +1,5 @@
 // A concept's search words and questions: code_graph_concept_set takes them as inputs of their own, a rewrite
-// keeps them, and its body is answered without them; and code_graph_concept_remove.
+// keeps them, and its body is answered without them; its design page and its name; and code_graph_concept_remove.
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
 import { type ConceptAnswer, OPERATIONS, runTool } from "../../../../../src/engine/tools/handlers/index.ts";
+import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
@@ -40,7 +41,7 @@ async function refusal(run: () => Promise<unknown>): Promise<HandlerError> {
 
 beforeAll(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-concept-words-")));
-  gitRepo(project, { ".gitignore": ".tmb/\n.code-graph/\n", "src/retry.ts": "export function nextTry() { return 1; }\n" }, "main", OWN_IDENTITY);
+  gitRepo(project, { ".gitignore": ".tmb/\n.code-graph/\n", "src/retry.ts": "export function nextTry() { return 1; }\n", "docs/retry.md": "# Retry\n" }, "main", OWN_IDENTITY);
   const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
@@ -94,6 +95,49 @@ describe("code_graph_concept_set's asked_as and questions", () => {
   test("are where a body with the mark in it is sent", async () => {
     expect((await refusal(() => set({ ...RETRY, body: "Tried again. Also asked as: bounced" }))).message).toContain("give those words in asked_as and questions");
     expect((await refusal(() => set({ ...RETRY, ...WORDS, asked_as: "Also asked as: bounced" }))).message).toContain('without "Also asked as:"');
+  });
+});
+
+describe("code_graph_concept_set's design_page", () => {
+  const PAGE = "docs/retry.md";
+
+  test("is kept by a rewrite without it, and cleared by an empty one", async () => {
+    await set({ ...RETRY, design_page: PAGE });
+    expect(await set({ ...RETRY, body: "Tried twice." })).toMatchObject({ body: "Tried twice.", designPage: PAGE });
+    expect(await set({ ...RETRY, design_page: "" })).toMatchObject({ designPage: null });
+    expect(await set(RETRY)).toMatchObject({ designPage: null });
+  });
+
+  test("when kept and gone from the base branch is dropped, and the answer says so", async () => {
+    await set({ ...RETRY, design_page: PAGE });
+    git(project, "rm", "-q", PAGE);
+    git(project, "commit", "-q", "-m", "drop the page");
+    try {
+      const badAnchor = await refusal(() => set({ ...RETRY, anchors: ["src/ghost.ts"] }));
+      expect(badAnchor.message).toContain("src/ghost.ts");
+      expect(badAnchor.message).not.toContain("design page");
+      expect((await refusal(() => set({ ...RETRY, design_page: PAGE }))).message).toContain(`there is no file ${PAGE}`);
+      expect(await call("code_graph_concept_set", { ...RETRY, body: "Tried twice." })).toMatchObject({
+        concept: { body: "Tried twice.", designPage: null },
+        designPageDropped: expect.stringContaining(`no file ${PAGE}`),
+      });
+      expect(await call("code_graph_concept_set", RETRY)).not.toHaveProperty("designPageDropped");
+    } finally {
+      git(project, "revert", "--no-edit", "HEAD");
+    }
+  });
+});
+
+describe("a concept's name", () => {
+  test("is stored without the spaces around it, so a padded one updates, reads and removes the same concept", async () => {
+    const padded = ` ${RETRY.name}  `;
+    const { id } = await set({ ...RETRY, ...WORDS, name: padded });
+    expect(await set({ ...RETRY, name: padded, body: "Tried twice." })).toMatchObject({ id, name: RETRY.name, askedAs: KEPT });
+    expect(await set(RETRY)).toMatchObject({ id });
+    expect(await listed()).toHaveLength(1);
+    expect(await listed({ name: padded })).toMatchObject([{ id }]);
+    expect(await call("code_graph_concept_remove", { name: padded })).toMatchObject({ removed: RETRY.name });
+    expect(await listed()).toEqual([]);
   });
 });
 
