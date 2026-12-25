@@ -164,4 +164,7 @@ test("tmb issue show names whose decision a local issue, a note and a decision c
   expect(text).toContain("\nAuthor: human.\n");
   expect(text).toContain(`decision by the Human, author planner (Claude) (${decision}):`);
   expect(text).toContain(`note by the Human (${old}):`);
+  expect(text).toContain("\nNewest decision by planner (Claude): Go\n");
+  store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Older tmb" });
+  expect(await show(id)).toContain("\nNewest decision: Older tmb\n");
 });

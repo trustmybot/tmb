@@ -215,6 +215,7 @@ describe("whose decision an entry recorded in tmb carries", () => {
     const decided = note(PLANNER, "Go", "decision");
     expect(columns("comments", decided.id)).toEqual(row("Go", "planner", "Claude"));
     expect(decided.unsigned).toContain("not the Human's");
+    expect(decided.unsigned).toContain(`name this one, ${decided.id}, as the one it replaces`);
   });
 
   test("with no family known the planner's own names none", () => {
@@ -245,15 +246,40 @@ describe("whose decision an entry recorded in tmb carries", () => {
     expect(columns("comments", automatic)).toEqual(row("Closed.", null, null));
   });
 
-  test("a body changed with no line keeps the stored values, and one with a line takes the line's", async () => {
+  test("a body signed as the Human's that an agent changes with no line is the planner's own, and the answer says so and what to do", async () => {
     const { id } = create(PLANNER, `Goal\n\n${HUMAN_LINE}`);
-    await issueUpdate(store, PLANNER, { id, body: "A new goal" }, context());
+    const rewritten = await issueUpdate(store, PLANNER, { id, body: "A new goal" }, context());
+    expect(columns("issues", id)).toEqual(row("A new goal", "planner", "Claude"));
+    expect(rewritten.unsigned).toContain("no longer the Human's");
+    expect(rewritten.unsigned).toContain("send the same body again ending with their line");
+    const agreed = await issueUpdate(store, PLANNER, { id, body: `A new goal\n\n${HUMAN_LINE}` }, context());
     expect(columns("issues", id)).toEqual(row("A new goal", "human", null));
-    await issueUpdate(store, HUMAN, { id, body: `Another goal\n\n${PLANNER_LINE}` }, context());
-    expect(columns("issues", id)).toEqual(row("Another goal", "planner", "Codex"));
+    expect(agreed).not.toHaveProperty("unsigned");
+  });
+
+  test("a change by an agent that leaves the Human's body as it is keeps it the Human's", async () => {
+    const { id } = create(PLANNER, `Goal\n\n${HUMAN_LINE}`);
+    for (const change of [{ title: "Renamed" }, { body: "Goal", type: "bug" }]) {
+      expect(await issueUpdate(store, PLANNER, { id, ...change }, context())).not.toHaveProperty("unsigned");
+      expect(columns("issues", id)).toEqual(row("Goal", "human", null));
+    }
+  });
+
+  test("a body that was not the Human's is the planner's own once an agent changes it with no line, and the answer says nothing", async () => {
+    const signed = create(PLANNER, `Goal\n\n${PLANNER_LINE}`).id;
     const old = store.createIssue(PLANNER, { title: "From before", body: "Goal" });
-    await issueUpdate(store, PLANNER, { id: old, body: "A new goal" }, context());
-    expect(columns("issues", old)).toEqual(row("A new goal", null, null));
+    for (const id of [signed, old]) {
+      expect(await issueUpdate(store, PLANNER, { id, body: "A new goal" }, context())).not.toHaveProperty("unsigned");
+      expect(columns("issues", id)).toEqual(row("A new goal", "planner", "Claude"));
+    }
+  });
+
+  test("a body the Human changes with no line keeps the stored values, and one with a line takes the line's", async () => {
+    const { id } = create(PLANNER, `Goal\n\n${PLANNER_LINE}`);
+    await issueUpdate(store, HUMAN, { id, body: "A new goal" }, context());
+    expect(columns("issues", id)).toEqual(row("A new goal", "planner", "Codex"));
+    await issueUpdate(store, HUMAN, { id, body: `Another goal\n\n${HUMAN_LINE}` }, context());
+    expect(columns("issues", id)).toEqual(row("Another goal", "human", null));
   });
 
   test("a body sent again with another line changes only whose decision it is, and with the same line nothing", async () => {
@@ -263,8 +289,13 @@ describe("whose decision an entry recorded in tmb carries", () => {
     expect((await issueUpdate(store, PLANNER, { id, body: `Goal\n\n${HUMAN_LINE}` }, context())).changed).toEqual([]);
   });
 
-  test("a note that is only its line is refused, as a blank one is", () => {
-    expect(() => note(PLANNER, HUMAN_LINE)).toThrow("holds only its attribution line");
+  test("a note, a new issue's body and a changed one that are only their line are refused, and nothing is written", async () => {
+    const { id } = create(PLANNER, "Goal");
+    const events = store.history(id).length;
+    expect(() => note(PLANNER, HUMAN_LINE)).toThrow("the note holds only its attribution line");
+    expect(() => create(PLANNER, HUMAN_LINE)).toThrow("the issue's body holds only its attribution line");
+    await expect(issueUpdate(store, PLANNER, { id, title: "Renamed", body: HUMAN_LINE }, context())).rejects.toThrow("the issue's body holds only its attribution line");
+    expect(store.history(id)).toHaveLength(events);
   });
 
   test("with attribution false a local entry still stores it", () => {

@@ -133,7 +133,7 @@ The keys of GitHub's status categories, as it answered them on 2026-12-22. Owned
 | Value | Source | Meaning |
 |---|---|---|
 | `human` | tmb | Its attribution line says the Human decided it, or the Human typed it in tmb with no line |
-| `planner` | tmb | Its attribution line says it is the planner's own, or an agent recorded it in tmb with no line |
+| `planner` | tmb | Its attribution line says it is the planner's own, or an agent recorded or changed it in tmb with no line |
 
 `comments.decided_by` and `pull_requests.decided_by` hold the same values. NULL when nothing says it ([ISSUES.md](../architecture/ISSUES.md#whose-decision-a-post-carries)). Owned by the code (`src/engine/record/attribution.ts`); the database checks it.
 

@@ -81,7 +81,7 @@ function formatDetail(detail: IssueDetail | PullRequestDetail): string {
   if (intent.parents.length > 0) lines.push("", "Parents, nearest first:", ...intent.parents.flatMap(parentLines));
   lines.push("", ...progressLines(progress));
   if (pullRequests.length > 0) lines.push("", "Pull requests, newest first:", ...pullRequests.flatMap((each) => pullRequestLines(each, pullRequestReviews)));
-  if (newestDecision) lines.push("", `Newest decision: ${newestDecision.body}`);
+  if (newestDecision) lines.push("", `Newest decision${newestDecision.author === undefined ? "" : ` by ${newestDecision.author}`}: ${newestDecision.body}`);
   if (comments.length > 0) lines.push("", "Comments, oldest first:", ...comments.map(commentLine));
   return lines.join("\n");
 }

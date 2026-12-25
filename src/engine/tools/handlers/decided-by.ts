@@ -2,16 +2,24 @@
 // of the two attribution lines, as a post on the remote does (docs/architecture/ISSUES.md, "Whose
 // decision a post carries"). With no line, what the Human typed is the Human's, and what an agent wrote is the planner's own.
 import { type Actor, agentFamilyOf, type Attribution, readAttribution, type Store } from "../../record/index.ts";
+import { HandlerError } from "../errors.ts";
 
 /** An entry's text without its line, and whose decision it is; `signed` says a line named it. Null for tmb's own writing. */
 export type Entry = { text: string; attribution: Attribution | null; signed: boolean };
 
-/** Said with a decision an agent recorded with no line. */
-export const UNSIGNED_DECISION = "It has no attribution line, so it is stored as the planner's own, not the Human's.";
+/** Said with the decision `id` an agent recorded with no line. */
+export const unsignedDecision = (id: string): string =>
+  `It has no attribution line, so it is stored as the planner's own, not the Human's. If the Human agreed it, record it again ending with their line, and name this one, ${id}, as the one it replaces.`;
 
-export function readEntry(store: Store, actor: Actor, written: string, hostFamily: string | undefined): Entry {
+/** Said with an issue whose body was the Human's until an agent changed it with no line. */
+export const UNSIGNED_BODY =
+  "The new body has no attribution line, so it is stored as the planner's own, no longer the Human's. If the Human agreed the text, send the same body again ending with their line.";
+
+/** Reads an entry as `actor` wrote it; `what` names it for the refusal of one that is nothing but its line. */
+export function readEntry(store: Store, actor: Actor, what: string, written: string, hostFamily: string | undefined): Entry {
   const read = readAttribution(written);
   if (read !== null) {
+    if (read.text.trim() === "") throw new HandlerError("invalid_input", `the ${what} holds only its attribution line; write its text above the line. Nothing was written.`);
     const { text, ...attribution } = read;
     return { text, attribution, signed: true };
   }
