@@ -170,6 +170,27 @@ describe("a change in conflict with GitHub's", () => {
     expect(store.pendingChanges.list(id)).toMatchObject([{ state: "discarded", why: "the Human kept GitHub's value", theirs: { value: "Theirs" } }]);
   });
 
+  test("refused beside links and a field taken back says that one is dropped and the other not written", async () => {
+    const id = mirrored();
+    const other = store.createIssue(HUMAN, { title: "Parent" });
+    await run("issue_update", HUMAN, { id, labels: ["area/tests"] }, down);
+    const error = await refusal(run("issue_update", HUMAN, { id, title: "Mine", take_remote: ["labels"], link: [{ kind: "parent", target: other }] }, conflicting(conflict("title", "Theirs"))));
+    expect(error.message).toContain("Your earlier change to its labels is dropped, as you asked.\nIts links were not written.");
+    expect((error as ConflictError).pending).toMatchObject([{ field: "title", value: "Mine", state: "conflict" }]);
+    expect(rows(id)).toEqual([["labels", ["area/tests"], "discarded"], ["title", "Mine", "conflict"]]);
+  });
+
+  test("a field GitHub drops beside one it takes is told with both, and its earlier change still waits", async () => {
+    const id = mirrored();
+    await run("issue_update", HUMAN, { id, labels: ["area/tests"] }, down);
+    const dropping: RemoteIssueWriter = (target, { labels: _labels, ...edit }, beforeSend) => taking(target, edit, beforeSend);
+    const { message } = await refusal(run("issue_update", HUMAN, { id, title: "New", labels: ["area/tests"] }, dropping));
+    expect(message).toContain("did not take the change to its labels (it holds a)");
+    expect(message).toEndWith("The remote did take its title, which is recorded. Your earlier change to its labels is kept and still waits.");
+    expect(store.getIssue(id)!.title).toBe("New");
+    expect(rows(id)).toEqual([["labels", ["area/tests"], "waiting"]]);
+  });
+
   test("is only the Human's to answer", async () => {
     const id = mirrored();
     await refusal(run("issue_update", HUMAN, { id, title: "Mine" }, conflicting(conflict("title", "Theirs"))));

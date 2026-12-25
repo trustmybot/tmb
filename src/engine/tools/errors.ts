@@ -1,4 +1,5 @@
 import { HandlerError } from "../platform/index.ts";
+import type { ShownPendingChange } from "./handlers/index.ts";
 
 export { HandlerError, type HandlerErrorCode } from "../platform/index.ts";
 
@@ -8,11 +9,12 @@ export { HandlerError, type HandlerErrorCode } from "../platform/index.ts";
  */
 export type FieldConflict = { field: string; mine: string | readonly string[] | null; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string };
 
-/** The refusal of a change in conflict with the remote; `conflicts` is what its message says, as data for a page. */
+/** The refusal of a change in conflict with the remote; `conflicts` is what its message says, as data for a page, and `pending` the change as it is kept. */
 export class ConflictError extends HandlerError {
   constructor(
     message: string,
     readonly conflicts: readonly FieldConflict[],
+    readonly pending: readonly ShownPendingChange[],
   ) {
     super("refused", message);
   }

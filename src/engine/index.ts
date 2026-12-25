@@ -97,6 +97,7 @@ export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/index.ts";
+export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./session/index.ts";
 export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBackfill, keepBackfill, keepBackfillAccount, keptBackfills, signedInLogins } from "./session/index.ts";
 export { unreadTeamsFound } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
@@ -151,7 +152,7 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, progr
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { closeIssuesIfDone, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
-export { moveIssues, sendPendingChanges, type ShownPendingChange, shownPending, trySendPendingMarks } from "./tools/handlers/index.ts";
+export { type ListedPendingChange, listPending, moveIssues, type PendingItem, sendPendingChanges, type ShownPendingChange, shownPending, trySendPendingMarks } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";

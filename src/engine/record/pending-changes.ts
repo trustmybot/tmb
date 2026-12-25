@@ -76,6 +76,14 @@ const theirsColumns = (theirs: Theirs | null): Record<string, string | null> => 
   token: theirs?.token ?? null,
 });
 
+/** An issue's state and status say one thing, so a change of the two is sent, kept, answered and counted as one: both are `state` here. */
+export const changeUnit = (field: string): string => (field === "status" ? "state" : field);
+
+/** Changes grouped as they are answered: one group per issue and field, a state with its status, in the order given. */
+export function pendingGroups(changes: readonly PendingChange[]): PendingChange[][] {
+  return [...Map.groupBy(changes, ({ issueId, field }) => `${issueId} ${changeUnit(field)}`).values()];
+}
+
 const LIVE = `state IN (${LIVE_PENDING_CHANGE_STATES.map((state) => `'${state}'`).join(", ")})`;
 
 export class PendingChangeRepository {
@@ -120,6 +128,17 @@ export class PendingChangeRepository {
   /** The issue's live changes, one a field, oldest first. */
   live(issueId: string): PendingChange[] {
     return (this.log.db.query(`SELECT * FROM pending_changes WHERE issue_id = ? AND ${LIVE} ORDER BY id`).all(issueId) as PendingChangeRow[]).map(toPendingChange);
+  }
+
+  /** Every issue's live changes: one repo's after another's, by path, and in each the oldest first. */
+  allLive(): PendingChange[] {
+    const rows = this.log.db
+      .query(
+        `SELECT pending_changes.* FROM pending_changes JOIN issues ON issues.id = pending_changes.issue_id LEFT JOIN repos ON repos.id = issues.repo_id
+         WHERE pending_changes.${LIVE} ORDER BY repos.path, pending_changes.id`,
+      )
+      .all() as PendingChangeRow[];
+    return rows.map(toPendingChange);
   }
 
   /** Every change of the issue, settled ones too, oldest first. */

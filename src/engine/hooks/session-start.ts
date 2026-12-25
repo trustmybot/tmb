@@ -8,7 +8,7 @@ import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, unreadTeamsNote, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, unreadTeamsNote, takeOutsideChanges, takePendingNews, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
@@ -477,7 +477,9 @@ class SessionStart {
       const gaps = incompleteGraphSection(projectDir, opened.store);
       // Near the top, so a cut at the budget never reaches the lines the planner's role refers to.
       const attribution = attributionSection(opened.store, projectDir, texts);
-      const head = [frozen, attribution, gaps].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
+      // Near the top too: a line a cut dropped would be marked told, and an edit that was not applied is told once.
+      const pending = takePendingNews(opened.store, true);
+      const head = [frozen, attribution, gaps, pending].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
       const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
       // By the host's session id, so a compaction, a resume and a restart keep the session's areas.

@@ -60,12 +60,12 @@ export class TextWithholder {
   }
 
   /** A stranger's issue's pending changes, without the title and body they would replace; the value asked for is the Human's own. */
-  pending(issueId: string, changes: readonly ShownPendingChange[]): ShownPendingChange[] {
+  pending<T extends ShownPendingChange & { held?: unknown }>(issueId: string, changes: readonly T[]): T[] {
     if (changes.length === 0 || strangerOf(this.store, "issue", issueId, this.logins) === null) return [...changes];
     return changes.map((change) => {
       if (change.field !== "title" && change.field !== "body") return change;
-      const { base: _base, theirs: _theirs, ...facts } = change;
-      return facts;
+      const { base: _base, theirs: _theirs, held: _held, ...facts } = change;
+      return facts as unknown as T;
     });
   }
 

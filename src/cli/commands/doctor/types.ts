@@ -42,8 +42,11 @@ export const PROJECT_SCOPE_CHECK = "github projects";
 /** The check of whether the sync could read the teams the account is in. */
 export const ACCOUNT_TEAMS_CHECK = "account teams";
 
-/** Checks a session start skips: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks, account teams), or they may name what the Human wants as it is (account, github projects). */
-export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks", ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, PROJECT_SCOPE_CHECK]);
+/** The check of the changes to mirrored issues that wait for GitHub or the Human. */
+export const PENDING_CHANGES_CHECK = "pending changes";
+
+/** Checks a session start skips: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks, account teams, pending changes), or they may name what the Human wants as it is (account, github projects). */
+export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks", ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, PROJECT_SCOPE_CHECK, PENDING_CHANGES_CHECK]);
 
 /** One of doctor's checks: the name its findings, a skip and its own failure go by, and its run over what it reads. */
 export interface Check<Context> {

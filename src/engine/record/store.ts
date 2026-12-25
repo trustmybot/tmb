@@ -93,6 +93,8 @@ export * from "./usage.ts";
 export { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 /** The key under which the record keeps the newest event the planner was told of as a change made outside its chat. */
 export const PLANNER_TOLD_KEY = "planner_told_through";
+/** The key under which the record keeps the newest event up to which the planner was told of the changes that wait for the remote. */
+export const PENDING_TOLD_KEY = "pending_told_through";
 /**
  * The key under which the record remembers that tmb wrote the project's config file once, so a
  * file deleted since reads as defaults instead of bringing the old setting rows back.
@@ -191,13 +193,31 @@ export class Store {
 
   /** The id of the newest event the planner was told of; null before it was first told. */
   plannerToldThrough(): string | null {
-    const row = this.db.query("SELECT value FROM meta WHERE key = ?").get(PLANNER_TOLD_KEY) as { value: string } | null;
+    return this.toldThrough(PLANNER_TOLD_KEY);
+  }
+
+  /** The id of the newest event up to which the planner was told of the changes that wait for the remote; null before it was first told. */
+  pendingToldThrough(): string | null {
+    return this.toldThrough(PENDING_TOLD_KEY);
+  }
+
+  private toldThrough(key: string): string | null {
+    const row = this.db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null;
     return row ? (JSON.parse(row.value) as string) : null;
   }
 
   /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the record. */
   setPlannerToldThrough(eventId: string): void {
-    this.log.write(() => this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PLANNER_TOLD_KEY, JSON.stringify(eventId)));
+    this.setToldThrough(PLANNER_TOLD_KEY, eventId);
+  }
+
+  /** Marks what became of the changes that wait for the remote as told to the planner up to `eventId`. Not an event either. */
+  setPendingToldThrough(eventId: string): void {
+    this.setToldThrough(PENDING_TOLD_KEY, eventId);
+  }
+
+  private setToldThrough(key: string, eventId: string): void {
+    this.log.write(() => this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(key, JSON.stringify(eventId)));
   }
 
   /** Whether tmb wrote the project's config file once from this record. */

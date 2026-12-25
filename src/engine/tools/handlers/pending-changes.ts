@@ -4,7 +4,7 @@
 // that says what became of it.
 import { dirname } from "node:path";
 import { GH_TIMEOUT_MS, messageOf } from "../../platform/index.ts";
-import { type Actor, HUMAN, type MirroredRow, type NewPendingChange, outcomeState, type PendingChange, type Store, SYNCER } from "../../record/index.ts";
+import { type Actor, changeUnit, HUMAN, type MirroredRow, type NewPendingChange, outcomeState, type PendingChange, type Store, SYNCER } from "../../record/index.ts";
 import { loginsOf, readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import type { BeforeSend, RemoteIssueBase, RemoteIssueConflict, RemoteIssueEdit, RemoteIssueField, RemoteIssueTarget, RemoteIssueWriter } from "./common.ts";
@@ -33,9 +33,6 @@ export type ShownPendingChange = {
 /** How long a send that has started may still reach the remote: the write's own time limit, twice over. */
 export const SENDING_MS = 2 * GH_TIMEOUT_MS;
 
-/** An issue's state and status say one thing, so a change of the two is sent, kept and settled as one. */
-const TOGETHER: readonly string[] = ["state", "status"];
-const unitOf = (field: string): string => (TOGETHER.includes(field) ? "state" : field);
 const list = (fields: readonly string[]): string => fields.join(", ");
 
 /** The values an edit asks for, by field, as a row keeps them; `body` as it was typed. */
@@ -47,8 +44,8 @@ function valuesOf(edit: RemoteIssueEdit): Map<RemoteIssueField, Value> {
 
 /** The issue's live changes to any of `fields`, a state with its status. */
 const liveOf = (store: Store, issueId: string, fields: Iterable<string>): PendingChange[] => {
-  const units = new Set([...fields].map(unitOf));
-  return store.pendingChanges.live(issueId).filter((change) => units.has(unitOf(change.field)));
+  const units = new Set([...fields].map(changeUnit));
+  return store.pendingChanges.live(issueId).filter((change) => units.has(changeUnit(change.field)));
 };
 
 const isSending = (change: PendingChange, now: number): boolean => change.sendingUntil !== null && Date.parse(change.sendingUntil) > now;
@@ -91,14 +88,14 @@ export function keepEdit(store: Store, { row, edit, base, actor, claimed }: Huma
   const values = valuesOf(edit);
   const askedAt = new Date().toISOString();
   const baseUpdatedAt = readAt(row);
-  const inConflict = new Map(conflicts.map((conflict) => [unitOf(conflict.field), conflict.field]));
+  const inConflict = new Map(conflicts.map((conflict) => [changeUnit(conflict.field), conflict.field]));
   store.transaction(() => {
     const earlier = liveOf(store, row.id, values.keys());
     if (!claimed) refuseWhileSending(earlier, row.id);
     for (const [field, value] of values) {
       const change: NewPendingChange = { issueId: row.id, field, value, base: base[field], baseUpdatedAt, askedAt, state: "waiting", why, theirs: null };
       const conflict = conflicts.find((each) => each.field === field);
-      const beside = inConflict.get(unitOf(field));
+      const beside = inConflict.get(changeUnit(field));
       if (conflict !== undefined) Object.assign(change, { state: "conflict", why: null, theirs: theirsOf(conflict) });
       else if (beside !== undefined) Object.assign(change, { state: "conflict", why: goesWith(beside) });
       else {
@@ -107,7 +104,7 @@ export function keepEdit(store: Store, { row, edit, base, actor, claimed }: Huma
       }
       store.pendingChanges.keep(actor, change);
     }
-    for (const { id, field } of earlier) if (!values.has(field as RemoteIssueField)) store.pendingChanges.update(actor, id, { state: "discarded", why: `a newer change of its ${unitOf(field)} took its place` });
+    for (const { id, field } of earlier) if (!values.has(field as RemoteIssueField)) store.pendingChanges.update(actor, id, { state: "discarded", why: `a newer change of its ${changeUnit(field)} took its place` });
   });
 }
 
@@ -131,7 +128,7 @@ export function settleEdit(store: Store, asked: HumanEdit, untaken: readonly str
       if (!sameValue(before, value)) store.pendingChanges.keep(actor, { issueId: row.id, field: field as RemoteIssueField, value, base: base[field as RemoteIssueField], baseUpdatedAt: readAt(row), askedAt: new Date().toISOString(), state: "waiting", why: null, theirs: null });
       store.pendingChanges.update(actor, id, { state: "applied", why: null, sendingUntil: null });
     }
-    else store.pendingChanges.update(actor, id, { state: "discarded", why: `a newer change of its ${unitOf(field)} took its place`, sendingUntil: null });
+    else store.pendingChanges.update(actor, id, { state: "discarded", why: `a newer change of its ${changeUnit(field)} took its place`, sendingUntil: null });
   }
 }
 
@@ -150,22 +147,26 @@ export function takeBack(store: Store, actor: Actor, changes: readonly PendingCh
   }
 }
 
-/** The issue's live changes as an answer gives them. */
-export function shownPending(store: Store, issueId: string): ShownPendingChange[] {
-  return store.pendingChanges.live(issueId).map(({ id, field, value, base, state, why, askedAt, theirs }) => {
-    // The remote's id names a milestone the record holds, as an edit takes no other.
-    const shown = (held: Value): Value => (field === "milestone" && typeof held === "string" ? ((store.mirror.findMirrored("milestone", held)?.title as string | undefined) ?? held) : held);
-    return {
-      id,
-      field,
-      value: shown(value),
-      ...(base === undefined ? {} : { base: shown(base) }),
-      state,
-      ...(why === null ? {} : { why }),
-      askedAt,
-      ...(theirs === null ? {} : { theirs: theirs.value, theirsChangedAt: theirs.changedAt, theirsChangedBy: theirs.changedBy, ...(theirs.token === null ? {} : { token: theirs.token }) }),
-    };
-  });
+/** A change as an answer gives it. */
+export function shownChange(store: Store, { id, field, value, base, state, why, askedAt, theirs }: PendingChange): ShownPendingChange {
+  // The remote's id names a milestone the record holds, as an edit takes no other.
+  const shown = (held: Value): Value => (field === "milestone" && typeof held === "string" ? ((store.mirror.findMirrored("milestone", held)?.title as string | undefined) ?? held) : held);
+  return {
+    id,
+    field,
+    value: shown(value),
+    ...(base === undefined ? {} : { base: shown(base) }),
+    state,
+    ...(why === null ? {} : { why }),
+    askedAt,
+    ...(theirs === null ? {} : { theirs: theirs.value, theirsChangedAt: theirs.changedAt, theirsChangedBy: theirs.changedBy, ...(theirs.token === null ? {} : { token: theirs.token }) }),
+  };
+}
+
+/** The issue's live changes as an answer gives them; with `fields`, only those of them, a state with its status. */
+export function shownPending(store: Store, issueId: string, fields?: Iterable<string>): ShownPendingChange[] {
+  const changes = fields === undefined ? store.pendingChanges.live(issueId) : liveOf(store, issueId, fields);
+  return changes.map((change) => shownChange(store, change));
 }
 
 /** Why no sync may send this change now, in plain words; null when one may. Read from the settings in force at the time of the send. */
@@ -249,10 +250,10 @@ class IssueSend {
     const held = new Map<string, string>();
     for (const change of changes) {
       const why = heldBack(this.store, row, change);
-      if (why !== null) held.set(unitOf(change.field), why);
+      if (why !== null) held.set(changeUnit(change.field), why);
     }
     return changes.filter((change) => {
-      const why = held.get(unitOf(change.field));
+      const why = held.get(changeUnit(change.field));
       if (why !== undefined) this.store.pendingChanges.update(SYNCER, change.id, { why });
       return why === undefined;
     });
@@ -277,7 +278,7 @@ class IssueSend {
       this.note(changes, { why: answer.why, sendingUntil: null });
       return { goOn: false, waitUntil: answer.waitUntil ?? null };
     }
-    const units = [...new Set(changes.map(({ field }) => unitOf(field)))];
+    const units = [...new Set(changes.map(({ field }) => changeUnit(field)))];
     if (units.length === 1) {
       this.toHuman(changes, answer.why);
       return GO_ON;
@@ -285,7 +286,7 @@ class IssueSend {
     // One of them is refused and the answer does not say which, so each is tried by itself.
     this.note(changes, { sendingUntil: null });
     for (const unit of units) {
-      const outcome = await this.send(row, changes.filter(({ field }) => unitOf(field) === unit));
+      const outcome = await this.send(row, changes.filter(({ field }) => changeUnit(field) === unit));
       if (!outcome.goOn) return outcome;
     }
     return GO_ON;
@@ -341,10 +342,10 @@ class IssueSend {
   /** Settles the changes in conflict: the remote's stands when it was made after the change was asked for, or may have been, and else the Human is asked. Returns the others. */
   private settleConflicts(changes: readonly PendingChange[], conflicts: readonly RemoteIssueConflict[]): PendingChange[] {
     const byUnit = new Map<string, RemoteIssueConflict[]>();
-    for (const conflict of conflicts) byUnit.set(unitOf(conflict.field), [...(byUnit.get(unitOf(conflict.field)) ?? []), conflict]);
+    for (const conflict of conflicts) byUnit.set(changeUnit(conflict.field), [...(byUnit.get(changeUnit(conflict.field)) ?? []), conflict]);
     this.store.transaction(() => {
       for (const change of changes) {
-        const against = byUnit.get(unitOf(change.field));
+        const against = byUnit.get(changeUnit(change.field));
         if (against === undefined) continue;
         // GitHub's times have whole seconds, so a change asked for within the same second may be the older one.
         const isOlder = against.some(({ changedAt }) => Date.parse(changedAt) >= Math.floor(Date.parse(change.askedAt) / 1000) * 1000);
@@ -354,7 +355,7 @@ class IssueSend {
         this.note([change], { state: isOlder ? "superseded" : "conflict", why, theirs: own === undefined ? null : theirsOf(own), sendingUntil: null });
       }
     });
-    return changes.filter(({ field }) => !byUnit.has(unitOf(field)));
+    return changes.filter(({ field }) => !byUnit.has(changeUnit(field)));
   }
 
   /** Leaves changes the remote will not take as they are to the Human, with why; no sync sends them again. */

@@ -8,6 +8,7 @@ import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
+import { madeOrKept } from "./kept-edit.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { fieldsChangedOnRemote } from "./remote-fields.ts";
 import { saveTheme, themeInForce } from "./theme.ts";
@@ -84,7 +85,7 @@ export class DashboardRoutes {
     const q = this.queries;
     const refreshed = <T>(read: () => T) => (this.pullRequests.refresh(), read());
     const limit = (req: Request) => clampLimit(param(req, "limit"));
-    const update = (id: string, input: Record<string, unknown>) => OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, this.context);
+    const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, this.context));
     const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
       "/": page,

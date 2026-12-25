@@ -1,7 +1,8 @@
 // Whether a host is set up as the reviewer, and what the planner is told before its next turn:
-// the issues changed outside its chat since it was last told.
+// the Human's changes that wait for GitHub, and the issues changed outside its chat, since it was last told.
 import { isReviewerHost } from "../team/index.ts";
 import { takeOutsideChanges } from "./outside-changes.ts";
+import { takePendingNews } from "./pending-news.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
@@ -21,7 +22,7 @@ export function reviewsHere(projectDir: string, host: string | undefined): boole
 
 /**
  * What the planner is told before its next turn, on a record that is open already and stays open:
- * the issues changed outside its chat since it was last told, or nothing. Empty on a host set up
+ * what became of the Human's changes GitHub did not take at once, and the issues changed outside its chat, since it was last told, or nothing. Empty on a host set up
  * as the reviewer. Never throws.
  */
 export function plannerTurnOn(store: Store, host?: string): string {
@@ -32,8 +33,13 @@ export function plannerTurnOn(store: Store, host?: string): string {
     // A host tmb cannot tell is the reviewer is told as the planner.
   }
   if (reviews) return "";
+  return [() => takePendingNews(store, false), () => takeOutsideChanges(store)].map(orNothing).filter((text) => text !== "").join("\n\n");
+}
+
+/** What `take` says; nothing when it fails, so one failure hides no other news. */
+function orNothing(take: () => string): string {
   try {
-    return takeOutsideChanges(store);
+    return take();
   } catch {
     return "";
   }

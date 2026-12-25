@@ -14,6 +14,8 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** What the page reads beside the message. */
+    readonly data: Json = {},
   ) {
     super(message);
   }
@@ -29,8 +31,8 @@ export function fail(status: number, error: string, message: string, extra: Json
 
 /** The error as the page reads it; one the dashboard did not expect is logged and told as an internal error. */
 export function failure(error: unknown): Response {
-  if (error instanceof HttpError) return fail(error.status, error.code, error.message);
-  if (error instanceof ConflictError) return fail(HANDLER_STATUS[error.code], error.code, error.message, { conflicts: error.conflicts });
+  if (error instanceof HttpError) return fail(error.status, error.code, error.message, error.data);
+  if (error instanceof ConflictError) return fail(HANDLER_STATUS[error.code], error.code, error.message, { conflicts: error.conflicts, pending: error.pending });
   if (error instanceof HandlerError) return fail(HANDLER_STATUS[error.code], error.code, error.message);
   console.error(`tmb dashboard: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   return fail(500, "internal_error", "the dashboard hit an error; its terminal has the details");

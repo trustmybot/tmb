@@ -88,6 +88,9 @@ const LOCAL_ONLY_FIELDS = ["priority"] as const;
 /** The most characters of a text a refusal repeats; a longer one, or one of several lines, is cut to its first line. */
 const SHOWN_TEXT_MAX = 100;
 
+/** The fields an edit asks to change. */
+const editedFields = (edit: RemoteIssueEdit): (typeof SENT_FIELDS)[number][] => SENT_FIELDS.filter((field) => edit[field] !== undefined);
+
 /** A field's value as a conflict's refusal shows it: a long text by its first line and length. */
 function shownValue(value: FieldConflict["mine"]): string {
   if (value === null) return "none";
@@ -96,8 +99,9 @@ function shownValue(value: FieldConflict["mine"]): string {
   return first === value && value.length <= SHOWN_TEXT_MAX ? JSON.stringify(value) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${value.length} characters)`;
 }
 
-/** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `waiting` names its other fields, kept to be sent. */
-function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>> = {}, waiting: readonly string[] = []): ConflictError {
+/** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `pending` is the change as it is kept, its other fields to be sent. `outcomes` says what else became of the call, each as a sentence. */
+function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>>, pending: readonly ShownPendingChange[], outcomes: readonly string[]): ConflictError {
+  const waiting = pending.filter(({ state }) => state === "waiting").map(({ field }) => field);
   const lines = conflicts.map(({ field, mine, theirs, changedAt, changedBy }) => {
     const when = changedBy === null ? `changed at ${changedAt} or before, GitHub does not say by whom` : `changed at ${changedAt} by ${changedBy}`;
     return `- ${field}: yours is ${shownValue(mine)}; GitHub's is ${shownValue(theirs)}, ${when}.`;
@@ -108,9 +112,11 @@ function conflictRefusal(id: string, remote: string, conflicts: readonly FieldCo
       `issue ${id} is mirrored from ${remote} and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The issue in the record is unchanged, and your change is kept as pending until you answer.`,
       ...lines,
       ...(waiting.length === 0 ? [] : [`Your change to its ${waiting.join(", ")} is not in conflict: it is kept too, and the next sync sends it.`]),
+      ...outcomes,
       `To keep GitHub's, pass take_remote ${JSON.stringify(conflicts.map(({ field }) => field))}: your change is dropped, and the next sync brings GitHub's in. To keep yours, make the same change again with replace_remote ${tokens}: it replaces the value shown here, and asks again if GitHub's changed since.`,
     ].join("\n"),
     conflicts,
+    pending,
   );
 }
 const ISSUE_ORDERS = ["id", "priority"] as const;
@@ -769,7 +775,7 @@ export class IssueService {
           if (!(error instanceof TrialRollback)) throw error;
         }
       });
-      const kept = await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status, linksChanged, request.replace_remote, settleTakenBack);
+      const kept = await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status, linksChanged, request.replace_remote, takenBack);
       // The record may have changed during the remote write, so the links can still be refused here.
       try {
         recordWrite(() => this.store.transaction(writeLinks));
@@ -968,8 +974,8 @@ export class IssueService {
    * caller writes links after this, so a refusal raised once the remote took the write can say they were not written.
    * The writer compares each edited field with what the record holds of it, so a value on the remote the record has not
    * read is replaced only when `replaceRemote` holds its token; else the change is refused whole as a conflict, and kept until the
-   * Human answers. A change the remote could not take now is kept too (pending-changes.ts), and the answer is true. `alsoWrite` is
-   * written with whichever of the three it comes to.
+   * Human answers. A change the remote could not take now is kept too (pending-changes.ts), and the answer is true. `takenBack` are
+   * the pending changes the same call takes back, whichever of the three it comes to. A refusal says what of the call was done and what is kept.
    */
   private async updateMirrored(
     row: MirroredRow,
@@ -977,7 +983,7 @@ export class IssueService {
     wantedStatus: IssueStatus | undefined,
     linksPending: boolean,
     replaceRemote: Record<string, unknown> | undefined,
-    alsoWrite: () => void,
+    takenBack: readonly PendingChange[],
   ): Promise<boolean> {
     const id = row.id;
     const remote = String(row.remote);
@@ -1004,7 +1010,7 @@ export class IssueService {
     const keep = (why: string, conflicts: readonly RemoteIssueConflict[] = []): void =>
       this.store.transaction(() => {
         keepEdit(this.store, asked, why, conflicts);
-        alsoWrite();
+        takeBack(this.store, this.actor, takenBack);
       });
     if (!answer.ok) {
       if (answer.stopped) return refuse("an earlier change to it is being sent to GitHub now; try again in a minute");
@@ -1012,8 +1018,11 @@ export class IssueService {
         const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "status" ? wantedStatus : changes[field]) ?? null;
         const conflicts = answer.conflicts.map(({ field, ...theirs }) => ({ field, mine: mineOf(field), ...theirs }));
         keep(`it was held back with its ${conflicts.map(({ field }) => field).join(", ")}, and the next sync sends it`, answer.conflicts);
-        const waiting = this.store.pendingChanges.live(id).filter((change) => change.state === "waiting" && Object.hasOwn(changes, change.field)).map(({ field }) => field);
-        throw conflictRefusal(id, remote, conflicts, replaceRemote, waiting);
+        const outcomes = [
+          ...(takenBack.length === 0 ? [] : [`Your earlier change to its ${takenBack.map(({ field }) => field).join(", ")} is dropped, as you asked.`]),
+          ...(linksPending ? ["Its links were not written."] : []),
+        ];
+        throw conflictRefusal(id, remote, conflicts, replaceRemote ?? {}, shownPending(this.store, id, editedFields(edit)), outcomes);
       }
       if (answer.temporary) {
         keep(answer.why);
@@ -1029,12 +1038,16 @@ export class IssueService {
       const fields = SENT_FIELDS.filter((field) => changes[field] !== undefined);
       recordAnswer(this.store, this.actor, row, new Set(fields), answer);
       settleEdit(this.store, asked, untaken.map(({ field }) => field));
-      alsoWrite();
+      takeBack(this.store, this.actor, takenBack);
     });
+    // What the same call did change, and what of an earlier change to a field the remote did not take still waits.
+    const taken = editedFields(edit).filter((field) => !untaken.some((each) => each.field === field));
+    const kept = untaken.length === 0 ? [] : shownPending(this.store, id, untaken.map(({ field }) => field));
+    const besides = `${taken.length === 0 ? "" : ` The remote did take its ${taken.join(", ")}, which is recorded.`}${kept.length === 0 ? "" : ` Your earlier change to its ${kept.map(({ field }) => field).join(", ")} is kept and still waits.`}`;
     if (untaken.some(({ field }) => field === "status")) {
       throw new HandlerError(
         "refused",
-        `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, which is recorded. Statuses may be unavailable in that repository, or need triage access.`,
+        `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, which is recorded. Statuses may be unavailable in that repository, or need triage access.${besides}`,
       );
     }
     // `differing` are the fields the remote holds otherwise, which the record took; `unnamed` those its answer left out, of which nothing was recorded.
@@ -1049,7 +1062,7 @@ export class IssueService {
       const outcome = [...recorded, ...(linksPending ? ["its links were not written"] : [])].map((clause) => `; ${clause}`).join("");
       throw new HandlerError(
         "refused",
-        `issue ${id} is mirrored from ${remote}, and the remote did not take the change to its ${dropped.join(", ")}${outcome}. GitHub drops such a change when your account has no push access to the repository, and refuses an assignee who cannot be assigned.`,
+        `issue ${id} is mirrored from ${remote}, and the remote did not take the change to its ${dropped.join(", ")}${outcome}. GitHub drops such a change when your account has no push access to the repository, and refuses an assignee who cannot be assigned.${besides}`,
       );
     }
     return false;

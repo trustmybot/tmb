@@ -7,11 +7,12 @@ import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
 import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
 import { accountTeamsCheck } from "./account-teams-check.ts";
+import { pendingChangesCheck } from "./pending-changes-check.ts";
 import { projectScopeCheck } from "./project-scope-check.ts";
 import { retiredKeysCheck } from "./retired-keys-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
 import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
-import { ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, type Check, type DoctorEnv, type Finding, PROJECT_SCOPE_CHECK, type ProjectPlace, type RecordContext } from "./types.ts";
+import { ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, type Check, type DoctorEnv, type Finding, PENDING_CHANGES_CHECK, PROJECT_SCOPE_CHECK, type ProjectPlace, type RecordContext } from "./types.ts";
 import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
 import { costCheck, pricesCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
@@ -48,6 +49,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "review worktrees", run: ({ env, projectDir, store }) => reviewWorktreeChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
+  { name: PENDING_CHANGES_CHECK, run: ({ env, store }) => pendingChangesCheck(env, store) },
   { name: ACCOUNT_CHECK, run: ({ projectDir, store, settings }) => accountCheck(projectDir, store, settings) },
   { name: ACCOUNT_TEAMS_CHECK, run: ({ projectDir, store, settings }) => accountTeamsCheck(projectDir, store, settings) },
   { name: PROJECT_SCOPE_CHECK, run: ({ projectDir, store, settings }) => projectScopeCheck(projectDir, store, settings) },

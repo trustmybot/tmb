@@ -12,7 +12,7 @@ import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writ
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
 export const OUTSIDE_CHANGES_MAX = 20;
-/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request, each new failed check, and a review submitted on a pull request tmb linked to its work, `pull_request_review`. A label of a repo, `label`, is quiet: its color and description say nothing of the work. A release or a tag, `release`, is quiet too, and so are a check that passed, `passed_check`, and an account, `account`: who a login is comes with the items that name it. A change that waits for the remote, `pending_change`, is quiet too: the issue's own event tells it once the remote took it. */
+/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request, each new failed check, and a review submitted on a pull request tmb linked to its work, `pull_request_review`. A label of a repo, `label`, is quiet: its color and description say nothing of the work. A release or a tag, `release`, is quiet too, and so are a check that passed, `passed_check`, and an account, `account`: who a login is comes with the items that name it. A change that waits for the remote, `pending_change`, is quiet too: pending-news.ts tells it while it waits, and the issue's own event once the remote took it. */
 const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request", "failed_check", "pull_request_review"];
 /** The fields that are no news, by record kind. An updated event that changes only these tells the planner nothing, and a line never names them; a field not listed is told. */
 const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
@@ -86,7 +86,7 @@ function mentions(data: Record<string, unknown>, before: Record<string, unknown>
 /** The mention phrases as the end of what a new post's line tells; nothing when the post mentions no one of the project's. */
 const mentioning = (data: Record<string, unknown>): string => mentions(data).map((phrase) => `, ${phrase}`).join("");
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
-const BEFORE_ANY_EVENT = "0";
+export const BEFORE_ANY_EVENT = "0";
 
 /** Who made a change: for one the syncer read, the remote account its event names, when it names one. */
 function who(actor: Actor): string {

@@ -105,6 +105,21 @@ test("the issues with a waiting change are found by the remote they are on now; 
   expect(store.pendingChanges.issuesWaiting("github.com/o/r")).toEqual([waiting, elsewhere]);
 });
 
+test("every issue's live changes are listed, one repo's after another's and the oldest first, and no settled one", () => {
+  store = openTestStore();
+  const [web, api] = ["web", "api"].map((name) => store!.mirror.repoId(SYNCER, name));
+  const [first, second, third] = [web, api, web].map((repo, at) => {
+    const issue = mirroredIssue(store!, at + 1);
+    store!.mirror.updateMirrored(SYNCER, "issue", issue, { repo_id: repo });
+    return issue;
+  }) as [string, string, string];
+  expect(store.pendingChanges.allLive()).toEqual([]);
+  for (const issue of [third, first, second]) store.pendingChanges.keep(HUMAN, change(issue));
+  store.pendingChanges.keep(HUMAN, change(first, { field: "body", state: "conflict" }));
+  store.pendingChanges.update(HUMAN, store.pendingChanges.keep(HUMAN, change(second, { field: "body" })).id, { state: "superseded" });
+  expect(store.pendingChanges.allLive().map(({ issueId, field }) => [issueId, field])).toEqual([[second, "title"], [third, "title"], [first, "title"], [first, "body"]]);
+});
+
 test("a state that is on no list is refused", () => {
   store = openTestStore();
   const issue = mirroredIssue(store);

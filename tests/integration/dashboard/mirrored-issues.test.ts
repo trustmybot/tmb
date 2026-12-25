@@ -7,7 +7,7 @@ import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
 import { Folder, writeIssue } from "../../../src/syncer/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
-import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter, runningName, sendPendingChanges, type Store, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
 
 setDefaultTimeout(30_000);
@@ -112,7 +112,7 @@ const sync = (remote: ReturnType<typeof github>) => onRecord((store) => void new
 const held = () => onRecord((store) => ({ issue: store.getIssue(issueId)!, remoteUpdatedAt: store.mirror.rowOf("issue", issueId)!.remote_updated_at }));
 
 /** Sends the issue page's change to `route` as the Human makes it, over the issue as the page reads it now. */
-async function save(route: "edit" | "close", change: Record<string, unknown>): Promise<{ status: number; body: any }> {
+async function save(route: "edit" | "close" | "reopen", change: Record<string, unknown>): Promise<{ status: number; body: any }> {
   const api = (path: string, init?: RequestInit) => fetch(new URL(`api/${path}`, dashboard!.url), init);
   const token = ((await (await api("token")).json()) as any).token as string;
   const issue = ((await (await api(`issues/${issueId}`)).json()) as any).issue;
@@ -151,6 +151,7 @@ test("a title changed on both sides answers 409 with the conflict as data; its t
     error: "refused",
     message: expect.stringContaining(`- title: yours is "Mine"; GitHub's is "Theirs", changed at 2026-11-27T00:01:00Z by ann.`),
     conflicts: [{ field: "title", mine: "Mine", theirs: "Theirs", changedAt: "2026-11-27T00:01:00Z", changedBy: "ann", token: expect.any(String) }],
+    pending: [expect.objectContaining({ field: "title", value: "Mine", state: "conflict", theirs: "Theirs" })],
   });
   expect(remote.sent).toEqual([]);
   expect(recorded()).toMatchObject({ state: "open", events: 1 });
@@ -210,7 +211,14 @@ async function sendWaiting(writer: RemoteIssueWriter): Promise<void> {
 test("a title edited while GitHub is out of reach is shown as waiting, and the next sync sends it once", async () => {
   const remote = github();
   dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: async () => ({ ok: false, why: "GitHub could not be reached", temporary: true }) });
-  expect(await save("edit", { title: "Mine" })).toMatchObject({ status: 200, body: { changed: [], pending: [{ field: "title", value: "Mine", state: "waiting" }] } });
+  expect(await save("edit", { title: "Mine" })).toEqual({
+    status: 409,
+    body: {
+      error: "refused",
+      message: "Your change to the issue's title is kept, but not made: GitHub could not be reached. The issue shows GitHub's value until GitHub takes yours. `tmb-dev sync pending` lists what waits, and takes it back.".replace("tmb-dev", runningName()),
+      pending: [expect.objectContaining({ field: "title", value: "Mine", state: "waiting", why: "GitHub could not be reached" })],
+    },
+  });
   expect(await pageOf()).toMatchObject({ issue: { title: "Mirrored" }, pending: [{ field: "title", value: "Mine", base: "Mirrored", state: "waiting", why: "GitHub could not be reached" }] });
   await sendWaiting(remote.writer);
   await sendWaiting(remote.writer);
@@ -229,4 +237,27 @@ test("the page answers a conflict by keeping GitHub's value, with nothing sent",
   expect(remote.sent).toEqual([]);
   sync(remote);
   expect(held().issue.title).toBe("Theirs");
+});
+
+test("a close and a reopen kept while GitHub is out of reach answer 409 too, and one that also wrote links or dropped a change says both", async () => {
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: async () => ({ ok: false, why: "GitHub could not be reached", temporary: true }) });
+  expect(await save("close", {})).toMatchObject({ status: 409, body: { message: expect.stringContaining("Your change to the issue's state is kept, but not made"), pending: [{ field: "state", value: "closed" }] } });
+  const parent = onRecord((store) => store.createIssue({ kind: "human" }, { title: "Parent" }));
+  const both = await save("edit", { title: "Mine", link: [{ kind: "parent", target: parent }], take_remote: ["state"] });
+  expect(both.status).toBe(409);
+  expect(both.body.message).toContain("Its links did change. Your earlier change to its state is dropped.");
+  expect(both.body.pending).toMatchObject([{ field: "title" }]);
+  expect(held().issue.links).toHaveLength(1);
+
+  onRecord((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, { state: "closed" }));
+  expect(await save("reopen", {})).toMatchObject({ status: 409, body: { pending: [{ field: "state", value: "open", state: "waiting" }] } });
+});
+
+test("an edit GitHub took answers 200 while an older change to another field still waits", async () => {
+  const remote = github();
+  let down = true;
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: async (...asked) => (down ? { ok: false, why: "GitHub could not be reached", temporary: true } : remote.writer(...asked)) });
+  expect((await save("edit", { title: "Mine" })).status).toBe(409);
+  down = false;
+  expect(await save("edit", { body: "New" })).toMatchObject({ status: 200, body: { changed: ["body"], pending: [{ field: "title" }] } });
 });
