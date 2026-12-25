@@ -7,7 +7,9 @@ import { handleEvent, registerRoleCommand, unsetSetting, writeSetting } from "..
 import { reviewHolding } from "../../../../../src/engine/hooks/task-folder.ts";
 import { type Actor, PANEL_REPORT } from "../../../../../src/engine/record/index.ts";
 import { beginHostStart, coveredCommits, endedReviewWorktrees, featureBrief, featureDrop, featureWaive, history, hostStartPlan, reviewRecord, reviewWorktreePath, reviewWorktreesOf, runList, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
-import type { PanelRole, PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
+import { featureBriefSchema, type PanelRole, type PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
 import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, mergeInto, PLANNER, passFeature, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
@@ -262,7 +264,7 @@ describe("a panel reviewer's report", () => {
 
 /** The checklist item a panel's blocking finding becomes. */
 const found = (host: string, text: string) =>
-  `Shown to hold against this branch, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold, as when it was on the base already or is fixed since; the note opens with "holds" or "does not hold", then says why and what you ran (found by ${host}, ${host}-model): ${text}`;
+  `Shown to hold against this branch, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold, as when the base had it already and the branch neither widens nor newly reaches it, or it is fixed since; the note opens with "holds" or "does not hold", then says why and what you ran (found by ${host}, ${host}-model): ${text}`;
 
 describe("an answer", () => {
   test("is asked of each host about the others' findings and never its own, blocking first, and nothing else is shown", async () => {
@@ -277,6 +279,7 @@ describe("an answer", () => {
     expect(asked(C)).toEqual([`1. ${one}`, `2. ${two}`, `3. ${nit}`]);
     const brief = read(C);
     expect(brief.panel).toEqual({ part: "answer", means: expect.stringContaining("A finding that holds changes neither your verdict nor blocking") });
+    expect((brief.panel as PanelRole).means).toContain('"Holds" means against this branch');
     expect(brief).toMatchObject({ reviews: [], worktree: reviewWorktreePath(project, feature(), C), reviewRange: { from: brief.mergeBase, to: tip(), why: expect.stringContaining("judge their checklist, not the range again") } });
     // What one host answered is no other's to see before the ruling.
     await answer(A, { notes: ["a secret of host-a"] });
@@ -734,7 +737,7 @@ describe("a panel, its base and the branch's open tasks", () => {
     expect(planner(ASK).panel).toMatchObject({ reports: [] });
   });
 
-  test("takes a report with either, and an answer, and refuses the ruling for each", async () => {
+  test("takes a report with either, and an answer, and refuses the ruling for the open task alone", async () => {
     await opened();
     const task = startTask(["b.txt"], { feature: FEATURE });
     await report(A);
@@ -743,27 +746,152 @@ describe("a panel, its base and the branch's open tasks", () => {
     moveBase();
     await hand(A);
     expect(store.listPanelReports(feature().id)).toHaveLength(3);
-    const pass = async () => (await asyncRefusal(() => reviewRecord(store, PLANNER, { feature: FEATURE, commit: tip(), verdict: "pass" }, context()))).message;
-    expect(await pass()).toContain(`(${task.id} in_progress), so the verdict was not recorded`);
+    expect(await ruleRefused()).toContain(`(${task.id} in_progress), so the verdict was not recorded`);
     taskDrop(store, PLANNER, { id: task.id, reason: "not needed" }, context());
-    expect(await pass()).toContain("does not hold the tip of its base branch main");
+    expect((await rule()).covered).toBe(true);
   });
 
-  test("offers no answer and no ruling once the base moved after the reports, and an ordinary review gets the findings after the merge", async () => {
-    await opened([A, B, C]);
-    await report(A, { blocking: ["drops a row"] });
-    moveBase();
-    expect(status().waitsFor).toContain("reports from at least 2 hosts");
+  for (const verdict of ["pass", "fail"] as const) {
+    test(`goes on to the answers and a ${verdict} once the base moved, which say so, and the next review reads from the ruling`, async () => {
+      await opened();
+      const judged = git(project, "rev-parse", "main");
+      await report(A, { blocking: ["drops a row"] });
+      await report(B);
+      expect("baseMoved" in status()).toBe(false);
+      moveBase();
+      const moved = git(project, "rev-parse", "main");
+      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): merge main into feat/goal and have the new tip reviewed before the pull request\\. Do so once you ruled`, "u")) });
+      await answer(B);
+      expect(status().waitsFor).toBeNull();
+      const ruled = tip();
+      const result = await rule(verdict === "pass" ? {} : { blocking: ["it is wrong"] });
+      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): merge main into ${FEATURE} and have the new tip reviewed`) });
+      expect(result.review.findings.at(-1)!.text).toStartWith(`Panel review at ${ruled.slice(0, 12)} against main at ${judged.slice(0, 12)}: `);
+      expect(feature().state).toBe("open");
+      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/before the pull request$/u) });
+
+      mergeInto(project, path.join(scratch, "holder"), FEATURE);
+      const merged = planner();
+      expect(merged).toMatchObject({ covered: false, holdsBase: true, reviewRange: { from: ruled, to: tip(), round: "later" } });
+      expect("panel" in merged).toBe(false);
+      expect(merged.checklist!.join("\n")).not.toContain("drops a row");
+    });
+  }
+
+  test("a base that moves while pr_tests runs refuses no ruling, and the suite compared with the base the panel judged", async () => {
+    await opened();
+    const judged = git(project, "rev-parse", "main");
+    await report(A);
     await report(B);
-    const brief = planner();
-    const panel = brief.panel as PanelStatus;
-    expect(panel.starts.map(({ part }) => part)).toEqual(["report"]);
-    expect(panel.waitsFor).toMatch(/the base moved since the panel opened and its ruling would be refused\. Merge main into feat\/goal.*an ordinary review gets its blocking findings, or a new panel does, with a new yes/u);
-    expect(brief).toMatchObject({ worktree: null, checklist: [] });
-    mergeInto(project, path.join(scratch, "holder"), FEATURE);
-    const merged = planner();
-    expect("panel" in merged).toBe(false);
-    expect(merged.checklist![0]).toContain("drops a row");
+    const ran = path.join(scratch, "suite-at");
+    writeSetting(store, HUMAN, "pr_tests", { command: `git rev-parse HEAD >> '${ran}'; echo '<testsuites><testsuite name="s"><testcase name="t" classname="s"/></testsuite></testsuites>' > report.xml`, report: "report.xml" });
+    const ruling = rule();
+    moveBase();
+    const { review } = await ruling;
+    expect(review.verdict).toBe("pass");
+    expect(review.findings.at(-1)!.text).toContain(`against main at ${judged.slice(0, 12)}: `);
+    expect(readFileSync(ran, "utf8").trim().split("\n").sort()).toEqual([tip(), judged].sort());
+  });
+
+  test("an ordinary verdict at the panel's tip is refused once the base moved, as before", async () => {
+    await opened();
+    moveBase();
+    planner({ feature: FEATURE, review: "standard" });
+    start(A);
+    expect((await asyncRefusal(() => hand(A))).message).toMatch(/does not hold the tip of its base branch main .*so the verdict was not recorded/u);
+    expect(store.listFeatureReviews(feature().id)).toEqual([]);
+  });
+});
+
+describe("a list too long for one answer", () => {
+  type Listed = { feature: string; commit: string; list: string[]; next?: number };
+  const as = { planner: PLANNER, [A]: reviewer(A), [B]: reviewer(B), [C]: reviewer(C) } as Record<string, Actor>;
+  /** What the agent gets of a call, its answer cut at the cap as the tool server cuts it. */
+  const called = async (who: string, input: Record<string, unknown> = {}) => {
+    const text = capAnswer(JSON.stringify(await featureBriefOnGraph(store, as[who]!, { feature: FEATURE, ...input }, hostContext())), Object.keys(featureBriefSchema.properties));
+    expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    return JSON.parse(text);
+  };
+  /** Every entry from `from` on, page by page. */
+  const readOn = async (who: string, from: number) => {
+    const pages: Listed[] = [];
+    for (let next: number | undefined = from; next !== undefined; next = pages.at(-1)!.next) {
+      pages.push(await called(who, { from: next }));
+      expect(Object.keys(pages.at(-1)!).filter((key) => key !== "next")).toEqual(["feature", "commit", "list"]);
+      expect(pages.at(-1)!.list.length).toBeGreaterThan(0);
+    }
+    return pages;
+  };
+  const long = (host: string, kind: string, count: number) => Array.from({ length: count }, (_, index) => `${host} ${kind} ${index}: ${"the \"row\" is lost ".repeat(30)}end of ${host} ${kind} ${index}`);
+  const given = (host: string) => ({ blocking: long(host, "blocking", 4), notes: long(host, "note", 10) });
+
+  test("reaches the planner whole through from, numbered as the brief numbers it", async () => {
+    await opened();
+    await report(A, given(A));
+    await report(B, given(B));
+    const answering = async (host: string) => answer(host, { checklist: marksOf(read(host).checklist!, `holds: ${"ran it ".repeat(20)}`) });
+    await answering(A);
+    await answering(B);
+    const brief = await called("planner");
+    const full = planner();
+    const notes = (full.panel as PanelStatus).notes;
+    expect(notes).toHaveLength(20);
+    const from = Number(brief.answer_cut.match(/Call feature_brief with feature and from (\d+) to read on/u)![1]);
+    const shown = [...brief.checklist, ...brief.panel.notes];
+    expect(shown.slice(0, from - 1)).toEqual([...full.checklist!, ...notes].slice(0, from - 1));
+    expect(brief.answer_cut).not.toContain("Narrow the query");
+    const pages = await readOn("planner", 1);
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages[0]).toMatchObject({ feature: FEATURE, commit: tip() });
+    const list = pages.flatMap((page) => page.list);
+    expect(list.slice(0, full.checklist!.length)).toEqual(full.checklist!);
+    expect(list.slice(full.checklist!.length)).toEqual(notes.map(({ by, text, answers }, index) => `${full.checklist!.length + index + 1}. A note, which takes no mark (found by ${by}): ${text} (answered by ${answers[0]})`));
+    expect((await readOn("planner", from)).flatMap((page) => page.list)).toEqual(list.slice(from - 1));
+  });
+
+  test("reaches an answering reviewer whole, and a reporting one is shown nothing of another host", async () => {
+    await opened([A, B, C]);
+    await report(A, given(A));
+    start(C);
+    const own = (await readOn(C, 1)).flatMap((page) => page.list);
+    expect(own).toEqual(read(C).checklist!);
+    expect(own.join("\n")).not.toContain(A);
+    await hand(C);
+    stop(C, store.openRuns("reviewer").find(({ host }) => host === C)!.id);
+    await report(B, given(B));
+    start(C);
+    const brief = await called(C);
+    expect(brief.answer_cut).toMatch(/from \d+ to read on/u);
+    const list = (await readOn(C, 1)).flatMap((page) => page.list);
+    expect(list).toEqual(read(C).checklist!);
+    expect(list).toHaveLength(28);
+    for (const text of [A, B].flatMap((host) => [...given(host).blocking, ...given(host).notes])) expect(list.filter((entry) => entry.endsWith(text))).toHaveLength(1);
+  });
+
+  test("says of an entry too long for an answer of its own how much is cut, and goes on to the next", async () => {
+    await opened();
+    const huge = `huge ${"\"x\" ".repeat(9_000)}`;
+    await report(A, { blocking: ["one", huge, "three"] });
+    await report(B);
+    start(B);
+    expect((await called(B)).answer_cut).toMatch(/from 2 to read on/u);
+    const pages = await readOn(B, 1);
+    expect(pages.map(({ next }) => next)).toEqual([2, 3, undefined]);
+    const entry = read(B).checklist![1]!;
+    const [, kept, whole] = pages[1]!.list[0]!.match(/ \[entry 2 is too long for one answer: cut after (\d+) of its (\d+) characters\]$/u)!;
+    expect(Number(whole)).toBe(entry.length);
+    expect(pages[1]!.list[0]).toStartWith(entry.slice(0, Number(kept)));
+    expect(pages[2]!.list[0]).toContain("three");
+  });
+
+  test("from past the end, with no list, or with another ask is refused", async () => {
+    await opened();
+    const why = async (input: Record<string, unknown>) => (await asyncRefusal(() => called("planner", input))).message;
+    expect(await why({ from: 1 })).toContain("holds no list now");
+    expect(await why({ from: 1, review: "standard" })).toContain("it goes with feature alone");
+    expect(feature().panel).not.toBeNull();
+    start(A);
+    expect((await asyncRefusal(() => called(A, { from: 9 }))).message).toContain("ends at 8");
   });
 });
 

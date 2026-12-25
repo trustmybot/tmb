@@ -142,6 +142,17 @@ export function requireTipHoldsBase(store: Store, dir: string, feature: Feature,
   );
 }
 
+/** That `tip` does not hold the tip of the feature's base branch, and what that asks before the pull request, or why git cannot say; null when it holds it. */
+export function behindBase(store: Store, dir: string, feature: Feature, tip: string): string | null {
+  try {
+    const base = baseOf(store, dir, feature);
+    return isAncestor(dir, base, tip) ? null : `${tip} does not hold the tip of the base branch ${feature.baseBranch} (${base}): merge ${feature.baseBranch} into ${feature.name} and have the new tip reviewed before the pull request`;
+  } catch (error) {
+    if (error instanceof HandlerError) return error.message;
+    throw error;
+  }
+}
+
 /**
  * Refuses a review of `feature` while a task on it is not done or abandoned: the reviewer reads the
  * whole branch once, when its work is done, never mid-way. `doing` names what was refused, and `then` what the planner does after.

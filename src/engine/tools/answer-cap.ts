@@ -16,6 +16,12 @@ const CUT_FIRST_FIELDS = ["pullRequestCommits", "pullRequestComments", "pullRequ
 /** The per-task lists of feature_brief, the longest cut first, so they never push out its review state and next step. */
 const BRIEF_TASK_LISTS = [["review", "tasks"], ["groups"]] as const;
 
+/** The lists of feature_brief that its `from` reads on in, in the order it numbers their entries, and the input field itself. */
+const BRIEF_ENTRY_LISTS = [["checklist"], ["panel", "notes"]] as const;
+const BRIEF_FROM_FIELD = "from";
+/** The room kept for the sentence that names the `from` to call. */
+const FROM_ADVICE_ROOM = 200;
+
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Step = string | number;
 
@@ -44,6 +50,29 @@ export function capAnswer(
   } catch {
     return cutPlainText(text, inputFields, cap);
   }
+  return inputFields.includes(BRIEF_FROM_FIELD) ? cutBrief(root, text, inputFields, cap) : cutAnswer(root, text, inputFields, cap, input);
+}
+
+/** An answer cut by cutAnswer whose note, when an entry of BRIEF_ENTRY_LISTS was left out or cut, names the `from` to call for it. */
+function cutBrief(root: Json, text: string, inputFields: readonly string[], cap: number): string {
+  const entriesOf = (answer: Json): string[][] => BRIEF_ENTRY_LISTS.map((path) => valueAt(answer, path)).map((list) => (Array.isArray(list) ? list.map((entry) => JSON.stringify(entry)) : []));
+  const cut = cutAnswer(root, text, inputFields, cap - FROM_ADVICE_ROOM, {});
+  let answer: { [key: string]: Json };
+  try {
+    answer = JSON.parse(cut) as { [key: string]: Json };
+  } catch {
+    return cut;
+  }
+  const kept = entriesOf(answer);
+  const whole = entriesOf(root).flatMap((list, index) => list.map((entry, at) => kept[index]![at] === entry));
+  const first = whole.indexOf(false);
+  if (first < 0) return cut;
+  const note = String(answer[ANSWER_CUT_FIELD]).replace(/ Narrow the query.*$/su, "");
+  return JSON.stringify({ ...answer, [ANSWER_CUT_FIELD]: `${note} Call feature_brief with feature and ${BRIEF_FROM_FIELD} ${first + 1} to read on in the checklist and then panel.notes.` });
+}
+
+/** The answer over the cap, cut to fit it with a note. */
+function cutAnswer(root: Json, text: string, inputFields: readonly string[], cap: number, input: Readonly<Record<string, unknown>>): string {
   const adviceFields = inputFields.includes("offset") && !isPage(root) ? inputFields.filter((field) => !isPagingField(field)) : inputFields;
   const pageOffset = adviceFields.includes("offset") ? (typeof input.offset === "number" ? input.offset : 0) : null;
   const arrays = cutArrays(root, adviceFields, pageOffset, cap);

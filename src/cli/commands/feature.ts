@@ -65,7 +65,7 @@ function featureLine(feature: FeatureSummary): string {
 }
 
 /** The panel review open at the tip: who reported and answered, who did not and why, and what the planner's ruling waits for, or that it is recorded. */
-function panelLines({ hosts, approval, reports, missing, answers, missingAnswers, settled, waitsFor }: PanelStatus): string[] {
+function panelLines({ hosts, approval, reports, missing, answers, missingAnswers, settled, waitsFor, baseMoved }: PanelStatus): string[] {
   return [
     `Panel review on ${hosts.join(", ")}  (approved: ${approval})`,
     ...reports.map(({ host, model, blocking }) => `  ${host} (${model ?? "model not known"}) reported ${blocking} blocking`),
@@ -73,6 +73,7 @@ function panelLines({ hosts, approval, reports, missing, answers, missingAnswers
     ...answers.map(({ host, model, blocking }) => `  ${host} (${model ?? "model not known"}) answered, with ${blocking} blocking of its own`),
     ...missingAnswers.map(({ host, why }) => `  ${host} has not answered: ${why}`),
     settled !== null ? `  ${settled}` : `  the planner ${waitsFor === null ? "may rule" : `rules after ${waitsFor}`}`,
+    ...(baseMoved === undefined ? [] : [`  the base moved: ${baseMoved}`]),
   ];
 }
 
@@ -81,7 +82,7 @@ function featureBriefLines(brief: FeatureBrief): string[] {
   return [
     `Feature branch ${brief.name}  ${brief.state}  into ${brief.baseBranch}`,
     `Tip: ${brief.tip}  (review the diff from ${brief.mergeBase})`,
-    `Holds the base: ${brief.base === null ? "unknown: git cannot read the base branch" : brief.holdsBase ? `yes, ${brief.baseBranch} at ${brief.base}` : `no, ${brief.baseBranch} is at ${brief.base}; merge it into the branch before the review`}`,
+    `Holds the base: ${brief.base === null ? "unknown: git cannot read the base branch" : brief.holdsBase ? `yes, ${brief.baseBranch} at ${brief.base}` : `no, ${brief.baseBranch} is at ${brief.base}; merge it into the branch ${brief.panel === undefined ? "before the review" : "once the panel is ruled on"}`}`,
     `Covered at the tip: ${cover}`,
     ...(brief.projectFolder == null ? [] : [`Review in: ${brief.projectFolder}  (a clean worktree at the tip; it goes when the verdict is recorded)`]),
     ...(brief.panel === undefined || !("hosts" in brief.panel) ? [] : panelLines(brief.panel)),
