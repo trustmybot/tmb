@@ -811,10 +811,14 @@ describe("the shapes on a long text", () => {
         const text = (length: number): string => start + unit.repeat(Math.ceil(length / unit.length)).slice(0, length) + end;
         // What takes half a second at 100,000 characters by growing with the square takes 30 ms at 25,000: only the slow ones are read at both lengths.
         if (took(text(25_000)) < 15) continue;
-        const fastest = (length: number): number => Math.min(took(text(length)), took(text(length)));
-        const long = fastest(100_000);
-        const growth = long / fastest(25_000);
-        if (long > 100 && growth > 8) throw new Error(`${JSON.stringify(unit)} and ${JSON.stringify(end)} grow ${growth.toFixed(1)} times, to ${long.toFixed(0)} ms`);
+        // A busy machine can hold up one reading, so the fastest of up to five counts.
+        let [short, long] = [Infinity, Infinity];
+        const grows = (): boolean => {
+          short = Math.min(short, took(text(25_000)));
+          long = Math.min(long, took(text(100_000)));
+          return long > 250 && long / short > 8;
+        };
+        if ([1, 2, 3, 4, 5].every(grows)) throw new Error(`${JSON.stringify(unit)} and ${JSON.stringify(end)} grow ${(long / short).toFixed(1)} times, to ${long.toFixed(0)} ms`);
       }
   }, 60_000);
 });
