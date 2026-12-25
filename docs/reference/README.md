@@ -510,7 +510,7 @@ Each role holds the permissions in tmb's [permission table](../architecture/PERM
 
 - The planner creates and deletes the project's own roles. A role with no permissions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
 - Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze`, `extension.install` or `extension.remove`, which stay yours; revoking reading; changing your own permissions; a permission tmb does not have.
-- The planner makes these changes too, through its tool, but never grants its own role a permission, nor one it does not hold. Those are yours, with `tmb role grant`.
+- The planner makes these changes too, through its tool, but never grants its own role a permission, nor one it does not hold, nor `review.record`. Those are yours, with `tmb role grant`.
 
 ## Steps only you may take
 

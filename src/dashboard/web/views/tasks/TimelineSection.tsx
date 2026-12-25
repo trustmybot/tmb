@@ -1,6 +1,6 @@
 import { ChecklistIcon, CloudIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
-import type { CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
+import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
 import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, EntryRow, hostAndModel, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
@@ -85,11 +85,17 @@ function findingsText(findings: ReviewFinding[]): string {
   return `${counted(findings.length, 'finding')}${blocking > 0 ? `, ${blocking} blocking` : ''}`;
 }
 
+/** Who gave the review: the planner for its ruling on a panel, else a reviewer. */
+function reviewAuthor(review: TaskReview): string {
+  const by = review['created_by'] as Actor | null | undefined;
+  return by?.kind === 'agent' && by.role === 'planner' ? 'planner' : 'reviewer';
+}
+
 /** A review by its number and verdict, or a panel reviewer's report or answer, which has neither, as `number` null. */
 function drawnReview(number: number | null, review: TaskReview, usageIn: string | null): Drawn {
   const verdict = String(review['verdict']);
   return {
-    marker: <Avatar author="reviewer" size={MARKER.avatar} />,
+    marker: <Avatar author={reviewAuthor(review)} size={MARKER.avatar} />,
     head: (
       <>
         <span className="font-semibold">{number === null ? panelReportName(review) : `Review ${number}`}</span>

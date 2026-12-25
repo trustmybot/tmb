@@ -21,6 +21,7 @@ type Entry = { kind: string; id: string; number?: number; startedAt: string; end
 const TASKS = path.join(REPO_ROOT, "src", "dashboard", "web", "views", "tasks");
 const { taskTimeline } = (await import(path.join(TASKS, "timeline.ts"))) as { taskTimeline(detail: Detail): Entry[] };
 const { TaskPage } = await import(path.join(TASKS, "TaskPage.tsx"));
+const { Avatar } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "shared", "index.ts"));
 const { TimelineSection } = await import(path.join(TASKS, "TimelineSection.tsx"));
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -125,6 +126,15 @@ describe("the Timeline section", () => {
     expect(html({ reviews: [review("v2", "11:10", reviewer("r2", "11:00", "11:20"), { verdict: "panel", findings: answered })] })).toContain("Panel answer");
     const summary = report.slice(0, report.indexOf("</summary>"));
     for (const text of ["Review 1", "passed", "failed"]) expect(summary).not.toContain(text);
+  });
+
+  test("draws the planner on its ruling on a panel, and the reviewer on any other review", () => {
+    const avatar = (author: string) => renderToStaticMarkup(createElement(Avatar, { author }));
+    const by = (role: string) => html({ reviews: [review("v1", "11:10", null, { created_by: { kind: "agent", role, host: "claude-code" } })] });
+    expect(avatar("planner")).not.toBe(avatar("reviewer"));
+    expect(by("planner")).toContain(avatar("planner"));
+    expect(by("reviewer")).toContain(avatar("reviewer"));
+    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain(avatar("reviewer"));
   });
 
   test("marks a review of several tasks with how many tasks share it, and not so a review of the task", () => {

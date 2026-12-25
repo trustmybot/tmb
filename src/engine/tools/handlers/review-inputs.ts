@@ -76,7 +76,8 @@ export type PanelReplacement = PanelStart & { runs: string[]; when: string };
 
 /**
  * The panel as whoever is no reviewer reads it. `settled` says that the planner's ruling is recorded, null until then;
- * `waitsFor` what that ruling waits for, or that the base moved so none is taken, null once it is open and in a settled panel.
+ * `waitsFor` what that ruling waits for, or that the base moved so none is taken, null once it waits for nothing and in a settled panel.
+ * With only answers never started left, it says both ways on, and the ruling is open: the brief's checklist asks why each is missing.
  * `missingAnswers` is empty until the reports are in, and `notes` until the ruling is open.
  */
 export type PanelStatus = {

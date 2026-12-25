@@ -46,8 +46,8 @@ type PanelState = {
   missing: MissingReport[];
   /** The hosts that owe an answer and gave none; empty until the reports are in. */
   missingAnswers: MissingReport[];
-  /** Those of them the ruling waits for: a run of one is at work, or none started yet. */
-  awaited: string[];
+  /** Those of them no run of which started: the ruling waits for each until the planner says why it cannot answer. */
+  unstarted: string[];
   /** Whether a report is taken no more, since an answer was given or begun. */
   reportsClosed: boolean;
   running: RunningHost[];
@@ -175,7 +175,7 @@ export function panelStateOf(store: Store, feature: Feature, panel: Panel): Pane
   // A host answers what the others reported, so one with nothing of theirs to answer owes nothing.
   const owing = reportsIn ? panel.hosts.filter((host) => has(reports, host) && !has(answers, host) && reports.some((report) => report.host !== host && findingsOf(report.review).some(answerable))) : [];
   const answering = runningOf("answer", owing, atWork);
-  const awaited = owing.filter((host) => holdsPanel(startable, host) && (has(answering, host) || answerRunsOf(host).length === 0));
+  const unstarted = owing.filter((host) => holdsPanel(startable, host) && !has(answering, host) && answerRunsOf(host).length === 0);
   const why = (host: string, runs: readonly Run[], part: PanelPart): MissingReport => ({ host, why: holdsPanel(startable, host) ? whyMissing(runs, runsOn(atWork, host).at(-1), part) : "it is no longer set up in the project" });
   return {
     feature,
@@ -185,7 +185,7 @@ export function panelStateOf(store: Store, feature: Feature, panel: Panel): Pane
     answers,
     missing: unreported.map((host) => why(host, runsOn(all, host).filter((run) => run.startedAt >= panel.at), "report")),
     missingAnswers: owing.map((host) => why(host, answerRunsOf(host), "answer")),
-    awaited,
+    unstarted,
     reportsClosed: begun !== undefined,
     running: [...reporting, ...answering],
     findings: findingsToSettle(store, feature),
@@ -216,12 +216,25 @@ function reportsWaitFor({ reports, missing, running }: PanelState): string | nul
   return reporting.length === 0 ? null : `the reviewer still running on ${reporting.map(({ host }) => host).join(", ")}`;
 }
 
-/** What the planner's ruling waits for; null once it is open. */
-function rulingWaitsFor(state: PanelState): string | null {
+/** The answers of `hosts` that are missing, each with why. */
+const answersOf = ({ missingAnswers }: PanelState, hosts: readonly string[]): string => `the answer of ${listed(missingAnswers.filter(({ host }) => hosts.includes(host)))}`;
+
+/** What no ruling is taken before, whatever the planner says: the reports, and each answer whose run is at work; null once they are in. */
+function rulingHeldBy(state: PanelState): string | null {
   const reports = reportsWaitFor(state);
-  if (reports !== null || state.awaited.length === 0) return reports;
-  return `the answer of ${listed(state.missingAnswers.filter(({ host }) => state.awaited.includes(host)))}`;
+  if (reports !== null || state.running.length === 0) return reports;
+  return answersOf(state, [...state.running.map(({ host }) => host), ...state.unstarted]);
 }
+
+/** What the planner's ruling waits for: what holds it, else each answer never started, or why there is none; null once it waits for nothing. */
+function rulingWaitsFor(state: PanelState): string | null {
+  const held = rulingHeldBy(state);
+  if (held !== null || state.unstarted.length === 0) return held;
+  return `${answersOf(state, state.unstarted)}, which the planner starts, or the reason it cannot answer, which the planner gives in its ruling by marking that host's checklist item done with it`;
+}
+
+/** Whether the planner may rule now, giving the reason for each answer never started; `dir` is the repo's folder. */
+export const rulingOpen = (store: Store, dir: string, state: PanelState): boolean => state.settled === null && rulingHeldBy(state) === null && baseMovedOf(store, dir, state) === null;
 
 /** Why no ruling can be recorded at the panel's tip: the base moved. Null when the tip holds it. */
 function baseMovedOf(store: Store, dir: string, { feature, panel }: PanelState): string | null {
@@ -256,11 +269,11 @@ export function partOf(state: PanelState, host: string): PanelPart {
   throw refused(`the reviewer on ${host} has handed in its report${reportsWaitFor(state) === null ? " and has no finding of another host to answer" : ""}, so another one there has no part in ${at} now; ${waits}`);
 }
 
-/** Refuses the planner's verdict anywhere but on a panel at the tip whose reports and answers are in; `state` is null with no panel there. */
+/** Refuses the planner's verdict anywhere but on a panel at the tip whose reports are in and no answer is at work; its checklist asks why an answer never started. `state` is null with no panel there. */
 export function requireRuling(state: PanelState | null, name: string): asserts state is PanelState {
   const only = "the planner records a verdict only as its ruling on a panel review, once the reports and answers are in; any other review is recorded by the reviewer";
   if (state === null) throw refused(`no panel review of ${name} is open at its tip, so the verdict was not recorded: ${only}. Start the reviewer with the ${reviewLine(name)} line in its prompt`);
-  const waits = settledOf(state) ?? rulingWaitsFor(state);
+  const waits = settledOf(state) ?? rulingHeldBy(state);
   if (waits !== null) throw refused(`the panel review of ${name} at ${state.panel.commit} takes no ruling now, so the verdict was not recorded: ${state.settled === null ? `it waits for ${waits}` : waits}. ${only[0]!.toUpperCase()}${only.slice(1)}`);
 }
 
@@ -283,14 +296,15 @@ export function panelItemsOf(store: Store, state: PanelState, part: PanelPart, h
   );
 }
 
-/** The checklist of the planner's ruling: each blocking finding with what the others answered, then what the verdict as a whole takes. */
+/** The checklist of the planner's ruling: each answer never started, each blocking finding with what the others answered, then what the verdict as a whole takes. */
 export function rulingItemsOf(state: PanelState): ReviewItem[] {
   const own = [
     "Each note in the brief's panel.notes, with its answers, read for one that should block",
     "Findings that say the same merged into one that names every host that found it",
     "Each blocking finding of the verdict names the hosts that found it, or the planner",
   ];
-  return [...state.findings.map((finding) => settleItem(finding, answersTo(state, finding))), ...own.map((text) => ({ text }))];
+  const unstarted = state.unstarted.map((host): ReviewItem => ({ text: `The answer of ${host} is missing and no run of it started: start it, or mark this done with why ${host} cannot answer`, unstarted: host }));
+  return [...unstarted, ...state.findings.map((finding) => settleItem(finding, answersTo(state, finding))), ...own.map((text) => ({ text }))];
 }
 
 const modelName = (model: string | null): string => model ?? "model not known";
@@ -300,15 +314,15 @@ const countOf = ({ host, model, review }: HostReport): PanelReportCount => ({ ho
 /** The panel as the reviewer of `part` reads it: what it is to do, and nothing of any other host. */
 export const panelRoleOf = (part: PanelPart): PanelRole => ({ part, means: PART_MEANS[part] });
 
-/** The note tmb adds to the ruling: which hosts reported and answered, with which model and how many blocking findings, and which did not and why. */
-export function panelNote({ panel, reports, answers, missing, missingAnswers }: PanelState): Finding {
+/** The note tmb adds to the ruling: which hosts reported and answered, with which model and how many blocking findings, and which did not and why; `reasons` are the planner's, by host, for an answer never started. */
+export function panelNote({ panel, reports, answers, missing, missingAnswers }: PanelState, reasons: ReadonlyMap<string, string>): Finding {
   const names = (list: readonly HostReport[]): string => list.map(countOf).map(({ host, model, blocking }) => `${host} (${modelName(model)}, ${blocking} blocking)`).join(", ");
   const without = (what: string, list: readonly MissingReport[]): string[] => list.map(({ host, why }) => `no ${what} from ${host}: ${why}`);
   const parts = [
     `reports from ${names(reports)}`,
     ...(missing.length === 0 ? ["every host reported"] : without("report", missing)),
     ...(answers.length === 0 ? [] : [`answers from ${names(answers)}`]),
-    ...without("answer", missingAnswers),
+    ...without("answer", missingAnswers.map(({ host, why }) => ({ host, why: reasons.has(host) ? `${why}; the planner's reason: ${reasons.get(host)}` : why }))),
     ...(answers.length + missingAnswers.length === 0 ? ["no finding to answer"] : []),
   ];
   return { text: `Panel review at ${panel.commit.slice(0, 12)}: ${parts.join("; ")}.`, blocking: false };
@@ -322,7 +336,7 @@ export function panelStatusOf(store: Store, dir: string, state: PanelState, { st
   const { panel, reports, answers, missing, missingAnswers, settled } = state;
   // With the reports in, a base that moved comes before the answers: tmb would refuse the ruling they are for.
   const waitsFor = settled !== null ? null : (reportsWaitFor(state) ?? baseMovedOf(store, dir, state) ?? rulingWaitsFor(state));
-  const notes = settled !== null || waitsFor !== null ? [] : [...reports, ...answers].flatMap(({ review }) => panelFindingsOf(store, review, (finding) => !finding.blocking && finding.answers === undefined)).map((note): PanelNote => ({ ...note.reported, answers: answersTo(state, note) }));
+  const notes = !rulingOpen(store, dir, state) ? [] : [...reports, ...answers].flatMap(({ review }) => panelFindingsOf(store, review, (finding) => !finding.blocking && finding.answers === undefined)).map((note): PanelNote => ({ ...note.reported, answers: answersTo(state, note) }));
   return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, answers: answers.map(countOf), missingAnswers, notes, settled: settledOf(state), waitsFor, starts, replacements };
 }
 

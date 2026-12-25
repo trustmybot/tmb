@@ -39,7 +39,7 @@ describe("the review of a feature branch", () => {
       expect(brief).toMatchObject({ tip: firstTip, covered: false, coveredBy: null, reviewLine: "feature=feat/greet", reviews: [] });
       expect(brief.groups).toMatchObject([{ task: first.id, to: firstTip }]);
 
-      // Only a reviewer the host started records a verdict.
+      // Only a reviewer the host started records the verdict of an ordinary review; the planner rules on a panel alone.
       const verdict = { feature: "feat/greet", commit: firstTip, verdict: "fail", blocking: ["src/greet.ts:1 greet(undefined) says 'hi undefined'"] };
       expect(await callRefused(client, "feature_review", { ...verdict, role: "reviewer" })).toContain("no reviewer run is open");
       expect(await callRefused(client, "feature_review", { ...verdict, role: "planner" })).toContain("any other review is recorded by the reviewer");

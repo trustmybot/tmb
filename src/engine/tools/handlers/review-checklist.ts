@@ -10,9 +10,9 @@ import { type CriterionMark, inItemOrder, markProblems } from "./task-checklist.
 /**
  * One item of a review's checklist; `carried` is the text of the finding it carries from the last verdict, absent for an
  * item of this round's own, and `reported` the finding of a panel it settles or, with `answers`, the id of the report that
- * holds it, answers.
+ * holds it, answers. `unstarted` is the host of a panel whose answer never started, which the item asks the reason for.
  */
-export type ReviewItem = { text: string; carried?: string; reported?: ReportedFinding; answers?: string };
+export type ReviewItem = { text: string; carried?: string; reported?: ReportedFinding; answers?: string; unstarted?: string };
 
 /** How a panel's answer says what became of a finding. */
 const ANSWER_OPENS = /^(?:holds|does not hold|not shown)\b/iu;
@@ -62,6 +62,14 @@ export function wholeRangeOf(store: Store, dir: string, feature: Feature, tip: s
   return `${mergeBaseOf(store, dir, feature, tip).slice(0, 12)}..${tip.slice(0, 12)}`;
 }
 
+/** Why each host whose answer never started cannot give one, by host, from the marks of a checklist checklistFindings took. */
+export function reasonsOf(checklist: readonly ReviewItem[], given: readonly ReviewItemMark[]): Map<string, string> {
+  return new Map(given.flatMap(({ item, note }): [string, string][] => {
+    const host = checklist[item - 1]?.unstarted;
+    return host === undefined || note === undefined ? [] : [[host, note.trim()]];
+  }));
+}
+
 /** The items as feature_brief shows them, each led by the number its mark names. */
 export function numbered(items: readonly ReviewItem[]): string[] {
   return items.map((item, index) => `${index + 1}. ${item.text}`);
@@ -69,7 +77,8 @@ export function numbered(items: readonly ReviewItem[]): string[] {
 
 /**
  * Holds a verdict to its checklist: refuses a list that does not mark each item once, or gives no
- * reason for one not done or no word of what settled a panel's finding, and a pass with an item not done.
+ * reason for one not done or no word of what settled a panel's finding, a pass with an item not done, and any
+ * verdict that does not say why a host of a panel never started its answer.
  * Returns what the marks leave on the verdict, each as a finding that does not block: what became of every
  * finding a panel reported, and what a fail left undone, with why and `range`, the commits this round judged;
  * an item carried from an earlier round keeps its finding's text and range, and adds why again. Writes nothing.
@@ -78,7 +87,9 @@ export function checklistFindings(name: string, verdict: Verdict, checklist: rea
   const items = checklist.map((item) => item.text);
   const marks: CriterionMark[] = given.map((mark) => ({ ...mark, note: mark.note ?? "" }));
   const problems = markProblems(items, marks, `the review's checklist, which ends at ${items.length}`);
-  const noReason = marks.filter((mark) => !mark.done && mark.note === "" && mark.item <= items.length);
+  const unexplained = marks.filter((mark) => (!mark.done || mark.note === "") && checklist[mark.item - 1]?.unstarted !== undefined);
+  if (unexplained.length > 0) problems.push("not marked done with a note saying why the host cannot answer:", ...unexplained.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}`));
+  const noReason = marks.filter((mark) => !mark.done && mark.note === "" && mark.item <= items.length && !unexplained.includes(mark));
   if (noReason.length > 0) problems.push("not done, with no note saying why:", ...noReason.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}`));
   const noProof = marks.filter((mark) => mark.done && mark.note === "" && checklist[mark.item - 1]?.reported !== undefined);
   if (noProof.length > 0) problems.push("done, with no note saying what you ran to show that the finding holds or does not:", ...noProof.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}`));
@@ -87,7 +98,7 @@ export function checklistFindings(name: string, verdict: Verdict, checklist: rea
   if (problems.length > 0) {
     throw new HandlerError(
       "refused",
-      `a verdict on ${name} is recorded only when each item of its checklist is marked once, so no test ran and nothing was recorded:\n${problems.join("\n")}\nPass checklist with one entry per item of feature_brief's checklist: item (its number, from 1), done (true, also for an item that does not apply, or false) and note (one line, required when not done: why; and for a finding a panel reported: what you ran), then record the verdict again.`,
+      `a verdict on ${name} is recorded only when each item of its checklist is marked once, so no test ran and nothing was recorded:\n${problems.join("\n")}\nPass checklist with one entry per item of feature_brief's checklist: item (its number, from 1), done (true, also for an item that does not apply, or false) and note (one line, required when not done: why; for a finding a panel reported: what you ran; and for an answer never started: why), then record the verdict again.`,
     );
   }
   const ordered = inItemOrder(marks);

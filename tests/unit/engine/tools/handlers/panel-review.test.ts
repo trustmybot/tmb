@@ -394,8 +394,7 @@ describe("the planner's ruling", () => {
     expect(await pass()).toMatch(/it waits for reports from at least 2 hosts.*recorded by the reviewer/u);
     await report(A, { blocking: ["one"] });
     await report(B);
-    expect(planner().checklist).toEqual([]);
-    expect(await pass()).toContain(`it waits for the answer of ${B} (no reviewer run of it started since the reports came in)`);
+    expect(await pass()).toContain(`The answer of ${B} is missing and no run of it started`);
     await answer(B);
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
     await rule({ blocking: ["one (host-a)"] });
@@ -433,6 +432,49 @@ describe("the planner's ruling", () => {
     expect(review.verdict).toBe("fail");
     expect(review.findings.at(-1)!.text).toContain(`no report from ${C}: its newest reviewer run ${lost} ended, stopped`);
     expect(review.findings.at(-1)!.text).toContain(`no answer from ${B}: ${why}`);
+  });
+
+  test("goes on without a host whose answer never started, once the planner says why, and keeps the reason", async () => {
+    await opened([A, B, C]);
+    await report(A, { blocking: ["one"] });
+    await report(B);
+    await report(C);
+    const running = start(B);
+    // A run at work holds the ruling, whatever is said of the host that never started.
+    expect(planner()).toMatchObject({ checklist: [], panel: { waitsFor: expect.stringContaining(`${running} is still running`) } });
+    expect((await asyncRefusal(() => reviewRecord(store, PLANNER, { feature: FEATURE, commit: tip(), verdict: "pass" }, context()))).message).toContain(`${running} is still running`);
+    await hand(B);
+    stop(B, running);
+
+    const brief = planner();
+    expect(brief.panel).toMatchObject({ waitsFor: expect.stringMatching(/the answer of host-c \(no reviewer run of it started.*which the planner starts, or the reason/u), starts: [{ part: "answer", startOn: { host: C } }] });
+    expect(brief.worktree).toBe(reviewWorktreePath(project, feature()));
+    expect(brief.checklist![0]).toMatch(/^1\. The answer of host-c is missing and no run of it started: start it, or mark this done with why host-c cannot answer$/u);
+    expect(brief.checklist![1]).toContain("host-a-model): one");
+    const marks = (first: { done: boolean; note?: string }) => doneMarks(brief.checklist!).map((mark) => (mark.item === 1 ? { item: 1, ...first } : mark));
+    for (const verdict of [{ verdict: "pass" as const }, { blocking: ["one (host-a)"] }]) {
+      for (const first of [{ done: false, note: "not sure" }, { done: false }, { done: true }]) {
+        const why = await ruleRefused({ ...verdict, checklist: marks(first) });
+        expect(why).toContain("why the host cannot answer");
+        expect(why).toContain(`The answer of ${C} is missing`);
+      }
+      expect(await ruleRefused({ ...verdict, checklist: marks({ done: true }).slice(1) })).toContain(`The answer of ${C} is missing`);
+    }
+    expect(store.listFeatureReviews(feature().id)).toEqual([]);
+    const { review } = await rule({ checklist: marks({ done: true, note: "its quota is gone" }) });
+    expect(review.verdict).toBe("pass");
+    expect(review.findings.at(-1)!.text).toContain(`no answer from ${C}: no reviewer run of it started since the reports came in; the planner's reason: its quota is gone`);
+  });
+
+  test("asks a reason for each host when no answer was ever started, and shows the notes to judge", async () => {
+    await opened();
+    await report(A, { blocking: ["one"], notes: ["a nit"] });
+    await report(B, { blocking: ["two"] });
+    const brief = planner();
+    expect(brief.checklist!.slice(0, 2)).toEqual([expect.stringContaining(`The answer of ${A} is missing`), expect.stringContaining(`The answer of ${B} is missing`)]);
+    expect((brief.panel as PanelStatus).notes).toMatchObject([{ text: "a nit", answers: [] }]);
+    const { review } = await rule({ checklist: doneMarks(brief.checklist!).map((mark) => (mark.item <= 2 ? { ...mark, note: `reason ${mark.item}` } : mark)) });
+    expect(review.findings.at(-1)!.text).toMatch(/no answer from host-a: .*reason: reason 1; no answer from host-b: .*reason: reason 2\.$/u);
   });
 
   test("is not barred by a docs task the planner wrote in its session", async () => {

@@ -19,8 +19,8 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
-import { ordinaryItemsOf, panelItemsOf, type PanelRequest, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, requireRuling, rulingItemsOf, settlePanel } from "./panel-review.ts";
-import { checklistFindings, judgedRangeOf, numbered, wholeRangeOf } from "./review-checklist.ts";
+import { ordinaryItemsOf, panelItemsOf, type PanelRequest, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, requireRuling, rulingItemsOf, rulingOpen, settlePanel } from "./panel-review.ts";
+import { checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -99,7 +99,7 @@ export class FeatureReviewService {
     };
     if (actor.kind !== "agent" || actor.role !== "reviewer") {
       const status = panelStatusOf(store, dir, state, actor.kind === "agent" ? panelStartsOf(store, actor, context, state) : undefined);
-      const open = status.settled === null && status.waitsFor === null;
+      const open = rulingOpen(store, dir, state);
       const review = open ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
       return { ...sharedFor(open ? "checklist" : "range"), panel: status, checklist: open ? numbered(rulingItemsOf(state)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
     }
@@ -122,7 +122,7 @@ export class FeatureReviewService {
     const given = validateInput<ReviewRecordInput>("feature_review", reviewRecordSchema, input);
     // The permission table lets only the reviewer, and the planner for its ruling on a panel, record a review: both are agents.
     if (actor.kind !== "agent") {
-      throw new HandlerError("refused", `only the reviewer records a review; the Human waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);
+      throw new HandlerError("refused", `only the reviewer records a review, and the planner its ruling on a panel review; the Human waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);
     }
     const blocking = given.blocking ?? [];
     const notes = given.notes ?? [];
@@ -178,7 +178,7 @@ export class FeatureReviewService {
       const range = state === null ? judgedRangeOf(store, dir, feature, tip) : wholeRangeOf(store, dir, feature, tip);
       // A report or an answer settles nothing, so what it left undone refuses no pass of it, as with a fail.
       const marked = checklistFindings(feature.name, part === null ? given.verdict : "fail", items, given.checklist ?? [], range);
-      if (state !== null && part === null) marked.push(panelNote(state));
+      if (state !== null && part === null) marked.push(panelNote(state, reasonsOf(items, given.checklist ?? [])));
       return { feature, dir, tip, base, run, marked, part };
     };
     let state = checked();
@@ -402,8 +402,6 @@ function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): v
 function baseMoved(feature: Feature, from: string, to: string): string {
   return `the base branch ${feature.baseBranch} moved from ${from} to ${to}`;
 }
-
-// The role of a session whose subagents share it; see refuseReviewerWhoWrote.
 
 // The operations as the operation table and the command line call them.
 export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => new FeatureReviewService(store, actor, context).brief(input);
