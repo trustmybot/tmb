@@ -1,6 +1,6 @@
 // The dashboard shows each feature's pull request as the record has it, never asking GitHub
 // (trustmybot/tmb#458): with issue sync off, a page read moves a pr_open feature to merged, as the
-// Human, once origin's fetched base branch holds its tip.
+// user, once origin's fetched base branch holds its tip.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +45,7 @@ const stateOf = (id: string) => {
   }
 };
 
-test("with issue sync off, a page read records the merge as the Human once origin's base branch holds the tip", async () => {
+test("with issue sync off, a page read records the merge as the user once origin's base branch holds the tip", async () => {
   git(origin, "init", "-q", "--bare", "-b", "main");
   const base = gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
   git(project, "remote", "add", "origin", origin);
@@ -68,7 +68,7 @@ test("with issue sync off, a page read records the merge as the Human once origi
   expect(await get(`pull-requests/${listed.id}`)).toMatchObject({ pull_request: { id: listed.id }, failed_checks: [], issues: [], tasks: [] });
   expect((await fetch(new URL("api/pull-requests/none", dashboard.url))).status).toBe(404);
   expect((await fetch(new URL(`api/pull-requests/${listed.id}/commits`, dashboard.url))).status).toBe(404);
-  // The Human merges the pull request on GitHub; the local copy of origin's main is not fetched yet.
+  // The user merges the pull request on GitHub; the local copy of origin's main is not fetched yet.
   git(project, "push", "-q", "origin", `${tip}:refs/heads/main`);
   git(project, "update-ref", "refs/remotes/origin/main", base);
   await get("pull-requests");

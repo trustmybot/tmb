@@ -104,6 +104,13 @@ describe("the Issues page's filters", () => {
     expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["local"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 2], ["Active", 0], ["Closed", 0]]);
   });
 
+  test("the Author filter names the user User, and an address that holds the stored value still filters", () => {
+    expect(facets.facetOptions(ROWS, fields, {}, field("author")).map((o) => [o.value, o.name])).toContainEqual(["human", "User"]);
+    const chosen = facets.chosenValues(new URLSearchParams("author=human"), field("author"));
+    expect(chosen).toEqual(["human"]);
+    expect(ids({ author: chosen })).toEqual(["a"]);
+  });
+
   test("each field filters alone", () => {
     expect(ids({ status: ["in_progress"] })).toEqual(["a"]);
     expect(ids({ state: ["closed"] })).toEqual(["c"]);

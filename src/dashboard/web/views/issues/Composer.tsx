@@ -68,7 +68,7 @@ export function Composer({ id, open, issue, kept, onRefused }: ComposerProps) {
           <textarea
             aria-label="Comment body"
             className={`${FIELD} min-h-24 resize-y py-2`}
-            placeholder="Add a note or a decision as the Human; the planner reads it on its next look at this issue"
+            placeholder="Add a note or a decision as the user; the planner reads it on its next look at this issue"
             value={text}
             onChange={(e) => setText(e.target.value)}
           />

@@ -316,7 +316,7 @@ describe("the Quality section's failed remote checks", () => {
     expect(quality("2098-01-01", "2098-12-31").remoteFailures.tasks.withoutReview).toBe(0);
   });
 
-  test("a task sent back for a failed check, a pull request comment or the Human's words counts as reopened by that cause; a new fix task does not", () => {
+  test("a task sent back for a failed check, a pull request comment or the user's words counts as reopened by that cause; a new fix task does not", () => {
     const { issueId, tasks, pullRequest } = branch(1, ["aaa", "bbb", "ccc"]);
     const check = fail(pullRequest, "lint", "aaa", ended(1));
     const causes = ["failed_check", "review_comment", "human_feedback"] as const;

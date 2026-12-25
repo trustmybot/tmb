@@ -1,4 +1,4 @@
-// The Labels page's read and write: the project's label list in force, and the Human's edit of it,
+// The Labels page's read and write: the project's label list in force, and the user's edit of it,
 // written through the engine's own setting write, which checks it and keeps its history.
 import { type Actor, FROM_REMOTE, labelsInForce as listInForce, readSettings, type Store, workingRepos, unsetSetting, workspaceRepos, writeSetting } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";

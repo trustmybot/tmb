@@ -37,7 +37,7 @@ export function CodeView({ part: partName }: { part?: string }) {
     <div className="space-y-4">
       <Loading q={repos}>
         {({ repos: names }) =>
-          // A workspace of several repos opens on their cards; the Human picks one, and the address
+          // A workspace of several repos opens on their cards; the user picks one, and the address
           // carries it, as the header's Repo filter does. A project of one repo, or a workspace with
           // one, opens straight on its graph.
           repo === null && names.length > 1 ? (
