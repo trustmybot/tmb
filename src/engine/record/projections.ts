@@ -487,12 +487,18 @@ function replaceLinkedTasks(db: Database, event: StoredEvent): void {
 function syncSearch(db: Database, event: StoredEvent): void {
   if (event.recordKind === "pull_request_review") {
     // A review names its pull request, not an issue: which issue that pull request is on can change after the review is written, so the search reads it.
-    if (event.type !== "created" && !("body" in event.data)) return;
-    const review = db.query("SELECT body FROM pull_request_reviews WHERE id = ?").get(event.recordId) as { body: string | null };
-    if (event.type === "created") {
-      db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('pull_request_review', ?, NULL, '', ?)").run(event.recordId, review.body ?? "");
-    } else {
+    if (event.type !== "created" && !("body" in event.data) && !("remote_gone_at" in event.data)) return;
+    const review = db.query("SELECT body, remote_gone_at FROM pull_request_reviews WHERE id = ?").get(event.recordId) as { body: string | null; remote_gone_at: string | null };
+    // One gone from the remote has no row until it returns.
+    if (review.remote_gone_at !== null) {
+      if (event.type !== "created") db.query("DELETE FROM search WHERE record_kind = 'pull_request_review' AND record_id = ?").run(event.recordId);
+      return;
+    }
+    const indexed = event.type !== "created" && db.query("SELECT 1 FROM search WHERE record_kind = 'pull_request_review' AND record_id = ?").get(event.recordId) !== null;
+    if (indexed) {
       db.query("UPDATE search SET body = ? WHERE record_kind = 'pull_request_review' AND record_id = ?").run(review.body ?? "", event.recordId);
+    } else {
+      db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('pull_request_review', ?, NULL, '', ?)").run(event.recordId, review.body ?? "");
     }
     return;
   }

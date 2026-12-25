@@ -224,7 +224,7 @@ describe("what the planner is told", () => {
     takeOutsideChanges(store);
     store.appendComment(HUMAN, { issueId: id, kind: "note", body: "a note" });
     const told = takeOutsideChanges(store);
-    expect(told).toContain("These issues, pull requests, comments and finished checks on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date.");
+    expect(told).toContain("These issues, pull requests, comments, pull request reviews and finished checks on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date.");
     expect(told).not.toContain("before you act");
     expect(plannerRole).toContain("Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.");
   });
@@ -1057,10 +1057,19 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       review(pr, 1, MEMBER, { state: "changes_requested" });
       const lines = told();
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toMatch(new RegExp(`^- pull request #2 ${pullUrl(2).replaceAll(".", "\\.")} \\(feature branch feat/reviewed\\): review changes requested: "REVIEW words", written by "mia" \\(MEMBER\\) on the remote, through tmb's syncer, "${reviewUrl(1).replaceAll(".", "\\.")}" at \\d{4}-.* \\(review ${reviewId(pr)}; pull request ${pr}\\)$`));
+      expect(lines[0]).toMatch(new RegExp(`^- pull request #2 ${pullUrl(2).replaceAll(".", "\\.")} \\(feature branch feat/reviewed\\): review changes requested: "REVIEW words", written by "mia" \\(MEMBER\\) on the remote, through tmb's syncer, "${reviewUrl(1).replaceAll(".", "\\.")}" at 2026-12-01T00:00:00Z \\(review ${reviewId(pr)}; pull request ${pr}\\)$`));
       // Read again unchanged, it writes nothing and tells nothing.
       review(pr, 1, MEMBER, { state: "changes_requested" });
       expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("first stored long after it was submitted is told at the time it was submitted, and at the time it was read when the remote gives none", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER, { submittedAt: "2024-03-04T05:06:07Z" });
+      review(pr, 2, MEMBER, { submittedAt: null });
+      const readAt = store.history(store.pullRequestReviews.list(pr)[1]!.id)[0]!.at;
+      expect(told()).toEqual([expect.stringContaining(`"${reviewUrl(1)}" at 2024-03-04T05:06:07Z (review `), expect.stringContaining(`"${reviewUrl(2)}" at ${readAt} (review `)]);
     });
 
     test("with no text is told without one", () => {
@@ -1127,7 +1136,7 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       review(pr, 1, MEMBER, { body: "EDITED words" });
       expect(takeOutsideChanges(store)).toBe("");
       review(pr, 1, MEMBER, { state: "dismissed", body: "EDITED words" });
-      expect(told()).toEqual([expect.stringContaining(`: review now dismissed: "EDITED words", written by "mia" (MEMBER) on the remote, through tmb's syncer, "${reviewUrl(1)}" at `)]);
+      expect(told()).toEqual([expect.stringContaining(`: review now dismissed: "EDITED words", written by "mia" (MEMBER) on the remote, through tmb's syncer, "${reviewUrl(1)}" at ${store.history(reviewId(pr)).at(-1)!.at}, submitted at 2026-12-01T00:00:00Z (review `)]);
       expect(takeOutsideChanges(store)).toBe("");
     });
 
