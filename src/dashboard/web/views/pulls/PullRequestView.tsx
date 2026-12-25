@@ -1,7 +1,7 @@
 import { ChevronRightIcon, GitBranchIcon, IssueClosedIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
 import { useId, useState } from 'react';
 import { type PullRequestDetail, type PullRequestTask, type Row, type TitledState, useApi } from '../../api/index.ts';
-import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, exactCount, hrefFor, listValues, Loading, MayComeFrom, MarkerTile, MUTED_DASH, pullRequestStatus, RailEntry, RemoteLink, Sha, shaCell, statusLook, TaskRow, time } from '../../shared/index.ts';
+import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, exactCount, hrefFor, listValues, Loading, MayComeFrom, MarkerTile, MUTED_DASH, pullRequestStatus, RailEntry, RemoteLink, Sha, shaCell, statusLook, TaskRow, time, TITLE_LINE } from '../../shared/index.ts';
 import { Button, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
@@ -137,7 +137,9 @@ function IssueEntry({ group, rail, listsAsRecorded }: { group: IssueGroup; rail:
             </button>
           ) : null}
           <h4 className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-fg">
-            <GroupName group={group} />
+            <span data-title-line className={TITLE_LINE}>
+              <GroupName group={group} />
+            </span>
             <span className={GROUP_FACT}>{[closed === null ? null : 'this pull request closes it', tasksSummary(tasks)].filter((fact) => fact !== null).join(' · ')}</span>
           </h4>
         </div>

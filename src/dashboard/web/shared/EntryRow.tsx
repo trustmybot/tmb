@@ -15,6 +15,9 @@ export const MarkerTile = ({ icon: MarkerIcon }: { icon: Icon }) => (
   </span>
 );
 
+/** An entry's kind, title and state on one line of a wrapping row: it keeps half the row and takes what is free, so what follows it wraps under it instead of squeezing the title. */
+export const TITLE_LINE = 'flex min-w-0 grow basis-1/2 items-center gap-2';
+
 /** The host and the model an agent ran on, each null when the record names none; `hostName` writes the host. */
 export function hostAndModel(run: { host?: unknown; model?: unknown; requested_model?: unknown; created_by?: unknown }, hostName: (host: string) => string = String): (string | null)[] {
   const actor = run.created_by as Actor | null | undefined;

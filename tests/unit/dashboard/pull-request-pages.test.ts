@@ -335,22 +335,48 @@ describe("a pull request's issues and tasks", () => {
     });
   });
 
-  test("a row shows its worker's host and model in a part that is never cut on a wide page, while the title and the later facts truncate", () => {
+  test("a row wraps by its own width: the title's line keeps half the row and grows, the facts follow it or wrap under it, the host and model whole and the later facts cut", () => {
     const run = store.appendRun({ ...WORKER, host: "antigravity" }, { taskId: ids.branchTask, role: "worker", startedAt: "2026-12-20T11:00:00.000Z" });
     write("UPDATE runs SET model = 'gemini-4-next-pro-preview', ended_at = '2026-12-20T11:06:00.000Z' WHERE id = ?", run);
     const markup = page(ids.branch);
+    const VIEWPORT_VARIANT = /^(sm|md|lg|xl|2xl|max-\w+):/;
+    for (const narrowOrWide of [markup.slice(markup.indexOf('data-task-row="in_progress"'), markup.lastIndexOf('data-task-row="in_progress"')), markup.slice(markup.lastIndexOf('data-task-row="in_progress"'))]) {
+      const row = narrowOrWide.slice(0, narrowOrWide.indexOf("</summary>"));
+      const classesOf = (pattern: RegExp) => pattern.exec(row)![1]!.split(" ");
+      const wrapping = classesOf(/<span data-task-line="true" class="([^"]*)"><span data-title-line="true"/);
+      expect(wrapping).toEqual(expect.arrayContaining(["flex", "flex-wrap", "min-w-0", "flex-1"]));
+      const titleLine = classesOf(/<span data-title-line="true" class="([^"]*)"><span data-entry-kind="true"[^>]*>Task<\/span><a /);
+      expect(titleLine).toEqual(expect.arrayContaining(["flex", "min-w-0", "grow", "basis-1/2"]));
+      expect(titleLine).not.toContain("flex-wrap");
+      const title = classesOf(/<a href="#\/tasks\/[^"]*" title="[^"]*" class="([^"]*)"/);
+      expect(title).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+      const facts = classesOf(/<\/span><span data-task-facts="true" class="([^"]*)"/);
+      expect(facts).toEqual(expect.arrayContaining(["flex", "min-w-0"]));
+      expect(facts.some((name) => name.startsWith("basis-") || name === "grow" || name === "flex-1")).toBe(false);
+      const everyClass = [...row.matchAll(/class="([^"]*)"/g)].flatMap(([, names]) => names!.split(" "));
+      expect(everyClass.filter((name) => VIEWPORT_VARIANT.test(name))).toEqual([]);
+    }
     const row = markup.slice(markup.lastIndexOf('data-task-row="in_progress"'));
     const [, workerClass, worker] = /<span data-task-worker="true" class="([^"]*)">(.*?)<\/span>/.exec(row)!;
     expect(textOf(worker!)).toBe("Antigravity · gemini-4-next-pro-preview");
-    expect(workerClass!.split(" ")).toContain("sm:shrink-0");
-    const classOf = (pattern: RegExp) => pattern.exec(row)![1]!.split(" ");
-    for (const cut of [/<a href="#\/tasks\/[^"]*" title="On the branch" class="([^"]*)"/, /<span data-task-facts="true" class="([^"]*)"/]) {
-      expect(classOf(cut)).toContain("truncate");
-      expect(classOf(cut)).toContain("min-w-0");
-      expect(classOf(cut).some((name) => name.endsWith("shrink-0"))).toBe(false);
-    }
-    expect(row.indexOf("data-task-worker")).toBeLessThan(row.indexOf("data-task-facts"));
+    expect(workerClass!.split(" ")).toEqual(expect.arrayContaining(["shrink-0", "max-w-full", "truncate"]));
+    const later = /<span data-task-later="true" class="([^"]*)"/.exec(row)![1]!.split(" ");
+    expect(later).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    expect(later.some((name) => name.endsWith("shrink-0"))).toBe(false);
+    expect(row.indexOf("data-task-worker")).toBeLessThan(row.indexOf("data-task-later"));
     expect(markup.slice(0, markup.lastIndexOf('data-task-row="in_progress"'))).not.toContain("data-task-worker");
+  });
+
+  test("an issue entry's header keeps the word Issue, the title and the state on one line that takes half the header and grows; the summary follows it or wraps under it", () => {
+    const [entry] = entriesOf(page(ids.branch));
+    const header = entry!.slice(entry!.indexOf("<h4"), entry!.indexOf("</h4>"));
+    const [, heading, titleLine] = /^<h4 class="([^"]*)"><span data-title-line="true" class="([^"]*)"><span data-entry-kind="true"[^>]*>Issue<\/span><a href="#\/issues\//.exec(header)!;
+    expect(heading!.split(" ")).toContain("flex-wrap");
+    expect(titleLine!.split(" ")).toEqual(expect.arrayContaining(["flex", "min-w-0", "grow", "basis-1/2"]));
+    expect(titleLine!.split(" ")).not.toContain("flex-wrap");
+    const inTitleLine = header.slice(0, header.lastIndexOf("</span><span"));
+    for (const part of [">Issue</span>", ">The goal</a>", "data-status-tone"]) expect(inTitleLine).toContain(part);
+    expect(header.slice(header.lastIndexOf("</span><span"))).toContain("2 tasks");
   });
 
   test("tasks of no issue come in a last group, Other tasks", () => {

@@ -1,5 +1,5 @@
 // A task on one line, wherever a page lists tasks: the word Task, its title, its state as icon and word, then the
-// agent facts the record holds; the title is cut before the worker's host and model are. Medium is an entry that opens to the full intent; small is the title and state alone.
+// agent facts the record holds, which wrap under the title when the row is too narrow for both. Medium is an entry that opens to the full intent; small is the title and state alone.
 import { FileIcon } from '@primer/octicons-react';
 import { Fragment, type ReactNode } from 'react';
 import type { LinkedTask, PullRequestTask } from '../api/index.ts';
@@ -8,7 +8,7 @@ import { TaskAmount } from './amounts.tsx';
 import { Avatar } from './Avatar.tsx';
 import { Badge } from './Badge.tsx';
 import { durationText, ENTITY_LINK, hrefFor, Sha } from './columns.tsx';
-import { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
+import { EntryRow, hostAndModel, MARKER, MarkerTile, TITLE_LINE } from './EntryRow.tsx';
 import { hostWords } from './hosts.ts';
 import { TaskTokens } from './usage.tsx';
 
@@ -55,21 +55,25 @@ export function TaskRow({ task, rail = false }: { task: PullRequestTask; rail?: 
       rail={rail}
       marker={task.kind === DOCS_KIND ? <MarkerTile icon={FileIcon} /> : <Avatar author="worker" size={MARKER.avatar} />}
       summary={
-        <>
-          <span data-entry-kind className={`shrink-0 font-semibold ${FACTS}`}>Task</span>
-          <TaskHead task={task} />
-          {worker.length > 0 ? (
-            <span data-task-worker className={`min-w-0 truncate sm:shrink-0 ${FACTS}`}>{worker.join(' · ')}</span>
-          ) : null}
-          <span data-task-facts className={`min-w-0 flex-1 truncate sm:min-w-[20%] ${FACTS}`}>
-            {later.map((fact, i) => (
-              <Fragment key={i}>
-                {i > 0 || worker.length > 0 ? ' · ' : null}
-                {fact}
-              </Fragment>
-            ))}
+        <span data-task-line className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span data-title-line className={TITLE_LINE}>
+            <span data-entry-kind className={`shrink-0 font-semibold ${FACTS}`}>Task</span>
+            <TaskHead task={task} />
           </span>
-        </>
+          <span data-task-facts className={`flex min-w-0 items-center gap-2 empty:hidden ${FACTS}`}>
+            {worker.length > 0 ? <span data-task-worker className="max-w-full shrink-0 truncate">{worker.join(' · ')}</span> : null}
+            {later.length > 0 ? (
+              <span data-task-later className="min-w-0 truncate">
+                {later.map((fact, i) => (
+                  <Fragment key={i}>
+                    {i > 0 || worker.length > 0 ? ' · ' : null}
+                    {fact}
+                  </Fragment>
+                ))}
+              </span>
+            ) : null}
+          </span>
+        </span>
       }
     >
       <p className="text-sm break-words whitespace-pre-wrap">{task.intent ?? taskName(task)}</p>
