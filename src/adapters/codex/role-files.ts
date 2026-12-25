@@ -11,8 +11,8 @@ import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index
 import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts";
 import { foldersRead, outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
 import { commitRootsOverride } from "./sandbox.ts";
-import { resolved, UserWideWiring } from "./user-wide.ts";
-import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, PROJECT_TRUST, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
+import { UserWideWiring } from "./user-wide.ts";
+import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -115,85 +115,28 @@ function localOverrides(
   return overrides.flatMap((override) => [ROLE_RUN.config, override]);
 }
 
-/** Whether Codex's user config trusts `dir` (or its nearest ancestor listed under `[projects]`) to load `.codex/config.toml`. */
-function isProjectTrusted(userSettings: JsonObject, dir: string): boolean {
-  const projects = userSettings[PROJECT_TRUST.table];
-  if (!isObject(projects)) return false;
-  const levels = new Map<string, string>();
-  for (const [key, entry] of Object.entries(projects)) {
-    if (isObject(entry) && typeof entry[PROJECT_TRUST.levelKey] === "string") {
-      levels.set(resolved(key), entry[PROJECT_TRUST.levelKey] as string);
-    }
-  }
-  for (let current = resolved(dir); ; current = path.dirname(current)) {
-    const level = levels.get(current);
-    if (level !== undefined) return level === PROJECT_TRUST.trusted;
-    if (path.dirname(current) === current) return false;
-  }
-}
-
-/** The `developer_instructions` Codex would load for `folder`: a trusted project's own when it has one, else the user's. */
-function effectiveDeveloperInstructions(
-  userSettings: JsonObject,
-  folder: string,
-  projectDir: string | undefined,
-  projectRoot: string | null,
-): string | undefined {
-  const userInstruction = userSettings[AGENT_KEYS.instructions];
-  let effective: string | undefined = typeof userInstruction === "string" ? userInstruction : undefined;
-  const projectConfig = new CodexConfigFile();
-  const configs: JsonObject[] = [];
-  if (projectRoot !== null && projectDir !== undefined && isProjectTrusted(userSettings, projectDir)) {
-    configs.push(projectConfig.settings(projectDir));
-  }
-  if (isProjectTrusted(userSettings, folder)) {
-    for (const dir of [...foldersRead(folder)].reverse()) configs.push(projectConfig.settings(dir));
-  }
-  for (const config of configs) {
-    const value = config[AGENT_KEYS.instructions];
-    if (typeof value === "string") effective = value;
-  }
-  return effective;
-}
-
-/** `-c developer_instructions=<TOML string>`, joined after the value Codex would use for this folder when it has one. */
-function developerInstructionsOverride(
-  userSettings: JsonObject,
-  folder: string,
-  projectDir: string | undefined,
-  projectRoot: string | null,
-  instruction: string,
-): string {
-  const existing = effectiveDeveloperInstructions(userSettings, folder, projectDir, projectRoot);
-  const combined = typeof existing === "string" && existing.trim() !== "" ? `${existing.trimEnd()}\n\n${instruction}` : instruction;
-  return `${AGENT_KEYS.instructions}=${tomlString(combined)}`;
-}
-
 /**
  * Interactive `codex` for a local planner session (trustmybot/tmb#1117): shares `localOverrides` and the
  * project-root override with `roleCommand`, forwards `TMB_LOCAL_*` to `mcp_servers.tmb` via `env_vars` when
- * tmb's server is registered, passes the planner's local instruction in `developer_instructions` (after a
- * trusted project's own when it has one, else the user's), uses `workspace-write` with the same writable git
- * folders as a worker and `approval_policy="on-request"`, and always places the opening prompt last after `--`.
+ * tmb's server is registered, sets no `developer_instructions` (the planner's local instruction comes from
+ * tmb's SessionStart hook, so Codex reads the user's and project's own values by its own trust rule), uses
+ * `workspace-write` with the same writable git folders as a worker and `approval_policy="on-request"`, and
+ * always places the opening prompt last after `--`.
  */
 export function interactiveCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand {
   if (role.server === undefined) throw new Error("interactiveCommand requires a local server");
   const model = role.model;
   const effort = role.effort?.trim() || undefined;
   const userConfig = new UserWideWiring().config;
-  const userSettings = userConfig.settings();
-  const roots = commitRootsOverride(folder, userSettings);
+  const roots = commitRootsOverride(folder, userConfig.settings());
   const projectRoot = projectRootOverride(folder, projectDir);
   const warning = projectDir === undefined ? null : outsideProjectWarning(folder, projectDir);
-  const instruction = localRoleInstruction(role.name, toolName, LOCAL_RUN.plannerStartNote);
   const promptArgs = prompt.trim() === "" ? [] : ["--", prompt];
   const argv = [
     HOST_COMMAND,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
     ...localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, LOCAL_SESSION_VARIABLES),
-    ROLE_RUN.config,
-    developerInstructionsOverride(userSettings, folder, projectDir, projectRoot, instruction),
     ROLE_RUN.config,
     ROLE_RUN.interactiveApproval,
     ROLE_RUN.sandbox,

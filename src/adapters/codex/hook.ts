@@ -1,12 +1,12 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
-import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
-import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, MODEL_FAMILY, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
+import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -113,6 +113,7 @@ export class CodexHookTranslator {
   private sessionStart(input: JsonObject, run: HookRun): string {
     const projectDir = projectDirOf(input);
     const refreshed = run.refresh?.(projectDir) ?? null;
+    const hostNote = run.localSession === undefined ? START_SUBAGENT_NOTE : localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote);
     const answer = handleEvent({
       type: "session-start",
       projectDir,
@@ -122,7 +123,7 @@ export class CodexHookTranslator {
       refreshed,
       doctor: run.doctor,
       activity: run.activity,
-      texts: { withRole: true, hostNote: START_SUBAGENT_NOTE, hostFamily: MODEL_FAMILY, model: stringField(input, "model") },
+      texts: { withRole: true, hostNote, hostFamily: MODEL_FAMILY, model: stringField(input, "model") },
       hostSessionId: hostSessionIdOf(input),
       folder: folderOf(input),
       folderIsFallback: stringField(input, "cwd") === undefined,

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
+import { LOCAL_RUN, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
@@ -100,6 +100,24 @@ describe("the session start", () => {
       process.chdir(before);
     }
     expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ endedAt: null, launchFolder: null });
+  });
+
+  test("in a local session, gives the planner's local instruction in place of START_SUBAGENT_NOTE at startup, resume and compaction, while a hosted session keeps START_SUBAGENT_NOTE", () => {
+    const localRun = { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } };
+
+    for (const source of ["startup", "resume", "compact"]) {
+      const input = JSON.stringify({ ...JSON.parse(sessionStart()), source });
+      const localText = adapter.answerHook("session-start", input, localRun) as string;
+      expect(localText).toContain("## On this host\n\n");
+      expect(localText).toContain('pass role "planner"');
+      expect(localText).toContain(LOCAL_RUN.plannerStartNote);
+      expect(localText).not.toContain(START_SUBAGENT_NOTE);
+      expect(localText).not.toContain("spawn_agent");
+    }
+
+    const hostedText = adapter.answerHook("session-start", sessionStart(), RUN) as string;
+    expect(hostedText).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+    expect(hostedText).not.toContain(LOCAL_RUN.plannerStartNote);
   });
 });
 

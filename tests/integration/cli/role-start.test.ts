@@ -1086,7 +1086,7 @@ process.exit(42);
     });
   });
 
-  test.skipIf(!POSIX)("starts an interactive local planner on codex with provider, planner tools, env_vars, developer_instructions, workspace-write, on-request approval, MCP startOn and local record", async () => {
+  test.skipIf(!POSIX)("starts an interactive local planner on codex with provider, planner tools, env_vars, session-start instruction, workspace-write, on-request approval, MCP startOn and local record", async () => {
     git(project, "init", "-q");
     const task = withStore((store) => {
       writeSetting(store, HUMAN, "host_roles", { codex: "planner" });
@@ -1137,7 +1137,7 @@ for (let i = 0; i < args.length - 1; i++) if (args[i] === "-c") overrides.push(a
 
 const hook = (name: string, payload: Record<string, unknown>) =>
   spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(CLI_ENTRY)}, "hook", name, "--host", "codex"], { cwd, input: JSON.stringify(payload), encoding: "utf8" });
-hook("session-start", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionStart", transcript_path: ${JSON.stringify(rolloutFile)}, source: "startup", model: "gpt-6.2-sol" });
+const startHook = hook("session-start", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionStart", transcript_path: ${JSON.stringify(rolloutFile)}, source: "startup", model: "gpt-6.2-sol" });
 hook("user-prompt-submit", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "UserPromptSubmit", transcript_path: ${JSON.stringify(rolloutFile)}, prompt: "plan this" });
 hook("session-end", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionEnd", transcript_path: ${JSON.stringify(rolloutFile)} });
 
@@ -1162,6 +1162,7 @@ writeFileSync(${JSON.stringify(seenFile)}, JSON.stringify({
   cwd,
   args,
   overrides,
+  sessionStart: startHook.stdout,
   localServer: process.env.TMB_LOCAL_SERVER ?? null,
   localModel: process.env.TMB_LOCAL_MODEL ?? null,
   localEffort: process.env.TMB_LOCAL_EFFORT ?? null,
@@ -1194,6 +1195,7 @@ process.exit(37);
       cwd: string;
       args: string[];
       overrides: string[];
+      sessionStart: string;
       localServer: string | null;
       localModel: string | null;
       localEffort: string | null;
@@ -1232,10 +1234,10 @@ process.exit(37);
     expect(providerTable).toBe(`model_providers.${providerId}={name="tmb local",base_url="${serverUrl()}/v1",wire_api="responses"}`);
     expect(providerTable).not.toMatch(/api_key|env_key|requires_openai_auth|http_headers/);
 
-    const devInstr = Bun.TOML.parse(seen.overrides.find((o) => o.startsWith("developer_instructions="))!) as { developer_instructions: string };
-    expect(devInstr.developer_instructions).toStartWith("User note.\n\n");
-    expect(devInstr.developer_instructions).toContain('pass role "planner"');
-    expect(devInstr.developer_instructions).toContain("escalated permissions");
+    expect(seen.args.some((arg) => arg.includes("developer_instructions"))).toBe(false);
+    expect(seen.sessionStart).toContain('pass role "planner"');
+    expect(seen.sessionStart).toContain("escalated permissions");
+    expect(seen.sessionStart).not.toContain("spawn_agent");
 
     // Brief read through the MCP server with only env_vars forwarded carries startOn on codex with the session's server, model and effort.
     const brief = JSON.parse(readFileSync(briefFile, "utf8")) as { startOn?: { host: string; argv: string[] } };
@@ -1433,6 +1435,9 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
       "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
       "CLAUDE_CODE_USE_GATEWAY",
       "ANTHROPIC_CUSTOM_HEADERS",
+      "ANTHROPIC_BETAS",
+      "CLAUDE_CODE_EXTRA_BODY",
+      "CLAUDE_CODE_EXTRA_METADATA",
       "ANTHROPIC_UNIX_SOCKET",
       "ANTHROPIC_PROFILE",
       "ANTHROPIC_IDENTITY_TOKEN",
