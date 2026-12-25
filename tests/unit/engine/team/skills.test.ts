@@ -11,7 +11,7 @@ const SKILLS_DIR = path.join(REPO_ROOT, "prompts", "skills");
 
 describe("tmb's own skills", () => {
   test("the list holds each skill once, in the order tmb writes them", () => {
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-codebase-upkeep"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup"]);
   });
 
   test("each skill is named tmb-…, has a one-line description and its prompt from its SKILL.md's header and body", () => {

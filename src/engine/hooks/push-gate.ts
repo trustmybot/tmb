@@ -82,7 +82,7 @@ class PushJudge {
     const { remote } = this;
     if (ZERO_SHA.test(ref.localSha)) {
       if (ENDED.has(feature.state)) return null;
-      return `it deletes the feature branch ${feature.name} on ${remote}, which is still ${feature.state}, and tmb never lets an open feature branch go; finish it through its pull request, or drop it with feature_abandon, first`;
+      return `it deletes the feature branch ${feature.name} on ${remote}, which is still ${feature.state}, and tmb never lets an open feature branch go; finish it through its pull request, or abandon it with feature_abandon, first`;
     }
     if (ZERO_SHA.test(ref.remoteSha) || this.isAncestor(ref.remoteSha, ref.localSha)) return null;
     if (isLeasePush(this.store, feature, ref.remoteSha, ref.localSha)) return null;

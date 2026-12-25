@@ -11,9 +11,10 @@ import { adapter as claudeCode, roleFiles, settingsFile, skillFiles } from "../.
 import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
 import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import type { SkillFiles } from "../../../src/adapters/common/index.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
-import { installPushGate, openProjectStore, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import { installPushGate, openProjectStore, SKILLS, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { refreshesOf } from "../../lib/record.ts";
 
@@ -170,6 +171,51 @@ describe("refreshing a project's host files after an update", () => {
     refresh(custom);
     const refreshedCustom = JSON.parse(readFileSync(customConfig, "utf8")) as { mcpServers: { tmb: { timeoutSeconds?: unknown } } };
     expect(refreshedCustom.mcpServers.tmb.timeoutSeconds).toBe(900);
+  });
+
+  describe.each(HOST_ADAPTERS.map((adapter) => [adapter.id, adapter] as const))("a project set up on %s with tmb-codebase-upkeep, now tmb-code-cleanup", (id, adapter) => {
+    const skillsDir = (dir: string) => path.dirname(path.dirname(adapter.projectSkills!.skillFile(dir, "any")));
+    const wiredWithOldSkill = (): { dir: string; old: string } => {
+      const dir = newProject(`renamed-${id}`);
+      wire(dir, A);
+      adapter.setup(dir, COMMAND);
+      withStore(dir, (store) => writeSetting(store, HUMAN, "host_roles", { [id]: "planner" }));
+      const { skillFiles: files } = (adapter as unknown as { parts: { skillFiles: SkillFiles } }).parts;
+      files.write(dir, [...SKILLS.filter(({ name }) => name !== "tmb-code-cleanup"), { name: "tmb-codebase-upkeep", description: "Finds code to remove.", prompt: "Find it." }]);
+      const old = files.filePath(dir, "tmb-codebase-upkeep");
+      expect([existsSync(old), readdirSync(skillsDir(dir)).includes("tmb-code-cleanup")]).toEqual([true, false]);
+      return { dir, old };
+    };
+
+    test("gets the new skill, and tmb's old copy goes", () => {
+      const { dir, old } = wiredWithOldSkill();
+      expect(refresh(dir)).toContain("tmb refreshed this project's host files");
+      expect(existsSync(path.dirname(old))).toBe(false);
+      expect(readdirSync(skillsDir(dir)).sort()).toEqual(SKILLS.map(({ name }) => name).sort());
+      expect(adapter.projectSkills!.isTmbSkill(adapter.projectSkills!.skillFile(dir, "tmb-code-cleanup"))).toBe(true);
+    });
+
+    test("keeps an old copy the user changed", () => {
+      const { dir, old } = wiredWithOldSkill();
+      const changed = `${readFileSync(old, "utf8")}My own step.\n`;
+      writeFileSync(old, changed);
+      refresh(dir);
+      expect(readFileSync(old, "utf8")).toBe(changed);
+      expect(readdirSync(skillsDir(dir))).toContain("tmb-code-cleanup");
+    });
+
+    test("keeps a folder of that name the user made, and the user's files beside tmb's old copy", () => {
+      const { dir, old } = wiredWithOldSkill();
+      const notes = path.join(path.dirname(old), "notes.md");
+      writeFileSync(notes, "mine\n");
+      refresh(dir);
+      expect(readdirSync(path.dirname(old))).toEqual(["notes.md"]);
+
+      const mine = "---\nname: tmb-codebase-upkeep\ndescription: mine\n---\n";
+      writeFileSync(old, mine);
+      refresh(dir, "1.2.0");
+      expect([readFileSync(old, "utf8"), readFileSync(notes, "utf8")]).toEqual([mine, "mine\n"]);
+    });
   });
 
   test("a skill without tmb's mark is named with the step that takes tmb's, and following that step replaces its whole folder", async () => {

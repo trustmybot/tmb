@@ -146,7 +146,7 @@ function keepOrRemove(projectDir: string, worktree: string, branch: string | nul
   }
   if (files.untracked.length > 0) {
     const command = forceRemoveCommand(projectDir, worktree, branch);
-    const branchNote = branch === null ? "" : `. A commit made in that worktree stays on the branch ${branch} and is not folded into the feature branch`;
+    const branchNote = branch === null ? "" : `. A commit made in that worktree stays on the branch ${branch} and is not merged into the feature branch`;
     return {
       kept:
         `the worktree ${worktree}${withBranch} were kept: it holds files git does not ignore, which may be work nobody committed: ${named(files.untracked)}. ` +
@@ -171,7 +171,7 @@ export function taskCheckoutBlocker(store: Store, task: Task, projectDir: string
   if (heldPastFold !== 0) {
     const { held, discard } = pastFoldParts(projectDir, worktree, branch!, task, heldPastFold);
     return {
-      reason: `the branch holds ${held}, not folded into the feature branch`,
+      reason: `the branch holds ${held}, not merged into the feature branch`,
       settle: `carry them into a task, or ${discard}`,
     };
   }
@@ -231,7 +231,7 @@ function pastFoldParts(projectDir: string, worktree: string, branch: string, tas
 function keptPastFold(projectDir: string, worktree: string, branch: string, task: Task, count: number | null): string {
   const { held, listed, discard } = pastFoldParts(projectDir, worktree, branch, task, count);
   const what = listed ? `the worktree ${worktree} and the branch ${branch} were` : `the branch ${branch} was`;
-  return `${what} kept: the branch holds ${held}, not folded into the feature branch. Carry them into a task, or ${discard}`;
+  return `${what} kept: the branch holds ${held}, not merged into the feature branch. Carry them into a task, or ${discard}`;
 }
 
 function removeCheckout(projectDir: string, worktree: string, branch: string | null): CheckoutCleanup {

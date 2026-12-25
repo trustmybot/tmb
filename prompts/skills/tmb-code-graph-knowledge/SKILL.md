@@ -7,7 +7,7 @@ metadata:
 
 # What a search finds: areas and concepts
 
-Someone who does not know this code types a few words, a question or a symptom, and has to land on the files that do the work. An **area** is a part of the project: the files a task would keep to or leave out. A **concept** is one thing the project does, a flow or a rule, with the files and symbols that carry it out. What no entry says cannot be found, and a miss costs more than a needless result: a reader skips the second and never learns of the first. You write both and ask the Human nothing.
+Someone who does not know this code types a few words, a question or a symptom, and has to land on the files that do the work. An **area** is a part of the project: the files a task would keep to or leave out. A **concept** is one thing the project does, a business rule or workflow, with the files and symbols that carry it out. What no entry says cannot be found, and a miss costs more than a needless result: a reader skips the second and never learns of the first. You write both and ask the Human nothing.
 
 | You were brought here by | Do |
 |---|---|
@@ -23,7 +23,7 @@ Call MCP tool: `code_graph_map`
 Parameters: none for the whole project, a path for one folder
 Wait for: the layout. Name the main parts from it and from what their READMEs say.
 Call MCP tool: `code_graph_area_set`
-Parameters: name; purpose (one line); include and exclude (path patterns); parent when it is a part of a larger area (areas nest one level deep); asked_as (below). When one file holds two parts, placements puts a function or a class in an area by name.
+Parameters: name; purpose (one line); include and exclude (path patterns); parent when it is a part of a larger area (areas nest one level deep); search_terms (below). When one file holds two parts, placements puts a function or a class in an area by name.
 Wait for: the area as written. A project too small to split needs no area.
 
 ### Step 2: List what the code does
@@ -45,10 +45,10 @@ Parameters:
 - body: two to four sentences, only what you read in the code. The first says what it does and when; the others what decides the outcome, the limits, and what happens when it fails. Write "all", "each", "only" or "never" once you have read every branch and caller it speaks of; else say what you saw.
 - anchors: first the symbol where the work is done (`path#Name`, from the path and the qualified name `code_graph_find` gives), then the others someone must read to change it, at most six, in any folder. What only calls it stays out. Each must be on the base branch.
 - design_page, when a doc describes it.
-- asked_as and questions (below).
+- search_terms and questions (below).
 Wait for: the concept as written. A concept that already says it is written again under its own name, with what is missing.
 
-**asked_as**, for areas and concepts: at most 25 words, words and short phrases with commas between them, the likeliest first. Take everyday verbs for what it does, everyday nouns for what it handles, the short forms people type (PR, DB), the symptom when it goes wrong, and the change someone would be asked to make. Add what the name and the text lack, leave out what would fit most other entries, and claim nothing the code does not do.
+**search_terms**, for areas and concepts: at most 25 words, words and short phrases with commas between them, the likeliest first. Take everyday verbs for what it does, everyday nouns for what it handles, the short forms people type (PR, DB), the symptom when it goes wrong, and the change someone would be asked to make. Add what the name and the text lack, leave out what would fit most other entries, and claim nothing the code does not do.
 
 **questions**, for concepts: two whole questions of at most 15 words, as a user of the product would ask a colleague. One asks how it behaves, the other what it prevents or why it went wrong. No name from the code.
 
@@ -80,11 +80,11 @@ Wait for: the concepts, those marked broken among them.
 - Files in no area: add them to the area that fits, or write a new one (Step 1).
 - An area marked broken: fix its patterns. One marked for review has grown or shrunk by more than a quarter: check that its patterns and purpose still fit, then write it again. One that no longer fits: `code_graph_area_remove`.
 - A concept marked broken: read the code again and rewrite its body and anchors (Step 3), or remove it when the code no longer does it.
-- An area or a concept with no asked_as: write it again with one.
+- An area or a concept with no search_terms: write it again with one.
 
 The concepts written again here go through Step 5.
 
-After you redraw areas:
+After you redefine areas:
 Call MCP tool: `code_graph_edges`
 Parameters: none for every pair of areas; from and to for one pair
 Wait for: the calls and imports between them. A link the project's design docs forbid is a file in the wrong area, or a real break of the design: tell the Human about the second.
@@ -94,9 +94,9 @@ Wait for: the calls and imports between them. A link the project's design docs f
 Example 1: a web shop with no areas or concepts
 User says: "the code graph is built, fill it"
 Actions:
-1. `code_graph_map` → `code_graph_area_set` for `checkout` (`src/checkout`, `src/payments`), purpose "Cart, payment and order placement", asked_as "buy, purchase, basket, credit card, card declined, charged twice, empty basket, support another wallet"; then `catalog` and `admin`.
+1. `code_graph_map` → `code_graph_area_set` for `checkout` (`src/checkout`, `src/payments`), purpose "Cart, payment and order placement", search_terms "buy, purchase, basket, credit card, card declined, charged twice, empty basket, support another wallet"; then `catalog` and `admin`.
 2. Reading `src/payments` gives four things: taking a payment, trying a declined card again, refunds, and the daily check against the bank.
-3. `code_graph_concept_set` for each. The second: name "Declined card retry"; kind `rule`; body "A declined card is tried again after one, three and seven days, and the order waits meanwhile. A card reported stolen is never tried again. After the third time the order is cancelled and the customer told."; anchors `src/payments/retry.ts#nextTry`, `src/orders/cancel.ts#cancelUnpaid`; asked_as "payment failed, reattempt, bounced, insufficient funds, give up, how many times, charge once more, change the waiting days"; questions "What happens to my order when the bank says no?" and "Why was my order cancelled a week later?"
+3. `code_graph_concept_set` for each. The second: name "Declined card retry"; kind `rule`; body "A declined card is tried again after one, three and seven days, and the order waits meanwhile. A card reported stolen is never tried again. After the third time the order is cancelled and the customer told."; anchors `src/payments/retry.ts#nextTry`, `src/orders/cancel.ts#cancelUnpaid`; search_terms "payment failed, reattempt, bounced, insufficient funds, give up, how many times, charge once more, change the waiting days"; questions "What happens to my order when the bank says no?" and "Why was my order cancelled a week later?"
 4. `code_graph_concept_list` with gaps `files` names `src/payments/bank-file.ts`, which writes the file for the bank: it gets a concept. `code_search` "customer had no money on the account" → the retry is in the answer.
 5. A subagent that wrote none of them reads the concepts against the code: a card reported stolen is tried once more after all, when the customer asks. The body is corrected.
 Result: someone who has never seen the code finds each part by its symptom.

@@ -9,7 +9,7 @@ metadata:
 
 The design docs are where the Human and the planner agree, and code follows them, but nothing derives them: they drift from what the Human means, from the code and from themselves. This skill finds that drift. A model checker proves the hard cases: it tries every way the stated rules can play out and answers "holds" or with a counterexample. Most findings, though, sit in plain text - an "only" that another page breaks, a retired name, a Planned mark on built code - and only reading every line finds them. A check that did not read a page has not checked it; a claim two agents judge is paid for twice.
 
-Most of that reading needs no model: tmb's scan finds the mechanical defects, and `task_close` runs it on each change. So pick the smallest scope that answers the question; only a full audit starts agents.
+Most of that reading needs no model: tmb's scan gives the automated check findings, and `task_close` runs it on each change. So pick the smallest scope that answers the question; only a full audit starts agents.
 
 This skill judges the written contract: whether it is accurate against the code, consistent with itself and the Human's decisions, and complete. Dead paths, retired names, wrong counts, stale examples, missing definitions, undocumented transitions, contradictory obligations, and whether a page describes a command, interface or benchmark as it really is. Whether the design would meet the Human's goal, its failure modes, feasibility, alternatives, cost, or whether a benchmark measures the right thing belong to tmb-system-review. When a finding raises such a concern, report it with the lines it rests on and recommend a system review; never widen this review into one.
 
@@ -136,7 +136,7 @@ Stop after three rounds of model fixes on one rule: quote the rule and report it
 ### Phase 6: A full audit
 
 Only on the Human's ask. An audit that will record findings, or one the Human did not clearly ask for: before you start, tell the Human how many agents it will start (Step 11) and wait for their go. A report-only audit, or one whose request already asks for the audit and its report, does not stop to ask: it states the agent count in its report.
-You are the orchestrator. `rules_scan` reads every line and `rules_merge` joins the findings; at most 4 judgment agents compare claims, each claim held by exactly one of them. You alone write the vocabulary, the loads and the report.
+You are the orchestrator. `rules_scan` reads every line and `rules_merge` joins the findings; at most 4 judgment agents compare claims, each claim held by exactly one of them. You alone write the vocabulary, the batches and the report.
 
 #### Step 10: Write the key vocabulary and scan
 Read `references/audit.md`, sections 1-3. Start from the vocabulary the project commits (`docs/models/vocabulary.md`); with none, build it from the code at the commit you check: every tool, state, role and action, setting, hook, gate, set, term and situation, with every alias a page uses and every retired name. Keys you add for this audit go in a scratch commit as section 2 says: the project never changes during a check.
@@ -145,17 +145,17 @@ Parameters: commit (the checked commit, or the scratch commit when you added key
 Wait for: the summary; `linesInScope` must equal `linesWritten`. When many claims are untabled, add keys or aliases and scan again, as section 3 says.
 When the commit you check is not the one tmb's code graph indexes, check code claims by reading that commit's source; else use `code_graph_find` and `code_graph_symbol`.
 
-#### Step 11: Split the claims into loads
-Follow `references/audit.md`, section 4: at most 4 loads, split along the code graph's areas (`code_graph_area_list`) so one agent holds the pages and tables of the parts that talk about each other, each table and each page in exactly one load, written to `loads.md`. Never one agent per lens or per chunk: two agents holding one claim judge it twice.
+#### Step 11: Split the claims into batches
+Follow `references/audit.md`, section 4: at most 4 batches, split along the code graph's areas (`code_graph_area_list`) so one agent holds the pages and tables of the parts that talk about each other, each table and each page in exactly one batch, written to `batches.md`. Never one agent per lens or per chunk: two agents holding one claim judge it twice.
 
-#### Step 12: Judge each load
-Where the host can start subagents, start one agent per load at once, each with the brief in section 5; else judge the loads yourself in turn. Each writes its findings to its own file in the out folder and returns its counts: a load is done when every table row is compared and every page read. A load that ran out of room is split and only its unfinished half runs again.
+#### Step 12: Judge each batch
+Where the host can start subagents, start one agent per batch at once, each with the brief in section 5; else judge the batches yourself in turn. Each writes its findings to its own file in the out folder and returns its counts: a batch is done when every table row is compared and every page read. A batch that ran out of room is split and only its unfinished half runs again.
 
 #### Step 13: Merge, verify and pass the coverage gate
 Call MCP tool: `rules_merge`
 Parameters: out (the scan's out folder)
 Wait for: the merge summary; `everyIdOnce` must be true.
-Re-read each item's lines at the checked commit, drop one that does not hold with the reason, and sort each into fix or question (section 6). The gate: every line scanned, every table and page in one load, every load done, every id merged. A gap anywhere: say the audit is incomplete, name what was not covered, and report it as partial, never as a result.
+Re-read each item's lines at the checked commit, drop one that does not hold with the reason, and sort each into fix or question (section 6). The gate: every line scanned, every table and page in one batch, every batch done, every id merged. A gap anywhere: say the audit is incomplete, name what was not covered, and report it as partial, never as a result.
 
 ### Phase 7: With the Human
 
@@ -199,7 +199,7 @@ Result: one issue, one decision, then a docs task for the page that loses.
 
 Example 2: a full audit, report-only
 User says: "Audit all the docs and give me a report; don't file anything."
-Actions: the request already asks for the report, so the audit starts without asking; the committed vocabulary holds 300 keys; `rules_scan` reads 40 pages and 6,000 lines and reports 20 mechanical findings; four agents judge four loads; `rules_merge` joins 70 findings into 50 items with every id once; Step 13 drops two items that did not hold.
+Actions: the request already asks for the report, so the audit starts without asking; the committed vocabulary holds 300 keys; `rules_scan` reads 40 pages and 6,000 lines and reports 20 automated check findings; four agents judge four batches; `rules_merge` joins 70 findings into 50 items with every id once; Step 13 drops two items that did not hold.
 Result: a report file stating the four agents it started, with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
 
 Example 3: a refused close
@@ -242,6 +242,6 @@ Error: `rules_merge` refuses a row, naming its file and line
 Cause: a judgment agent wrote a row missing a field, or an id another row has.
 Solution: fix that row in its file, never drop it, and merge again.
 
-Error: a load reports a table or page it could not finish
-Cause: the load was too large for one context.
-Solution: split the load and run only the unfinished half again.
+Error: a batch reports a table or page it could not finish
+Cause: the batch was too large for one context.
+Solution: split the batch and run only the unfinished half again.

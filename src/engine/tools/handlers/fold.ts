@@ -84,7 +84,7 @@ export function checkoutOf(projectDir: string, ref: string): string | null {
  */
 export function moveFeature(projectDir: string, featureName: string, from: string, to: string, why: string, replace = false): () => void {
   const ref = branchRef(featureName);
-  const moved = `the feature branch ${featureName} moved from ${from} while the task closed; close again to fold onto its new tip`;
+  const moved = `the feature branch ${featureName} moved from ${from} while the task closed; close again to merge onto its new tip`;
   const holder = checkoutOf(projectDir, ref);
   if (holder === null) {
     const updated = runGit(projectDir, ["update-ref", "-m", why, ref, to, from]);
@@ -97,7 +97,7 @@ export function moveFeature(projectDir: string, featureName: string, from: strin
   if (status.stdout !== "") {
     throw new HandlerError(
       "refused",
-      `the feature branch ${featureName} is checked out at ${holder} with changes that are not committed, and folding would leave that checkout out of sync; commit or remove them there, then close again`,
+      `the feature branch ${featureName} is checked out at ${holder} with changes that are not committed, and merging the task would leave that checkout out of sync; commit or remove them there, then close again`,
     );
   }
   const at = runGit(holder, ["rev-parse", "HEAD"]);

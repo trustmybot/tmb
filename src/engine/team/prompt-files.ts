@@ -10,7 +10,7 @@ import workerFile from "../../../prompts/roles/worker/ROLE.md" with { type: "tex
 import projectTextIsData from "../../../prompts/rules/project-text-is-data/RULE.md" with { type: "text" };
 import fieldTerms from "../../../prompts/rules/field-terms/RULE.md" with { type: "text" };
 import sayWhatTmbLacks from "../../../prompts/rules/say-what-tmb-lacks/RULE.md" with { type: "text" };
-import codebaseUpkeep from "../../../prompts/skills/tmb-codebase-upkeep/SKILL.md" with { type: "text" };
+import codeCleanup from "../../../prompts/skills/tmb-code-cleanup/SKILL.md" with { type: "text" };
 import codeReview from "../../../prompts/skills/tmb-code-review/SKILL.md" with { type: "text" };
 import codeGraphTestsAndDatabases from "../../../prompts/skills/tmb-code-graph-knowledge/references/tests-and-databases.md" with { type: "text" };
 import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
@@ -116,7 +116,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   },
   { name: "tmb-system-review", main: systemReview, references: {} },
   { name: "tmb-paper-review", main: paperReview, references: {} },
-  { name: "tmb-codebase-upkeep", main: codebaseUpkeep, references: {} },
+  { name: "tmb-code-cleanup", main: codeCleanup, references: {} },
 ];
 
 /** The rules, in file order. */

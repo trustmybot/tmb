@@ -396,7 +396,7 @@ export class TaskService {
     const rebased = !isAncestor(worktree, from, head);
     // A fold that adds no commit would record the feature's tip, another task's commit, as this task's.
     const alreadyOnFeature = () =>
-      new HandlerError("refused", `the task's work is already on the feature branch ${feature.name} at ${from}, so folding it would add no commit of the task's own, and task ${id} stays in progress`);
+      new HandlerError("refused", `the task's work is already on the feature branch ${feature.name} at ${from}, so merging it would add no commit of the task's own, and task ${id} stays in progress`);
     if (head === from) {
       // The tip is this task's own commit when an earlier close moved the feature branch and stopped before
       // it recorded the task closed. Only another task recording the commit makes it not the task's own.
@@ -427,7 +427,7 @@ export class TaskService {
         store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, spec, commitSha: folded, foldedFrom: from });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
-        fold.undo = moveFeature(dir, feature.name, from, folded, `tmb: fold task ${id} into ${feature.name}`);
+        fold.undo = moveFeature(dir, feature.name, from, folded, `tmb: merge task ${id} into ${feature.name}`);
       });
     } catch (error) {
       fold.undo?.();

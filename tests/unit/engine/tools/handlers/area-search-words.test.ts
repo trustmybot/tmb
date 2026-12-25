@@ -1,4 +1,4 @@
-// An area's search words: code_graph_area_set takes them as asked_as, a rewrite keeps them, and every
+// An area's search words: code_graph_area_set takes them as search_terms, a rewrite keeps them, and every
 // reader of an area's purpose leaves them out.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -52,41 +52,41 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-describe("code_graph_area_set's asked_as", () => {
+describe("code_graph_area_set's search_terms", () => {
   test("is answered and listed in a field of its own, empty for an area without it", async () => {
-    expect(await set({ ...BILLING, asked_as: `  charge,\n money back, why was I charged twice? ` })).toMatchObject({ purpose: BILLING.purpose, askedAs: WORDS });
-    expect(await listed("billing")).toMatchObject({ purpose: BILLING.purpose, askedAs: WORDS });
-    expect(await listed("tests")).toMatchObject({ askedAs: "" });
+    expect(await set({ ...BILLING, search_terms: `  charge,\n money back, why was I charged twice? ` })).toMatchObject({ purpose: BILLING.purpose, searchTerms: WORDS });
+    expect(await listed("billing")).toMatchObject({ purpose: BILLING.purpose, searchTerms: WORDS });
+    expect(await listed("tests")).toMatchObject({ searchTerms: "" });
   });
 
   test("is kept by a rewrite without it, by the area's name or id, and removed by an empty one", async () => {
-    const { id } = await set({ ...BILLING, asked_as: WORDS });
-    expect(await set({ ...BILLING, purpose: "Bills.", include: ["src/billing/**"] })).toMatchObject({ purpose: "Bills.", include: ["src/billing/**"], askedAs: WORDS });
-    expect(await set({ ...BILLING, name: id })).toMatchObject({ name: "billing", askedAs: WORDS });
-    expect(await set({ ...BILLING, asked_as: " " })).toMatchObject({ purpose: BILLING.purpose, askedAs: "" });
-    expect(await set(BILLING)).toMatchObject({ askedAs: "" });
+    const { id } = await set({ ...BILLING, search_terms: WORDS });
+    expect(await set({ ...BILLING, purpose: "Bills.", include: ["src/billing/**"] })).toMatchObject({ purpose: "Bills.", include: ["src/billing/**"], searchTerms: WORDS });
+    expect(await set({ ...BILLING, name: id })).toMatchObject({ name: "billing", searchTerms: WORDS });
+    expect(await set({ ...BILLING, search_terms: " " })).toMatchObject({ purpose: BILLING.purpose, searchTerms: "" });
+    expect(await set(BILLING)).toMatchObject({ searchTerms: "" });
   });
 
   test("holds at most 25 words, and a longer one is refused with its count", async () => {
     const words = (count: number) => Array.from({ length: count }, (_, i) => `word${i}`).join(", ");
-    expect(await set({ ...BILLING, asked_as: words(25) })).toMatchObject({ askedAs: words(25) });
-    expect(await refusal({ ...BILLING, asked_as: words(26) })).toContain("asked_as has 26 words, and at most 25 are taken");
+    expect(await set({ ...BILLING, search_terms: words(25) })).toMatchObject({ searchTerms: words(25) });
+    expect(await refusal({ ...BILLING, search_terms: words(26) })).toContain("search_terms has 26 words, and at most 25 are taken");
   });
 
   test("is where a purpose with the mark in it is sent, and nothing is written", async () => {
-    await set({ ...BILLING, asked_as: WORDS });
-    for (const purpose of ["Bills. Also asked as: charge", "Bills, also asked as: charge, and more"]) expect(await refusal({ ...BILLING, purpose })).toContain("give those words in asked_as");
-    expect(await listed("billing")).toMatchObject({ purpose: BILLING.purpose, askedAs: WORDS });
+    await set({ ...BILLING, search_terms: WORDS });
+    for (const purpose of ["Bills. Also asked as: charge", "Bills, also asked as: charge, and more"]) expect(await refusal({ ...BILLING, purpose })).toContain("give those words in search_terms");
+    expect(await listed("billing")).toMatchObject({ purpose: BILLING.purpose, searchTerms: WORDS });
   });
 
   test("is refused when it holds the mark or a sentence end before its last word, which could not be read apart again", async () => {
-    for (const asked_as of ["Also asked as: charge", "charged twice? money back", "charge. refund"]) expect(await refusal({ ...BILLING, asked_as })).toContain("asked_as is one list");
+    for (const search_terms of ["Also asked as: charge", "charged twice? money back", "charge. refund"]) expect(await refusal({ ...BILLING, search_terms })).toContain("search_terms is one list");
   });
 });
 
 describe("the search words are in no purpose shown", () => {
   beforeAll(async () => {
-    await set({ ...BILLING, asked_as: WORDS });
+    await set({ ...BILLING, search_terms: WORDS });
   });
 
   test("by the area labels", () => {

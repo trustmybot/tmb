@@ -1,7 +1,7 @@
 // The search by topic over one repo's code graph: the concepts and the areas about it, each
 // kind ranked by itself, and code-graph's own find for the code. searchCode answers every caller, such as code_search and `tmb search`.
 import type { Database } from "bun:sqlite";
-import { areaTopic, conceptTopic, isNamedAs, rankByTopic, splitAskedAs, topicWords } from "../../../topic-search.ts";
+import { areaTopic, conceptTopic, isNamedAs, rankByTopic, splitSearchTerms, topicWords } from "../../../topic-search.ts";
 import { type Area, areaFilter, areasOf, type Concept, type ConceptKind, conceptPage, find, type Hit, listAreas, listConcepts, symbolAreaFilter, TESTS_AREA } from "../../graph/index.ts";
 import { isObject, similarNames } from "../../platform/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
@@ -89,7 +89,7 @@ const conceptFound = ({ name, kind, body, status, anchors }: Concept): TopicFoun
   kind: "concept",
   name,
   conceptKind: kind,
-  text: splitAskedAs(body).shown,
+  text: splitSearchTerms(body).shown,
   status,
   steps: anchors.map(({ path, qualifiedName }) => ({ path, name: qualifiedName || null })),
 });

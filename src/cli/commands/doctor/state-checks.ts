@@ -98,7 +98,7 @@ export function unfinishedCheck(env: DoctorEnv, projectDir: string, store: Store
     status: "warn",
     summary: `${lines.length} run${lines.length === 1 ? ", session or task has" : "s, sessions or tasks have"} a start and no end: still running, or stuck`,
     details: lines,
-    fix: { say: "shown only: the planner decides whether to leave, resume or drop each; slow, quiet and unknown are judgments, as a long build can be quiet too" },
+    fix: { say: "shown only: the planner decides whether to leave, resume or abandon each; slow, quiet and unknown are judgments, as a long build can be quiet too" },
   });
 }
 

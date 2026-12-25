@@ -35,7 +35,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:settings_questions | onboarding questions | onboard_questions |
 | tool:settings_answer | answer a question | onboard_answer |
 | tool:team_role_list | role list | role_list |
-| tool:team_role_change |  |  |
+| tool:team_role_permission_set |  | team_role_change |
 | tool:team_role_create | creates a role, created role, created agent | role_create |
 | tool:team_role_delete |  | role_delete |
 | tool:code_search | search by topic |  |
@@ -285,7 +285,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | sit:release | release channels, release workflow |  |
 | skill:tmb-code-graph-knowledge | code graph knowledge |  |
 | skill:tmb-code-review | tmb-code-review |  |
-| skill:tmb-codebase-upkeep | tmb-codebase-upkeep |  |
+| skill:tmb-code-cleanup | tmb-code-cleanup | tmb-codebase-upkeep |
 | skill:tmb-doc-review | doc review skill | tmb-design-check, tmb-rules-check |
 | skill:tmb-system-review | system review skill, architecture review, design audit |  |
 | skill:tmb-docs | tmb-docs |  |
@@ -301,9 +301,11 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:worktree | worktree, worktrees |  |
 | term:record | the record |  |
 | term:fold |  |  |
+| term:task_merge | merges into the feature branch, merged into the feature branch | folds into the feature branch, folded into the feature branch |
 | term:cheatcode | special-cased code, special-casing, special-case |  |
 | term:area | code graph area |  |
 | term:concept |  |  |
+| term:search_terms | `search_terms` | asked_as, askedAs |
 | term:shared-folder |  |  |
 | term:code-graph | code graph, code-graph |  |
 | term:syncer | syncer |  |
@@ -365,5 +367,8 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:events.type | events.type |  |
 | term:open-task | open task, open tasks, task is open, tasks are open, task open |  |
 | term:closed-task | closed task, closed tasks |  |
+| term:automated_check_finding | automated check finding, automated check findings | mechanical defect, mechanical defects |
+| term:permission_denial | permission denial, permission denials | gate denial, gate denials |
+| term:reporting_guideline | reporting guideline, reporting guidelines | reporting norm, reporting norms, norm layer |
 | term:suggestion | suggestion, suggested answer, recommended answer |  |
 | term:release-candidate | release candidate, passed rc, an rc |  |

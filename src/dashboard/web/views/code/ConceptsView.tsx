@@ -3,7 +3,7 @@
 // recording a concept is the planner's tool call.
 import { WorkflowIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
-import { conceptTopic, rankByTopic, splitAskedAs } from '../../../../topic-search.ts';
+import { conceptTopic, rankByTopic, splitSearchTerms } from '../../../../topic-search.ts';
 import { useApi } from '../../api/index.ts';
 import { Badge, EntryKind, FoldEntry, joinedFacts, MarkerTile, RailEntry } from '../../shared/index.ts';
 import { Blankslate } from '../../ui/index.ts';
@@ -79,7 +79,7 @@ function ConceptEntry({ concept, rail, fold }: { concept: Concept; rail: boolean
     >
       <div className="space-y-4">
         {concept.statusReason !== null ? <p data-status-reason className="text-sm font-semibold text-fg">{concept.statusReason}</p> : null}
-        <p data-concept-text className="max-w-prose text-sm whitespace-pre-line text-fg">{splitAskedAs(concept.body).shown}</p>
+        <p data-concept-text className="max-w-prose text-sm whitespace-pre-line text-fg">{splitSearchTerms(concept.body).shown}</p>
         {concept.kind === 'flow' ? (
           <Steps title="Steps" steps={concept.steps} markerOf={(_, i) => i + 1} />
         ) : (

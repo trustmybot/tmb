@@ -9,6 +9,7 @@ import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { SANDBOX_NOTE } from "../../../src/adapters/antigravity/host.ts";
 import { adapter } from "../../../src/adapters/claude-code/index.ts";
+import { withTmbChecksum } from "../../../src/adapters/claude-code/role-files.ts";
 import { defaultPermissions, openProjectStore, type Permission, PERMISSIONS, type Store, subagentRolesOf, toolsOutOfReach } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 
@@ -46,26 +47,45 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-describe("team_role_change and the agent files", () => {
+describe("an agent file written before team_role_change became team_role_permission_set", () => {
+  const FORMER = "team_role_change";
+  const NOW = "team_role_permission_set";
+  const GRANT = { for_role: "worker", permission: "task.abandon", change: "grant", role: "worker" };
+
+  test("still denies it: the host by the former name, tmb by either name; a refresh denies the name now", async () => {
+    const current = readFileSync(workerFile(), "utf8");
+    expect(current).toContain(`mcp__tmb__${NOW}`);
+    writeFileSync(workerFile(), withTmbChecksum(current.replace(/^# checksum: .*\n/m, "").replaceAll(NOW, FORMER)));
+    expect(deniedLine()).toContain(`mcp__tmb__${FORMER}`);
+
+    for (const name of [FORMER, NOW]) expect((await session.call(name, GRANT)).isError).toBe(true);
+    expect(store.listRoleChanges()).toEqual([]);
+
+    adapter.writeRoles(project, subagentRolesOf(store, "claude-code"));
+    expect(readFileSync(workerFile(), "utf8")).toBe(current);
+  });
+});
+
+describe("team_role_permission_set and the agent files", () => {
   test("a grant stops the worker's agent file denying the tool, and a revoke denies it again", async () => {
     expect(deniedLine()).toContain("mcp__tmb__task_abandon");
 
-    const granted = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
+    const granted = await session.call("team_role_permission_set", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(granted.isError).toBeFalsy();
     expect(deniedLine()).not.toContain("mcp__tmb__task_abandon");
 
-    const revoked = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "revoke" });
+    const revoked = await session.call("team_role_permission_set", { for_role: "worker", permission: "task.abandon", change: "revoke" });
     expect(revoked.isError).toBeFalsy();
     expect(deniedLine()).toContain("mcp__tmb__task_abandon");
   });
 
   test("a grant that changes nothing rewrites nothing", async () => {
-    await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
+    await session.call("team_role_permission_set", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(rewrites).toBe(1);
     const before = readFileSync(workerFile(), "utf8");
 
     // An edited agent file is kept on any rewrite, so the listener's calls, not the file, show whether one ran.
-    const again = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
+    const again = await session.call("team_role_permission_set", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(JSON.parse(text(again)).changed).toBe(false);
     expect(rewrites).toBe(1);
     expect(readFileSync(workerFile(), "utf8")).toBe(before);
@@ -75,7 +95,7 @@ describe("team_role_change and the agent files", () => {
     const edited = `${readFileSync(workerFile(), "utf8")}\nEdited by hand.\n`;
     writeFileSync(workerFile(), edited);
 
-    const granted = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
+    const granted = await session.call("team_role_permission_set", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(granted.isError).toBeFalsy();
     expect(JSON.parse(text(granted)).changed).toBe(true);
     expect(rewrites).toBe(1);
@@ -87,13 +107,13 @@ describe("team_role_change and the agent files", () => {
     const designerDenied = () => readFileSync(path.join(project, ".claude", "agents", "designer.md"), "utf8").split("\n").find((line) => line.startsWith("disallowedTools:")) ?? "";
     expect(designerDenied()).toContain("mcp__tmb__issue_note");
 
-    const granted = await session.call("team_role_change", { for_role: "designer", permission: "issue.note", change: "grant" });
+    const granted = await session.call("team_role_permission_set", { for_role: "designer", permission: "issue.note", change: "grant" });
     expect(granted.isError).toBeFalsy();
     expect(designerDenied()).not.toContain("mcp__tmb__issue_note");
   });
 
   test("a former action name is refused with the name it has now", async () => {
-    const refused = await session.call("team_role_change", { for_role: "worker", permission: "graph.write", change: "grant" });
+    const refused = await session.call("team_role_permission_set", { for_role: "worker", permission: "graph.write", change: "grant" });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toContain("graph.write is now code_graph.write");
   });

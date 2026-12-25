@@ -261,9 +261,9 @@ describe("an earlier tmb's graph", () => {
     await makeOldGraph(null, (db) => writeArea(db, "stock", "What is left\n\nAlso asked as: inventory, warehouse"));
     const stock = () => withGraph((db) => listAreas(db).find(({ name }) => name === "stock"));
     expect(await copyWarning()).toBe("");
-    expect(stock()).toMatchObject({ purpose: "What is left", askedAs: "inventory, warehouse" });
+    expect(stock()).toMatchObject({ purpose: "What is left", searchTerms: "inventory, warehouse" });
     withGraph((db) => refusedNot(removeArea(db, "stock")));
-    expect(oldGraphs(project, null)[0]!.lacks).toMatchObject([{ what: "area stock", reads: expect.stringMatching(/^purpose What is left; also asked as inventory, warehouse; include /) }]);
+    expect(oldGraphs(project, null)[0]!.lacks).toMatchObject([{ what: "area stock", reads: expect.stringMatching(/^purpose What is left; search terms inventory, warehouse; include /) }]);
   });
 
   test("leaves a name the shared file holds, but not its unwritten tests area", async () => {

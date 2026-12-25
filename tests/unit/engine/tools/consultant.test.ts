@@ -86,12 +86,12 @@ describe("a consultant's actions", () => {
     expect(agentRow("analyst")).toBeNull();
   });
 
-  test("team_role_change refuses granting a consultant any action but issue.note", async () => {
+  test("team_role_permission_set refuses granting a consultant any action but issue.note", async () => {
     await planner.call("team_role_create", { ...ANALYST, permissions: [] });
-    const refused = await planner.call("team_role_change", { for_role: "analyst", permission: "task.start", change: "grant" });
+    const refused = await planner.call("team_role_permission_set", { for_role: "analyst", permission: "task.start", change: "grant" });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toContain("consultant");
-    const granted = await planner.call("team_role_change", { for_role: "analyst", permission: "issue.note", change: "grant" });
+    const granted = await planner.call("team_role_permission_set", { for_role: "analyst", permission: "issue.note", change: "grant" });
     expect(granted.isError).toBeFalsy();
   });
 

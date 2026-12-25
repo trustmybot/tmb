@@ -38,7 +38,7 @@ function header(summary: PaperEvaluateSummary): string[] {
     `- Data files: ${listed(summary.dataFiles)}`,
     `- Claims: ${summary.verdicts.supported_accepted + summary.verdicts.supported_not_accepted + summary.verdicts.refuted + summary.verdicts.untested} (${verdicts})`,
     `- Findings: ${findings}`,
-    `- Norms skipped: ${summary.norms.skipped.length}; findings overridden: ${summary.norms.overridden}`,
+    `- Reporting guidelines skipped: ${summary.norms.skipped.length}; findings overridden: ${summary.norms.overridden}`,
     `- Judgment items: ${summary.judgmentItems}`,
   ];
 }
@@ -82,7 +82,7 @@ function findingSection(findings: readonly LayeredFinding[]): string[] {
 }
 
 function normSection(skipped: readonly SkippedNorm[], overridden: readonly OverriddenFinding[]): string[] {
-  const out = ["", "## Norms skipped", ""];
+  const out = ["", "## Reporting guidelines skipped", ""];
   if (skipped.length === 0) out.push("None.");
   for (const norm of skipped) out.push(`- ${norm.norm} (${norm.source}, ${norm.kind}): ${norm.reason}`);
   out.push("", "## Findings overridden", "");

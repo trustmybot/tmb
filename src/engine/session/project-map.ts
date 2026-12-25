@@ -67,7 +67,7 @@ function graphFlagLine(db: ReturnType<typeof openGraphDb>): string | null {
 /**
  * The one line on the areas the last index flagged: files in no area, and areas marked broken or
  * for review, then the concepts the re-check marked broken; null when every file is placed and
- * nothing is marked. The planner redraws areas itself (trustmybot/tmb#465) and rewrites or
+ * nothing is marked. The planner redefines areas itself (trustmybot/tmb#465) and rewrites or
  * removes a broken concept (trustmybot/tmb#310).
  */
 export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | null {
@@ -76,7 +76,7 @@ export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | n
   if (flags.broken.length > 0) parts.push(`broken, matching no file: ${flags.broken.map(oneLineText).join(", ")}`);
   if (flags.review.length > 0) parts.push(`for review, their size moved by more than a quarter: ${flags.review.map(oneLineText).join(", ")}`);
   const sentences: string[] = [];
-  if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them.`);
+  if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}. Redefine them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them.`);
   if (brokenConcepts.length > 0) {
     const named = brokenConcepts.slice(0, BROKEN_CONCEPTS_MAX).map(oneLineText).join(", ");
     const unnamed = brokenConcepts.length - BROKEN_CONCEPTS_MAX;

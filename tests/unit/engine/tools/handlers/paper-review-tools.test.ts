@@ -250,9 +250,9 @@ describe("paper_evaluate", () => {
     expect(report).toContain("- d1: the defeater d1 has no answer");
     expect(report).toContain("### c_rec: untested\n\nReason chain:\n\n- c_rec (untested): the sub-claim c_ref is refuted\n- c_ref (refuted): haiku = 0.74 is not less than opus = 0.7134");
     expect(report).toContain("- Line 5: .71 matched opus");
-    for (const heading of ["### Structural", "### Semantic", "### Norm", "## Norms skipped", "## Findings overridden", "## Judgment items (1)"]) expect(report).toContain(heading);
+    for (const heading of ["### Structural", "### Semantic", "### Norm", "## Reporting guidelines skipped", "## Findings overridden", "## Judgment items (1)"]) expect(report).toContain(heading);
     expect(report).toContain("| count_mismatch | three models | says 3, lists 2 | 13 |");
-    expect(report).toContain("- venue.anonymous_authors (venue, prohibition): the registry sets no norm setting venue.anonymous");
+    expect(report).toContain("- venue.anonymous_authors (venue, prohibition): the registry sets no reporting guideline setting venue.anonymous");
     expect(report).toContain('- project.internal_codes on "H1" (line 9), overridden by preregistration.hypotheses_reported');
     expect(report).toContain("- Line 10: Most runs were short.");
   });

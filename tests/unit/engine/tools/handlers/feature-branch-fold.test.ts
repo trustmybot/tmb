@@ -275,7 +275,7 @@ describe("folding a closed task into its feature branch", () => {
     const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.cleanupProblems[0]).not.toContain("Commit or ignore them");
     expect(closed.cleanupProblems[0]).toContain("Ignore them or remove them");
-    expect(closed.cleanupProblems[0]).toContain(`A commit made in that worktree stays on the branch ${started.branch} and is not folded into the feature branch`);
+    expect(closed.cleanupProblems[0]).toContain(`A commit made in that worktree stays on the branch ${started.branch} and is not merged into the feature branch`);
   });
 
   test("a commit made in a done task's kept worktree keeps its branch and worktree at a session start with no task open", async () => {
@@ -292,7 +292,7 @@ describe("folding a closed task into its feature branch", () => {
     const task = store.getTask(started.id)!;
     const cleanup = removeTaskCheckout(store, task, project, started.worktree, started.branch);
     expect(cleanup.problems).toEqual([
-      `the worktree ${started.worktree} and the branch ${started.branch} were kept: the branch holds 1 commit past the task's commit ${folded}, not folded into the feature branch. ` +
+      `the worktree ${started.worktree} and the branch ${started.branch} were kept: the branch holds 1 commit past the task's commit ${folded}, not merged into the feature branch. ` +
         `Carry them into a task, or delete them for good, with any uncommitted changes and files in the worktree: git -C ${project} worktree remove --force ${started.worktree} && git -C ${project} branch -D ${started.branch}`,
     ]);
     expect(retryKeptCheckouts(store, project, store.listTasks("done"))).toEqual([]);

@@ -141,7 +141,7 @@ ${JSON_NOTE}`;
           result.changed
             ? `${action === "grant" ? "Granted" : "Revoked"} ${name} ${action === "grant" ? "to" : "from"} ${role}.\n${roleLine(result.role)}`
             : `${role} ${action === "grant" ? "already holds" : "does not hold"} ${name}; nothing was recorded.\n${roleLine(result.role)}`;
-        return { operation: "team_role_change", input: { for_role: role, permission: name, change: action }, json: values.json === true, format };
+        return { operation: "team_role_permission_set", input: { for_role: role, permission: name, change: action }, json: values.json === true, format };
       }
       default:
         throw this.actionError(action);
@@ -150,11 +150,11 @@ ${JSON_NOTE}`;
 
   /**
    * A grant or revoke that changed the role's permissions rewrites the agent files of each host the
-   * project is set up for, as the tool server does after team_role_change, so the host offers the role
+   * project is set up for, as the tool server does after team_role_permission_set, so the host offers the role
    * the tools its permissions now allow.
    */
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
-    if (request.operation !== "team_role_change" || !(result as RoleChangeResult).changed) return;
+    if (request.operation !== "team_role_permission_set" || !(result as RoleChangeResult).changed) return;
     let writes: RoleFilesWrite[];
     try {
       writes = writeRoleFiles(store, projectDir, this.adapters);

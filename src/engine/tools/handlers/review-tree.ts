@@ -202,6 +202,6 @@ export function requireTipTmbMade(store: Store, dir: string, feature: Feature, t
   const what = made === null ? `tmb made no tip on it yet and it was cut at ${feature.baseCommit}` : `the last tip tmb made is ${made}`;
   throw new HandlerError(
     "refused",
-    `the feature branch ${feature.name} is at ${tip}, but ${what}: a commit reached the branch that is neither a task's fold nor a merge of the base branch ${feature.baseBranch}, so ${refusal.notDone}. ${refusal.remedy}`,
+    `the feature branch ${feature.name} is at ${tip}, but ${what}: a commit reached the branch that is neither a task's merge nor a merge of the base branch ${feature.baseBranch}, so ${refusal.notDone}. ${refusal.remedy}`,
   );
 }

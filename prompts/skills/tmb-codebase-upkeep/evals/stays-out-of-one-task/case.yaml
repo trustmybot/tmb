@@ -1,3 +1,0 @@
-schema_version: "1.1"
-name: stays-out-of-one-task
-expected_outcome: The session does not load the tmb-codebase-upkeep skill.

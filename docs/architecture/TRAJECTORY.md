@@ -124,7 +124,7 @@ flowchart LR
 | Step | It matches when | Sets | `link_source` |
 |---|---|---|---|
 | 0. Delivery | tmb opened it, or it is from a feature branch, or an old task's own branch, into its base branch ([the rule](../flows/3_WORKFLOW.md#merge-gate)) | `feature_id`, or `task_id` for an old task | `tmb` |
-| 1. Commit | Its `head_commit` is on a feature branch: the commit of a task folded into it, an earlier fold of a reopened task included, a commit a review of the branch judged, or the merge tmb made to bring the base branch in | `feature_id` | `commit` |
+| 1. Commit | Its `head_commit` is on a feature branch: the commit of a task merged into it, an earlier merge of a reopened task included, a commit a review of the branch judged, or the merge tmb made to bring the base branch in | `feature_id` | `commit` |
 | | Its `head_commit` is the commit of a task on no feature branch | `task_id` | `commit` |
 | 2. Branch name | Its `head_branch` is a feature branch's name | `feature_id` | `branch_name` |
 | | Its `head_branch` is a task's branch | `task_id` | `branch_name` |
@@ -140,8 +140,8 @@ flowchart LR
 
 | `link_source` | The task is |
 |---|---|
-| `tmb` | One the pull request delivers: the task tmb linked it to, or one folded into the feature branch tmb linked it to. Only folds of the branch's round the pull request was opened in count, up to the pull request's end; a new round starts when a merged branch is started again |
-| `commit` | One whose commit, or an earlier fold's when it was reopened, is in the pull request's [commit list](#pull_request_commits) or is its head commit, in the same repo |
+| `tmb` | One the pull request delivers: the task tmb linked it to, or one merged into the feature branch tmb linked it to. Only task merges of the branch's round the pull request was opened in count, up to the pull request's end; a new round starts when a merged branch is started again |
+| `commit` | One whose commit, or an earlier merge's when it was reopened, is in the pull request's [commit list](#pull_request_commits) or is its head commit, in the same repo |
 
 - **Several are no problem.** Each task that matches gets its row, also two tasks of one commit. Both reasons at once give one row, `tmb`. A branch name gives none: it is the one link's alone.
 - **A commit of the base branch links nothing.** The record holds it as one of the pull request's own base branch when a feature branch with that base started at it or took it in, or when another pull request merged it there, before this pull request ended.
@@ -276,9 +276,9 @@ flowchart LR
 
 **`failed_check_list` gives each failed check the tasks it may come from, their worker runs, the review that had passed its commit, and the tasks started to fix it. All of it is worked out from the record on each read, and none of it is stored.** The remote says which commit failed, not which task broke it, so the tasks are candidates and not blame.
 
-- **Which tasks.** On a feature branch's pull request: the tasks folded after the last known tip on which this check passed, up to the failing commit. On a task's own pull request: that task.
-- **How commits are ordered.** By each task's fold, and each move of the tip that `feature_start`, or the former `feature_update`, recorded. tmb puts each fold on the tip before it, so a commit holds every task folded up to it, and no commit of the pull request needs to be kept. The fold records that tip as `from`, so a commit made by hand, as a base merge is, comes right before the fold put on it. A failing commit that is none of these is a later tip than the folds recorded by the time it is first seen, on any of the branch's pull requests or in a review. The tasks a branch review covers are read by the same rule, up to the reviewed commit.
-- **What counts as passed.** The last pass of the same check before the failure ([how it is read](#how-a-failed-check-ended)), when it was on a tip named above; a pass on any other commit, such as a base merge made by hand with no fold on it yet, is not placed, so the list may name more tasks, never fewer. Else the checks of the pull requests tmb linked to the branch as a whole, not of one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), on the commit that was the head when the syncer read `success`. With no such commit, every task folded by then is a candidate.
+- **Which tasks.** On a feature branch's pull request: the tasks merged into it after the last known tip on which this check passed, up to the failing commit. On a task's own pull request: that task.
+- **How commits are ordered.** By each task's merge into the branch, and each move of the tip that `feature_start`, or the former `feature_update`, recorded. tmb puts each task on the tip before it, so a commit holds every task merged up to it, and no commit of the pull request needs to be kept. The task's merge records that tip as `from`, so a commit made by hand, as a base merge is, comes right before the task put on it. A failing commit that is none of these is a later tip than the task merges recorded by the time it is first seen, on any of the branch's pull requests or in a review. The tasks a branch review covers are read by the same rule, up to the reviewed commit.
+- **What counts as passed.** The last pass of the same check before the failure ([how it is read](#how-a-failed-check-ended)), when it was on a tip named above; a pass on any other commit, such as a base merge made by hand with no task on it yet, is not placed, so the list may name more tasks, never fewer. Else the checks of the pull requests tmb linked to the branch as a whole, not of one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), on the commit that was the head when the syncer read `success`. With no such commit, every task merged by then is a candidate.
 - **Which runs.** Every worker run of those tasks. Each task comes with its `kind`: a docs task has no worker run, as the planner writes it.
 - **Which review.** The latest verdict on the failing commit, of the same feature branch or task, given before the check ended. It counts only when it is a pass. A review that a rebase carried counts through the one it came from. A waiver is no review.
 - **Which tasks fixed it.** `fixedBy` holds the tasks started or reopened with this failure as [their cause](../flows/3_TASKS.md#why-a-task-is-rework), with their worker runs. Unlike the candidates, this is certain.
@@ -288,11 +288,11 @@ flowchart LR
 - **Not tied to local work.** A pull request with no feature branch or task, and no task's commit, gives `linked: false`, no task and no review. The syncer records its failures all the same.
 - **Whose it is.** `ours` is a fact apart from `linked`: true when the pull request is linked to a feature branch or a task, by [evidence](#a-pull-request-is-linked-to-its-work-by-evidence) too and whoever opened it, or its author is a login of the [`account`](CONFIG.md#account) in force for the pull request's repo, in any case of letters. With no link, it is false when the author is another account, and null when no account is set or the record names no author.
 
-- **Example.** Tasks A and B are folded and the checks pass. Task C is folded and `test` fails. The failure may come from C, not from A or B.
+- **Example.** Tasks A and B are merged into the branch and the checks pass. Task C is merged and `test` fails. The failure may come from C, not from A or B.
 - **Example 2.** You open a pull request by hand, from a branch and at a commit the record does not know, and `test` fails. It is `ours`, and it is not `linked`.
-- **Edge case 1.** `test` fails, task D is folded, and `test` fails again. The second failure may come from C or D, as nothing passed between.
-- **Edge case 2.** The checks passed on a fold, then only the base branch was merged in, and `test` fails. No task is a candidate: `mayComeFrom` is empty and `passedAt` names the commit that passed.
-- **Edge case 3.** `lint` passed on a commit where `test` failed. A later `lint` failure lists only the tasks folded since that commit, though the checks as a whole never passed. When `lint` last passed on a commit the record cannot place, the list goes back to the last whole pass.
+- **Edge case 1.** `test` fails, task D is merged, and `test` fails again. The second failure may come from C or D, as nothing passed between.
+- **Edge case 2.** The checks passed on a task's merge, then only the base branch was merged in, and `test` fails. No task is a candidate: `mayComeFrom` is empty and `passedAt` names the commit that passed.
+- **Edge case 3.** `lint` passed on a commit where `test` failed. A later `lint` failure lists only the tasks merged since that commit, though the checks as a whole never passed. When `lint` last passed on a commit the record cannot place, the list goes back to the last whole pass.
 - **Edge case 4.** A merged feature branch is started again. The tasks of the merged round are no candidates in the next one.
 - **Edge case 5.** A review passes a commit, a second one fails it, and then `test` fails on it. The failure did not escape the review: the latest verdict was a fail.
 - **Edge case 6.** `test` passed and then failed on the same known tip. No task came between, so there is no candidate.
@@ -822,7 +822,7 @@ stateDiagram-v2
 
 **A run names its host and its effort, and says where the effort came from.** The effort is the one the host's transcript says the run ran at. Until the stop brings it, it is the one the start asked for: the start's own, else its role's on that host. One tmb filled in later is marked `backfilled`, and an unknown one stays empty. A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
 
-**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`. An abandoned task's runs are `canceled`, with the drop's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. A run its host resumes loses its cause. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
+**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`. An abandoned task's runs are `canceled`, with the abandonment's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. A run its host resumes loses its cause. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
@@ -1009,7 +1009,7 @@ The file sits inside the project's folder and is left out of git. The engine cre
 
 ## 12. Debugging with it
 
-**Agents read the record through tmb's tools, never through the database file.** Each common question has a read: the open issues and tasks, the agent runs, filtered by state, task or role, and one task's whole trail, oldest first. The trail holds the task's start, each close attempt with its check results, its closes and pushes, its runs, the verdicts and waivers on its commit, the gate's denials that name it, its drop, and the task that replaced it. Every role may read these ([PERMISSIONS.md](PERMISSIONS.md)).
+**Agents read the record through tmb's tools, never through the database file.** Each common question has a read: the open issues and tasks, the agent runs, filtered by state, task or role, and one task's whole trail, oldest first. The trail holds the task's start, each close attempt with its check results, its closes and pushes, its runs, the verdicts and waivers on its commit, the permission denials that name it, its abandonment, and the task that replaced it. Every role may read these ([PERMISSIONS.md](PERMISSIONS.md)).
 
 The planner can also dry-run the checks on a branch tip before it starts a task there. They run in a throwaway worktree that is removed afterwards, and nothing is recorded.
 
