@@ -19,8 +19,8 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
-import { lastRunOf, notFresh, ordinaryItemsOf, panelItemsOf, type PanelRequest, panelNote, panelRoleOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, requireFresh, settlePanel } from "./panel-review.ts";
-import { checklistFindings, judgedRangeOf, numbered, wholeRangeOf } from "./review-checklist.ts";
+import { ordinaryItemsOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen, settlePanel } from "./panel-review.ts";
+import { checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -87,53 +87,52 @@ export class FeatureReviewService {
 
   /**
    * The brief at a tip that holds a panel, which judges the whole branch: the reviewer's own part, in its own
-   * worktree, or for anyone else the panel as it stands and the starts to make.
+   * worktree, or for anyone else the panel as it stands, the starts to make and, once it is open, the ruling's checklist.
    */
   private panelBrief(found: Feature, brief: ReturnType<typeof featureBriefOf>, panel: Panel): FeatureBrief {
     const { store, actor, context } = this;
     const dir = featureDir(store, context.projectDir, found);
     const state = panelStateOf(store, found, panel);
-    const sharedFor = (part: PanelPart) => {
-      const reviewRange = { ...reviewRangeOf(dir, [], brief.mergeBase, brief.tip, brief.base), why: PANEL_RANGE_WHY[part] };
+    const sharedFor = (judges: keyof typeof PANEL_RANGE_WHY) => {
+      const reviewRange = { ...reviewRangeOf(dir, [], brief.mergeBase, brief.tip, brief.base), why: PANEL_RANGE_WHY[judges] };
       return { ...brief, ...checksOf(store, found, brief.tip), reviewRange, ...docReviewOf(store, dir, reviewRange, brief.mergeBase, context) };
     };
     if (actor.kind !== "agent" || actor.role !== "reviewer") {
-      const status = panelStatusOf(store, dir, state, actor.kind === "agent" ? panelStartsOf(store, actor, context, state, brief.review.value) : undefined);
-      const part: PanelPart = status.settled === null && status.waitsFor === null ? "last" : "report";
-      const review = part === "last" ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
-      return { ...sharedFor(part), panel: status, checklist: status.settled === null ? numbered(panelItemsOf(state, part)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+      const status = panelStatusOf(store, dir, state, actor.kind === "agent" ? panelStartsOf(store, actor, context, state) : undefined);
+      const open = rulingOpen(store, dir, state);
+      const review = open ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
+      return { ...sharedFor(open ? "checklist" : "range"), panel: status, checklist: open ? numbered(rulingItemsOf(state)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
     }
     const part = partOf(state, actor.host);
-    if (part === "last") requireFresh(store, actor, state);
-    const review = openReviewWorktree(store, context.projectDir, found, brief.tip, part === "report" ? actor.host : undefined);
+    const review = openReviewWorktree(store, context.projectDir, found, brief.tip, actor.host);
     if (isReviewerHost(store, actor.host)) {
       ensureHostReviewerRun(store, actor.host, actor.session);
-      // Its run names no branch until its verdict, so the panel would not see that this host's reviewer still runs.
-      const run = part === "report" ? verdictRunOf(store, actor.host, { featureId: found.id }) : undefined;
+      // Its run names no branch until it hands its part in, so the panel would not see that this host's reviewer still runs.
+      const run = panelRunOf(store, found, actor.host);
       if (run?.featureId === null) store.setRunFeature(actor, run.id, found.id);
     }
-    // An earlier verdict names what the hosts of its panel found, so a report's brief holds none, nor whether one covers the tip.
+    // An earlier verdict names what the hosts of its panel found, so a panel reviewer's brief holds none, nor whether one covers the tip.
     const waived = brief.coveredBy === "waiver";
-    const apart: Partial<FeatureBrief> = part === "report" ? { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null } : {};
-    return { ...sharedFor(part), ...apart, panel: panelRoleOf(state, part), checklist: numbered(panelItemsOf(state, part)), worktree: review.worktree, projectFolder: review.projectFolder, ...staleNote(review) };
+    const apart: Partial<FeatureBrief> = { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null };
+    return { ...sharedFor(part === "report" ? "range" : "checklist"), ...apart, panel: panelRoleOf(part), checklist: numbered(panelItemsOf(store, state, part, actor.host)), worktree: review.worktree, projectFolder: review.projectFolder, ...staleNote(review) };
   }
 
   async record(input: unknown): Promise<ReviewRecordResult> {
     const { store, actor } = this;
     const given = validateInput<ReviewRecordInput>("feature_review", reviewRecordSchema, input);
-    // The permission table lets only the reviewer, an agent, record a review.
+    // The permission table lets only the reviewer, and the planner for its ruling on a panel, record a review: both are agents.
     if (actor.kind !== "agent") {
-      throw new HandlerError("refused", `only the reviewer records a review; the Human waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);
+      throw new HandlerError("refused", `only the reviewer records a review, and the planner its ruling on a panel review; the Human waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);
     }
     const blocking = given.blocking ?? [];
     const notes = given.notes ?? [];
     if (given.verdict === "pass" && blocking.length > 0) throw new HandlerError("invalid_input", "a pass names no blocking finding; with one, the verdict is fail");
-    if (given.verdict === "fail" && blocking.length === 0) throw new HandlerError("invalid_input", "a fail names at least one blocking finding");
 
     // Every check of the call, made before the suite runs and again after it, since any of them can change meanwhile.
-    const checked = () => {
-      // Only the host whose reviewer is running records a verdict: another host's open run is not this one's.
-      if (openRunsOf(store, actor.host).length === 0) {
+    const ruling = actor.role === PLANNER_ROLE;
+    const checked = (before?: PanelState) => {
+      // The planner rules on a panel with no run of its own; only the host whose reviewer is running records a verdict: another host's open run is not this one's.
+      if (!ruling && openRunsOf(store, actor.host).length === 0) {
         throw new HandlerError(
           "refused",
           "no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, or by a host set up as the reviewer after it read the branch's feature_brief, and tmb records that start",
@@ -142,6 +141,10 @@ export class FeatureReviewService {
       const feature = this.requireOpenFeature(given.feature, "it takes no review");
       const dir = featureDir(store, this.context.projectDir, feature);
       const tip = featureTip(dir, feature);
+      const panel = panelAt(feature, tip);
+      const state = panel === null ? null : panelStateOf(store, feature, panel);
+      if (before !== undefined) refuseHandedInSince(before, state, PASS_NOT_RECORDED.notDone);
+      if (ruling) requireRuling(state, feature.name);
       const resolved = runGit(dir, ["rev-parse", "--verify", "--quiet", `${given.commit}^{commit}`]);
       if (!resolved.ok || resolved.stdout !== tip) {
         throw new HandlerError(
@@ -150,64 +153,61 @@ export class FeatureReviewService {
         );
       }
       // At a tip that holds a panel the record says which part this reviewer has, whatever it was told.
-      const panel = panelAt(feature, tip);
-      const state = panel === null ? null : panelStateOf(store, feature, panel);
-      const part: PanelPart | null = state === null ? null : partOf(state, actor.host);
-      // A report is about its own commit, so neither a task started since nor a base that moved loses it.
-      if (part !== "report") refuseReviewWithOpenTasks(store, feature, "the verdict was not recorded", "starts the reviewer again");
-      if (state !== null && part === "last") requireFresh(store, actor, state);
+      const part: PanelPart | null = state === null || ruling ? null : partOf(state, actor.host);
+      // A report or an answer is about its own commit, so neither a task started since nor a base that moved loses it.
+      if (part === null) refuseReviewWithOpenTasks(store, feature, "the verdict was not recorded", ruling ? "rules again" : "starts the reviewer again");
       // The reviewer edits nothing (trustmybot/tmb#303): its folder is clean and at the tip, and the tip is the one tmb made.
       const underReview = featureReviewFolder(dir, feature, tip);
       requireUntouchedReview(underReview.folder, underReview.tip, this.context.hostOwnFiles?.(this.context.projectDir));
       // The review worktree feature_brief handed over is where the reviewer ran: it too is clean and at the tip.
-      const reviewWorktree = reviewWorktreePath(this.context.projectDir, feature, part === "report" ? actor.host : undefined);
+      const reviewWorktree = reviewWorktreePath(this.context.projectDir, feature, part === null ? undefined : actor.host);
       if (existsSync(reviewWorktree)) requireUntouchedReview(reviewWorktree, tip, this.context.hostOwnFiles?.(reviewWorktree));
       requireTipTmbMade(store, dir, feature, tip);
-      const base = part === "report" ? null : requireTipHoldsBase(store, dir, feature, tip, "the verdict was not recorded");
-      refuseReviewerWhoWrote(store, actor, feature);
+      const base = part !== null ? null : requireTipHoldsBase(store, dir, feature, tip, "the verdict was not recorded");
+      if (!ruling) refuseReviewerWhoWrote(store, actor, feature);
       // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
       // names the branch, since a branch review's start prompt may not name it (trustmybot/tmb#135, trustmybot/tmb#459).
-      const run = state !== null && part === "last" ? lastRunOf(store, state, actor.host) : verdictRunOf(store, actor.host, { featureId: feature.id });
-      if (run === undefined && state !== null && part === "last") throw notFresh(state);
+      const run = ruling ? null : part === null ? verdictRunOf(store, actor.host, { featureId: feature.id }) : panelRunOf(store, feature, actor.host);
       if (run === undefined) {
         throw new HandlerError(
           "refused",
-          `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
+          `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change${part === null ? "" : " or has handed in its report or answer, and each part of a panel takes a new run"}. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
         );
       }
-      const items = state === null || part === null ? ordinaryItemsOf(store, dir, feature, tip) : panelItemsOf(state, part);
+      const items = state === null ? ordinaryItemsOf(store, dir, feature, tip) : part === null ? rulingItemsOf(state) : panelItemsOf(store, state, part, actor.host);
       const range = state === null ? judgedRangeOf(store, dir, feature, tip) : wholeRangeOf(store, dir, feature, tip);
-      // A report settles nothing, so what it left undone refuses no pass of it, as with a fail.
-      const marked = checklistFindings(feature.name, part === "report" ? "fail" : given.verdict, items, given.checklist ?? [], range);
-      if (state !== null && part === "last") marked.push(panelNote(state));
-      return { feature, dir, tip, base, run, marked, part };
+      // A report or an answer settles nothing, so what it left undone refuses no pass of it, as with a fail.
+      const marked = checklistFindings(feature.name, part === null ? given.verdict : "fail", items, given.checklist ?? [], range, ruling);
+      // A panel's finding marked as holding is one too.
+      if (given.verdict === "fail" && blocking.length === 0 && !marked.some((finding) => finding.blocking)) throw new HandlerError("invalid_input", `a fail names at least one blocking finding${part === "answer" ? "; in a panel's answer a finding of another host that holds is none, so with no new fault that blocks the verdict is pass" : ""}`);
+      if (state !== null && part === null) marked.push(panelNote(state, reasonsOf(items, given.checklist ?? [])));
+      return { feature, dir, tip, base, run, marked, part, panel: state };
     };
     let state = checked();
     if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
       const compared = state.base;
-      state = checked();
+      state = checked(state.panel ?? undefined);
       if (state.base !== compared) {
         throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base!)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
       }
     }
     const { feature, dir, tip, run, marked, part } = state;
-    const isReport = part === "report";
 
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false })), ...marked];
     const id = store.transaction(() => {
-      const written = store.appendReview(actor, { verdict: isReport ? PANEL_REPORT : given.verdict, findings, featureId: feature.id, commitSha: tip, runId: run.id });
-      if (run.featureId === null && run.taskId === null) store.setRunFeature(actor, run.id, feature.id);
+      const written = store.appendReview(actor, { verdict: part === null ? given.verdict : PANEL_REPORT, findings, featureId: feature.id, commitSha: tip, runId: run?.id ?? null });
+      if (run !== null && run.featureId === null && run.taskId === null) store.setRunFeature(actor, run.id, feature.id);
       return written;
     });
     // A fail can leave an approved branch's tip uncovered.
-    if (!isReport && given.verdict === "fail") refreshLocalMerges(store, actor, this.context.projectDir);
+    if (part === null && given.verdict === "fail") refreshLocalMerges(store, actor, this.context.projectDir);
     const review = summaryOf(store.getReview(id)!);
-    if (isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED, run.id, actor.session);
-    if (isReport) {
+    if (run !== null && isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED, run.id, actor.session);
+    if (part !== null) {
       const problem = removeReviewWorktree(store, this.context.projectDir, feature, actor.host);
-      return { review, feature: feature.name, covered: false, next: REPORT_NEXT, localMerge: null, mark: { skipped: "a panel report marks no commit" }, ...(problem === null ? {} : { cleanupProblem: problem }) };
+      return { review, feature: feature.name, covered: false, next: PART_NEXT[part], localMerge: null, mark: { skipped: `a panel ${part} marks no commit` }, ...(problem === null ? {} : { cleanupProblem: problem }) };
     }
-    const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, blocking.length);
+    const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, findings.filter((finding) => finding.blocking).length);
     // The verdict is recorded, so the review worktree has done its work.
     const cleanupProblem = removeReviewWorktree(store, this.context.projectDir, feature);
     const covered = given.verdict === "pass";
@@ -351,14 +351,17 @@ export class FeatureReviewService {
   }
 }
 
-/** Why a panel's reviewRange is the whole branch, for each part. */
-const PANEL_RANGE_WHY: Record<PanelPart, string> = {
-  report: "A panel review judges the whole branch, so this review reads from where the branch leaves its base branch to the tip.",
-  last: "The panel's reports judged this range, from where the branch leaves its base branch to the tip. It is there to look things up in: the last reviewer judges its checklist, not the range again.",
+/** Why a panel's reviewRange is the whole branch, for a part that judges that range and for one that judges its checklist. */
+const PANEL_RANGE_WHY = {
+  range: "A panel review judges the whole branch, so this review reads from where the branch leaves its base branch to the tip.",
+  checklist: "The panel's reports judged this range, from where the branch leaves its base branch to the tip. It is there to look things up in: an answer, and the planner's ruling, judge their checklist, not the range again.",
 };
 
-/** What a panel reviewer is told once its report is recorded. */
-const REPORT_NEXT = "your findings are recorded as this host's report to the panel review, which neither passes nor fails the branch: the panel's last reviewer decides. Your work on it is done";
+/** What a panel reviewer is told once its part is recorded. */
+const PART_NEXT: Record<PanelPart, string> = {
+  report: "your findings are recorded as this host's report to the panel review, which neither passes nor fails the branch: the planner rules once each host answered the others. Your work on it is done",
+  answer: "your answer to the other hosts' findings is recorded, which neither passes nor fails the branch: the planner rules on the panel. Your work on it is done",
+};
 
 /** The brief's note of the shared folders left unlinked in the review worktree, when there is one. */
 const staleNote = (review: { notLinkedStale?: string } | null): Pick<FeatureBrief, "notLinkedStale"> => (review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale });
@@ -401,8 +404,6 @@ function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): v
 function baseMoved(feature: Feature, from: string, to: string): string {
   return `the base branch ${feature.baseBranch} moved from ${from} to ${to}`;
 }
-
-// The role of a session whose subagents share it; see refuseReviewerWhoWrote.
 
 // The operations as the operation table and the command line call them.
 export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => new FeatureReviewService(store, actor, context).brief(input);

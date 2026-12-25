@@ -8,13 +8,13 @@ export type SpawnCandidate = { kind: "task" | "feature"; id: string; title: stri
 
 /**
  * The brief of a feature branch that waits for a review, null for one that does not. It waits when it takes a review and
- * a panel at its tip has no last verdict yet, or a finding a panel reported is not settled (panelWaitsAt), or it has
- * work on it and no review or waiver at its tip.
+ * a host has a part in the panel at its tip, or a finding a panel reported is not settled (panelWaitsAt), or, with no panel
+ * at its tip, it has work on it and no review or waiver there.
  */
 export function briefToReview(store: Store, projectDir: string, feature: Feature): ReturnType<typeof featureBriefOf> | null {
   if (!takesReview(feature)) return null;
   const brief = featureBriefOf(store, projectDir, feature);
-  const waits = panelWaitsAt(store, feature, brief.tip) || (brief.groups.length > 0 && !brief.covered && !brief.reviews.some((review) => review.commit === brief.tip));
+  const waits = panelWaitsAt(store, feature, brief.tip) ?? (brief.groups.length > 0 && !brief.covered && !brief.reviews.some((review) => review.commit === brief.tip));
   return waits ? brief : null;
 }
 

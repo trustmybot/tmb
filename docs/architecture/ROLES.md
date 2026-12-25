@@ -18,7 +18,7 @@ flowchart LR
 | Human | The developer | Intent | Sets the goal, waives a review, and merges. |
 | Planner, addressed as bro | The host's main agent | The spec and design fit | Holds the full picture: the system design and alignment with the Human. It does everything except coding, is the only agent that talks to the Human, and owns the plan, the spec and the design call. |
 | Worker | A subagent the host starts | Functionality | Codes. A contradiction it meets between the spec, a doc or a decision and the code goes in one short note in its report; it does no wider search. |
-| Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. Its verdict, or a Human waiver, is the only thing the gates accept. It reuses the evidence in its brief and probes what that leaves open; a contradiction it meets is a note, not a finding. |
+| Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. The gates accept only its verdict, the planner's ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), or a Human waiver. It reuses the evidence in its brief and probes what that leaves open; a contradiction it meets is a note, not a finding. |
 
 A worker, a reviewer or an agent the project created may instead be another host's main agent, started by the planner ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
 
@@ -52,7 +52,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | The planner | Rule |
 |---|---|
 | **Plans and routes** | Agrees the goal's text with the Human and records it as an issue with its checklist, scopes the work from the code graph, names the feature branch, writes the task spec with the task's checklist, and asks the engine to start the task. |
-| **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. |
+| **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. The one verdict it records is its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), on what the reviewers found and answered. |
 | **Sees to the pull request** | Reads the verdict from the record, never from reply text, and gets the pull request open only once a pass or a waiver covers the work. |
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
 | **Keeps the code graph's knowledge** | Records the flows and rules that span files, and writes, redraws and removes the project's areas without asking the Human. By default only the planner writes or removes an area; a role granted `code_graph.write` may too. |
@@ -96,7 +96,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |
 | **Never edits files** | It also never pushes and never opens a pull request. A verdict is taken (trustmybot/tmb#303) only when the folder under review is clean, ignored files and tmb's own files aside, and its HEAD is the tip the verdict names. Otherwise the verdict is refused and nothing is recorded; the refusal names each dirty file, or the HEAD and the tip. |
 
-- **Edge case 1.** A verdict needs a reviewer run the host started, or one the reviewer host's session opened: at its start, and again on `feature_brief` after a verdict.
+- **Edge case 1.** A reviewer's verdict needs a reviewer run the host started, or one the reviewer host's session opened: at its start, and again on `feature_brief` after a verdict. The planner's ruling on a panel review needs none.
 - **Edge case 2.** A verdict on a tip that has moved is not taken.
 
 ## Each role hands the next a ready environment
@@ -133,7 +133,7 @@ flowchart TD
 **The engine checks every action against one permission table** ([PERMISSIONS.md](PERMISSIONS.md)).
 
 - **Example 1.** The role is the one the caller gives. A subagent passes its own role. The main agent defaults to the planner.
-- **Edge case 2.** tmb cannot prove which agent called. So a verdict also needs an open reviewer run.
+- **Edge case 2.** tmb cannot prove which agent called. So a reviewer's verdict also needs its open run; the planner's ruling on a panel review needs none.
 - **Edge case 3.** The host cannot deny an action. A later gate still holds ([ADAPTERS.md](ADAPTERS.md#what-the-host-can-deny)).
 
 ## Permissions
