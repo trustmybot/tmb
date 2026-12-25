@@ -3,6 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Request, syncProject, writeIssue } from "../../../src/syncer/index.ts";
+import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -13,7 +14,6 @@ type PendingChange = ReturnType<Store["pendingChanges"]["list"]>[number];
 const HUMAN = { kind: "human" } as const;
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const READ = "2026-11-26T00:00:00Z";
-const ok = (body: unknown): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(body) });
 const status = (code: number, headers: Record<string, string> = {}): Answer => ({ sent: true, status: code, headers, body: JSON.stringify({ message: "no" }) });
 const offline: Answer = { sent: false, why: "no_network", said: "no route" };
 

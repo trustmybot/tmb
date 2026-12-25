@@ -304,7 +304,9 @@ flowchart TD
   - **No conflict.** The Human changes the labels, and only the title changed on GitHub. The labels are written, and the next sync brings in the title.
   - **A conflict.** The title changed in both places. The Human is shown both titles, when GitHub's changed and by whom.
   - **One's own kept.** The Human repeats the change with `replace_remote` holding the token of the title shown, and it replaces GitHub's. A title changed there again since is shown instead.
-- **An agent's `replace_remote` changes nothing.** Its change to a mirrored issue's fields is refused with it or without it.
+  - **GitHub's kept.** The Human passes `take_remote` with the field, and their change is dropped.
+- **An edit GitHub did not take is not lost.** One made with no network, or in conflict, is kept as a [pending change](TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept) that issue_get and issue_list show as `pending`, while the issue shows GitHub's value. The next sync sends one that waits for GitHub; when GitHub's change is newer, GitHub's stands and the edit is kept as `superseded`; one in conflict waits for the Human.
+- **An agent answers no conflict.** Its change to a mirrored issue's fields is refused with `replace_remote` or without it, and its `take_remote` is refused.
 
 ## How a tool names an issue
 

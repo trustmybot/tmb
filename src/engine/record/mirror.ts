@@ -8,7 +8,7 @@
 // Each row names its remote repository by its `remotes` row (trustmybot/tmb#467). Callers pass and
 // read the remote as its text, host/owner/name: this file finds or makes the row on a write and
 // reads its text back through a join.
-import type { Actor } from "./actor.ts";
+import { type Actor, SYNCER } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
@@ -69,9 +69,6 @@ const toSyncRow = (row: SyncStateRow): SyncRow => ({
   claimUntil: row.claim_until,
   lastError: row.last_error,
 });
-
-/** Who makes a `remotes` row that a sync_state write needs: only the syncer's rows and onboard's kept lists are written to sync_state. */
-const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 
 /** The SQL that reads rows of `table` with `remote` as the remote's text; the join's column comes last, so it wins over the id. */
 const withRemoteText = (table: string): string => `SELECT ${table}.*, remotes.url AS remote FROM ${table} LEFT JOIN remotes ON remotes.id = ${table}.remote`;

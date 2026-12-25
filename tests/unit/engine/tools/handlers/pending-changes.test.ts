@@ -1,7 +1,7 @@
 // The Human's change to a mirrored issue that its remote did not take: kept as a pending change, shown, answered and taken back.
 // The writer is a stand-in, so no remote and no sync; the syncer's later try is tested in tests/unit/syncer/pending-changes.test.ts.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type RemoteIssueWriter, type Store, writeSetting } from "../../../../../src/engine/index.ts";
+import { type RemoteIssueEdit, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { RemoteIssueConflict } from "../../../../../src/engine/tools/handlers/common.ts";
 import { ConflictError } from "../../../../../src/engine/tools/index.ts";
@@ -238,4 +238,65 @@ test("a stranger's issue shows the Human's own text and none of theirs", async (
   expect(shown).toMatchObject({ field: "title", value: "Mine", state: "conflict" });
   expect(shown).not.toHaveProperty("theirs");
   expect(shown).not.toHaveProperty("base");
+});
+
+describe("the syncer's send of what waits", () => {
+  /** `taking`, with each edit it took. */
+  const listening = () => {
+    const edits: RemoteIssueEdit[] = [];
+    const writer: RemoteIssueWriter = (target, edit, beforeSend) => (edits.push(edit), taking(target, edit, beforeSend));
+    return { edits, writer };
+  };
+
+  test("leaves out an issue whose own repo has sync off, though another repo's poll read its remote", async () => {
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", sync: { enabled: false } }, api: { base_branch: "main" } });
+    const web = mirrored({ repo_id: store.mirror.repoId(SYNCER, "web") });
+    const api = mirrored({ repo_id: store.mirror.repoId(SYNCER, "api"), remote_id: "I2", remote_url: `https://${REMOTE}/issues/2` });
+    for (const id of [web, api]) await run("issue_update", HUMAN, { id, title: "New" }, down);
+    const { edits, writer } = listening();
+    await sendPendingChanges(store, REMOTE, writer);
+    expect(edits).toEqual([{ title: "New" }]);
+    expect(rows(api)).toEqual([["title", "New", "applied"]]);
+    expect(store.pendingChanges.live(web)).toMatchObject([{ state: "waiting", why: "issue sync is off for the repo web, so no sync sends it" }]);
+  });
+
+  test("holds a close back while a task on the issue is not finished, and sends its title", async () => {
+    const id = mirrored();
+    await run("issue_update", HUMAN, { id, title: "New", state: "closed" }, down);
+    const task = store.appendTask(PLANNER, { issueId: id, title: "t", state: "in_progress", featureId: null });
+    const { edits, writer } = listening();
+    await sendPendingChanges(store, REMOTE, writer);
+    expect(edits).toEqual([{ title: "New" }]);
+    expect(store.pendingChanges.live(id)).toMatchObject([{ field: "state", state: "waiting", why: "a task on the issue is not finished, so it is not closed yet" }]);
+    store.updateTask(PLANNER, task, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } });
+    await sendPendingChanges(store, REMOTE, writer);
+    expect(edits[1]).toEqual({ state: "closed" });
+    expect(store.getIssue(id)!.state).toBe("closed");
+  });
+
+  test("a body that settles the required outcomes closes the issue whose work is merged, as the Human's own edit does", async () => {
+    const id = mirrored({ body: "## Required outcomes\n- [ ] a" });
+    const task = store.appendTask(PLANNER, { issueId: id, title: "t", state: "in_progress", featureId: null });
+    store.updateTask(PLANNER, task, { reviewMode: "truest" });
+    store.updateTask(PLANNER, task, { state: "done", move: { cause: "merged", causeRef: null } });
+    await run("issue_update", HUMAN, { id, body: "## Required outcomes\n- [x] a" }, down);
+    expect(store.getIssue(id)!.state).toBe("open");
+    const { edits, writer } = listening();
+    await sendPendingChanges(store, REMOTE, writer);
+    expect(edits.map((edit) => edit.state)).toEqual([undefined, "closed"]);
+    expect(store.getIssue(id)!.state).toBe("closed");
+  });
+
+  test("a failure of tmb's own leaves the change waiting and says so, and the next issue is still tried", async () => {
+    const first = mirrored();
+    const second = mirrored({ remote_id: "I2", remote_url: `https://${REMOTE}/issues/2` });
+    for (const id of [first, second]) await run("issue_update", HUMAN, { id, title: "New" }, down);
+    const { writer } = listening();
+    await sendPendingChanges(store, REMOTE, (target, ...rest) => {
+      if (target.url.endsWith("/1")) throw new Error("broken");
+      return writer(target, ...rest);
+    });
+    expect(store.pendingChanges.live(first)).toMatchObject([{ state: "waiting", why: "tmb failed to send it: broken" }]);
+    expect(rows(second)).toEqual([["title", "New", "applied"]]);
+  });
 });
