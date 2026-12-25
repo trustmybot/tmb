@@ -88,6 +88,8 @@ export type FrontOptions = {
   onWait: (reason: string | null) => void;
   /** Called when the session cannot move, with why and to restart the host. */
   onMoveFailed: (reason: string) => void;
+  /** Called with a `tools/call`'s `params._meta` when the host's message arrives, before the call is sent on. */
+  onToolCallMeta?: (meta: unknown) => void;
   /** What the Human does to restart this host, in the host's words. */
   restartHost: string;
   /** What loads the full new tool definitions into a conversation of this host, in the host's words: the subject of "... loads the full new definitions". */
@@ -788,6 +790,13 @@ export async function runFront(options: FrontOptions): Promise<number> {
     }
     const request: HostRequest = { message, line, engine: null, note: null, refused: false, acknowledged: false };
     requests.set(message.id, request);
+    if (message.method === "tools/call" && options.onToolCallMeta !== undefined) {
+      try {
+        options.onToolCallMeta(message.params?._meta);
+      } catch {
+        // A failing observer never stops the host's call.
+      }
+    }
     inTurn(async () => {
       if (!awaited(request)) return;
       if (message.method === "initialize") initialize = message;
