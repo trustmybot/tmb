@@ -153,11 +153,11 @@ describe("check-stable", () => {
   });
 
   test("refuses when an rc tag workflow has not finished, naming the run", () => {
-    const runs = [wfRun("v1.2.0-rc.1", "packaging-probe", 9, "in_progress", null, 3), wfRun("v1.2.0-rc.1", "release", 10, "completed", "success", 2)];
+    const runs = [wfRun("v1.2.0-rc.1", "windows-hook", 9, "in_progress", null, 3), wfRun("v1.2.0-rc.1", "release", 10, "completed", "success", 2)];
     const { run } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"], runs));
     const verdict = checkStable("v1.2.0", SHA, run);
     expect(verdict.ok).toBe(false);
-    expect(verdict.message).toContain('"packaging-probe" (https://github.com/trustmybot/tmb/actions/runs/9) has not finished');
+    expect(verdict.message).toContain('"windows-hook" (https://github.com/trustmybot/tmb/actions/runs/9) has not finished');
   });
 
   test("refuses a cancelled or skipped run: only success passes", () => {
