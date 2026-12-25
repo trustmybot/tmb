@@ -9,17 +9,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER, buildLayer, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, machinePlaces, newerGraphRefusal, openGraphDb, openGraphDbReadOnly, recordMiss } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
-import { featureStart, graphConcepts, graphConceptUpsert, graphMiss, issueCreate, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, graphAreaUpsert, graphConceptsSchema, graphConceptUpsert, graphMiss, issueCreate, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { GRAPH_LOOKUPS } from "../../../../src/engine/tools/handlers/graph.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING, PROJECT_MAP_MAX_DIRS } from "../../../../src/engine/session/project-map.ts";
 import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
-import { graphFind, graphMap, graphScope, graphSymbol } from "../tools/code-graph-calls.ts";
+import { conceptGaps, conceptList, conceptNames, graphFind, graphMap, graphScope, graphSymbol } from "../tools/code-graph-calls.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { asyncRefusal as refusal } from "../../../lib/refusal.ts";
+import { ANSWER_CUT_FIELD, capAnswer, TOOL_ANSWER_CAP } from "../../../../src/engine/tools/answer-cap.ts";
 import { allDone } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
@@ -221,11 +222,102 @@ describe("concepts", () => {
     expect(error.code).toBe("refused");
     expect(error.message).toContain("a concept is anchored only to code in the graph, and these are not in the base branch: src/ghost.ts#nope");
     expect(error.message).toContain("its design page must be a doc on the base branch, and there is no file docs/gone.md");
-    expect((await graphConcepts(store, PLANNER, {}, context())).concepts).toEqual([]);
+    expect((await conceptList(store, PLANNER, {}, context())).concepts).toEqual([]);
 
     const written = await graphConceptUpsert(store, PLANNER, { ...concept, design_page: "docs/cart.md#discount" }, context());
     expect(written.concept).toMatchObject({ name: concept.name, status: "verified", designPage: "docs/cart.md#discount" });
-    expect((await refusal(() => graphConcepts(store, PLANNER, { name: "Ghost" }, context()))).code).toBe("not_found");
+    expect((await refusal(() => conceptList(store, PLANNER, { name: "Ghost" }, context()))).code).toBe("not_found");
+  });
+
+  describe("looked up by place", () => {
+    const names = async (input: Record<string, unknown>): Promise<string[]> => (await conceptNames(store, PLANNER, { ...input, names_only: true }, context())).concepts.map((c) => c.name).sort();
+
+    beforeEach(async () => {
+      commit(project, { "src/pricing/tax.ts": "export function addTax(total: number): number {\n  return total * 1.2;\n}\n" });
+      await graphConceptUpsert(store, PLANNER, concept, context());
+      await graphConceptUpsert(store, PLANNER, { name: "Tax rule", kind: "rule", body: "Tax comes last.", anchors: ["src/pricing/tax.ts#addTax"] }, context());
+      await graphConceptUpsert(store, PLANNER, { name: "Cart items", kind: "rule", body: "A cart holds prices.", anchors: ["src/cart.ts"] }, context());
+      await graphAreaUpsert(store, PLANNER, { name: "pricing", purpose: "Prices.", include: ["src/pricing"] }, context());
+      await graphAreaUpsert(store, PLANNER, { name: "cart", purpose: "The cart.", include: ["src/cart.ts"] }, context());
+    });
+
+    test.each([
+      ["a file", { path: "src/cart.ts" }, ["Cart items", "Loyalty discount"]],
+      ["a folder", { path: "src/pricing/" }, ["Loyalty discount", "Tax rule"]],
+      ["an area", { area: "cart" }, ["Cart items", "Loyalty discount"]],
+      ["a path and an area that meet", { path: "src/pricing/tax.ts", area: "pricing" }, ["Tax rule"]],
+      ["a path and an area that do not", { path: "src/cart.ts", area: "pricing" }, []],
+      ["a path with words", { path: "src/cart.ts", query: "loyalty" }, ["Loyalty discount"]],
+    ])("%s gives only the concepts with a step there", async (_, input, expected) => {
+      expect(await names(input)).toEqual(expected);
+      expect((await conceptList(store, PLANNER, input, context())).concepts.map((c) => c.name).sort()).toEqual(expected);
+    });
+
+    test("names_only leaves out the body and anchors, and limit and offset page either list to its end", async () => {
+      const first = await conceptNames(store, PLANNER, { path: "src/cart.ts", query: "loyalty", names_only: true }, context());
+      expect(first.concepts).toEqual([{ name: concept.name, kind: "flow", status: "verified", anchorCount: 2 }]);
+
+      for (const names_only of [true, false]) {
+        const page = await conceptList(store, PLANNER, { names_only, limit: 2 }, context());
+        expect(page).toMatchObject({ total: 3, offset: 0, limit: 2, more: 1, nextOffset: 2 });
+        const last = await conceptList(store, PLANNER, { names_only, limit: 2, offset: 2 }, context());
+        expect(last).toMatchObject({ total: 3, offset: 2, more: 0 });
+        expect(last.nextOffset).toBeUndefined();
+        expect([...page.concepts, ...last.concepts].map((c) => c.name).sort()).toEqual(["Cart items", "Loyalty discount", "Tax rule"]);
+      }
+    });
+
+    test("gaps lists the files no concept is anchored in, in the repo, a path or an area, and pages them", async () => {
+      const gaps = async (input: object) => (await conceptGaps(store, PLANNER, { gaps: "files", ...input }, context())).files;
+      expect(await gaps({})).toEqual([".gitignore", "README.md", "src/pricing/README.md"]);
+      expect(await gaps({ path: "src" })).toEqual(["src/pricing/README.md"]);
+      expect(await gaps({ area: "pricing" })).toEqual(["src/pricing/README.md"]);
+      expect(await gaps({ area: "cart" })).toEqual([]);
+      expect(await conceptGaps(store, PLANNER, { gaps: "files", limit: 1, offset: 1 }, context())).toMatchObject({ files: ["README.md"], total: 3, more: 1, nextOffset: 2 });
+    });
+
+    test.each([
+      ["a path the graph lacks", { path: "src/ghost.ts" }, "invalid_input", "no file or folder src/ghost.ts in the code graph; give its path from the repo's top"],
+      ["an unknown area", { area: "billing" }, "not_found", "no area billing in the code graph; the areas are tests, cart, pricing"],
+      ["gaps with a query", { gaps: "files", query: "tax" }, "invalid_input", "gaps lists what no concept covers"],
+      ["gaps with names_only", { gaps: "files", names_only: true }, "invalid_input", "gaps lists what no concept covers"],
+      ["a name with a filter", { name: "Tax rule", path: "src", limit: 2 }, "invalid_input", "takes no path, limit with it; leave out name to list concepts"],
+    ])("%s is refused with a reason", async (_, input, code, reason) => {
+      const error = await refusal(() => conceptList(store, PLANNER, input, context()));
+      expect(error.code as string).toBe(code);
+      expect(error.message).toContain(reason);
+    });
+
+    test("one concept read by name and cut to the answer cap is not sent to a next offset, which the tool refuses with name", async () => {
+      await graphConceptUpsert(store, PLANNER, { ...concept, name: "Long rule", body: "A long rule.\n".repeat(2_000) }, context());
+      const input = { name: "Long rule" };
+      const answer = JSON.stringify(await conceptList(store, PLANNER, input, context()));
+      const cut = JSON.parse(capAnswer(answer, Object.keys(graphConceptsSchema.properties), TOOL_ANSWER_CAP, input));
+      expect(cut.concepts[0].name).toBe("Long rule");
+      expect(cut[ANSWER_CUT_FIELD]).toContain('cut "concepts[0].body"');
+      expect(cut[ANSWER_CUT_FIELD]).not.toMatch(/offset|limit/);
+      expect(cut).not.toHaveProperty("nextOffset");
+    });
+
+    test("a list cut to the answer cap is read to its end by its next offset", async () => {
+      for (let index = 0; index < 30; index++) {
+        await graphConceptUpsert(store, PLANNER, { ...concept, name: `Rule ${index}`, body: "A long rule. ".repeat(100) }, context());
+      }
+      const read: string[] = [];
+      let cuts = 0;
+      for (let offset: number | undefined = 0; offset !== undefined; ) {
+        const input: Record<string, unknown> = { offset };
+        const answer = JSON.stringify(await conceptList(store, PLANNER, input, context()));
+        const page = JSON.parse(capAnswer(answer, Object.keys(graphConceptsSchema.properties), TOOL_ANSWER_CAP, input)) as Awaited<ReturnType<typeof conceptList>>;
+        if (ANSWER_CUT_FIELD in page) cuts += 1;
+        read.push(...page.concepts.map((c) => c.name));
+        expect(page.more).toBe(33 - read.length);
+        offset = page.nextOffset;
+      }
+      expect(cuts).toBeGreaterThan(0);
+      expect(new Set(read).size).toBe(33);
+      expect(read).toHaveLength(33);
+    });
   });
 });
 
@@ -382,7 +474,7 @@ describe("a graph an older tmb wrote is upgraded", () => {
     } finally {
       db.close();
     }
-    expect((await graphConcepts(store, PLANNER, { name: concept.name }, context())).concepts[0]).toMatchObject({ status: "verified", designPage: null });
+    expect((await conceptList(store, PLANNER, { name: concept.name }, context())).concepts[0]).toMatchObject({ status: "verified", designPage: null });
   });
 
   test("a graph of schema 17 opens at 18, keeps its rows, and the next read fills each file's language at the same commit", async () => {
