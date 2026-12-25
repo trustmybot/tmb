@@ -2,15 +2,18 @@
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
-import { counted, projectRootOf, withoutKeys } from "../../engine/index.ts";
-import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
-import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
+import { counted, openProjectStore, projectRootOf, type RemoteIssueWriter, withoutKeys } from "../../engine/index.ts";
+import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, remoteIssueWriter, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
+import { listed, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
+import { cannotOpenLine } from "./record.ts";
+import { pendingJson, runPending } from "./sync-pending.ts";
 
-/** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read. */
-export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions };
+/** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read; for `pending`, how an answer reaches the remote. */
+export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions; remoteIssues?: RemoteIssueWriter };
 
-/** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file; `tmb sync backfill` lists or runs the backfills. */
-type SyncAction = "poll" | "listen" | "prices" | BackfillCall;
+/** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file; `tmb sync backfill` lists or runs the backfills; `tmb sync pending` lists the Human's changes GitHub did not take, and asks about each. */
+type SyncAction = "poll" | "listen" | "prices" | PendingCall | BackfillCall;
+type PendingCall = { pending: true; json: boolean };
 /** A `tmb sync backfill`: with no kind it lists them all. */
 type BackfillCall = { kind: string | null; authors: string[]; dryRun: boolean; decline: boolean };
 
@@ -18,7 +21,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   readonly name = "sync";
   readonly summary = "Bring the remote's changes into the record now";
   readonly listing = listed("Work");
-  override readonly actions = ["prices", "backfill", "listen"] as const;
+  override readonly actions = ["pending", "prices", "backfill", "listen"] as const;
 
   constructor(
     private readonly runtime: Runtime,
@@ -34,6 +37,12 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             more for a repo whose sync setting has no effect on what is
                             read; exits 1 when a repo's remote could not be read (an
                             origin not on GitHub has nothing to sync and exits 0)
+  tmb sync pending [--json] List your changes to GitHub's issues that GitHub did not take: the
+                            issue, the field, both values, since when and why. On a terminal
+                            it asks about each: keep yours, keep GitHub's or decide later, or
+                            take back one that waits for GitHub. With --json, or with no
+                            terminal, it only lists. Exits 1 when an answer could not be
+                            carried out
   tmb sync prices           Copy what is new in tmb's public price file into the record now, for
                             the models your runs and sessions used, and split older usage stored
                             as totals only from the host's transcripts, so it can be priced. tmb
@@ -55,6 +64,11 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
 
   protected parse(args: readonly string[]): SyncAction {
     if (args[0] === "backfill") return parseBackfill(args.slice(1));
+    if (args[0] === "pending") {
+      const { values, positionals } = parseWithJson(args.slice(1), {});
+      if (positionals.length > 0) throw new UsageError(`sync pending takes no arguments, got ${positionals.join(" ")}`);
+      return { pending: true, json: values.json === true };
+    }
     const { positionals } = parseArgs({ args: [...args], options: {}, allowPositionals: true, strict: true });
     const [action, ...rest] = positionals;
     if (action === undefined) return "poll";
@@ -66,7 +80,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   protected async execute(action: SyncAction): Promise<number> {
     if (action === "listen") return this.listen();
     if (action === "prices") return this.copyPrices();
-    if (action !== "poll") return this.backfill(action);
+    if (action !== "poll") return "pending" in action ? this.pending(action) : this.backfill(action);
     const outcomes = await syncProject(projectRootOf(this.runtime.cwd()), { ...this.options, force: true });
     for (const outcome of outcomes) {
       this.runtime.out(withoutKeys(syncLine(outcome)));
@@ -85,6 +99,29 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     const failed = copy.splitFailure === undefined ? "" : `; ${withoutKeys(copy.splitFailure)}`;
     this.runtime.out(`prices: rows added: ${copy.added.rows}, exchange days added: ${copy.added.days}, runs and sessions split: ${copy.split}${failed}`);
     return 0;
+  }
+
+  /** Lists the Human's changes GitHub did not take, and asks about each when a person is at both ends. */
+  private async pending({ json }: PendingCall): Promise<number> {
+    const projectDir = projectRootOf(this.runtime.cwd());
+    const { output } = this.runtime;
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) {
+      output.err(cannotOpenLine(projectDir, opened.error));
+      return 1;
+    }
+    const { store } = opened;
+    const terminal = json ? null : this.runtime.terminal();
+    try {
+      if (json) {
+        output.out(pendingJson(store));
+        return 0;
+      }
+      return await runPending({ store, projectDir, remoteIssues: this.options.remoteIssues ?? remoteIssueWriter(projectDir), output, ask: terminal?.ask ?? null });
+    } finally {
+      terminal?.close();
+      store.close();
+    }
   }
 
   /** Lists the backfills, runs one or keeps the Human's no to it, for the repo of the folder the command runs in. */

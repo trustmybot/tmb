@@ -428,10 +428,10 @@ describe("the Projects of an issue", () => {
   const issue = () => rows().issue;
   const fields = () => JSON.parse(issue().fields) as Raw;
 
-  test("two are both kept beside its issue fields, tmb's priority and status stay, and a rebuild gives the same", () => {
+  test("two are both kept beside its issue fields, set neither its priority nor its status, and a rebuild gives the same", () => {
     fold(inProjects(ROADMAP, LAUNCH), listed({ Priority: "High" }));
     expect(fields()).toEqual({ Priority: "High", projects: PROJECTS });
-    expect(issue()).toMatchObject({ priority: null, status: "todo" });
+    expect(issue()).toMatchObject({ priority: "high", status: "todo" });
     const held = issue();
     withStore((store) => store.rebuildProjections());
     expect(issue()).toEqual(held);

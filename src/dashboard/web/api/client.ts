@@ -114,6 +114,27 @@ export interface IssuePullRequest {
   checks: string | null;
 }
 
+/** A field's value; an issue's state goes with its status, under the field `state`. */
+export type PendingValue = string | string[] | { state?: string; status?: string | null } | null;
+
+/** One field's change that waits for GitHub, or, in `conflict`, for the Human: the value asked for, why it waits, and GitHub's value when it is in conflict with one. */
+export interface PendingChange {
+  id: string;
+  field: string;
+  value: PendingValue;
+  base?: PendingValue;
+  state: 'waiting' | 'conflict';
+  why?: string;
+  askedAt: string;
+  theirs?: PendingValue;
+  theirsChangedAt?: string;
+  theirsChangedBy?: string | null;
+  /** Replaces GitHub's value when sent back as `replace_remote`. */
+  token?: string;
+  /** The answer to a send of it never came, so GitHub may already hold it. */
+  inDoubt?: true;
+}
+
 /** The top-level parent issue: why the issues below it are done. */
 export interface Intent {
   id: string;
@@ -136,6 +157,8 @@ export interface IssueDetail {
   /** Its tasks grouped by the pull request each is bound to, oldest pull request first; a last group, `pull_request` null, holds those bound to none. */
   task_groups: TaskGroup[];
   milestones: string[];
+  /** The Human's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
+  pending: PendingChange[];
   /** The sidebar's fields the engine refuses to change here, as the issue is mirrored; none for a local issue. */
   changed_on_remote: string[];
 }

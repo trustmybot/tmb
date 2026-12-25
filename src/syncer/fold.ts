@@ -7,10 +7,11 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, bodyInDoubt, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
+import { followRead, UNTITLED } from "./remote-values.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -36,9 +37,6 @@ export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: 
 
 /** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision an older tmb published, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
-
-/** A blank title on the remote still makes an issue the record can show. */
-export const UNTITLED = "(untitled)";
 
 const shortId = (id: string): string => id.slice(-8).toLowerCase();
 
@@ -152,6 +150,16 @@ function fieldsColumn(held: MirroredRow | null, listed: RemoteIssue["fields"], p
   return { fields: { ...(none ? {} : { projects: inProjects }), ...own } };
 }
 
+/**
+ * An issue's `priority`, by its issue field `Priority`: the value the list gave; none once GitHub's was taken off; and nothing to set when the
+ * list gave no fields, or gave none where the held row had none of GitHub's either, as its priority was then set in tmb before the issue was mirrored.
+ */
+function priorityColumn(held: MirroredRow | null, listed: RemoteIssue["fields"]): { priority?: string | null } {
+  if (listed === null) return {};
+  const priority = priorityIn(listed);
+  return priority !== null || (typeof held?.fields === "string" && priorityIn(JSON.parse(held.fields) as Record<string, unknown>) !== null) ? { priority } : {};
+}
+
 /** A link the syncer wrote, which the remote may take back; one written by anyone else stays. */
 const bySyncer = (actor: Actor): boolean => actor.kind === "tmb" && actor.source === "syncer";
 
@@ -232,6 +240,8 @@ export class Folder {
   /** The account's logins, in lower case; null when it is not set. */
   private readonly logins: ReadonlySet<string> | null;
   private readonly issuesToClose = new Set<string>();
+  /** By issue, the Human's change that set the body which settled its outcomes, where a send of it whose answer never came did. */
+  private readonly settledBy = new Map<string, NonNullable<ReturnType<typeof bodyInDoubt>>>();
   /** The issues of work a newly linked pull request puts in review. */
   private readonly issuesToReview = new Set<string>();
 
@@ -240,8 +250,10 @@ export class Folder {
     this.issuesToReview.clear();
     // Moved first and waited for, so a close that follows sees what the move wrote.
     await moveIssues(this.store, { kind: "tmb", source: "syncer" }, reviewing, "in_review", writer);
-    const issues = [...this.issuesToClose];
+    // A body the Human sent closes nothing against a state they named with it or since, judged only now, as they may have named one meanwhile.
+    const issues = [...this.issuesToClose].filter((id) => !this.settledBy.has(id) || !this.store.pendingChanges.isStateNamedSince(this.settledBy.get(id)!));
     this.issuesToClose.clear();
+    this.settledBy.clear();
     return closeIssuesIfDone(this.store, { kind: "tmb", source: "syncer" }, issues, writer);
   }
 
@@ -261,13 +273,15 @@ export class Folder {
   /**
    * `repoPath` is the repo's path in the project, `.` for the project folder itself. `settings`, those in
    * force for that repo, say which items not held yet come in; without them, `openOnly` skips a closed issue. The accounts held of the repo take
-   * the settings' logins as the project's own first, so for as long as the folder is used their rows say what the setting does.
+   * the settings' logins as the project's own first, so for as long as the folder is used their rows say what the setting does. `began` is
+   * asked at the fold when the read of what it folds began, for what may be said since of a value nobody could be sure of; null says nothing of one.
    */
   constructor(
     private readonly store: Store,
     private readonly repoPath: string,
     private readonly openOnly = false,
     private readonly settings: Settings | null = null,
+    private readonly began: () => string | null = () => null,
   ) {
     this.sync = settings === null ? null : syncOf(settings);
     this.logins = loginsOf(settings?.account ?? null);
@@ -473,6 +487,19 @@ export class Folder {
       }
       this.linkToTasks();
       this.keepSeen();
+    });
+  }
+
+  /**
+   * Gives each held issue of `remote` the priority its kept `fields` already say, as an issue read before tmb took it from them lacks it:
+   * nothing is asked, a row that agrees gets no event, and the event names no account.
+   */
+  takeHeldPriorities(remote: string): void {
+    this.store.transaction(() => {
+      for (const { id, priority, held } of this.store.mirror.issuesWithField(remote, PRIORITY_FIELD)) {
+        const named = priorityIn({ [PRIORITY_FIELD]: held });
+        if (named !== null && named !== priority) this.store.mirror.updateMirrored(syncerActor(null), "issue", id, { priority: named });
+      }
     });
   }
 
@@ -836,6 +863,7 @@ export class Folder {
       labels: issue.labels,
       assignees: issue.assignees,
       ...fieldsColumn(before, issue.fields, details?.projects),
+      ...priorityColumn(before, issue.fields),
       ...(unknown ? {} : { milestone_id: milestoneId }),
       remote_url: issue.url,
       remote_author: issue.author,
@@ -853,8 +881,12 @@ export class Folder {
     if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
+    // Read before the guard of that send ends with this read.
+    const sent = bodyInDoubt(this.store, held.id, String(held.body));
+    if (before !== null) followRead(this.store, held, before, issue, this.logins, details?.timeline, this.began());
     // The edit that settles the last outcome closes the issue; one that settles nothing leaves a reopened issue open.
     const settled = before !== null && outcomeState(String(before.body)).state !== "settled" && outcomeState(String(held.body)).state === "settled";
+    if (settled && sent !== undefined) this.settledBy.set(held.id, sent);
     if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
   }
 

@@ -12,7 +12,7 @@ import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writ
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
 export const OUTSIDE_CHANGES_MAX = 20;
-/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request, each new failed check, and a review submitted on a pull request tmb linked to its work, `pull_request_review`. A label of a repo, `label`, is quiet: its color and description say nothing of the work. A release or a tag, `release`, is quiet too, and so are a check that passed, `passed_check`, and an account, `account`: who a login is comes with the items that name it. */
+/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request, each new failed check, and a review submitted on a pull request tmb linked to its work, `pull_request_review`. A label of a repo, `label`, is quiet: its color and description say nothing of the work. A release or a tag, `release`, is quiet too, and so are a check that passed, `passed_check`, and an account, `account`: who a login is comes with the items that name it. A change that waits for the remote, `pending_change`, is quiet too: pending-news.ts tells it while it waits, and the issue's own event once the remote took it. */
 const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request", "failed_check", "pull_request_review"];
 /** The fields that are no news, by record kind. An updated event that changes only these tells the planner nothing, and a line never names them; a field not listed is told. */
 const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
@@ -86,7 +86,7 @@ function mentions(data: Record<string, unknown>, before: Record<string, unknown>
 /** The mention phrases as the end of what a new post's line tells; nothing when the post mentions no one of the project's. */
 const mentioning = (data: Record<string, unknown>): string => mentions(data).map((phrase) => `, ${phrase}`).join("");
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
-const BEFORE_ANY_EVENT = "0";
+export const BEFORE_ANY_EVENT = "0";
 
 /** Who made a change: for one the syncer read, the remote account its event names, when it names one. */
 function who(actor: Actor): string {
@@ -133,6 +133,8 @@ function isFill(event: StoredEvent, column: string, before: Record<string, unkno
   if (column === "mentioned" || column === "mentioned_teams") return !("body" in event.data);
   // Before version 52 no fold kept a pull request's new title or base, so its first fold since, the one that reads `locked`, may catch up with an old change.
   if (event.recordKind === "pull_request" && (column === "title" || column === "base_branch") && lacks("locked")) return true;
+  // The syncer writes a priority with the `fields` it came in: one written alone, or with the first read of them, is GitHub's older value, taken after an upgrade.
+  if (event.recordKind === "issue" && column === "priority" && (!("fields" in event.data) || lacks("fields"))) return true;
   if (!lacks(column) || NONE_WHEN_NULL[event.recordKind]?.includes(column)) return false;
   if (event.recordKind !== "comment" || !COMMENT_MARKS.includes(column) || lacks("review_comment")) return true;
   return column === "thread_resolved" || (column === "minimized" && Boolean(before.review_comment));
