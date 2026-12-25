@@ -95,7 +95,7 @@ flowchart LR
 | A version tag | The whole `bun test` on macOS and Linux, and the jobs on containers and other systems. They do not block a pull request ([RELEASE.md](RELEASE.md)). |
 
 - **Example 1.** A docs pull request runs `test` on Linux, and merges once it is green.
-- **Example 2.** A change breaks macOS or Windows. The break shows up at the rc tag, not on the pull request. That is the trade-off taken for speed. `packaging-probe` can also be run by hand from the Actions tab.
+- **Example 2.** A change breaks macOS or Windows. The break shows up at the rc tag, not on the pull request. That is the trade-off taken for speed. `install-smoke` can also be run by hand from the Actions tab: it installs a published build on macOS, Linux and Windows.
 - **Edge case.** A pull request changes the install smoke test itself. `install-smoke` does not run on it; run it by hand from the Actions tab.
 - **On your machine.** The same limits hold: run `bun run test:changed <base ref>`, not the whole suite, and leave containers and other systems to the version tag. A check that passed on a commit is not run again on it.
 - **Before an rc.** An rc is tagged only after the whole chain passes on a maintainer's own machine. [RELEASE.md](RELEASE.md) holds the rule and the steps.

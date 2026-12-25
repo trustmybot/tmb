@@ -78,16 +78,15 @@ Why the installer script is the only route on macOS, and the package-manager rou
 
 ## 4. A tag's checks do not hold the publish back
 
-**A version tag starts four workflows, and none of them gates the publish.** There is no separate gate workflow. The release run publishes once its own build passes.
+**A version tag starts three workflows, and none of them gates the publish.** There is no separate gate workflow. The release run publishes once its own build passes.
 
 | Workflow | On a tag it runs |
 |---|---|
 | `ci.yml` | `test` (typecheck, boundary lint, link lint, the lint tests), `chain` (the whole chain in a container, without its model steps) and `update-scenario` on macOS and Windows |
 | `windows-hook.yml` | The pre-push hook line's test on Windows |
-| `packaging-probe.yml` | The packaging probe on macOS, Linux and Windows |
 | `release.yml` | The build, the publish and the install and update tests in section 3 |
 
-- **Example 1.** The build passes and `packaging-probe.yml` is still running. The rc is published already.
+- **Example 1.** The build passes and `windows-hook.yml` is still running. The rc is published already.
 - **Example 2.** A tag's own publish waits for none of them, but a later stable tag does: it is refused until the rc on its commit has [passed rc](#8-what-a-stable-release-must-hold), every one of these workflows green.
 - **Edge case.** A tag workflow goes red after the publish. The release stays public; the fix is a new rc (section 6).
 
