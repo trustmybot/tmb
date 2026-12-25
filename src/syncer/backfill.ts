@@ -77,7 +77,7 @@ type HeldItem = ReturnType<Store["mirror"]["detailsUnread"]>[number];
 /**
  * A kind that asks the remote for each held item once, in batches. Its sync_state row's `fullPassAt` is when the items
  * that lacked the data were listed, once, and `resume` holds those not answered yet; `waitUntil` is the wait the
- * remote asked a backfill for.
+ * remote asked a backfill for. `tag` is the `covers` the items were listed under.
  */
 type ReadKind = {
   name: string;
@@ -85,6 +85,11 @@ type ReadKind = {
   row: string;
   /** The items of the repo that lack the data now. */
   lacking: (store: Store, repoId: string) => HeldItem[];
+  /**
+   * What the kind reads since its first version, with the items that lack it: a list made before the kind covered it takes
+   * those items in once, and none that was answered for the rest.
+   */
+  covers?: { name: string; lacks: (item: HeldItem) => boolean };
   /** The field groups its ask leaves out. */
   without?: ReadDetailsOptions["without"];
   /** Whether its ask is also for what the lists give of an item. */
@@ -102,15 +107,24 @@ function lackingIn({ store, path }: BackfillScope, kind: ReadKind): HeldItem[] {
 
 const toRead = (items: readonly { kind: DetailsWanted["kind"]; remoteId: string }[]): DetailsWanted[] => items.map(({ kind, remoteId }) => ({ kind, remoteId, close: false }));
 
-/** The items still owed of the kinds the `sync` setting takes, those `authors` wrote and the rest. One read or marked gone since is owed no more. */
-function itemsOwed(scope: BackfillScope, kind: ReadKind, authors: Authors): { mine: DetailsWanted[]; others: DetailsWanted[] } {
+/** The items the kind's row holds, and whether they were listed for all the kind covers; when not, what a listing would hold now. */
+function listingOf(scope: BackfillScope, kind: ReadKind): { isCurrent: boolean; items: DetailsWanted[] } {
   const row = rowNamed(scope, kind.row);
   const isListed = row !== undefined && row.fullPassAt !== null;
-  if (isListed && row.resume === null) return { mine: [], others: [] };
+  if (isListed && row.tag === (kind.covers?.name ?? null)) return { isCurrent: true, items: missedOf(row) };
+  const lacking = lackingIn(scope, kind);
+  if (!isListed) return { isCurrent: false, items: toRead(lacking) };
+  const waiting = new Set(missedOf(row).map(({ remoteId }) => remoteId));
+  return { isCurrent: false, items: toRead(lacking.filter((item) => waiting.has(item.remoteId) || kind.covers?.lacks(item) === true)) };
+}
+
+/** The items still owed of the kinds the `sync` setting takes, those `authors` wrote and the rest. One read or marked gone since is owed no more. */
+function itemsOwed(scope: BackfillScope, kind: ReadKind, authors: Authors): { mine: DetailsWanted[]; others: DetailsWanted[] } {
+  // Not listed yet, as in a dry run before the first poll: what a listing would hold now.
+  const { items: listed } = listingOf(scope, kind);
+  if (listed.length === 0) return { mine: [], others: [] };
   const { issues, pull_requests } = syncOf(scope.settings);
   const lacking = new Map(lackingIn(scope, kind).map((item) => [item.remoteId, item]));
-  // Not listed yet, as in a dry run before the first poll: what a listing would hold now.
-  const listed = isListed ? missedOf(row) : toRead([...lacking.values()]);
   const owed = listed.filter((entry) => lacking.has(entry.remoteId) && (entry.kind === "issue" ? issues : pull_requests).enabled);
   const covered = ({ remoteId }: DetailsWanted): boolean => {
     const { author, ours } = lacking.get(remoteId)!;
@@ -134,10 +148,9 @@ const readBackfill = (kind: ReadKind): BackfillKind => ({
   name: kind.name,
   what: kind.what,
   beforeFold(scope, now) {
-    const row = rowNamed(scope, kind.row);
-    if (row !== undefined && row.fullPassAt !== null) return;
-    const owed = toRead(lackingIn(scope, kind));
-    scope.store.mirror.putSyncRow({ ...(row ?? emptySyncRow(scope.remote, kind.row)), fullPassAt: now.toISOString(), resume: owed.length === 0 ? null : JSON.stringify(owed) });
+    const { isCurrent, items: owed } = listingOf(scope, kind);
+    if (isCurrent) return;
+    scope.store.mirror.putSyncRow({ ...(rowNamed(scope, kind.row) ?? emptySyncRow(scope.remote, kind.row)), tag: kind.covers?.name ?? null, fullPassAt: now.toISOString(), resume: owed.length === 0 ? null : JSON.stringify(owed) });
   },
   owed(scope, authors) {
     const { mine, others } = itemsOwed(scope, kind, authors);
@@ -196,9 +209,10 @@ const CHANGE_ACCOUNTS = readBackfill({
 
 const LIST_FIELDS = readBackfill({
   name: "list-fields",
-  what: "the description, title, branches, author's role, times, lock and review requests of pull requests, and the author, role, times, lock, reactions and sub-issue counts of issues, held from before the record kept what a list gives",
+  what: "the author, description, title, branches, author's role, times, lock and review requests of pull requests, and the author, role, times, lock, reactions and sub-issue counts of issues, held from before the record kept what a list gives",
   row: LIST_FIELDS_ROW,
   lacking: (store, repoId) => store.mirror.listFieldsLacking(repoId),
+  covers: { name: "own-author", lacks: ({ kind, author, ours }) => kind === "pull_request" && ours && author === null },
   without: ALL_BUT_LIST_FIELDS,
   listFields: true,
   // Written by the fold a poll writes through, which fills only what a row lacks: old data, so the planner is told nothing of it.
@@ -216,7 +230,7 @@ function pullRequestsHeld({ store, path }: BackfillScope): HeldPullRequest[] {
 /** The pull requests of the scope's repo, those `authors` wrote or that are tmb's own work, and all; none while the `sync` setting takes no pull requests. */
 function pullRequestsOf(scope: BackfillScope, authors: Authors): { mine: HeldPullRequest[]; all: HeldPullRequest[] } {
   const all = syncOf(scope.settings).pull_requests.enabled ? pullRequestsHeld(scope) : [];
-  return { mine: all.filter(({ author, link_source }) => authors === null || (author === null ? link_source === "tmb" : authors.has(author.toLowerCase()))), all };
+  return { mine: all.filter(({ author, ours }) => authors === null || ours === 1 || (author !== null && authors.has(author.toLowerCase()))), all };
 }
 
 /** What the rule says of one pull request: how its one link is made, held or found, what its evidence names when it has none, and the tasks it is linked to. */
