@@ -19,10 +19,11 @@ const typedLogins = (typed: string): string[] => typed.split(",").map((login) =>
  */
 export function checkOnboardAnswer(question: Question, given: unknown): Answer {
   const kind = onboardQuestionOf(question.id)?.kind;
-  // A text is taken as typed on many cards, so only the shape stops a pasted key (trustmybot/tmb#1059).
-  if (keyShapeRefusal(given) !== null) throw refusedAnswer(question);
   const answer = checkAnswer(question, given);
   try {
+    // A text is taken as typed on many cards, so only the shape stops a pasted key (trustmybot/tmb#1059).
+    const keyed = keyShapeRefusal(given);
+    if (keyed !== null) throw keyed;
     if (kind === "account") return answer === NO_ACCOUNT ? [] : validateSetting("account", typedLogins(answer as string));
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
