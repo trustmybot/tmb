@@ -108,7 +108,7 @@ const LINE_DONE = /(?!:)(?![ \t]+\S)/y;
 const endsInVendorStart = (run: string): boolean => /AIza|eyJ/.test(run.split(/[+/=]/).at(-1)!) || /.(?:gh[pousr]|github|glpat|sk|xox[abeprs]|gsk|xai|hf)$/.test(run);
 const REST_OF_WORD = /(?:(?!-----)[_.-]+[A-Za-z0-9]+)*/y;
 
-/** Where `shape`, a sticky one, ends when it is read from `at`; `at` itself when it is not there. */
+/** Where `shape`, a sticky one, or the first match of a global one, ends when it is read from `at`; `at` itself when it is not there. */
 function endOf(shape: RegExp, text: string, at: number): number {
   shape.lastIndex = at;
   return shape.test(text) ? shape.lastIndex : at;
@@ -211,12 +211,12 @@ function credentialsOf(ssh: boolean, from: number, beforeAt: string): Span | nul
 const FIELD_PART = String.raw`[\w.~%[\]-]`;
 /** What a field of a query is named when its value is a credential. */
 const SECRET_FIELD = String.raw`(?:(?:token|secret|passw(?:or)?d|passphrase|credentials?|signature|(?:api|access|private)[-_.]?key)${FIELD_PART}*|(?<!${FIELD_PART})(?:key|sig|pass|pwd|auth|authorization|jwt|user|username|login))`;
+const FIELD = String.raw`${FIELD_PART}+=(?<=${SECRET_FIELD}=)`;
+const FIRST_FIELD = new RegExp(String.raw`(?<=\S)[?&#]${FIELD}`, "gi");
+const NEXT_FIELD = new RegExp(`&${FIELD}`, "iy");
 // A quote ends the value unless more of it follows, since an address is often printed in quotes. A private key's header stays whole.
-// It is taken run by run, as each step is kept to go back to, though nothing after a value can fail and make it do so.
-const CREDENTIAL = String.raw`${FIELD_PART}+=(?<=${SECRET_FIELD}=)(?:[^\s&#"'<>\\-]+|-(?!----BEGIN )|'(?=[A-Za-z0-9]))+`;
-const CREDENTIALS_IN_QUERY = new RegExp(String.raw`([?&#])${CREDENTIAL}(?:&${CREDENTIAL})*(&)?`, "iy");
-/** The mark before the first of them, found without reading the values. */
-const QUERY_MARK = new RegExp(String.raw`(?<=\S)[?&#](?=${FIELD_PART}+=(?<=${SECRET_FIELD}=))`, "gi");
+// The end is searched for: a pattern that repeats over the value keeps each step to go back to, and on a long text the engine gives up and finds nothing.
+const VALUE_END = /(?=[\s&#"<>\\]|'(?![A-Za-z0-9])|-----BEGIN |$)/gi;
 /** A login of 16 characters or more in the short form of an ssh address, `login@host:path`. */
 const SHORT_FORM_LOGIN = new RegExp(String.raw`(?<![A-Za-z0-9_/@.:-])(${PART}{16,})@(?=[A-Za-z0-9.-]+:)`, "g");
 
@@ -226,21 +226,27 @@ function credentialsIn(text: string): Span[] {
   const logins = [...text.matchAll(SHORT_FORM_LOGIN)].filter(([, login]) => isTokenLogin(login!)).map(({ index: start, 0: found }): Span => ({ start, end: start + found.length, shown: "" }));
   const fields: Span[] = [];
   let user = 0;
-  QUERY_MARK.lastIndex = 0;
-  for (let mark = QUERY_MARK.exec(text); mark !== null; mark = QUERY_MARK.exec(text)) {
-    const start = mark.index;
+  FIRST_FIELD.lastIndex = 0;
+  for (let first = FIRST_FIELD.exec(text); first !== null; first = FIRST_FIELD.exec(text)) {
+    const start = first.index;
     while (user < users.length && users[user]!.end <= start) user += 1;
-    // A password may hold what looks like a field, whose value would then take the host: the query is read on after it, and that field not at all, as its value may be the rest of the text.
+    // A password may hold what looks like a field, whose value would then take the host: the query is read on after it, and that value not at all, as it may be the rest of the text.
     if (user < users.length && users[user]!.start <= start) {
-      QUERY_MARK.lastIndex = users[user]!.end;
+      FIRST_FIELD.lastIndex = users[user]!.end;
       continue;
     }
-    CREDENTIALS_IN_QUERY.lastIndex = start;
-    const found = CREDENTIALS_IN_QUERY.exec(text);
-    if (found === null) continue;
-    const end = start + found[0].length;
-    fields.push({ start: found[2] === undefined ? start : start + 1, end, shown: "" });
-    QUERY_MARK.lastIndex = end;
+    let end = start;
+    for (let value = FIRST_FIELD.lastIndex; ; ) {
+      const valueEnd = endOf(VALUE_END, text, value);
+      if (valueEnd === value) break;
+      end = valueEnd;
+      value = endOf(NEXT_FIELD, text, end);
+      if (value === end) break;
+    }
+    if (end === start) continue;
+    const more = text[end] === "&";
+    fields.push({ start: more ? start + 1 : start, end: more ? end + 1 : end, shown: "" });
+    FIRST_FIELD.lastIndex = more ? end + 1 : end;
   }
   return [...users, ...logins, ...fields];
 }

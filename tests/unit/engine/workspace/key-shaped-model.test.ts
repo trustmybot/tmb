@@ -782,6 +782,11 @@ describe("the shapes on a long text", () => {
       }
   });
 
+  test("hide no credential from a query's cleaning by their length", () => {
+    expect(withoutCredentials(`https://h/r?token=${filled("a")}`)).toBe("https://h/r");
+    expect(withoutCredentials(`https://h/r?a=b${"&token=x".repeat(LENGTH / 5)}`)).toBe("https://h/r?a=b");
+  });
+
   // Longer units, put together from the shapes' own starts and marks. A shape that reads on from each of them takes
   // sixteen times as long for four times the text; one that reads each character a fixed number of times, four times.
   const ADDRESS = "https://" + "a:b";
