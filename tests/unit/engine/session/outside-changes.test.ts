@@ -224,7 +224,7 @@ describe("what the planner is told", () => {
     takeOutsideChanges(store);
     store.appendComment(HUMAN, { issueId: id, kind: "note", body: "a note" });
     const told = takeOutsideChanges(store);
-    expect(told).toContain("These issues, pull requests, comments, pull request reviews and finished checks on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date.");
+    expect(told).toContain("These issues, comments, pull requests, pull request reviews and finished checks changed outside this chat since you were last told, so what you read of them earlier may be out of date.");
     expect(told).not.toContain("before you act");
     expect(plannerRole).toContain("Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.");
   });
