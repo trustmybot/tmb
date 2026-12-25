@@ -16,6 +16,7 @@ import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { HUMAN, PLANNER, WORKER, FEATURE, scratch, project, store, issueId, useFeatureProject, context, branches, startTask, commitFile, tip } from "./feature-branch-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
+import { writeImport } from "../../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -26,7 +27,7 @@ useFeatureProject();
 
 /** Records task `id` as migrated from the plugin, as a migration's imports row does. */
 function markMigrated(id: string): void {
-  store.recordImport(HUMAN, { source: PLUGIN_IMPORT, detail: { ids: { tasks: { "7": id } } } });
+  writeImport(store, HUMAN, { source: PLUGIN_IMPORT, detail: { ids: { tasks: { "7": id } } } });
 }
 
 describe("closing a task whose checkout tmb leaves alone keeps its branch and worktree (trustmybot/tmb#551)", () => {

@@ -5,7 +5,7 @@ export { type CommandPair, commandPairOf, type HostCommand, isSessionModel, merg
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, roleEffort, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./roles.ts";
 export { LOADED_FILES, parseRoleFolder, PLANNER_FILE, REVIEWER_FILE, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./prompt-files.ts";
 export { type Skill, SKILLS, skillOf } from "./skills.ts";
-export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } from "./prompt-headers.ts";
+export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./prompt-headers.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./prompt-types.ts";
 export { detachRoleFromProjectSkills, installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, projectSkillsOf, removeProjectSkill } from "./project-skills.ts";
 export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./published-skills.ts";

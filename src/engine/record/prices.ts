@@ -125,7 +125,7 @@ export class PriceRepository {
   }
 
   /** What a cost comes to at the prices held now; null when it is not measured. Throws when the prices cannot be read. */
-  priced(cost: ModelUsage[] | null): Amount | null {
+  private priced(cost: ModelUsage[] | null): Amount | null {
     return amountOf(cost, this.pricesOf((cost ?? []).map((usage) => usage.model)));
   }
 
@@ -233,12 +233,6 @@ export class PriceRepository {
       for (const day of file.days) added.days += addDay.run(day.date, day.base, JSON.stringify(day.rates), day.fetchedAt).changes;
       return added;
     });
-  }
-
-  /** The held exchange rates of the latest day at or before `day`, a YYYY-MM-DD; null when none is held that early. */
-  exchangeRatesOn(day: string): ExchangeDay | null {
-    const row = this.log.db.query("SELECT date, base, rates, fetched_at FROM exchange_rates WHERE date <= ? ORDER BY date DESC LIMIT 1").get(day) as { date: string; base: string; rates: string; fetched_at: string } | null;
-    return row === null ? null : { date: row.date, base: row.base, rates: JSON.parse(row.rates) as Record<string, number>, fetchedAt: row.fetched_at };
   }
 
   /** How the last copy went; every field is null before the first try. */
