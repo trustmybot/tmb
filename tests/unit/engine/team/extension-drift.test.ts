@@ -47,10 +47,10 @@ describe("extensions against the disk", () => {
 
   test("marks a missing skill broken through the host's skill file", () => {
     write("mine", "# a skill\n");
-    withStore(project, (store) => installProjectSkill(store, skills, project, "mine", ["worker"], HUMAN));
+    withStore(project, (store) => installProjectSkill(store, [skills], project, "mine", ["worker"], HUMAN));
     rmSync(skillFile(project, "mine"));
-    expect(withStore(project, (store) => markMissingProjectSkills(store, project, skills, HUMAN))).toEqual(["mine"]);
-    expect(withStore(project, (store) => markMissingProjectSkills(store, project, skills, HUMAN))).toEqual([]);
+    expect(withStore(project, (store) => markMissingProjectSkills(store, project, [skills], HUMAN))).toEqual({ marked: ["mine"], incomplete: [] });
+    expect(withStore(project, (store) => markMissingProjectSkills(store, project, [skills], HUMAN))).toEqual({ marked: [], incomplete: [] });
   });
 
   test("with no host, reports only the record's broken rows", () => {

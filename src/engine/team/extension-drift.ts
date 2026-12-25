@@ -1,11 +1,15 @@
 // The record's extensions checked against the disk (trustmybot/tmb#437, docs/flows/4_EXTENDING.md
 // "The record is checked against the disk"): installed project and published skills whose skill file is gone,
-// rows marked broken, and capability files the record does not hold, which no work is routed to.
+// copies whose files differ from the approved hash, rows marked broken, and capability files the
+// record does not hold, which no work is routed to.
 // Where the host keeps its skill and agent folders and what tmb's mark is are the adapter's: this
 // file names no host path.
 import { statSync } from "node:fs";
+import path from "node:path";
 import type { Actor, ExtensionKind, Store } from "../record/index.ts";
-import { listProjectSkills, type ProjectSkillHost } from "./project-skills.ts";
+import { brokenDetail, listProjectSkills, sha256Of } from "./project-skills.ts";
+import { hashOnDisk, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
+import { MISSING_DETAIL } from "./skill-restore.ts";
 
 /** An agent file in the host's agent folder: the role it names, its path, and whether tmb wrote it. */
 export type HostAgentFile = { name: string; file: string; tmb: boolean };
@@ -31,12 +35,22 @@ export type BrokenExtension = { kind: ExtensionKind; name: string; detail: strin
 export type ExtensionDrift = {
   /** Installed project and published skills whose skill file is missing. */
   missingSkills: DriftFile[];
+  /** Installed project and published skills whose copy's files differ from the recorded approved hash. */
+  editedSkills: DriftFile[];
   /** Rows in state broken, with their detail. */
   broken: BrokenExtension[];
   /** Skill folders with no tmb mark and no row the record holds in force, project or published. */
   untrackedSkills: DriftFile[];
   /** Agent files tmb did not write and no created role names. */
   untrackedAgents: DriftFile[];
+};
+
+/** What a session start found of the installed skills' files, by the skills' names. */
+export type MissingProjectSkills = {
+  /** In no host's folder, so marked broken. */
+  marked: string[];
+  /** In some hosts' folders and not in others, so only named. */
+  incomplete: string[];
 };
 
 function isFile(file: string): boolean {
@@ -47,19 +61,9 @@ function isFile(file: string): boolean {
   }
 }
 
-/** The detail the newest marking as broken gave, from the row's history; null when it gave none. */
-function brokenDetail(store: Store, id: string): string | null {
-  const marked = store
-    .history(id)
-    .filter((event) => event.data.state === "broken")
-    .at(-1);
-  const detail = marked?.data.detail;
-  return typeof detail === "string" ? detail : null;
-}
-
 /** True when the drift holds nothing: the record and the disk agree. */
 export function noDrift(drift: ExtensionDrift): boolean {
-  return drift.missingSkills.length + drift.broken.length + drift.untrackedSkills.length + drift.untrackedAgents.length === 0;
+  return drift.missingSkills.length + drift.editedSkills.length + drift.broken.length + drift.untrackedSkills.length + drift.untrackedAgents.length === 0;
 }
 
 /**
@@ -68,13 +72,22 @@ export function noDrift(drift: ExtensionDrift): boolean {
  */
 export function extensionDrift(store: Store, projectDir: string, host: ExtensionDiskHost | null): ExtensionDrift {
   const broken = store.listExtensions({ state: "broken" }).map((extension) => ({ kind: extension.kind, name: extension.name, detail: brokenDetail(store, extension.id) }));
-  if (host === null) return { missingSkills: [], broken, untrackedSkills: [], untrackedAgents: [] };
-  const held = listProjectSkills(store);
-  const missingSkills = held
-    .filter((skill) => skill.state === "installed")
-    .map((skill) => ({ name: skill.name, file: host.skills.skillFile(projectDir, skill.name) }))
-    .filter((skill) => !isFile(skill.file));
-  const heldNames = new Set(held.map((skill) => skill.name));
+  if (host === null) return { missingSkills: [], editedSkills: [], broken, untrackedSkills: [], untrackedAgents: [] };
+  const rows = store.listExtensions({ kind: "skill" }).filter((extension) => extension.state !== "removed");
+  const missingSkills: DriftFile[] = [];
+  const editedSkills: DriftFile[] = [];
+  for (const row of rows) {
+    if (row.state !== "installed") continue;
+    const file = host.skills.skillFile(projectDir, row.name);
+    if (!isFile(file)) {
+      missingSkills.push({ name: row.name, file });
+      continue;
+    }
+    const approved = sha256Of(row);
+    const folder = path.dirname(file);
+    if (approved !== null && hashOnDisk(folder) !== approved) editedSkills.push({ name: row.name, file: folder });
+  }
+  const heldNames = new Set(rows.map((skill) => skill.name));
   const untrackedSkills = host.files
     .skillFolders(projectDir)
     .filter((name) => !heldNames.has(name))
@@ -85,21 +98,26 @@ export function extensionDrift(store: Store, projectDir: string, host: Extension
     .agentFiles(projectDir)
     .filter((agent) => !agent.tmb && !created.has(agent.name))
     .map(({ name, file }) => ({ name, file }));
-  return { missingSkills, broken, untrackedSkills, untrackedAgents };
+  return { missingSkills, editedSkills, broken, untrackedSkills, untrackedAgents };
 }
 
 /**
- * Marks broken each installed project or published skill whose skill file is missing, as a session start does,
- * and returns their names. A row already broken is left alone, and nothing else is written.
+ * Marks broken each installed skill whose skill file no folder of `hosts` holds, as a session start
+ * does, and names those only some of the folders hold. A row broken already is left alone.
  */
-export function markMissingProjectSkills(store: Store, projectDir: string, host: ProjectSkillHost, actor: Actor): string[] {
-  const marked: string[] = [];
-  for (const skill of listProjectSkills(store)) {
-    if (skill.state !== "installed") continue;
-    const file = host.skillFile(projectDir, skill.name);
-    if (isFile(file)) continue;
-    store.markExtensionBroken(skill.id, `its skill file ${file} is missing`, actor);
-    marked.push(skill.name);
+export function markMissingProjectSkills(store: Store, projectDir: string, hosts: readonly ProjectSkillHost[], actor: Actor): MissingProjectSkills {
+  const found: MissingProjectSkills = { marked: [], incomplete: [] };
+  for (const { id, name, state } of listProjectSkills(store)) {
+    if (state !== "installed") continue;
+    const files = skillTargets(hosts, projectDir, name).map(({ file }) => file);
+    const missing = files.filter((file) => !isFile(file));
+    if (missing.length === 0) continue;
+    if (missing.length < files.length) {
+      found.incomplete.push(name);
+      continue;
+    }
+    store.markExtensionBroken(id, `${MISSING_DETAIL}${missing.join(" or ")} is missing`, actor);
+    found.marked.push(name);
   }
-  return marked;
+  return found;
 }

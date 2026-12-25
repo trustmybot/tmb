@@ -6,6 +6,7 @@ import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_AD
 import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName, startsRole } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
+import { skillReaders } from "./skill-hosts.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { lastSynced, sessionStartLine } from "./doctor/index.ts";
 
@@ -264,20 +265,24 @@ export function followPrices(adapter: HostAdapter, stdinText: string, command: r
 }
 
 /**
- * At a session start, marks broken each installed project skill whose skill file is gone
- * (trustmybot/tmb#437), as the session's own role on the host, and returns the line saying so; null
- * when none was marked, the host reads no project skills, or there is no record. Never throws.
+ * At a session start, marks broken each installed skill that no set-up host's folder holds
+ * (trustmybot/tmb#437), as the session's own role on the host, and names those only some of the
+ * folders hold, with `skill restore`. Null when there is nothing to say, no host reads project
+ * skills, or there is no record. Never throws.
  */
-export function missingSkillsLine(projectDir: string, adapter: HostAdapter): string | null {
-  if (adapter.projectSkills === undefined) return null;
+export function missingSkillsLine(projectDir: string, adapter: HostAdapter, adapters: readonly HostAdapter[] = HOST_ADAPTERS): string | null {
   try {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return null;
     try {
+      const hosts = skillReaders(opened.store, [adapter, ...adapters]).map(({ skills }) => skills);
+      if (hosts.length === 0) return null;
       const actor = { kind: "agent", role: hostRole(opened.store, adapter.id), host: adapter.id } as const;
-      const marked = markMissingProjectSkills(opened.store, projectDir, adapter.projectSkills, actor);
-      if (marked.length === 0) return null;
-      return `Marked the project skill${marked.length === 1 ? "" : "s"} ${marked.join(", ")} broken: ${marked.length === 1 ? "its skill file is" : "their skill files are"} missing; \`${runningName()} doctor\` says what settles it.`;
+      const { marked, incomplete } = markMissingProjectSkills(opened.store, projectDir, hosts, actor);
+      const lines: string[] = [];
+      if (marked.length > 0) lines.push(`Marked the project skill${marked.length === 1 ? "" : "s"} ${marked.join(", ")} broken: ${marked.length === 1 ? "its skill file is" : "their skill files are"} missing; \`${runningName()} doctor\` says what settles it.`);
+      if (incomplete.length > 0) lines.push(`A host's skill folder lacks the installed skill${incomplete.length === 1 ? "" : "s"} ${incomplete.join(", ")}: run \`${runningName()} skill restore\`, which copies the approved files there and needs no yes.`);
+      return lines.length === 0 ? null : lines.join("\n");
     } finally {
       opened.store.close();
     }

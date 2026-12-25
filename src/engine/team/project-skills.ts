@@ -1,23 +1,17 @@
 // A project skill (trustmybot/tmb#437): a skill the project writes in the folder its host reads
 // project skills from, without tmb's mark, which the Human installs and attaches to roles with
 // `tmb skill install` and removes with `tmb skill remove`. The record holds one `extensions` row
-// per skill, kind skill and source `project`, whose attachments name its roles. Where the folder
-// is and what tmb's mark is are the host's: the adapter answers both, so nothing here names a host.
-// A published skill (published-skills.ts) shares these rows' rules: it is listed, attached to roles
-// and held by name the same way, under its own source.
+// per skill, kind skill and source `project`, whose attachments name its roles, approved file hash
+// and copies. Where each folder is and what tmb's mark is are the hosts': the adapters answer both,
+// so nothing here names a host.
+// A published skill (published-skills.ts) shares these rows' rules: it is listed, attached to roles,
+// restored, removed and held by name the same way, under its own source.
 import { rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { type Actor, type Extension, ROLES, type Store, ValueError } from "../record/index.ts";
 import { withoutCredentials } from "../platform/index.ts";
+import { type Actor, type Extension, ROLES, type Store, ValueError } from "../record/index.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
-
-/** What the host knows of its project skills: where each one's skill file is, and which carry tmb's mark. */
-export type ProjectSkillHost = {
-  /** The skill file of the skill `name` in the project, in the folder the host reads project skills from. */
-  skillFile(projectDir: string, name: string): string;
-  /** True when the file carries tmb's mark, so it is one of tmb's own skills. */
-  isTmbSkill(file: string): boolean;
-};
+import { copyFolder, dropExcludeLine, filesHash, hashOnDisk, isLink, isThere, placeCopies, type ProjectSkillHost, type SkillTarget, skillTargets } from "./skill-copies.ts";
 
 /** The source an installed project skill is recorded under: written in the project, not published. */
 export const PROJECT_SKILL_SOURCE = "project";
@@ -28,10 +22,27 @@ export const PROJECT_SKILL_SOURCE = "project";
  */
 export type ProjectSkill = { id: string; name: string; source: string | null; state: Extension["state"]; roles: string[] };
 
-/** The outcome of a remove: the folder is gone and the row removed, or the delete failed and the row is broken. */
-export type ProjectSkillRemoval = { removed: true; folder: string } | { removed: false; folder: string; error: string };
+/** A copy `remove` left on disk: edited since it was approved, or in a folder the record does not hold. */
+export type KeptSkillCopy = {
+  /** The folder from the project, with `/` separators. */
+  folder: string;
+  reason: "edited" | "not_held";
+  /** The command that deletes it. */
+  delete: string;
+};
 
-/** A skill's name in the Agent Skills spec: lowercase letters, digits and single hyphens, as its folder is named. */
+/**
+ * The outcome of a remove, `folders` being the copies it deleted, from the project: the row is
+ * removed, or deleting `folder` failed and the row is broken.
+ */
+export type ProjectSkillRemoval =
+  | { removed: true; folders: string[]; kept: KeptSkillCopy[] }
+  | { removed: false; folder: string; folders: string[]; kept: KeptSkillCopy[]; error: string };
+
+/** A word as a shell reads it back: quoted when it holds anything but plain characters. */
+export function shellWord(word: string): string {
+  return /^[\w./:@%+=,~-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+}
 
 /** True when `name` is a valid skill name. */
 export function isSkillName(name: string): boolean {
@@ -43,12 +54,47 @@ export function skillNameOf(name: string): string {
   return name;
 }
 
+/** The first attachment object of `extension`, or `{}` when it has none. */
+function attachmentOf(extension: Extension): Record<string, unknown> {
+  const [first] = extension.attachments;
+  return typeof first === "object" && first !== null && !Array.isArray(first) ? (first as Record<string, unknown>) : {};
+}
+
 /** The roles an attachment list names; none for a row written some other way. */
 function rolesOf(extension: Extension): string[] {
-  const [first] = extension.attachments;
-  if (typeof first !== "object" || first === null || !("roles" in first) || !Array.isArray(first.roles)) return [];
-  return first.roles.filter((role): role is string => typeof role === "string");
+  const roles = attachmentOf(extension).roles;
+  if (!Array.isArray(roles)) return [];
+  return roles.filter((role): role is string => typeof role === "string");
 }
+
+/** The approved files' sha256 held on `extension`, or null for an older build's project skill. */
+export function sha256Of(extension: Extension): string | null {
+  const value = attachmentOf(extension).sha256;
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** The folders tmb holds copies in, from the project, or null for an older build's row, which names none. */
+function copiesOf(extension: Extension): string[] | null {
+  const value = attachmentOf(extension).copies;
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : null;
+}
+
+/**
+ * The folders the record holds copies of `extension` in. An older build's row names none: it placed
+ * one, for the first host set up. A host added since can come first, so a target with the approved
+ * files, then one that is there at all, is taken before the first.
+ */
+export function heldFolders(extension: Extension, targets: readonly SkillTarget[]): string[] {
+  const copies = copiesOf(extension);
+  if (copies !== null) return copies;
+  const there = targets.filter((target) => isThere(target.folder));
+  const approved = sha256Of(extension);
+  const placed = there.find((target) => approved !== null && hashOnDisk(target.folder) === approved) ?? there[0] ?? targets[0];
+  return placed === undefined ? [] : [placed.relative];
+}
+
+/** `copies` with the folders of `more` added, each once. */
+export const withFolders = (copies: readonly string[], more: readonly string[]): string[] => [...new Set([...copies, ...more])];
 
 /** An extension's source with no credentials: a row an older tmb wrote may hold the address as it was typed. */
 export const shownSource = ({ source }: Pick<Extension, "source">): string | null => (source === null ? null : withoutCredentials(source));
@@ -58,13 +104,29 @@ export function viewOf(extension: Extension): ProjectSkill {
 }
 
 /**
+ * The attachments of `extension` with `patch` merged into its first attachment, keeping what else
+ * its first attachment holds, such as a published skill's commit, hash and copies.
+ */
+export function withAttachment(extension: Extension, patch: Record<string, unknown>): unknown[] {
+  return [{ ...attachmentOf(extension), ...patch }];
+}
+
+/**
  * The attachments of `extension` with its roles replaced by `roles`, keeping what else its first
- * attachment holds, such as a published skill's commit and hash.
+ * attachment holds, such as a published skill's commit, hash and copies.
  */
 export function withRoles(extension: Extension, roles: string[]): unknown[] {
-  const [first] = extension.attachments;
-  const kept = typeof first === "object" && first !== null && !Array.isArray(first) ? first : {};
-  return [{ ...kept, roles }];
+  return withAttachment(extension, { roles });
+}
+
+/** The detail the newest marking as broken gave, from the row's history; null when it gave none. */
+export function brokenDetail(store: Store, id: string): string | null {
+  const marked = store
+    .history(id)
+    .filter((event) => event.data.state === "broken")
+    .at(-1);
+  const detail = marked?.data.detail;
+  return typeof detail === "string" ? detail : null;
 }
 
 /** The skills the record holds that are not removed, written in the project or published, oldest first. */
@@ -123,54 +185,99 @@ export function attachableRoles(store: Store, roles: readonly string[]): string[
 }
 
 /**
- * Installs the project skill `name` and attaches it to `roles`, and returns its row. Refused, with
- * nothing recorded, when its skill file is missing, carries tmb's mark, or a role is not one of the
- * project's. A skill installed already has its roles replaced by these.
+ * Installs the project skill `name` in each folder `hosts` read it from, attaches it to `roles`, and
+ * returns its row; installed already, its roles are replaced. The approved files are those of the one
+ * folder that holds the skill, of several that hold the same files, or of the one that differs from
+ * the hash approved before, whose unedited copies then make way. Any other disagreement, a folder with
+ * other files that the record does not hold, tmb's mark and an unknown role are refused, with nothing
+ * recorded and every folder made here taken back.
  */
-export function installProjectSkill(store: Store, host: ProjectSkillHost, projectDir: string, name: string, roles: readonly string[], actor: Actor): ProjectSkill {
+export function installProjectSkill(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, roles: readonly string[], actor: Actor): ProjectSkill {
   const skill = skillNameOf(name);
   const attached = attachableRoles(store, roles);
-  const file = host.skillFile(projectDir, skill);
-  const shown = path.relative(projectDir, file);
-  if (!existsFile(file)) throw new ValueError(`there is no ${shown}; write the skill there first, then install it`);
-  if (host.isTmbSkill(file)) throw new ValueError(`${shown} carries tmb's mark, so it is one of tmb's own skills, which tmb installs itself; a project skill is written without the mark under another name`);
+  const targets = skillTargets(hosts, projectDir, skill);
+  const row = store.findExtension("skill", skill, PROJECT_SKILL_SOURCE);
+  const held = row === null || row.state === "removed" ? null : row;
+  const approved = held === null ? null : sha256Of(held);
+  const holding = held === null ? [] : heldFolders(held, targets);
+
+  const holders: { relative: string; folder: string; hash: string }[] = [];
+  for (const { relative, folder, file } of targets) {
+    if (!existsFile(file)) continue;
+    if (hosts.some((host) => host.isTmbSkill(file))) throw new ValueError(`${path.relative(projectDir, file)} carries tmb's mark, so it is one of tmb's own skills, which tmb installs itself; a project skill is written without the mark under another name`);
+    holders.push({ relative, folder, hash: filesHash(folder) });
+  }
+  if (holders.length === 0) throw new ValueError(`there is no ${targets.map(({ file }) => path.relative(projectDir, file)).join(" or ")}; write the skill there first, then install it`);
   refuseHeldName(store, skill, PROJECT_SKILL_SOURCE);
-  const attachments = [{ roles: attached }];
-  const held = store.findExtension("skill", skill, PROJECT_SKILL_SOURCE);
-  if (held !== null && held.state === "installed") {
-    store.setExtensionAttachments(held.id, attachments, actor);
-    return viewOf(store.getExtension(held.id)!);
+
+  const edited = approved === null ? [] : holders.filter(({ hash }) => hash !== approved);
+  const source = new Set(holders.map(({ hash }) => hash)).size === 1 ? holders[0]! : edited.length === 1 ? edited[0]! : null;
+  if (source === null) throw new ValueError(`${holders.map(({ relative }) => relative).join(" and ")} hold different files, so tmb cannot tell which to install; keep the files you want in one of them, delete the others, then install again`);
+
+  const replace: string[] = [];
+  const others = withFolders(targets.map(({ relative }) => relative), holding).filter((relative) => isThere(copyFolder(projectDir, relative)));
+  for (const relative of others) {
+    const folder = copyFolder(projectDir, relative);
+    const hash = hashOnDisk(folder);
+    if (hash === source.hash) continue;
+    if (holding.includes(relative) && hash !== null && hash === approved && !isLink(folder)) replace.push(folder);
+    else if (targets.some((target) => target.relative === relative)) throw new ValueError(`${relative} is there already with other files, and is no unedited copy of tmb's; move it away, then install again`);
   }
-  return viewOf(store.recordExtensionInstall({ kind: "skill", name: skill, source: PROJECT_SKILL_SOURCE, attachments }, actor));
+
+  const add = targets.filter(({ folder }) => !isThere(folder)).map(({ folder }) => folder);
+  const copies = withFolders(targets.map(({ relative }) => relative), others);
+  return placeCopies({ projectDir, from: source.folder, add, replace, keepOutOfGit: false }, () => recordInstalled(store, held, { name: skill, source: PROJECT_SKILL_SOURCE, attachments: [{ roles: attached, sha256: source.hash, copies }] }, actor));
+}
+
+/** Writes the attachments of an install to the row `held` when it is installed, or records the skill as installed; returns its row. */
+export function recordInstalled(store: Store, held: Extension | null, install: { name: string; source: string | null; attachments: unknown[] }, actor: Actor): ProjectSkill {
+  if (held?.state !== "installed") return viewOf(store.recordExtensionInstall({ kind: "skill", ...install }, actor));
+  store.setExtensionAttachments(held.id, install.attachments, actor);
+  return viewOf(store.getExtension(held.id)!);
+}
+
+/** The row in force of the skill `name`, whatever its source. */
+export function skillInForce(store: Store, name: string): Extension | undefined {
+  return store.listExtensions({ kind: "skill" }).find((extension) => extension.name === name && extension.state !== "removed");
 }
 
 /**
- * Removes the installed project skill `name`: deletes its folder, then marks its row removed. When
- * the delete fails, the row is marked broken with the error, and the outcome says so. Refuses a
- * name the record holds no installed or broken skill for.
+ * Removes the installed skill `name`, written in the project or published: deletes each copy the
+ * record holds whose files are still the approved ones, with a published one's exclude line, then
+ * marks its row removed. A copy edited since, and a folder of `hosts` the record does not hold, are
+ * kept and named. An older build's row, which names no copies, loses its one folder as it is. A failed
+ * delete marks the row broken. Refuses a name no skill in force holds.
  */
-export function removeProjectSkill(store: Store, host: ProjectSkillHost, projectDir: string, name: string, actor: Actor): ProjectSkillRemoval {
+export function removeSkill(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, actor: Actor): ProjectSkillRemoval {
   const skill = skillNameOf(name);
-  const held = store.findExtension("skill", skill, PROJECT_SKILL_SOURCE);
-  if (held === null || held.state === "removed") throw new ValueError(`no project skill ${skill} is installed; \`skill list\` lists the installed ones`);
-  return removeSkillFolder(store, held.id, path.dirname(host.skillFile(projectDir, skill)), actor);
-}
-
-/**
- * Deletes a skill's folder, runs `alsoUndo` for what else its install wrote, then marks the row
- * `id` removed. When either fails, the row is marked broken with the error, and the outcome says so.
- */
-export function removeSkillFolder(store: Store, id: string, folder: string, actor: Actor, alsoUndo: () => void = () => {}): ProjectSkillRemoval {
-  try {
-    rmSync(folder, { recursive: true, force: true });
-    alsoUndo();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    store.markExtensionBroken(id, `deleting ${folder} failed: ${message}`, actor);
-    return { removed: false, folder, error: message };
+  const held = skillInForce(store, skill);
+  if (held === undefined) throw new ValueError(`no project skill ${skill} is installed; \`skill list\` lists the installed ones`);
+  const targets = skillTargets(hosts, projectDir, skill);
+  const holding = heldFolders(held, targets);
+  const approved = sha256Of(held);
+  const hashed = copiesOf(held) !== null;
+  // Every folder is judged before the first is deleted: one may be a link to another.
+  const there = withFolders(holding, targets.map(({ relative }) => relative)).filter((relative) => isThere(copyFolder(projectDir, relative)));
+  const stays = there.flatMap((relative): KeptSkillCopy[] => {
+    const reason = !holding.includes(relative) ? "not_held" : hashed && (approved === null || hashOnDisk(copyFolder(projectDir, relative)) !== approved) ? "edited" : null;
+    return reason === null ? [] : [{ folder: relative, reason, delete: `rm -rf ${shellWord(relative)}` }];
+  });
+  const kept = () => stays.filter((copy) => isThere(copyFolder(projectDir, copy.folder)));
+  const folders: string[] = [];
+  for (const relative of holding.filter((each) => !stays.some((copy) => copy.folder === each))) {
+    const folder = copyFolder(projectDir, relative);
+    try {
+      rmSync(folder, { recursive: true, force: true });
+      if (there.includes(relative)) folders.push(relative);
+      if (held.source !== PROJECT_SKILL_SOURCE) dropExcludeLine(projectDir, folder);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      store.markExtensionBroken(held.id, `deleting ${folder} failed: ${message}`, actor);
+      return { removed: false, folder, folders, kept: kept(), error: message };
+    }
   }
-  store.markExtensionRemoved(id, actor);
-  return { removed: true, folder };
+  store.markExtensionRemoved(held.id, actor);
+  return { removed: true, folders, kept: kept() };
 }
 
 function existsFile(file: string): boolean {

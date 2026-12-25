@@ -2,14 +2,16 @@
 // folder and attaches it to roles, and removes it, on a terminal after a typed yes. The record holds
 // one extensions row per skill; a refused install records nothing; a failed delete marks the row broken.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { SkillCommand } from "../../../src/cli/commands/skill.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import { HUMAN, type Runtime, UsageError } from "../../../src/cli/program/index.ts";
 import type { SubagentRole } from "../../../src/engine/index.ts";
+import { git } from "../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { runSkill } from "../../lib/skill-command.ts";
 
 setDefaultTimeout(30_000);
 
@@ -48,13 +50,7 @@ function writeSkill(name: string, text = `---\nname: ${name}\ndescription: A pro
   writeFileSync(path.join(skillsDir, name, "SKILL.md"), text);
 }
 
-/** Runs `tmb skill <args>` in the test's project; returns its exit code and its stdout and stderr. */
-async function skill(args: string[], adapters: readonly HostAdapter[] = [fakeHost()]) {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await new SkillCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => project }, adapters).run(args);
-  return { code, out: out.join("\n"), err: err.join("\n") };
-}
+const skill = (args: string[], adapters: Parameters<typeof runSkill>[2] = [fakeHost()]) => runSkill(project, args, adapters);
 
 const skillRows = () => record.store.listExtensions({ kind: "skill" });
 
@@ -77,7 +73,7 @@ describe("tmb skill install", () => {
     expect(again.code).toBe(0);
     const rows = skillRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.attachments).toEqual([{ roles: ["planner", "reviewer"] }]);
+    expect(rows[0]!.attachments).toEqual([{ roles: ["planner", "reviewer"], sha256: expect.any(String), copies: ["host-skills/tidy-css"] }]);
     const listed = await skill(["list", "--json"]);
     expect(JSON.parse(listed.out)).toEqual([{ id: rows[0]!.id, name: "tidy-css", source: "project", state: "installed", roles: ["planner", "reviewer"] }]);
   });
@@ -220,5 +216,232 @@ describe("tmb skill install and remove are the Human's steps on a terminal", () 
     const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
     expect(await new HumanGate(runtime(true, "no", asked)).allows(["skill", "install", key, "--role", "worker"])).toBe(false);
     expect(asked[0]).toContain("skill install <removed> --role worker");
+  });
+
+  test("restore asks no yes and runs with no terminal", async () => {
+    const asked: string[] = [];
+    expect(await new HumanGate(runtime(false, "", asked)).allows(["skill", "restore"])).toBe(true);
+    expect(asked).toEqual([]);
+  });
+
+  test("install and remove print each distinct folder and the hosts that read it before the yes", async () => {
+    record.set("host_roles", { "claude-code": "planner", codex: "planner", antigravity: "reviewer" });
+    const events: string[] = [];
+    const gateRuntime = {
+      attended: true,
+      cwd: () => project,
+      out: (text: string) => events.push(`out:${text}`),
+      err: () => {},
+      hookRun: () => ({ unattended: false }),
+      openTerminal: () => ({ ask: async (q: string) => (events.push(`ask:${q}`), "yes"), close: () => {} }),
+    } as unknown as Runtime;
+
+    const skillFile = path.join(project, ".claude", "skills", "tidy-css", "SKILL.md");
+    mkdirSync(path.dirname(skillFile), { recursive: true });
+    writeFileSync(skillFile, "---\nname: tidy-css\ndescription: Tidies CSS.\n---\n");
+    const remove = ["skill", "remove", "tidy-css"];
+    expect(await new HumanGate(gateRuntime).allows(remove)).toBe(true);
+    expect(events.filter((entry) => entry.startsWith("out:"))).toEqual([]);
+
+    for (const args of [["skill", "install", "--role", "worker", "tidy-css"], remove]) {
+      if (args === remove) expect((await skill(["install", "tidy-css", "--role", "worker"], "every host")).code).toBe(0);
+      events.length = 0;
+      expect(await new HumanGate(gateRuntime).allows(args)).toBe(true);
+      const askIndex = events.findIndex((entry) => entry.startsWith("ask:"));
+      expect(askIndex).toBeGreaterThan(0);
+      const planText = events.slice(0, askIndex).join("\n");
+      expect(planText).toContain(".claude/skills/tidy-css  (read by Claude Code)");
+      expect(planText).toContain(".agents/skills/tidy-css  (read by Antigravity, Codex)");
+    }
+  });
+
+  test("when no host is set up, install and remove print no plan lines and let the command refuse", async () => {
+    record.set("host_roles", {});
+    const out: string[] = [];
+    const gateRuntime = {
+      attended: true,
+      cwd: () => project,
+      out: (text: string) => out.push(text),
+      err: () => {},
+      hookRun: () => ({ unattended: false }),
+      openTerminal: () => ({ ask: async () => "yes", close: () => {} }),
+    } as unknown as Runtime;
+    expect(await new HumanGate(gateRuntime).allows(["skill", "install", "tidy-css", "--role", "worker"])).toBe(true);
+    expect(out).toEqual([]);
+  });
+});
+
+describe("multi-host install, restore, remove and older rows", () => {
+  const writeAt = (relative: string, text: string) => {
+    const file = path.join(project, ...relative.split("/"));
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+
+  test("with Claude Code, Codex and Antigravity set up, installing a project skill writes one copy in .claude/skills and one in .agents/skills", async () => {
+    record.set("host_roles", { "claude-code": "planner", codex: "planner", antigravity: "reviewer" });
+    writeAt(".claude/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: Tidies CSS.\n---\n\nTidy.\n");
+    writeAt(".claude/skills/tidy-css/ref.txt", "guide\n");
+
+    const installed = await skill(["install", "tidy-css", "--role", "worker"], "every host");
+    expect(installed.code).toBe(0);
+    expect(readFileSync(path.join(project, ".agents", "skills", "tidy-css", "SKILL.md"), "utf8")).toBe(readFileSync(path.join(project, ".claude", "skills", "tidy-css", "SKILL.md"), "utf8"));
+    expect(readFileSync(path.join(project, ".agents", "skills", "tidy-css", "ref.txt"), "utf8")).toBe("guide\n");
+    const [row] = skillRows();
+    expect(row!.attachments[0]).toMatchObject({ roles: ["worker"], copies: [".agents/skills/tidy-css", ".claude/skills/tidy-css"], sha256: expect.any(String) });
+  });
+
+  test("editing one copy of a project skill and reinstalling replaces the unedited copy; two different edits are refused", async () => {
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    writeAt(".claude/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: v1\n---\n");
+    expect((await skill(["install", "tidy-css", "--role", "worker"], "every host")).code).toBe(0);
+
+    // Edit only Claude Code's copy -> replaces Codex's unedited copy.
+    writeAt(".claude/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: v2\n---\n");
+    expect((await skill(["install", "tidy-css", "--role", "worker"], "every host")).code).toBe(0);
+    expect(readFileSync(path.join(project, ".agents", "skills", "tidy-css", "SKILL.md"), "utf8")).toContain("v2");
+
+    // Edit both differently -> refused naming both folders, neither overwritten.
+    writeAt(".claude/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: claude-v3\n---\n");
+    writeAt(".agents/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: codex-v3\n---\n");
+    const refused = await skill(["install", "tidy-css", "--role", "worker"], "every host");
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(".claude/skills/tidy-css");
+    expect(refused.err).toContain(".agents/skills/tidy-css");
+    expect(readFileSync(path.join(project, ".claude", "skills", "tidy-css", "SKILL.md"), "utf8")).toContain("claude-v3");
+    expect(readFileSync(path.join(project, ".agents", "skills", "tidy-css", "SKILL.md"), "utf8")).toContain("codex-v3");
+  });
+
+  test("an unheld folder with different files at a target is never overwritten, and nothing is recorded", async () => {
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    writeAt(".claude/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: claude\n---\n");
+    writeAt(".agents/skills/tidy-css/notes.txt", "do not overwrite\n");
+
+    const refused = await skill(["install", "tidy-css", "--role", "worker"], "every host");
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(".agents/skills/tidy-css");
+    expect(readFileSync(path.join(project, ".agents", "skills", "tidy-css", "notes.txt"), "utf8")).toBe("do not overwrite\n");
+    expect(skillRows()).toEqual([]);
+  });
+
+  test("tmb skill restore copies approved files to an added host, never overwrites, refuses edited content, and reinstalls missing-broken rows", async () => {
+    record.set("host_roles", { "claude-code": "planner" });
+    writeAt(".claude/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: v1\n---\n");
+    expect((await skill(["install", "tidy-css", "--role", "worker"], "every host")).code).toBe(0);
+
+    // Add Codex later and run restore.
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    const restored = await skill(["restore"], "every host");
+    expect(restored.code).toBe(0);
+    expect(restored.out).toContain("Restored tidy-css into .agents/skills/tidy-css");
+    expect(readFileSync(path.join(project, ".agents", "skills", "tidy-css", "SKILL.md"), "utf8")).toContain("v1");
+    expect(skillRows()[0]!.attachments[0]).toMatchObject({ copies: [".claude/skills/tidy-css", ".agents/skills/tidy-css"] });
+
+    // A skill marked broken only because its file was missing becomes installed again when restored.
+    rmSync(path.join(project, ".agents", "skills", "tidy-css"), { recursive: true });
+    record.store.markExtensionBroken(skillRows()[0]!.id, "its skill file .agents/skills/tidy-css/SKILL.md is missing", HUMAN);
+    const reinstalled = await skill(["restore"], "every host");
+    expect(reinstalled.code).toBe(0);
+    expect(reinstalled.out).toContain("(installed again)");
+    expect(skillRows()[0]!.state).toBe("installed");
+
+    // Existing folder with differing files is left alone and refused (exit 1).
+    writeAt(".agents/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: edited\n---\n");
+    const left = await skill(["restore"], "every host");
+    expect(left.code).toBe(1);
+    expect(left.out).toContain("Left .agents/skills/tidy-css: its files are not the approved ones");
+    expect(readFileSync(path.join(project, ".agents", "skills", "tidy-css", "SKILL.md"), "utf8")).toContain("edited");
+
+    // When no intact copy remains, restore refuses and names skill install.
+    rmSync(path.join(project, ".claude", "skills", "tidy-css"), { recursive: true });
+    const noIntact = await skill(["restore"], "every host");
+    expect(noIntact.code).toBe(1);
+    expect(noIntact.out).toContain("Could not restore tidy-css");
+    expect(noIntact.out).toContain("skill install tidy-css");
+    expect(existsSync(path.join(project, ".claude", "skills", "tidy-css"))).toBe(false);
+  });
+
+  test("remove deletes unedited copies, keeps and names edited copies and unheld folders in text and --json", async () => {
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    writeAt(".claude/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: v1\n---\n");
+    expect((await skill(["install", "tidy-css", "--role", "worker"], "every host")).code).toBe(0);
+
+    // Edit Claude Code's copy; leave Codex's copy unedited.
+    writeAt(".claude/skills/tidy-css/SKILL.md", "---\nname: tidy-css\ndescription: edited\n---\n");
+    const removed = await skill(["remove", "tidy-css", "--json"], "every host");
+    expect(removed.code).toBe(0);
+    const json = JSON.parse(removed.out);
+    expect(json.removed).toBe(true);
+    expect(json.folders).toEqual([".agents/skills/tidy-css"]);
+    expect(json.kept).toEqual([{ folder: ".claude/skills/tidy-css", reason: "edited", delete: "rm -rf .claude/skills/tidy-css" }]);
+    expect(existsSync(path.join(project, ".agents", "skills", "tidy-css"))).toBe(false);
+    expect(existsSync(path.join(project, ".claude", "skills", "tidy-css"))).toBe(true);
+    expect(skillRows()[0]!.state).toBe("removed");
+
+    // Folder not held by the record is also kept and named.
+    record.set("host_roles", { "claude-code": "planner" });
+    writeAt(".claude/skills/second/SKILL.md", "---\nname: second\ndescription: v1\n---\n");
+    expect((await skill(["install", "second", "--role", "worker"], "every host")).code).toBe(0);
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    writeAt(".agents/skills/second/SKILL.md", "---\nname: second\ndescription: unheld\n---\n");
+    const removedSecond = await skill(["remove", "second"], "every host");
+    expect(removedSecond.code).toBe(0);
+    expect(removedSecond.out).toContain("Kept .agents/skills/second, which tmb's record does not hold");
+    expect(removedSecond.out).toContain("rm -rf .agents/skills/second");
+    expect(existsSync(path.join(project, ".claude", "skills", "second"))).toBe(false);
+    expect(existsSync(path.join(project, ".agents", "skills", "second"))).toBe(true);
+  });
+
+  test("rows written by an older build (project and published) still list, take new roles, reach role files and are removed", async () => {
+    git(project, "init", "-q");
+    record.set("host_roles", { "claude-code": "planner" });
+
+    // Older project skill row: roles alone, no sha256, no copies.
+    writeAt(".claude/skills/old-proj/SKILL.md", "---\nname: old-proj\ndescription: old\n---\n");
+    record.store.recordExtensionInstall({ kind: "skill", name: "old-proj", source: "project", attachments: [{ roles: ["worker"] }] }, HUMAN);
+
+    // Older published skill row: roles, commit, sha256, no copies.
+    const sha = "a".repeat(40);
+    writeAt(".claude/skills/old-pub/SKILL.md", "---\nname: old-pub\ndescription: old pub\n---\n");
+    writeFileSync(path.join(project, ".git", "info", "exclude"), "# tmb: start of the lines tmb added; tmb takes them out again\n/.claude/skills/old-pub/\n# tmb: end\n");
+    const sha256 = new Bun.CryptoHasher("sha256").update("SKILL.md\0---\nname: old-pub\ndescription: old pub\n---\n\0").digest("hex");
+    record.store.recordExtensionInstall({ kind: "skill", name: "old-pub", source: `file:///repo#old-pub@${sha}`, attachments: [{ roles: ["worker"], commit: sha, sha256 }] }, HUMAN);
+
+    // List shows both.
+    const listed = await skill(["list"], "every host");
+    expect(listed.code).toBe(0);
+    expect(listed.out).toContain("old-proj");
+    expect(listed.out).toContain("old-pub");
+
+    // Take new roles and reach role files.
+    const writes: Record<string, readonly string[]>[] = [];
+    const trackingClaude = {
+      id: "claude-code",
+      name: "Claude Code",
+      projectSkills: { skillFile: (dir: string, name: string) => path.join(dir, ".claude", "skills", name, "SKILL.md"), isTmbSkill: () => false },
+      writeRoles: (_dir: string, roles: readonly SubagentRole[]) => {
+        writes.push(Object.fromEntries(roles.map((r) => [r.name, r.skills ?? []])));
+        return [];
+      },
+    } as unknown as HostAdapter;
+
+    expect((await skill(["install", "old-proj", "--role", "reviewer"], [trackingClaude])).code).toBe(0);
+    expect(writes.at(-1)!.reviewer).toContain("old-proj");
+    expect((await skill(["install", "old-pub", "--role", "reviewer", "--from", "file:///repo", "--path", "old-pub", "--commit", sha], [trackingClaude])).code).toBe(0);
+    expect(writes.at(-1)!.reviewer).toContain("old-pub");
+
+    // Remove deletes both (and the published skill's exclude line).
+    expect((await skill(["remove", "old-proj"], [trackingClaude])).code).toBe(0);
+    expect(existsSync(path.join(project, ".claude", "skills", "old-proj"))).toBe(false);
+    expect((await skill(["remove", "old-pub"], [trackingClaude])).code).toBe(0);
+    expect(existsSync(path.join(project, ".claude", "skills", "old-pub"))).toBe(false);
+    expect(readFileSync(path.join(project, ".git", "info", "exclude"), "utf8")).not.toContain("/.claude/skills/old-pub/");
+  });
+
+  test("usage text describes multi-host install, restore and safe remove", () => {
+    const usage = new SkillCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).usage();
+    expect(usage).toContain("tmb skill restore");
+    expect(usage).toContain("every host set up");
+    expect(usage).toContain("a copy edited");
   });
 });

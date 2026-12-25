@@ -2,7 +2,7 @@
 // (trustmybot/tmb#179): an agent's shell has no terminal, so it is refused before the record is
 // opened.
 import { HUMAN_YES, humanOnlyStep, humanYesQuestion, isHumanStep, mayTake, notConfirmedRefusal, noTerminalRefusal, withoutKeys } from "../../engine/index.ts";
-import { uninstallPlan, uninstallPlanLines } from "../commands/index.ts";
+import { skillPlanLines, uninstallPlan, uninstallPlanLines } from "../commands/index.ts";
 import { HUMAN, isFolderName, projectHome, type Runtime } from "../program/index.ts";
 
 export class HumanGate {
@@ -45,6 +45,8 @@ export class HumanGate {
       this.runtime.err(`tmb: ${noTerminalRefusal(step)}`);
       return false;
     }
+    // An install or a remove of a skill names each folder it writes or deletes, and the hosts that read it.
+    if (step.permission === "extension.install" || step.permission === "extension.remove") plan = skillPlanLines(this.runtime.cwd(), argv);
     for (const line of plan) this.runtime.out(line);
     const terminal = this.runtime.openTerminal();
     let answer: string | null;

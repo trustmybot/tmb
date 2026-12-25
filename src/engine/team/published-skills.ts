@@ -1,36 +1,32 @@
 // A published skill (trustmybot/tmb#112, docs/flows/4_EXTENDING.md "A published skill from git"): a
 // folder holding a SKILL.md in a git repository. The Human vets it, which reads only, then installs
 // it pinned to the commit the vet showed. tmb fetches it with git into a temporary folder, copies the
-// folder into the host's project skill folder, keeps it out of git through `.git/info/exclude`, and
-// records one `extensions` row whose source is `<url>#<path>@<sha>` and whose attachments hold the
-// roles, the commit and a hash of the files. Where the folder goes and what tmb's mark is are the
-// host's, as for a project skill.
-import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+// folder into each host's project skill folder, keeps each copy out of git through
+// `.git/info/exclude`, and records one `extensions` row whose source is `<url>#<path>@<sha>` and
+// whose attachments hold the roles, the commit, a hash of the files and its copies. Where each
+// folder goes and what tmb's mark is are the hosts', as for a project skill.
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addExcludeLine, ExcludeError, excludeFileOf, excludeLineOf, gitFailure, removeExcludeLine, runGit, runningName, GIT_ENV, withoutCredentials } from "../platform/index.ts";
+import { gitFailure, runGit, runningName, GIT_ENV, withoutCredentials } from "../platform/index.ts";
 import { type Actor, type Extension, type Store, ValueError } from "../record/index.ts";
 import {
   attachableRoles,
+  heldFolders,
   isSkillName,
   PROJECT_SKILL_SOURCE,
   type ProjectSkill,
-  type ProjectSkillHost,
-  type ProjectSkillRemoval,
+  recordInstalled,
   refuseHeldName,
-  removeProjectSkill,
-  removeSkillFolder,
+  sha256Of,
+  shellWord,
   skillNameOf,
-  viewOf,
-  withRoles,
+  withFolders,
 } from "./project-skills.ts";
+import { copyFolder, filesHash, filesOf, hashOnDisk, isLink, isThere, placeCopies, type ProjectSkillHost, type SkillFileEntry, skillTargets } from "./skill-copies.ts";
 
 /** Where a published skill is: its repository, the folder in it ("" for the root), and the commit. */
 export type PublishedSkillSource = { url: string; path?: string; commit: string };
-
-/** One file of a published skill's folder: its path in the folder, with `/` separators, and its size in bytes. */
-export type PublishedSkillFile = { path: string; size: number };
 
 /** What a vet reports: nothing is recorded or copied. */
 export type PublishedSkillVet = {
@@ -42,7 +38,7 @@ export type PublishedSkillVet = {
   path: string;
   /** The full sha the ref resolved to. */
   commit: string;
-  files: PublishedSkillFile[];
+  files: SkillFileEntry[];
   /** The frontmatter's `allowed-tools` as written; null when it has none. */
   allowedTools: string | null;
   /** The install command, pinned to the commit; the Human names the roles. */
@@ -57,6 +53,24 @@ const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** The source an installed published skill is recorded under, with no credentials of its address. */
 export function publishedSkillSource(url: string, folder: string, commit: string): string {
   return `${withoutCredentials(url)}#${folder}@${commit}`;
+}
+
+/** The repository's address, the folder in it and the commit of a recorded source; null for one that names none, such as a project skill's. */
+export function publishedSourceOf(source: string): { url: string; path: string; commit: string } | null {
+  const at = source.lastIndexOf("@");
+  const hash = source.lastIndexOf("#", at);
+  return at === -1 || hash === -1 ? null : { url: source.slice(0, hash), path: source.slice(hash + 1, at), commit: source.slice(at + 1) };
+}
+
+/** The command that installs the skill `name`, a published one from its source; the user names the roles. */
+function installCommand(name: string, from: { url: string; path: string; commit: string } | null): string {
+  const words = from === null ? [] : ["--from", shellWord(from.url), ...(from.path === "" ? [] : ["--path", shellWord(from.path)]), "--commit", from.commit];
+  return [runningName(), "skill", "install", name, "--role", "<role>", ...words].join(" ");
+}
+
+/** The command that installs the skill `name` again from its recorded `source`. */
+export function installCommandOf(name: string, source: string | null): string {
+  return installCommand(name, source === null || source === PROJECT_SKILL_SOURCE ? null : publishedSourceOf(source));
 }
 
 function urlOf(url: string): string {
@@ -80,11 +94,6 @@ function commitOf(commit: string): string {
   return sha;
 }
 
-/** A word as a shell reads it back: quoted when it holds anything but plain characters. */
-export function shellWord(word: string): string {
-  return /^[\w./:@%+=,~-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
-}
-
 /**
  * Fetches `ref` of `url`, one commit deep, into the empty folder `dir`, checks it out, and returns
  * the full sha it resolved to. Refuses with git's error when the fetch fails.
@@ -101,24 +110,6 @@ function fetchCommit(dir: string, url: string, ref: string): string {
   const commit = git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], `resolving ${ref}`);
   git(["-c", "advice.detachedHead=false", "checkout", "-q", "--detach", commit], `checking out ${commit}`);
   return commit;
-}
-
-/** Each file of `folder`, sorted by path, leaving out git's own folder. Refuses a link, which could point outside it. */
-function filesOf(folder: string): PublishedSkillFile[] {
-  const files: PublishedSkillFile[] = [];
-  const walk = (dir: string, prefix: string) => {
-    for (const entry of readdirSync(dir)) {
-      if (entry === ".git") continue;
-      const full = path.join(dir, entry);
-      const shown = prefix === "" ? entry : `${prefix}/${entry}`;
-      const stat = lstatSync(full);
-      if (stat.isSymbolicLink()) throw new ValueError(`${shown} is a link; a published skill's folder holds files only, so nothing outside it is copied`);
-      if (stat.isDirectory()) walk(full, shown);
-      else if (stat.isFile()) files.push({ path: shown, size: stat.size });
-    }
-  };
-  walk(folder, "");
-  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 /** The frontmatter of a SKILL.md as YAML fields; refuses a file with none. */
@@ -158,22 +149,13 @@ function refuseLinkedFolder(root: string, folder: string): void {
   }
 }
 
-/** True when `file` is a symbolic link, whether or not what it points at exists. */
-function isLink(file: string): boolean {
-  try {
-    return lstatSync(file).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-type CheckedFolder = { name: string; files: PublishedSkillFile[]; allowedTools: string | null; dir: string };
+type CheckedFolder = { name: string; files: SkillFileEntry[]; allowedTools: string | null; dir: string };
 
 /**
  * Checks the fetched folder `folder` of the checkout `root`: it holds a SKILL.md whose frontmatter
  * name is a valid skill name and which carries no tmb mark.
  */
-function checkFolder(root: string, folder: string, host: ProjectSkillHost): CheckedFolder {
+function checkFolder(root: string, folder: string, hosts: readonly ProjectSkillHost[]): CheckedFolder {
   const dir = path.join(root, folder);
   const shownDir = folder === "" ? "the repository's root" : folder;
   refuseLinkedFolder(root, folder);
@@ -189,7 +171,7 @@ function checkFolder(root: string, folder: string, host: ProjectSkillHost): Chec
   if (typeof name !== "string" || !isSkillName(name)) {
     throw new ValueError(`${shown}'s name must be lowercase letters, digits and single hyphens, as a skill's folder is named, got ${JSON.stringify(name ?? null)}`);
   }
-  if (host.isTmbSkill(skillFile)) throw new ValueError(`${shown} carries tmb's mark, so it is one of tmb's own skills, which tmb installs itself`);
+  if (hosts.some((host) => host.isTmbSkill(skillFile))) throw new ValueError(`${shown} carries tmb's mark, so it is one of tmb's own skills, which tmb installs itself`);
   return { name, files: filesOf(dir), allowedTools: allowedToolsOf(fields["allowed-tools"]), dir };
 }
 
@@ -203,23 +185,12 @@ function inTemporaryFolder<T>(use: (dir: string) => T): T {
   }
 }
 
-/** The sha256 over the files, sorted by path: each file's path, a NUL, its bytes, and a NUL. */
-function filesHash(dir: string, files: readonly PublishedSkillFile[]): string {
-  const hash = createHash("sha256");
-  for (const file of files) {
-    hash.update(`${file.path}\0`);
-    hash.update(readFileSync(path.join(dir, ...file.path.split("/"))));
-    hash.update("\0");
-  }
-  return hash.digest("hex");
-}
-
 /**
  * Vets the skill in folder `folder` (the root when left out) of the git repository `url` at `ref`
  * (HEAD when left out). Reads only: records nothing, copies nothing, and removes what it fetched.
  * Refuses a failed fetch, a bad ref, and a folder with no SKILL.md, a bad name or tmb's mark.
  */
-export function vetPublishedSkill(host: ProjectSkillHost, url: string, folder?: string, ref?: string): PublishedSkillVet {
+export function vetPublishedSkill(hosts: readonly ProjectSkillHost[], url: string, folder?: string, ref?: string): PublishedSkillVet {
   const source = urlOf(url);
   const inRepo = folderOf(folder);
   const wanted = ref === undefined || ref.trim() === "" ? "HEAD" : ref.trim();
@@ -227,30 +198,9 @@ export function vetPublishedSkill(host: ProjectSkillHost, url: string, folder?: 
   const shown = withoutCredentials(source);
   return inTemporaryFolder((dir) => {
     const commit = fetchCommit(dir, source, wanted);
-    const checked = checkFolder(dir, inRepo, host);
-    const install = [runningName(), "skill", "install", checked.name, "--role", "<role>", "--from", shellWord(shown), ...(inRepo === "" ? [] : ["--path", shellWord(inRepo)]), "--commit", commit];
-    return { tier: "unlisted", name: checked.name, url: shown, path: inRepo, commit, files: checked.files, allowedTools: checked.allowedTools, install: install.join(" ") };
+    const checked = checkFolder(dir, inRepo, hosts);
+    return { tier: "unlisted", name: checked.name, url: shown, path: inRepo, commit, files: checked.files, allowedTools: checked.allowedTools, install: installCommand(checked.name, { url: shown, path: inRepo, commit }) };
   });
-}
-
-/** Runs a step of the shared exclude code, refusing as a published skill's install does when the project is in no git repository or the folder is outside it. */
-function inExcludeFile<T>(step: () => T): T {
-  try {
-    return step();
-  } catch (error) {
-    if (error instanceof ExcludeError) throw new ValueError(`${error.message}, so a published skill cannot be kept out of git`);
-    throw error;
-  }
-}
-
-/** Copies the vetted files of `from` into `to`, which must not exist yet. */
-function copyFiles(from: string, to: string, files: readonly PublishedSkillFile[]): void {
-  mkdirSync(to, { recursive: true });
-  for (const file of files) {
-    const target = path.join(to, ...file.path.split("/"));
-    mkdirSync(path.dirname(target), { recursive: true });
-    copyFileSync(path.join(from, ...file.path.split("/")), target);
-  }
 }
 
 /** The row in force of the skill `name` from `url` at `place`, its folder and commit; the two addresses are compared without their credentials. */
@@ -262,68 +212,52 @@ function heldFrom(store: Store, name: string, url: string, place: string): Exten
 }
 
 /**
- * Installs the published skill `name` from `from`, pinned to its commit, and attaches it to `roles`.
- * Fetches that commit, checks the folder as the vet does and that its name is `name`, copies it into
- * the host's project skill folder, adds the folder to `.git/info/exclude`, and records one row. The
- * same source and commit installed already only has its roles replaced, with nothing fetched. Refused,
- * with nothing recorded and no folder left, when another source holds the name, the fetch fails, the
- * commit is not in the repository, the folder fails the check or the copy fails.
+ * Installs the published skill `name` from `from`, pinned to its commit, in each folder `hosts` read it
+ * from, each kept out of git, and attaches it to `roles`. Fetches that commit, checks the folder as the
+ * vet does and that its name is `name`, and records one row. The same source and commit installed
+ * already has its roles replaced and the folders that lack it filled, from a copy on disk that is
+ * unedited or else from the source; a copy edited since stays as it is. Refused, with nothing recorded
+ * and nothing left on disk, when another source holds the name, a folder the record does not hold is
+ * there, the fetch fails, the commit is not in the repository, the folder fails the check or a copy fails.
  */
-export function installPublishedSkill(store: Store, host: ProjectSkillHost, projectDir: string, name: string, roles: readonly string[], from: PublishedSkillSource, actor: Actor): ProjectSkill {
+export function installPublishedSkill(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, roles: readonly string[], from: PublishedSkillSource, actor: Actor): ProjectSkill {
   const skill = skillNameOf(name);
   const attached = attachableRoles(store, roles);
   const url = urlOf(from.url);
   const inRepo = folderOf(from.path);
   const commit = commitOf(from.commit);
-  const source = publishedSkillSource(url, inRepo, commit);
-  const held = heldFrom(store, skill, url, `#${inRepo}@${commit}`);
+  const held = heldFrom(store, skill, url, `#${inRepo}@${commit}`) ?? null;
   // An older tmb recorded the address as it was typed; its row stays the skill's one row.
-  const recorded = held?.source ?? source;
-  refuseHeldName(store, skill, recorded);
-  if (held !== undefined && held.state === "installed") {
-    store.setExtensionAttachments(held.id, withRoles(held, attached), actor);
-    return viewOf(store.getExtension(held.id)!);
+  const source = held?.source ?? publishedSkillSource(url, inRepo, commit);
+  refuseHeldName(store, skill, source);
+
+  const targets = skillTargets(hosts, projectDir, skill);
+  const holding = held === null ? [] : heldFolders(held, targets);
+  const approved = held === null ? null : sha256Of(held);
+  const installed = held?.state === "installed";
+  for (const { relative, folder } of targets.filter((target) => isThere(target.folder))) {
+    // Only an installed row vouches for a folder: a removed or broken one's may be the user's by now (Edge case 8).
+    if (installed && (holding.includes(relative) || (approved !== null && hashOnDisk(folder) === approved))) continue;
+    throw new ValueError(`${relative} is there already and no installed skill holds it; move it away, or install it as a project skill`);
   }
-  const folder = path.dirname(host.skillFile(projectDir, skill));
-  const excludeFile = inExcludeFile(() => excludeFileOf(projectDir));
-  const excludeLine = inExcludeFile(() => excludeLineOf(projectDir, { path: folder, folder: true }));
-  // No installed row holds the folder here (that case returned above), so whatever is there is not
-  // this install's to replace, even with a removed or broken row for the same source (Edge case 8).
-  if (existsSync(folder) || isLink(folder)) {
-    throw new ValueError(`${path.relative(projectDir, folder)} is there already and no installed skill holds it; move it away, or install it as a project skill`);
+
+  const add = targets.filter(({ folder }) => !isThere(folder)).map(({ folder }) => folder);
+  const elsewhere = holding.filter((relative) => isThere(copyFolder(projectDir, relative)));
+  const copies = withFolders(targets.map(({ relative }) => relative), elsewhere);
+  const record = (sha256: string | null) => recordInstalled(store, held, { name: skill, source, attachments: [{ roles: attached, commit, ...(sha256 === null ? {} : { sha256 }), copies }] }, actor);
+  if (installed && add.length === 0) return record(approved);
+  const place = (dir: string, sha256: string) => placeCopies({ projectDir, from: dir, add, keepOutOfGit: true }, () => record(sha256));
+  if (installed && approved !== null) {
+    const intact = copies.map((relative) => copyFolder(projectDir, relative)).find((folder) => hashOnDisk(folder) === approved);
+    if (intact !== undefined) return place(intact, approved);
   }
   return inTemporaryFolder((dir) => {
     const fetched = fetchCommit(dir, url, commit);
     if (fetched !== commit) throw new ValueError(`${withoutCredentials(url)} resolved ${commit} to ${fetched}; install the commit the vet printed`);
-    const checked = checkFolder(dir, inRepo, host);
+    const checked = checkFolder(dir, inRepo, hosts);
     if (checked.name !== skill) throw new ValueError(`the skill at this source is named ${checked.name}, not ${skill}; install it as ${checked.name}`);
     const sha256 = filesHash(checked.dir, checked.files);
-    let added = false;
-    let copied = false;
-    try {
-      if (existsSync(folder) || isLink(folder)) throw new ValueError(`${path.relative(projectDir, folder)} appeared while the skill was fetched; move it away and install again`);
-      copied = true;
-      copyFiles(checked.dir, folder, checked.files);
-      added = addExcludeLine(excludeFile, excludeLine);
-      return viewOf(store.recordExtensionInstall({ kind: "skill", name: skill, source: recorded, attachments: [{ roles: attached, commit, sha256 }] }, actor));
-    } catch (error) {
-      if (copied) rmSync(folder, { recursive: true, force: true });
-      if (added) removeExcludeLine(excludeFile, excludeLine);
-      if (error instanceof ValueError) throw error;
-      throw new ValueError(`copying the skill into ${folder} failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    if (installed && approved !== null && sha256 !== approved) throw new ValueError(`the files at ${commit} are not the ones approved before; remove ${skill}, then vet and install it again`);
+    return place(checked.dir, sha256);
   });
-}
-
-/**
- * Removes the installed skill `name`, whatever its source: a project skill as `removeProjectSkill`
- * does, a published one by deleting its folder and its `.git/info/exclude` line, then marking its
- * row removed. A failed delete marks the row broken. Refuses a name no skill in force holds.
- */
-export function removeSkill(store: Store, host: ProjectSkillHost, projectDir: string, name: string, actor: Actor): ProjectSkillRemoval {
-  const skill = skillNameOf(name);
-  const held = store.listExtensions({ kind: "skill" }).find((extension) => extension.name === skill && extension.state !== "removed");
-  if (held === undefined || held.source === PROJECT_SKILL_SOURCE) return removeProjectSkill(store, host, projectDir, skill, actor);
-  const folder = path.dirname(host.skillFile(projectDir, skill));
-  return removeSkillFolder(store, held.id, folder, actor, () => inExcludeFile(() => void removeExcludeLine(excludeFileOf(projectDir), excludeLineOf(projectDir, { path: folder, folder: true }))));
 }

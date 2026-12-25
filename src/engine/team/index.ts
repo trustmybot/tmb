@@ -8,7 +8,9 @@ export { LOADED_FILES, parseRoleFolder, PLANNER_FILE, REVIEWER_FILE, ROLE_RULES_
 export { type Skill, SKILLS, skillOf } from "./skills.ts";
 export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./prompt-headers.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./prompt-types.ts";
-export { detachRoleFromProjectSkills, installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, projectSkillsOf, removeProjectSkill, shownSource } from "./project-skills.ts";
-export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./published-skills.ts";
-export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./extension-drift.ts";
+export { detachRoleFromProjectSkills, heldFolders, installProjectSkill, isSkillName, type KeptSkillCopy, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillRemoval, projectSkillsOf, removeSkill, shellWord, shownSource, skillInForce, withFolders } from "./project-skills.ts";
+export { type ProjectSkillHost, type SkillFileEntry, skillTargets } from "./skill-copies.ts";
+export { restoreSkills, type SkillRestoreResult } from "./skill-restore.ts";
+export { installCommandOf, installPublishedSkill, publishedSkillSource, publishedSourceOf, type PublishedSkillSource, type PublishedSkillVet, vetPublishedSkill } from "./published-skills.ts";
+export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, type MissingProjectSkills, noDrift, type TeamFilesHost } from "./extension-drift.ts";
 export { SKILL_NAME } from "./prompt-headers.ts";

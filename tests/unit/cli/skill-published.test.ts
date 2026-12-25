@@ -8,11 +8,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
-import { SkillCommand } from "../../../src/cli/commands/skill.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import { HUMAN, type Runtime, UsageError } from "../../../src/cli/program/index.ts";
-import type { Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { runSkill } from "../../lib/skill-command.ts";
 import { git } from "../../lib/git.ts";
 
 let root: string;
@@ -53,12 +52,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function skill(args: string[]) {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await new SkillCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => project }, [fakeHost()]).run(args);
-  return { code, out: out.join("\n"), err: err.join("\n") };
-}
+const skill = (args: string[], adapters: Parameters<typeof runSkill>[2] = [fakeHost()]) => runSkill(project, args, adapters);
 
 const skillRows = () => record.store.listExtensions({ kind: "skill" });
 
@@ -133,5 +127,57 @@ describe("vet needs no permission; install from git is the Human's step", () => 
     const yes: string[] = [];
     expect(await new HumanGate(runtime(true, "yes", yes)).allows(install)).toBe(true);
     expect(yes).toHaveLength(1);
+  });
+});
+
+describe("multi-host published skill install, restore and remove", () => {
+  const excludeText = () => (existsSync(path.join(project, ".git", "info", "exclude")) ? readFileSync(path.join(project, ".git", "info", "exclude"), "utf8") : "");
+
+  test("with Claude Code, Codex and Antigravity set up, installs one copy in .claude/skills and one in .agents/skills, each excluded, and removes both", async () => {
+    record.set("host_roles", { "claude-code": "planner", codex: "planner", antigravity: "reviewer" });
+    const installed = await skill(["install", "pdf-forms", "--role", "worker", "--from", url, "--path", "pdf-forms", "--commit", commit], "every host");
+    expect(installed.code).toBe(0);
+    expect(readFileSync(path.join(project, ".claude", "skills", "pdf-forms", "SKILL.md"), "utf8")).toBe(readFileSync(path.join(project, ".agents", "skills", "pdf-forms", "SKILL.md"), "utf8"));
+    expect(excludeText()).toContain("/.claude/skills/pdf-forms/");
+    expect(excludeText()).toContain("/.agents/skills/pdf-forms/");
+    expect(skillRows()[0]!.attachments[0]).toMatchObject({ copies: [".agents/skills/pdf-forms", ".claude/skills/pdf-forms"] });
+
+    // Edit one copy; remove deletes the unedited copy and its exclude line, keeps the edited copy.
+    writeFileSync(path.join(project, ".claude", "skills", "pdf-forms", "SKILL.md"), "edited\n");
+    const removed = await skill(["remove", "pdf-forms", "--json"], "every host");
+    expect(removed.code).toBe(0);
+    const json = JSON.parse(removed.out);
+    expect(json.folders).toEqual([".agents/skills/pdf-forms"]);
+    expect(json.kept).toEqual([{ folder: ".claude/skills/pdf-forms", reason: "edited", delete: "rm -rf .claude/skills/pdf-forms" }]);
+    expect(existsSync(path.join(project, ".agents", "skills", "pdf-forms"))).toBe(false);
+    expect(existsSync(path.join(project, ".claude", "skills", "pdf-forms"))).toBe(true);
+    expect(excludeText()).not.toContain("/.agents/skills/pdf-forms/");
+    expect(excludeText()).toContain("/.claude/skills/pdf-forms/");
+  });
+
+  test("a refused published install leaves neither a copy nor a row nor an exclude line", async () => {
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    mkdirSync(path.join(project, ".agents", "skills", "pdf-forms"), { recursive: true });
+    writeFileSync(path.join(project, ".agents", "skills", "pdf-forms", "notes.txt"), "mine\n");
+
+    const refused = await skill(["install", "pdf-forms", "--role", "worker", "--from", url, "--path", "pdf-forms", "--commit", commit], "every host");
+    expect(refused.code).toBe(1);
+    expect(existsSync(path.join(project, ".claude", "skills", "pdf-forms"))).toBe(false);
+    expect(readFileSync(path.join(project, ".agents", "skills", "pdf-forms", "notes.txt"), "utf8")).toBe("mine\n");
+    expect(excludeText()).not.toContain("pdf-forms");
+    expect(skillRows()).toEqual([]);
+  });
+
+  test("restore copies an installed published skill to a host added later and adds its exclude line", async () => {
+    record.set("host_roles", { "claude-code": "planner" });
+    expect((await skill(["install", "pdf-forms", "--role", "worker", "--from", url, "--path", "pdf-forms", "--commit", commit], "every host")).code).toBe(0);
+    expect(excludeText()).not.toContain("/.agents/skills/pdf-forms/");
+
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    const restored = await skill(["restore"], "every host");
+    expect(restored.code).toBe(0);
+    expect(readFileSync(path.join(project, ".agents", "skills", "pdf-forms", "SKILL.md"), "utf8")).toBe(readFileSync(path.join(project, ".claude", "skills", "pdf-forms", "SKILL.md"), "utf8"));
+    expect(excludeText()).toContain("/.agents/skills/pdf-forms/");
+    expect(skillRows()[0]!.attachments[0]).toMatchObject({ copies: [".claude/skills/pdf-forms", ".agents/skills/pdf-forms"] });
   });
 });
