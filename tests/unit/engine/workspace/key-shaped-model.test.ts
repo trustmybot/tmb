@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { hasKeyShape, withoutKeys } from "../../../../src/engine/platform/index.ts";
+import { hasKeyShape, withoutCredentials, withoutKeys } from "../../../../src/engine/platform/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { configFilePath, readProjectSettings, readSettings, registerHostModels, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
@@ -560,6 +560,39 @@ describe("a private key that is cut off", () => {
   });
 });
 
+describe("a private key as a value", () => {
+  // A key of made-up characters with no order, so a piece of it is in no other text here.
+  const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let state = 7;
+  const next = (): string => ALPHABET[(state = (state * 1103515245 + 12345) & 0x7fffffff) >>> 25]!;
+  const line = (length: number): string => Array.from({ length }, next).join("");
+  const LINES = [`MIIE${line(60)}`, line(64), line(30)];
+  const PLACES: [string, string, string][] = [
+    ["a query's private_key", "at https://h.example/r?private_key=", "&b=2"],
+    ["a query's key, at the end", "at https://h.example/r?a=1&key=", ""],
+    ["a form's token", "a=1&token=", "&b=2"],
+    ["a form's first field", "private_key=", "&b=2"],
+    ["a quoted address", "'https://h.example/r?private_key=", "' failed"],
+    ["JSON", '{"key":"', '","b":1}'],
+  ];
+
+  test.each(PLACES)("leaves none of its characters, whole or cut off anywhere: %s", (_, before, after) => {
+    for (const lineEnd of ["\n", "\r\n", "\\n", "\n> ", " "]) {
+      const body = LINES.join(lineEnd);
+      const whole = `${PRIVATE_HEADER}${lineEnd}${body}${lineEnd}${PRIVATE_HEADER.replace("BEGIN", "END")}`;
+      expect(withoutKeys(`${before}${whole}${after}`)).toBe(`${before}<removed>${after}`);
+      expect(withoutKeys(withoutCredentials(`${before}${whole}${after}`))).toBe(`${before}<removed>${after}`);
+      for (let length = 1; length <= body.length; length += 1) {
+        // Only a line end may follow what is taken out: a cut can fall within one.
+        const clean = withoutKeys(`${before}${PRIVATE_HEADER}${lineEnd}${body.slice(0, length)}${after}`);
+        expect(clean).toStartWith(`${before}<removed>`);
+        expect(clean).toEndWith(after);
+        expect(clean.slice(before.length + "<removed>".length, clean.length - after.length)).toMatch(/^(?:\s|\\n?|>)*$/);
+      }
+    }
+  });
+});
+
 /** Every model tmb names for a host: the ones its adapter offers or lists, and the words that stand for one. */
 const SHIPPED: Readonly<Record<string, readonly string[]>> = {
   "claude-code": ["claude-opus-5-5", "claude-sonnet-5-5", "opus", "sonnet", "haiku", "fable", "inherit"],
@@ -668,5 +701,22 @@ describe("the shapes on a long text", () => {
     hasKeyShape(text!);
     // About 50 ms on a laptop; the room is for a busy machine.
     expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
+  test("take under half a second for 100,000 characters of any kind after any shape's start", () => {
+    const line = `${PEM}\n${PRIVATE_BODY}`;
+    const encrypted = `${PEM}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES`;
+    const starts = [BEGIN, PEM, line, `${line}\nab3`, `${line} ab3`, `${PEM}\nMI`, encrypted, `${encrypted}\nab`, "sk-", "sk-or-v1", "xoxb-", "AIza", "eyJaaaaaaaa.", "https://", "ssh://a:", "https://a?", "https://h?token=", "x&key", `${"a".repeat(20)}@`];
+    const units = [" ", "\n", "\r\n", "\t", ">", "\n> ", "\\", "\\n", "a", "A", "1", "-", "=", ".", "@", "?", "&", '"', "'", "a@", "&a="];
+    for (const start of starts)
+      for (const unit of units) {
+        const text = `${start}${filled(unit).slice(0, 100_000)}!`;
+        const began = performance.now();
+        withoutKeys(text);
+        withoutCredentials(text);
+        hasKeyShape(text);
+        const took = performance.now() - began;
+        if (took >= 500) throw new Error(`${JSON.stringify(unit)} after ${starts.indexOf(start)} took ${took} ms`);
+      }
   });
 });

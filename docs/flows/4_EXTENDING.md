@@ -186,7 +186,7 @@ Installing loads a published extension; attachment decides which role can use it
 
 This part ships. A published skill is a folder holding a `SKILL.md` in a git repository. The Human vets it, then installs it pinned to the commit the vet showed. tmb runs `git` itself and needs no other tool; the record holds the source, the commit and a hash of the files, so no lock file is kept beside it.
 
-**Credentials in the git url are taken out of the recorded source and of the install command the vet prints:** a user, a password or a token, in the query too, and an ssh login that looks like a token. An ordinary ssh login such as `git` stays. git still gets the url as you typed it, so a source that needs credentials takes them again in the install's `--from`.
+**Credentials in the git url are taken out of the recorded source and of the install command the vet prints:** a user, a password or a token, in the query too, and an ssh login that looks like a token. An ordinary ssh login such as `git` stays. A raw `?`, `#`, `"`, `<` or `>` in them can be read as the end of the host; [CONFIG.md](../architecture/CONFIG.md#no-setting-holds-a-key) names the three forms that then stay. git still gets the url as you typed it, so a source that needs credentials takes them again in the install's `--from`.
 
 | Step | Command | What it does |
 |---|---|---|

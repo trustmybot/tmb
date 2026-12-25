@@ -39,6 +39,22 @@ describe("withoutCredentials", () => {
     expect(gitFailure({ ok: false, stdout: "", stderr: text })).toBe(clean);
   });
 
+  // Each character that may end an address's host, in a password typed as it is.
+  const MARKS = ["#", "?", '"', "<", ">", "\\n", "\\\\", '\\"'];
+
+  test("takes out a password with any character in it, after a name or an e-mail address", () => {
+    for (const mark of MARKS)
+      for (const login of ["ana", "", "first.last", "ana@corp.example", "ana%40corp.example"])
+        for (const password of [`pa${mark}${SECRET}`, `${mark}${SECRET}`, `1a${mark}${SECRET}`, `123456${mark}${SECRET}`, `99999${mark}${SECRET}`, `p!${mark}${SECRET}${mark}x`])
+          for (const [scheme, user] of [["https", ""], ["ssh", login === "" ? "" : `${login}@`]] as const)
+            for (const clean of [withoutCredentials, withoutKeys]) expect(clean(`${scheme}://${login}:${password}@h.example/r`)).toBe(`${scheme}://${user}h.example/r`);
+  });
+
+  test("keeps what cannot be told from an address with a host, as CONFIG.md names it", () => {
+    for (const text of ["https://ana:123?rest@h.example/r", "https://ana?rest@h.example/r", 'https://ana"rest@h.example/r']) expect(withoutCredentials(text)).toBe(text);
+    expect(withoutCredentials("https://ana:pa@part#rest@h.example/r")).toBe("https://part#rest@h.example/r");
+  });
+
   test.each(["origin", "", "https://example.com/o/r.git", "https://example.com/@scope/name", "ssh://git@example.com/o/r.git", "git@example.com:o/r.git", "deploy-the-website@example.com:o/r.git", "ssh://first.last@example.com:2022/r", "/srv/git/r@2.git", "file:///srv/git/r@2.git", "../r.git", "https://h.example?mail=a@b.c", "https://h.example:8443#a@b.c", "https://[::1]:80?mail=a@b.c", '{"url":"https://h.example","mail":"a@b.c"}', JSON.stringify(JSON.stringify({ url: "https://h.example", mail: "a@b.c" })), "https://h.example/r?ref=main&keyword=a&page=2", "https://example.com/o/sk-learn-pipeline-for-the-nightly-build.git"])("leaves a name, or an address with none, as it is: %s", (text) => {
     expect(withoutCredentials(text)).toBe(text);
     expect(withoutKeys(text)).toBe(text);
