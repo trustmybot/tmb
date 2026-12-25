@@ -394,6 +394,153 @@ describe("what the Human changes there", () => {
   });
 });
 
+describe("a choice made while another change of the issue is being saved", () => {
+  const issueNamed = (title: string) => withStore((store) => store.createIssue(HUMAN, { title, body: "" }));
+  /** What the page sent, in order, without the time each was made over. */
+  const sentIn = (view: NewIssueView) => view.writes.map(({ path: at, body: { updated_at: _, ...fields } }) => [at.split("/").at(-1), fields]);
+  const mostAtOnce = (views: NewIssueView[]) => Math.max(...views.map(({ running }) => running));
+
+  test("is saved too, after it, and each field says Saving… until its own is", async () => {
+    const id = issueNamed("Slow to save");
+    const views = await page(id, [
+      { wait: "Choose labels" },
+      { holdWrites: true },
+      { menu: "Assignees", pick: "ZAzax" },
+      { menu: "Labels", pick: "area/tests" },
+      { release: "oldest" },
+      { wait: "Assignees saved" },
+      { release: "oldest" },
+      { wait: "Labels saved" },
+    ]);
+    expect(views[3]!.sections["Assignees"]).toStartWith("AssigneesSaving…ZAzax");
+    expect(views[3]!.sections["Labels"]).toStartWith("LabelsSaving…area/tests");
+    expect(views[3]!.writes).toHaveLength(1);
+    expect(views[5]!.sections["Labels"]).toStartWith("LabelsSaving…area/tests");
+    expect(sentIn(views.at(-1)!)).toEqual([["edit", { assignees: ["zax"] }], ["edit", { labels: ["area/tests"] }]]);
+    expect(mostAtOnce(views)).toBe(1);
+    const { issue } = await detail(id);
+    expect(issue).toMatchObject({ assignees: ["zax"], labels: expect.arrayContaining(["area/tests"]) });
+    expect(views.at(-1)!.alerts).toEqual([]);
+  });
+
+  test("goes out as one write of the last value per field, and closing the page asks first while one is not sent", async () => {
+    const id = issueNamed("Chosen again and again");
+    const views = await page(id, [
+      { wait: "Choose labels" },
+      { holdWrites: true },
+      { menu: "Type", pick: "feature" },
+      { menu: "Priority", pick: "Low" },
+      { menu: "Labels", pick: "area/tests" },
+      { menu: "Priority", pick: "High" },
+      { release: "oldest" },
+      { wait: "Type saved" },
+      { release: "oldest" },
+      { wait: "Priority saved" },
+      { release: "oldest" },
+      { wait: "Labels saved" },
+    ]);
+    expect(views[5]!.sections["Priority"]).toStartWith("PrioritySaving…Priority: High");
+    expect(sentIn(views.at(-1)!).slice(0, 2)).toEqual([["edit", { type: "feature" }], ["edit", { priority: "high" }]]);
+    expect(sentIn(views.at(-1)!)).toHaveLength(3);
+    expect(mostAtOnce(views)).toBe(1);
+    expect([views[2]!, views[5]!, views.at(-1)!].map(({ warnsOnLeave }) => warnsOnLeave)).toEqual([false, true, false]);
+    expect((await detail(id)).issue).toMatchObject({ type: "feature", priority: "high", labels: expect.arrayContaining(["area/tests"]) });
+  });
+
+  test("two of one list, the second made before the first is saved, are both saved", async () => {
+    const id = issueNamed("Two assignees");
+    const views = await page(id, [
+      { wait: "Choose labels" },
+      { holdWrites: true },
+      { menu: "Assignees", pick: "ZAzax" },
+      { menu: "Assignees", pick: "MOmona" },
+      { release: "oldest" },
+      { release: "oldest" },
+      { wait: "Assignees saved" },
+    ]);
+    expect(sentIn(views.at(-1)!)).toEqual([["edit", { assignees: ["zax"] }], ["edit", { assignees: ["zax", "mona"] }]]);
+    expect((await detail(id)).issue["assignees"]).toEqual(["zax", "mona"]);
+  });
+
+  test("goes out when the one before it is refused, which says so on its own field and shows the saved value", async () => {
+    const id = withStore((store) => store.createIssue(HUMAN, { title: "Holds an old label", body: "", labels: ["old one"] }));
+    const views = await page(id, [
+      { wait: "Choose labels" },
+      { holdWrites: true },
+      { menu: "Labels", pick: "area/tests" },
+      { menu: "Assignees", pick: "ZAzax" },
+      { release: "oldest" },
+      { wait: "Not saved: old one, area/tests." },
+      { release: "oldest" },
+      { wait: "Assignees saved" },
+    ]);
+    const { sections } = views.at(-1)!;
+    expect(sections["Labels"]).toStartWith("Labelsold one");
+    expect(sections["Labels"]).toContain("the labels are refused");
+    expect(sections["Assignees"]).not.toContain("Not saved");
+    expect((await detail(id)).issue).toMatchObject({ labels: ["old one"], assignees: ["zax"] });
+  });
+
+  test("is made over the issue as it is by then, but never over another value of its own field", async () => {
+    const id = issueNamed("Changed elsewhere too");
+    const views = await page(id, [
+      { wait: "Choose labels" },
+      { holdWrites: true },
+      { menu: "Type", pick: "feature" },
+      { menu: "Priority", pick: "High" },
+      { menu: "Assignees", pick: "ZAzax" },
+      { issueEditedElsewhere: id, fields: { priority: "low" } },
+      { release: "oldest" },
+      { wait: "your choice was not saved: feature." },
+      { wait: "your choice was not saved: High." },
+      { release: "oldest" },
+      { wait: "Assignees saved" },
+    ]);
+    expect(sentIn(views.at(-1)!)).toEqual([["edit", { type: "feature" }], ["edit", { assignees: ["zax"] }]]);
+    expect(views.at(-1)!.sections["Priority"]).toContain("Priority: Low");
+    expect((await detail(id)).issue).toMatchObject({ type: null, priority: "low", assignees: ["zax"] });
+  });
+
+  test("Close Issue waits for it, and closes the issue it left", async () => {
+    const id = issueNamed("Closed meanwhile");
+    const views = await page(id, [
+      { wait: "Choose labels" },
+      { holdWrites: true },
+      { menu: "Type", pick: "feature" },
+      { click: "Close Issue" },
+      { menu: "Priority", pick: "High" },
+      { release: "oldest" },
+      { release: "oldest" },
+      { release: "oldest" },
+      { wait: "Priority saved" },
+    ]);
+    expect(views[4]!.writes).toHaveLength(1);
+    expect(sentIn(views.at(-1)!)).toEqual([["edit", { type: "feature" }], ["close", {}], ["edit", { priority: "high" }]]);
+    expect(mostAtOnce(views)).toBe(1);
+    expect(views.at(-1)!.alerts).toEqual([]);
+    expect((await detail(id)).issue).toMatchObject({ type: "feature", state: "closed", priority: "high" });
+  });
+
+  test("the title and body editor waits for it, and saves over the issue it left", async () => {
+    const id = issueNamed("Retitled meanwhile");
+    const views = await page(id, [
+      { wait: "Choose labels" },
+      { click: "Edit" },
+      { type: "Title", text: "Retitled" },
+      { holdWrites: true },
+      { menu: "Type", pick: "feature" },
+      { click: "Save" },
+      { release: "oldest" },
+      { release: "oldest" },
+      { wait: "Retitledbacklog" },
+    ]);
+    expect(views[5]!.writes).toHaveLength(1);
+    expect(views.map(({ text }) => text).join()).not.toContain("changed since you started editing");
+    expect(sentIn(views.at(-1)!)).toEqual([["edit", { type: "feature" }], ["edit", { title: "Retitled" }]]);
+    expect((await detail(id)).issue).toMatchObject({ title: "Retitled", type: "feature" });
+  });
+});
+
 test("a feature branch tmb found merged itself shows its newest pull request as merged", async () => {
   withStore((store) => store.updateFeature(PLANNER, ids.featureId, { state: "merged" }));
   expect((await detail(ids.issueId)).pull_requests.map((p) => [p.url.split("/").at(-1), p.state])).toEqual([["11", "merged"], ["12", "open"]]);

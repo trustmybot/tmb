@@ -60,8 +60,8 @@ const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone"
 /** The tokens of the values on the remote the Human was shown and replaces. */
 const KEEP_MINE = "replace_remote";
 
-/** What the issue page sends to issue_update; `labels` and `assignees` each replace the list. */
-const EDITED_ISSUE_FIELDS = ["title", "body", "milestone", "labels", "assignees", "type", "priority", "link", "unlink", KEEP_MINE, "take_remote"];
+/** What the issue page sends to issue_update; `labels` and `assignees` each replace the list, and `state` and `status` come from an answer to a conflict over them. */
+const EDITED_ISSUE_FIELDS = ["title", "body", "milestone", "labels", "assignees", "type", "priority", "state", "status", "link", "unlink", KEEP_MINE, "take_remote"];
 
 /** What the Milestones pages send for a new milestone, and for a change to one. */
 const NEW_MILESTONE_FIELDS = ["title", "description", "due_on", "repo"];

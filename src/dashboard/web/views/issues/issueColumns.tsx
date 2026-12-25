@@ -84,7 +84,7 @@ export const ISSUE_COLUMNS: Column[] = [
   {
     key: 'remote_url',
     header: 'Sync',
-    title: "Local for an issue kept only in this record; Synced, with the issue's number on its remote, such as GitHub, for one that is there too",
+    title: "Local for an issue kept only in this record; Synced, with the issue's number on its remote, such as GitHub, for one that is there too; Pending while a change to it waits for the remote; Conflict while one waits for you to choose a value",
     sortValue: remoteNumber,
     emptyLast: true,
     hideBelow: 'sm',

@@ -80,7 +80,7 @@ describe("the Issues page's filters", () => {
     expect(field("status").order).toEqual([...ISSUE_STATUSES]);
   });
 
-  test("the Sync filter offers Local and Synced, in no pair, and narrows the list and its counts by whether the issue has an address on the remote", async () => {
+  test("the Sync filter offers Local, Synced, Pending and Conflict, in no pair, and narrows the list and its counts by them, a change that waits in place of Synced", async () => {
     const { ISSUE_FILTER_PAIRS } = (await import(path.join(WEB, "views", "issues", "IssueList.tsx"))) as { ISSUE_FILTER_PAIRS: readonly (readonly string[])[] };
     expect(ISSUE_FILTER_PAIRS.flat()).not.toContain("sync");
     const rows: Row[] = [
@@ -88,14 +88,18 @@ describe("the Issues page's filters", () => {
       { id: "e", state: "open", remote_url: "" },
       { id: "s", state: "open", remote_url: "https://github.com/o/shop/issues/9" },
       { id: "t", state: "closed", remote_url: "https://github.com/o/shop/issues/7" },
+      { id: "p", state: "open", remote_url: "https://github.com/o/shop/issues/5", pending_change: "waiting" },
+      { id: "c", state: "open", remote_url: "https://github.com/o/shop/issues/6", pending_change: "conflict" },
     ];
     const sync = field("sync");
     const options = (choice: Record<string, string[]>) => facets.facetOptions(rows, narrowing, choice, sync).map((o) => [o.value, o.name, o.count]);
-    expect(options({})).toEqual([["local", "Local", 2], ["synced", "Synced", 2]]);
-    expect(options({ state: ["open"], sync: ["synced"] })).toEqual([["local", "Local", 2], ["synced", "Synced", 1]]);
+    expect(options({})).toEqual([["local", "Local", 2], ["synced", "Synced", 2], ["pending", "Pending", 1], ["conflict", "Conflict", 1]]);
+    expect(options({ state: ["open"], sync: ["synced"] })).toEqual([["local", "Local", 2], ["synced", "Synced", 1], ["pending", "Pending", 1], ["conflict", "Conflict", 1]]);
     const under = (choice: Record<string, string[]>) => facets.applyFilters(rows, narrowing, choice).map((r) => r.id);
     expect(under({ sync: ["local"] })).toEqual(["l", "e"]);
     expect(under({ sync: ["synced"] })).toEqual(["s", "t"]);
+    expect(under({ sync: ["pending"] })).toEqual(["p"]);
+    expect(under({ sync: ["conflict"] })).toEqual(["c"]);
     expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["synced"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 1], ["Active", 0], ["Closed", 1]]);
     expect(facets.tabCounts(rows, narrowing, { state: ["open"], sync: ["local"] }, tabs).map((t) => [t.name, t.count])).toEqual([["Open", 2], ["Active", 0], ["Closed", 0]]);
   });
