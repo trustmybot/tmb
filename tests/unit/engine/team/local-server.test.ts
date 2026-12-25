@@ -1,6 +1,7 @@
 // Pre-flight check of a local model server before a host starts, and pair comparison with `server`.
 import { describe, expect, test } from "bun:test";
-import { checkLocalModel, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, sameRoleModel } from "../../../../src/engine/index.ts";
+import { checkLocalModel, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, registerHostModels, sameRoleModel, subagentRolesOf, withRoleModels } from "../../../../src/engine/index.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 const SERVER = "http://127.0.0.1:11434";
 
@@ -83,10 +84,29 @@ describe("checkLocalModel", () => {
   });
 });
 
-describe("sameRoleModel with server", () => {
-  test("distinguishes pairs by server", () => {
+describe("sameRoleModel and withRoleModels with server", () => {
+  test("sameRoleModel distinguishes pairs by server", () => {
     expect(sameRoleModel({ model: "qwen3:8b", server: SERVER }, { model: "qwen3:8b", server: SERVER })).toBe(true);
     expect(sameRoleModel({ model: "qwen3:8b", server: SERVER }, { model: "qwen3:8b" })).toBe(false);
     expect(sameRoleModel({ model: "qwen3:8b", server: SERVER }, { model: "qwen3:8b", server: "http://127.0.0.1:8080" })).toBe(false);
+  });
+
+  test("withRoleModels and subagentRolesOf leave a pair with a server out, matching no pair set", () => {
+    registerHostModels("host-local-files", { takesServer: true });
+    const unsetRecord = openRecord({ host_roles: { "host-local-files": "planner" } });
+    const localRecord = openRecord({
+      host_roles: { "host-local-files": "planner" },
+      role_models: { "host-local-files": { worker: { model: "qwen3:8b", effort: "low", server: SERVER } } },
+    });
+    try {
+      const fromUnset = subagentRolesOf(unsetRecord.store, "host-local-files");
+      const fromLocal = subagentRolesOf(localRecord.store, "host-local-files");
+      expect(fromLocal).toEqual(fromUnset);
+      expect(withRoleModels(fromUnset, { "host-local-files": { worker: { model: "qwen3:8b", server: SERVER } } }, "host-local-files")).toEqual(fromUnset);
+    } finally {
+      unsetRecord.close();
+      localRecord.close();
+      registerHostModels("host-local-files", {});
+    }
   });
 });
