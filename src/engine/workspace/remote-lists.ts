@@ -3,7 +3,7 @@
 import { TRIAGE_LABEL } from "./label-check.ts";
 import { DEFAULT_LABEL_LIST } from "./label-list.ts";
 import type { IssueFields, IssueTypes, LabelGroup, LabelList } from "./setting-types.ts";
-import { labelGroupOf, validateSetting } from "./setting-validation.ts";
+import { labelGroupOf, validateShape } from "./setting-validation.ts";
 
 /** One repo's lists as its remote gave them. Null is what could not be read, never an empty list. */
 export type RemoteLists = {
@@ -85,8 +85,8 @@ export function settingsFromRemoteLists(read: RemoteLists): RemoteSettings {
   const fields = read.fields === null ? null : Object.fromEntries(read.fields.map(({ name, options }) => [name, options]));
   return {
     kind: kindOf(read),
-    labels: validateSetting("labels", labelsFrom(read)) as LabelList,
-    types: types === null ? null : (validateSetting("types", types) as IssueTypes),
-    fields: fields === null ? null : (validateSetting("fields", fields) as IssueFields),
+    labels: validateShape("labels", labelsFrom(read)) as LabelList,
+    types: types === null ? null : (validateShape("types", types) as IssueTypes),
+    fields: fields === null ? null : (validateShape("fields", fields) as IssueFields),
   };
 }

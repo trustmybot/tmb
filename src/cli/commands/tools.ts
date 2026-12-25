@@ -1,5 +1,5 @@
 // `tmb tools`: list each language's tool and whose copy the code graph would use, or install one.
-import { installsTool, installTool, type InstallOptions, lackingRuntime, languageList, languageNamed, machinePlaces, missingTools, openProjectStore, projectRootOf, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { cleanMessageOf, installsTool, installTool, type InstallOptions, lackingRuntime, languageList, languageNamed, machinePlaces, missingTools, openProjectStore, projectRootOf, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import { graphLanguages, projectLanguages } from "./code-languages.ts";
 import type { ProjectContext } from "./config.ts";
@@ -69,7 +69,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
     });
     const failed = all.some(({ problem }) => problem !== null) ? 1 : 0;
     if (json) {
-      const entries = all.map(({ repo, tools, problem }) => (problem === null ? { repo, tools } : { repo, tools, error: problem.message }));
+      const entries = all.map(({ repo, tools, problem }) => (problem === null ? { repo, tools } : { repo, tools, error: cleanMessageOf(problem) }));
       output.out(JSON.stringify(graphs.length === 1 && graphs[0] === null ? (all[0]!.problem === null ? all[0]!.tools : entries[0]) : entries, null, 2));
       return failed;
     }

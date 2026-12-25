@@ -2,7 +2,7 @@
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
-import { counted, openProjectStore, projectRootOf, type RemoteIssueWriter } from "../../engine/index.ts";
+import { counted, openProjectStore, projectRootOf, type RemoteIssueWriter, withoutKeys } from "../../engine/index.ts";
 import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, remoteIssueWriter, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
 import { listed, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
@@ -83,7 +83,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     if (action !== "poll") return "pending" in action ? this.pending(action) : this.backfill(action);
     const outcomes = await syncProject(projectRootOf(this.runtime.cwd()), { ...this.options, force: true });
     for (const outcome of outcomes) {
-      this.runtime.out(syncLine(outcome));
+      this.runtime.out(withoutKeys(syncLine(outcome)));
       if (outcome.noEffect !== undefined) this.runtime.out(outcome.noEffect);
     }
     return outcomes.every(polled) ? 0 : 1;
@@ -93,10 +93,10 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   private async copyPrices(): Promise<number> {
     const copy = await copyPrices(projectRootOf(this.runtime.cwd()), { splitsOf: splitReaderOf(HOST_ADAPTERS), ...this.options.prices });
     if (!copy.ok) {
-      this.runtime.out(`prices: not copied: ${copy.why}`);
+      this.runtime.out(`prices: not copied: ${withoutKeys(copy.why)}`);
       return 1;
     }
-    const failed = copy.splitFailure === undefined ? "" : `; ${copy.splitFailure}`;
+    const failed = copy.splitFailure === undefined ? "" : `; ${withoutKeys(copy.splitFailure)}`;
     this.runtime.out(`prices: rows added: ${copy.added.rows}, exchange days added: ${copy.added.days}, runs and sessions split: ${copy.split}${failed}`);
     return 0;
   }
@@ -129,7 +129,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     const folder = this.runtime.cwd();
     const projectDir = projectRootOf(folder);
     const say = (line: string): void => this.runtime.out(line);
-    const refused = (why: string): number => (say(`backfill: ${why}`), 1);
+    const refused = (why: string): number => (say(`backfill: ${withoutKeys(why)}`), 1);
     if (kind === null) {
       const kinds = await listBackfills(projectDir, folder);
       if ("refused" in kinds) return refused(kinds.refused);
@@ -155,7 +155,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   private async listen(): Promise<number> {
     const stop = new AbortController();
     void this.runtime.untilStopped().then(() => stop.abort());
-    const ended = await runListener(projectRootOf(this.runtime.cwd()), { ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(line) });
+    const ended = await runListener(projectRootOf(this.runtime.cwd()), { ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(withoutKeys(line)) });
     return ended.end === "no_record" ? 1 : 0;
   }
 }

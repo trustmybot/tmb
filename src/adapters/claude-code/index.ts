@@ -16,7 +16,7 @@ import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
 import { ToolServer } from "./tool-server.ts";
 import { splitsOf } from "./splits.ts";
-import { subagentTranscriptFile, usageOfTranscriptFile } from "./usage.ts";
+import { providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, usageOfTranscriptFile } from "./usage.ts";
 import { WorktreeLinks } from "./worktree-links.ts";
 
 // A role_models of roles straight to pairs is the shape this host's files had before one table per host; it names no model list, as Claude Code takes a full ID or an alias.
@@ -41,7 +41,7 @@ export function defaultParts(): ClaudeCodeParts {
     settings,
     roleFiles: new RoleFiles(),
     skillFiles: new SkillFiles(),
-    hooks: new HookTranslator(settings, usageOfTranscriptFile, subagentTranscriptFile),
+    hooks: new HookTranslator(settings, sessionTranscriptFile, subagentTranscriptFile, providerOfTranscriptFile),
     worktreeLinks: new WorktreeLinks(),
   };
 }

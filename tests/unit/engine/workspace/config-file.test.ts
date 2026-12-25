@@ -571,7 +571,7 @@ describe("a key pasted into the file by mistake (trustmybot/tmb#838)", () => {
       expect(message.toLowerCase()).not.toContain(KEY);
     }
     expect(refusalOf(`${hosts}host_billing."${KEY}" = "api"\n`)).toBe(
-      `${configFilePath(tmbDir)}:3: host_billing names a host tmb does not know; it takes the hosts set up in the project, codex; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key`,
+      `${configFilePath(tmbDir)}:3: host_billing names a host tmb does not know; it takes the hosts set up in the project, codex; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key`,
     );
     expect(refusalOf(`host_billing = { "${KEY}" = "api" }\n`)).toContain(":1: host_billing names a host tmb does not know; it takes a host set up in the project, and none is");
   });

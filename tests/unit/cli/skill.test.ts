@@ -213,4 +213,12 @@ describe("tmb skill install and remove are the Human's steps on a terminal", () 
     expect(await new HumanGate(runtime(false, "", asked)).allows(["skill", "list"])).toBe(true);
     expect(asked).toEqual([]);
   });
+
+  test("a key typed in the command is not repeated in the question", async () => {
+    const asked: string[] = [];
+    // Made up and put together here, so no secret scanner reads one in the file.
+    const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
+    expect(await new HumanGate(runtime(true, "no", asked)).allows(["skill", "install", key, "--role", "worker"])).toBe(false);
+    expect(asked[0]).toContain("skill install <removed> --role worker");
+  });
 });

@@ -124,7 +124,7 @@ test("the cards' own answers are still taken, and the refusal of a normal mistak
   try {
     const mistaken = await session.call("settings_answer", { answers: { [CARD]: "monthly" }, role: "planner" });
     expect((mistaken.content[0] as { text: string }).text).toBe(
-      `Billing: what was given is not an answer to "${CARD}" ${CHOICES} What was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key. Nothing was stored.`,
+      `Billing: what was given is not an answer to "${CARD}" ${CHOICES} What was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key. Nothing was stored.`,
     );
     const asked = JSON.parse(((await session.call("settings_questions", { role: "planner" })).content[0] as { text: string }).text) as { ask: AskUserQuestionLayout };
     expect(Object.keys(asked.ask.ids)).toContain(CARD);

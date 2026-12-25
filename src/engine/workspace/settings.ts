@@ -10,7 +10,7 @@ import { configFilePath, configFileText, normalisedSettings, readConfigFile, res
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
-import { hostBillingsRefusal, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
+import { hostBillingsRefusal, keyShapeRefusal, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateRepoSyncs, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
@@ -69,6 +69,8 @@ export function writeSetting(store: Store, actor: Actor, name: SettingName, valu
  */
 export function writeSettings(store: Store, actor: Actor, values: Partial<Record<SettingName, unknown>>): SettingName[] {
   const names = Object.keys(values) as SettingName[];
+  const keyed = keyShapeRefusal(values);
+  if (keyed !== null) throw keyed;
   // A repo's labels list is checked against the one in force, so it waits for the read below.
   const checked = new Map(names.filter((name) => name !== "repos").map((name) => [name, validateSetting(name, values[name])]));
   // The rows first, so a file that cannot be written undoes them; a transaction around this one that
@@ -114,8 +116,11 @@ export function unsetSetting(store: Store, actor: Actor, name: SettingName): boo
   });
 }
 
-/** Records the change of each setting `changed` names from `settings` to `next` and writes the file with them; null leaves a setting out. Throws SettingError, with nothing stored, when they break what is in force for a repo with a sync of its own. */
+/** Records the change of each setting `changed` names from `settings` to `next` and writes the file with them; null leaves a setting out. Throws SettingError, with nothing stored, when one holds a key or they break what is in force for a repo with a sync of its own. */
 function replaceSettings(store: Store, actor: Actor, settings: Settings, next: Settings, changed: readonly SettingName[]): void {
+  // A record from before the config file may hold a key in an old row, which this write would copy into the file.
+  const keyed = keyShapeRefusal(next);
+  if (keyed !== null) throw keyed;
   validateRepoSyncs(next);
   const stored = (of: unknown) => (of === null ? null : JSON.stringify(of));
   for (const name of changed) store.recordSettingChange(actor, { key: name, oldValue: stored(settings[name]), newValue: stored(next[name]) });

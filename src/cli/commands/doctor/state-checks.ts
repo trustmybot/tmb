@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, cleanMessageOf, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, withoutKeys, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -146,7 +146,7 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
           apply: () => {
             // The checks' store is closed by the time a fix runs, and removeTaskCheckout reads the record to leave alone what tmb did not make.
             const opened = openProjectStore(projectDir, { create: false });
-            if (!opened.ok) return `Kept: the record could not be opened: ${opened.error.message}.`;
+            if (!opened.ok) return `Kept: the record could not be opened: ${cleanMessageOf(opened.error)}.`;
             let cleanup: ReturnType<typeof removeTaskCheckout>;
             try {
               cleanup = removeTaskCheckout(opened.store, kept.task, repoDir, kept.worktree, kept.branch);
@@ -257,7 +257,7 @@ function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settin
     const label = name === null ? "the code graph" : `the code graph of ${name}`;
     if (base === null) return finding("code graph", { status: "ok", summary: `${label}: no base branch to build from` });
     // The refusal carries its own fix. One graph that cannot be used leaves the other repos' lines as they are.
-    const unusable = (problem: { message: string }, status: "warn" | "fail" = "fail"): Finding => finding("code graph", { status, summary: problem.message });
+    const unusable = (problem: { message: string }, status: "warn" | "fail" = "fail"): Finding => finding("code graph", { status, summary: withoutKeys(problem.message) });
     const problem = graphProblem(projectDir, name);
     // A newer tmb's graph is nothing broken: it warns.
     if (problem !== null) return unusable(problem, NEWER_GRAPH.test(problem.reason) ? "warn" : "fail");

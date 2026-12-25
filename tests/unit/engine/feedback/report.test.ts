@@ -61,6 +61,47 @@ describe("what a report holds", () => {
     expect(clean.split(REMOVED).length).toBeGreaterThan(4);
   });
 
+  test("a key is removed wherever it stands: after a hyphen, as in a removed diff line, or right after a word (trustmybot/tmb#1059)", () => {
+    // Made up and put together here, so no secret scanner reads one in the file.
+    const key = ["sk", "ant", "api03", "Ab1c".repeat(20)].join("-");
+    const block = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
+    for (const text of [`-${key}`, `x-api-${key}`, `a=${key}`, `"\\n${key}"`, `key${block}\nAb1cAb1c`, `A_${block}\nAb1cAb1c`]) {
+      const clean = cleanText(text, { home: null, project: null });
+      expect(clean).toContain(REMOVED);
+      expect(clean).not.toContain("Ab1cAb1c");
+    }
+  });
+
+  test.each([
+    ["ghp" + "_", "Ab1c".repeat(5)],
+    ["gho" + "_", "Ab1c".repeat(9)],
+    ["github" + "_pat_", "Ab1c_".repeat(4)],
+    ["glpat" + "-", "Ab1c-".repeat(4) + "Z"],
+    ["sk" + "-", "Ab1c".repeat(4)],
+    ["sk" + "-", "some-words-and-Ab1c"],
+    ["sk" + "-ant-", "Ab1c_".repeat(5) + "Z"],
+    ["sk" + "-proj-", "Ab1c-".repeat(5) + "Z"],
+    ["xoxb" + "-", "123-Ab1cAb1c"],
+    ["AK" + "IA", "ABCD1234EFGH5678"],
+    ["AS" + "IA", "ABCD1234EFGH5678"],
+    ["AI" + "za", "Ab1c_".repeat(7)],
+    ["ey" + "J", "Ab1cAb1c.Ab1c-Ab1c.Ab1c_Ab1c"],
+  ])("each shape removed before its list moved is still removed (%#)", (prefix, rest) => {
+    for (const [before, after] of [["", ""], ["-", " x"], ["key=", ","], ['"', '"'], ["a.", "\n"], ["(", ")."]] as const) {
+      const clean = cleanText(`at ${before}${prefix}${rest}${after}`, { home: null, project: null });
+      expect(clean).toContain(REMOVED);
+      expect(clean).not.toContain(rest);
+      expect(clean).not.toMatch(/Ab1c|EFGH/);
+    }
+  });
+
+  test("a key that holds another's prefix, or stands right before a private key, is removed whole (trustmybot/tmb#1059)", () => {
+    const nested = ["sk", "proj", "xoxb", "xAb1cAb1c", ""].join("-");
+    const block = ["-----BEGIN RSA PRIVATE", " KEY-----\nAb1cAb1c"].join("");
+    const glued = `\\n${["sk", "Ab1c".repeat(8)].join("-")}${block}`;
+    for (const text of [nested, glued]) expect(cleanText(text, { home: null, project: null })).not.toMatch(/sk-|xoxb|Ab1c/);
+  });
+
   test("holds the version, OS, host, command, error and event kinds; never the environment's variables", () => {
     process.env.TMB_FEEDBACK_TEST_SECRET = "sentinel-value-42";
     try {

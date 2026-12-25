@@ -11,7 +11,7 @@
 // hook tmb did not write is no change either; where that leaves the push gate off and no other session
 // start line says so, the refresh says it (trustmybot/tmb#945).
 import { type HostAdapter, keptFile, writeConflictLog } from "../../adapters/index.ts";
-import { pushGateNothingWritten, hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
+import { cleanMessageOf, pushGateNothingWritten, hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
 import { wiredProgram } from "./wired-program.ts";
 
@@ -56,7 +56,7 @@ function planOf(options: RefreshOptions): Plan {
 }
 
 function oneLine(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
+  return cleanMessageOf(error).replace(/\s+/g, " ").trim();
 }
 
 function listed(items: readonly string[]): string {

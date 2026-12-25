@@ -14,7 +14,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, type DiscoverResult, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY, type SubscriptionFilter } from "@modelcontextprotocol/server";
-import { CODE_GRAPH_KEY, RERUN_KEY } from "../../engine/index.ts";
+import { cleanMessageOf, CODE_GRAPH_KEY, RERUN_KEY } from "../../engine/index.ts";
 import type { FrontReplacement, HandOver, Successor } from "./hand-over.ts";
 import { HostInput } from "./host-input.ts";
 import { describeToolChanges } from "./tool-changes.ts";
@@ -579,7 +579,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     } catch (error) {
       next.child.kill();
       failedFor = { build: installed, codeGraph };
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = cleanMessageOf(error);
       cannotMove(reason);
       const change = otherBuild ? `${options.program} ${installed} is installed, but this session stays on ${from}` : `code-graph ${codeGraph} is in use, but this session stays on ${fromCodeGraph}`;
       return { text: `${change}: its tool server could not move (${reason}). To move it, ${options.restartHost}.`, onlyOnError: false };
@@ -717,7 +717,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
             unread: host.unread().toString("base64"),
           });
         } catch (error) {
-          failure = error instanceof Error ? error.message : String(error);
+          failure = cleanMessageOf(error);
         }
       }
     }
@@ -748,7 +748,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       // No engine serves the host any more: the process ends, so the host sees the connection close.
       engine.child.kill();
       host.stop();
-      fail(new Error(`this session's tool server could not start again: ${error instanceof Error ? error.message : String(error)}. To go on, ${options.restartHost}.`));
+      fail(new Error(`this session's tool server could not start again: ${cleanMessageOf(error)}. To go on, ${options.restartHost}.`));
     }
   };
 
