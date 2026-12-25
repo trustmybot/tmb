@@ -1364,6 +1364,26 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-search-back {
     aspect-ratio: 1;
   }
+  .tmb-search-scope {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    min-width: 0;
+    max-width: 50%;
+    padding-left: 0.5rem;
+    border: 1px solid var(--tmb-line-strong);
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-default);
+  }
+  .tmb-search-scope > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tmb-search-scope > button {
+    align-self: stretch;
+    min-width: 1.5rem;
+  }
   .tmb-search input {
     flex: 1;
     min-width: 0;

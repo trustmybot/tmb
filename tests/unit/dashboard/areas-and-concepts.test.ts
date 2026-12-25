@@ -232,9 +232,16 @@ describe("the Code graph view beside the code", () => {
     seed();
     breakSome();
     const cart = filePage("src/shop/cart.ts");
-    expect(sentence(cart)).toBe("1 function in this file (typescript), in the area shop, in the concepts One total (rule, broken), Checkout (flow).");
-    expect(hrefsIn(cart)).toEqual(["#/code/areas?area=shop", "#/code/concepts?concept=One+total", "#/code/concepts?concept=Checkout"]);
+    expect(sentence(cart)).toBe("1 function in this file (typescript), in the area shop (Search in shop), in the concepts One total (rule, broken), Checkout (flow).");
+    expect(hrefsIn(cart)).toEqual(["#/code/areas?area=shop", "#/code?file=src/shop/cart.ts&area=shop", "#/code/concepts?concept=One+total", "#/code/concepts?concept=Checkout"]);
     expect(sentence(filePage("tools/seed.sh"))).toBe("0 functions in this file.");
+  });
+
+  test("names a function's areas in its panel, each with the link that searches in it and keeps the function open", () => {
+    seed();
+    const total = functionPage("src/shop/cart.ts", "Cart.total");
+    expect(words(total)).toContain("|Areas:|shop|Search in shop|");
+    expect(hrefsIn(total)).toEqual(expect.arrayContaining(["#/code/areas?area=shop", "#/code?file=src/shop/cart.ts&fn=Cart.total&area=shop"]));
   });
 
   test("lists a function's concepts, and its file's apart only when they differ", () => {
@@ -318,11 +325,11 @@ describe("the Areas view", () => {
   test("opens to its patterns, what it excludes, its child areas and its concepts, each linked", () => {
     seed();
     const html = areasPage();
-    expect(hrefsIn(areaOf(html, "shop"))).toEqual(["#/code?dir=src/shop", "#/code/areas?area=payments", "#/code/concepts?concept=Checkout", "#/code/concepts?concept=One+total"]);
+    expect(hrefsIn(areaOf(html, "shop"))).toEqual(["#/code?area=shop", "#/code?dir=src/shop", "#/code/areas?area=payments", "#/code/concepts?concept=Checkout", "#/code/concepts?concept=One+total"]);
     const payments = words(areaOf(html, "payments"));
     expect(payments).toContain("|Excludes|src/shop/pay/refund.ts|");
     expect(payments).toContain("|Flow|Checkout|");
-    expect(hrefsIn(areaOf(html, "api")).slice(0, 2)).toEqual(["#/code?file=src/api/routes.ts", "#/code?dir=src"]);
+    expect(hrefsIn(areaOf(html, "api")).slice(0, 3)).toEqual(["#/code?area=api", "#/code?file=src/api/routes.ts", "#/code?dir=src"]);
     expect(words(areaOf(html, "tests"))).toContain("|Every file the built-in test rule matches.|");
   });
 
@@ -339,7 +346,7 @@ describe("the Areas view", () => {
     seed();
     const result = upsertArea(db, PLANNER, { name: "totals", purpose: "Totals.", include: [], exclude: [], placements: [{ path: "src/shop/cart.ts", qualifiedName: "Cart.total" }] }, commit);
     expect(result).toHaveProperty("area");
-    expect(hrefsIn(areaOf(areasPage(), "totals"))[0]).toBe("#/code?file=src/shop/cart.ts&fn=Cart.total");
+    expect(hrefsIn(areaOf(areasPage(), "totals"))).toContain("#/code?file=src/shop/cart.ts&fn=Cart.total");
   });
 
   test("opens the area its address names, and no other", () => {
