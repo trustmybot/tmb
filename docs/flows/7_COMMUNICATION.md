@@ -19,9 +19,9 @@ flowchart LR
 ```mermaid
 flowchart TD
     A["A change or a mention is in the record"] --> B{"Is any planner session open?"}
-    B -- no --> W["It waits for the next session that opens"]
+    B -- no --> W["It waits, picked for nobody, until a session opens"]
     W --> B
-    B -- yes --> C{"Whom do the rules pick?"}
+    B -- yes --> C{"Whom do the rules pick? Asked once"}
     C -- "one open session" --> D["It is told at its next turn, with the rule that chose it"]
     C -- "a closed session" --> E["It waits, and each open session gets one line saying so"]
     C -- "nobody, or several" --> F["Each of them gets one line"]
@@ -37,7 +37,7 @@ flowchart TD
 - **Example 1.** Someone mentions the account on a pull request. The session that owns the branch is told, and the others hear nothing.
 - **Example 2.** The same mention lands on an issue that nobody has worked on. Every open session gets one line, one claims it, and the others see its name beside it.
 - **Edge case 1.** The session that should hear is idle. A change never wakes it: it is told at its next turn.
-- **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and the others' lines are gone.
+- **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and the others are told no more of it.
 - **Edge case 3.** The session hands the change to a name that no session has. The handover is refused and names the open sessions.
 - **Edge case 4.** Two computers sync one GitHub account. Each picks a session of its own, so both may act. Give each computer an [account](../architecture/CONFIG.md#account) of its own.
 
@@ -74,7 +74,7 @@ stateDiagram-v2
     [*] --> Open: saved in the record
     Open --> Claimed: the first claim wins
     Claimed --> Claimed: handed over by name
-    Claimed --> Open: the session that claimed it ended
+    Claimed --> Claimed: taken over, once its holder is gone
     Claimed --> Done: answered in the thread
     Claimed --> Failed: the work could not be done, with the reason
     Open --> Declined: the named session declines, with the reason
@@ -88,6 +88,7 @@ stateDiagram-v2
 
 - **Example 1.** A planner on Claude Code asks the session "Schema" on Codex for a review. The request wakes that session where the host allows it. It claims the request and answers.
 - **Example 2.** A request to everyone. Two sessions claim it at once, one wins, and the other is told who has it.
+- **Example 3.** The session that claimed a request was closed halfway. Another session sees that its holder is gone, takes the claim over and reads the thread before it goes on.
 - **Edge case 1.** The host cannot wake the named session. The request waits for its next turn, and the sender sees that it is unread and may ask someone else.
 - **Edge case 2.** The named session is closed. The sender is told at once, and the request waits as a change does in flow 7.1.
 - **Edge case 3.** The request asks for something only the user may approve. The receiver asks the user: the sender's word is [no approval](../architecture/COMMUNICATION.md#9-a-message-gives-no-permission).

@@ -40,6 +40,12 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 - **Edge case 1.** Another planner has something to say about that worker's task. It tells the planner that owns the task.
 - **Edge case 2.** Sessions of two projects are open on one computer. Each hears only of its own project.
 
+**A session is open while its host is connected to tmb, or while it was active a short time ago.** A recorded end alone does not say it: a host that was killed never records one, and one host records an end after every turn.
+
+- **Example.** A computer restarts with three sessions open. None of them recorded an end, and none counts as open.
+- **Edge case 1.** A session sits idle for an hour, still connected. It is open.
+- **Edge case 2.** A host gives tmb no id for a session, as some do before its first tool call. Such a session can neither send nor claim, since nobody could say who did.
+
 ## 3. Every session has a name
 
 **tmb uses the name the host shows for the session, where a program can read it. Where it cannot, tmb gives the session a short name. The user can change it.** A name is how people and sessions address one session, so no project has to follow a naming scheme.
@@ -48,7 +54,8 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 - **Example 2.** The host gives no name. tmb names the session, and the session start says the name.
 - **Edge case 1.** Two open sessions have one name. tmb adds a number to the later one.
 - **Edge case 2.** The user renames a session. Its earlier messages stay its own: they are tied to the session, not to the name.
-- **Unconfirmed.** Which hosts let a program read the name.
+- **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. Where the host says which session it continues, the new one takes over the name, the labels, the unread messages and the claims. Where it does not, the old session counts as closed, and what waited for it can be claimed.
+- **Unconfirmed.** Which hosts let a program read the name, and which say what a cleared conversation continues.
 
 ## 4. The first rule that matches picks who hears
 
@@ -57,9 +64,9 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 | Order | Rule | Rests on |
 |---|---|---|
 | 1 | One planner session is open: it hears everything | Nothing |
-| 2 | The text names a session | The session's name |
-| 3 | A session is doing that work now: its task, its feature branch or that branch's pull request | The record |
-| 4 | A session worked on it before: that issue, its parent or a sub-issue. The latest one wins | The record |
+| 2 | The text names a session as `bro:Name`, and its writer is the user, the project's account or a member of the project | The session's name |
+| 3 | A session is doing that work now: a task or a feature branch it started, or that branch's pull request | The record |
+| 4 | A session worked on it before: it started a task on that issue, its parent or a sub-issue, or wrote a note or a decision there. The latest one wins | The record |
 | 5 | The issue carries a label that the user gave to a session | The project's own labels, whatever they are called. Optional |
 | 6 | None of these, or several sessions fit equally: each of them gets one line, and the first to claim it acts | Nothing |
 
@@ -70,8 +77,16 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 - **Edge case 2.** Only a closed session fits. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
 - **Edge case 3.** No session is open. The change waits for the next one that opens, and the rules are read then.
 - **Edge case 4.** The rules picked the wrong session. It hands the change over ([section 6](#6-a-request-is-claimed-by-one-session)).
+- **Edge case 5.** A comment says "the Billing page is broken", and a session is called "Billing". The name is not marked, so rule 2 does not match. A stranger's comment never matches it, marked or not, so nobody outside the project steers who is told.
+- **Edge case 6.** A session changed the label of forty issues. That is not work on them, so rule 4 does not count it.
 
-**Each session has its own "told up to here" position.** One session hearing of a change takes nothing from another. A session's first turn starts from the record as it is, and it is told of each change from then on.
+**The choice is made once, and kept as one delivery for each session it picked.** A session is told from its own unread deliveries, so one session hearing of a change takes nothing from another. If each session applied the rules at its own turn, their answers could differ, and a change could reach two sessions or none.
+
+- **Example.** A change went to one session, which hands it to another a day later. The second has a new unread delivery, however much it was told in between.
+- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, and active notices.
+- **Edge case 2.** A whole read of the remote brings in hundreds of old items. They are told as [one line that counts them](ENGINE.md#tmbs-own-events), to the open session that was active last.
+- **Edge case 3.** GitHub did not take a change the user made. The rules pick who is told of it, as for any change to that issue.
+- **Edge case 4.** A session's own changes are not news and are told to nobody, as today. A claim, a handover and a takeover are told to the sessions they concern.
 
 What a change's line holds, and what the planner may do with a post, depend on who wrote it. bro2bro changes neither: [ENGINE.md](ENGINE.md#tmbs-own-events) and [ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it) hold those rules.
 
@@ -92,7 +107,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Example 2.** "Who can fix this check?", to everyone. The first claim wins, and a later one is refused with the winner's name.
 - **Example 3.** A session that claimed something it should not have hands it to another by name. The record keeps who passed what to whom.
 - **Edge case 1.** Two sessions claim at the same moment. The record accepts one.
-- **Edge case 2.** The session that claimed it ends. The claim ends with it, and the request is open again. On a host that raises no session end, the session counts as ended when its [lease](ADAPTERS.md#the-session-listener-follows-the-hosts-session) runs out, not when a turn ends.
+- **Edge case 2.** The session that claimed it is no longer open. The claim stays under its name, and the others see that its holder is gone. One of them may take it over, and the record keeps the takeover. Being quiet is not being gone: a claim never ends by itself.
 - **Edge case 3.** The named session declines. The sender is told, with the reason.
 
 Messages about one subject form a thread.
