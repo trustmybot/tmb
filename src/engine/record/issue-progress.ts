@@ -28,9 +28,9 @@ export type IssueProgress = {
 };
 
 export const NO_EVIDENCE = "no evidence given";
-export const NO_OUTCOMES = "no required outcomes listed; acceptance is the Human's";
+export const NO_OUTCOMES = "no required outcomes listed; acceptance is the user's";
 export const OUTCOMES_RECORDED = "outcome states are the checkboxes recorded in the issue body, not verified product acceptance";
-const SETTLE = "tick it with that evidence once the task items that serve it are ticked, or get the Human's recorded removal";
+const SETTLE = "tick it with that evidence once the task items that serve it are ticked, or get the user's recorded removal";
 
 const STRIKE = /^~~(.*)~~$/;
 

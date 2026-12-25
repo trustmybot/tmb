@@ -94,7 +94,7 @@ export const changeLabel = ({ field, value }: { field: string; value?: FieldValu
 /** Whether some run is sending the change at `now`. */
 export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean => sendingUntil !== null && Date.parse(sendingUntil) > now;
 
-/** Why a change was settled that the Human asked for another value after. */
+/** Why a change was settled that the user asked for another value after. Stored, and compared with rows of earlier versions, so its words stay. */
 export const REPLACED = "the Human asked for another value later";
 
 const isLive = ({ state }: { state: PendingChangeState }): boolean => (LIVE_PENDING_CHANGE_STATES as readonly PendingChangeState[]).includes(state);

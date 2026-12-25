@@ -56,7 +56,7 @@ test("names the conflicted files and the log while the log holds any", async () 
     { file: ".claude/skills/old/SKILL.md", shipped: false },
   ]);
   expect(await sessionStart()).toContain(
-    "tmb kept files of its own the Human edited: .claude/agents/worker.md and .claude/skills/old/SKILL.md; .tmb/init-conflicts.log says how to settle each: ask the Human which way.",
+    "tmb kept files of its own the user edited: .claude/agents/worker.md and .claude/skills/old/SKILL.md; .tmb/init-conflicts.log says how to settle each: ask the user which way.",
   );
 });
 

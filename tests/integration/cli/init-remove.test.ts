@@ -145,7 +145,7 @@ describe("tmb remove", () => {
       },
     };
     const humanMcp = { mcpServers: { mine: { command: "my-server", args: ["--stdio"] } } };
-    const humanAgent = "---\nname: mine\ndescription: The Human's own agent\n---\n\nHelp me.\n";
+    const humanAgent = "---\nname: mine\ndescription: The user's own agent\n---\n\nHelp me.\n";
     const humanGitignore = "node_modules/\n# the Human's comment\ndist\n";
 
     mkdirSync(path.join(project, ".claude", "agents"), { recursive: true });

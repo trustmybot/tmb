@@ -44,12 +44,12 @@ describe("the mark on GitHub, in agile mode", () => {
       const failed = await callJson(client, "feature_review", { feature: "feat/late", commit: lateTip, verdict: "fail", blocking: ["lib/b.txt:1 b"], checklist: await briefTicks(client, "feat/late"), role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(failed.mark).toMatchObject({ state: "failure", sent: false });
-      expect(human(["feature", "waive", "feat/late", "--reason", "The Human read it"], project)).toContain("The mark on GitHub was not sent");
+      expect(human(["feature", "waive", "feat/late", "--reason", "The user read it"], project)).toContain("The mark on GitHub was not sent");
       github.down(false);
       expect(startSubagent(project, "reviewer", "feature=feat/mark")).toBeNull();
       await callJson(client, "feature_review", { feature: "feat/mark", commit: tip, verdict: "pass", checklist: await briefTicks(client, "feat/mark"), role: "reviewer" });
       stopSubagent(project, "reviewer");
-      expect(github.statuses(lateTip)).toEqual([{ state: "success", context: "tmb/review", description: "Passed: review waived by the Human: The Human read it" }]);
+      expect(github.statuses(lateTip)).toEqual([{ state: "success", context: "tmb/review", description: "Passed: review waived by the user: The user read it" }]);
     } finally {
       await client.close();
     }

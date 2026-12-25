@@ -75,7 +75,7 @@ The host owns the context. tmb cannot drop an item from it or end a session. tmb
 
 | Agent | Keeps hot | Loads from cold when needed |
 |---|---|---|
-| Planner | The Human's current ask and the work in flight | Issues, decisions, the project map |
+| Planner | The user's current ask and the work in flight | Issues, decisions, the project map |
 | Worker | One task's spec and the files it edits | Its brief, the code graph |
 | Reviewer | One feature branch's diff, or one task's, and its findings | Its brief, check runs, the code graph |
 

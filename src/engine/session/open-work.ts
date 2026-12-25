@@ -116,7 +116,7 @@ function tipReview(store: Store, feature: Feature, tip: FeatureTip): string {
 }
 
 function reviewState(store: Store, feature: Feature, commit: string): string {
-  if (store.listWaivers().some((waiver) => waiver.featureId === feature.id && waiver.commitSha === commit)) return "waived by the Human";
+  if (store.listWaivers().some((waiver) => waiver.featureId === feature.id && waiver.commitSha === commit)) return "waived by the user";
   const newest = store.listFeatureReviews(feature.id).filter((review) => review.commitSha === commit).at(-1);
   if (newest === undefined) return "not yet reviewed";
   return newest.verdict === "pass" ? "passed review" : "failed review";

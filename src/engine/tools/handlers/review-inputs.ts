@@ -222,7 +222,7 @@ export const featureBriefSchema: InputSchema = {
   properties: {
     feature: FEATURE_FIELD,
     review: { type: "string", enum: [...REVIEW_STRATEGIES, PANEL_REVIEW], description: "The review startOn asks for, when you changed the pick. panel opens a panel review at this tip; standard or deep ends one." },
-    approval: { type: "string", description: "With panel: the Human's yes to it, in one line. Ask the Human first.", pattern: NOT_BLANK },
+    approval: { type: "string", description: "With panel: the user's yes to it, in one line. Ask the user first.", pattern: NOT_BLANK },
     from: { type: "integer", description: "Reads on in a list too long for one answer, as answer_cut says: returns only the checklist's items, then panel.notes numbered on, from this entry; next is the from after it. With feature alone.", minimum: 1, maximum: 100_000 },
   },
   required: ["feature"],

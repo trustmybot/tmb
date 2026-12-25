@@ -27,7 +27,7 @@ export function unreadTeamsFound(store: Store, projectDir: string, settings: Set
 export function unreadTeamsNote(store: Store, projectDir: string): { text: string; mark(open: Store, sent: string): void } {
   const lines = unreadTeamsFound(store, projectDir, readSettings(store))
     .filter(({ told }) => !told)
-    .map(({ remotes, summary, fix }) => ({ remotes, line: `The account's teams: ${summary}. For the Human to run: ${fix}.` }));
+    .map(({ remotes, summary, fix }) => ({ remotes, line: `The account's teams: ${summary}. For the user to run: ${fix}.` }));
   return {
     text: lines.map(({ line }) => line).join("\n"),
     mark(open, sent) {

@@ -214,7 +214,7 @@ describe("whose decision an entry recorded in tmb carries", () => {
     expect(note(PLANNER, "Seen")).not.toHaveProperty("unsigned");
     const decided = note(PLANNER, "Go", "decision");
     expect(columns("comments", decided.id)).toEqual(row("Go", "planner", "Claude"));
-    expect(decided.unsigned).toContain("not the Human's");
+    expect(decided.unsigned).toContain("not the user's");
     expect(decided.unsigned).toContain(`name this one, ${decided.id}, as the one it replaces`);
   });
 
@@ -250,7 +250,7 @@ describe("whose decision an entry recorded in tmb carries", () => {
     const { id } = create(PLANNER, `Goal\n\n${HUMAN_LINE}`);
     const rewritten = await issueUpdate(store, PLANNER, { id, body: "A new goal" }, context());
     expect(columns("issues", id)).toEqual(row("A new goal", "planner", "Claude"));
-    expect(rewritten.unsigned).toContain("no longer the Human's");
+    expect(rewritten.unsigned).toContain("no longer the user's");
     expect(rewritten.unsigned).toContain("send the same body again ending with their line");
     const agreed = await issueUpdate(store, PLANNER, { id, body: `A new goal\n\n${HUMAN_LINE}` }, context());
     expect(columns("issues", id)).toEqual(row("A new goal", "human", null));

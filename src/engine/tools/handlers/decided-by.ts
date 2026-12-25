@@ -9,11 +9,11 @@ export type Entry = { text: string; attribution: Attribution | null; signed: boo
 
 /** Said with the decision `id` an agent recorded with no line. */
 export const unsignedDecision = (id: string): string =>
-  `It has no attribution line, so it is stored as the planner's own, not the Human's. If the Human agreed it, record it again ending with their line, and name this one, ${id}, as the one it replaces.`;
+  `It has no attribution line, so it is stored as the planner's own, not the user's. If the user agreed it, record it again ending with their line, and name this one, ${id}, as the one it replaces.`;
 
-/** Said with an issue whose body was the Human's until an agent changed it with no line. */
+/** Said with an issue whose body was the user's until an agent changed it with no line. */
 export const UNSIGNED_BODY =
-  "The new body has no attribution line, so it is stored as the planner's own, no longer the Human's. If the Human agreed the text, send the same body again ending with their line.";
+  "The new body has no attribution line, so it is stored as the planner's own, no longer the user's. If the user agreed the text, send the same body again ending with their line.";
 
 /** Reads an entry as `actor` wrote it; `what` names it for the refusal of one that is nothing but its line. */
 export function readEntry(store: Store, actor: Actor, what: string, written: string, hostFamily: string | undefined): Entry {

@@ -1,13 +1,13 @@
 ---
 name: tmb-parallel-sessions
-description: Proposes how to split several issues into parallel sessions, from each issue's likely files in the code graph, so issues that touch the same files stay in one session, and asks the Human to approve the split. Use when the Human says "run these issues at once", "work on these in parallel", "split this into separate sessions" or gives a list of independent streams of work. Covers reading each issue, scoping its files from the code graph, grouping by shared files, naming the overlaps left and recording the approved split. Do NOT use for planning one task (use tmb-planning instead) or for a conflict between tasks that already happened (use tmb-recovery instead).
+description: Proposes how to split several issues into parallel sessions, from each issue's likely files in the code graph, so issues that touch the same files stay in one session, and asks the user to approve the split. Use when the user says "run these issues at once", "work on these in parallel", "split this into separate sessions" or gives a list of independent streams of work. Covers reading each issue, scoping its files from the code graph, grouping by shared files, naming the overlaps left and recording the approved split. Do NOT use for planning one task (use tmb-planning instead) or for a conflict between tasks that already happened (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Splitting work into parallel sessions
 
-Each session runs its own planner with its own tasks, and tmb holds no lock: two sessions that change the same file meet as a rebase or merge conflict at the later close. A split that keeps issues sharing files in one session avoids most of those conflicts. You propose the split; the Human approves it and starts the sessions. tmb cannot start a session, and you never start one unasked.
+Each session runs its own planner with its own tasks, and tmb holds no lock: two sessions that change the same file meet as a rebase or merge conflict at the later close. A split that keeps issues sharing files in one session avoids most of those conflicts. You propose the split; the user approves it and starts the sessions. tmb cannot start a session, and you never start one unasked.
 
 ## Instructions
 
@@ -17,20 +17,20 @@ Copy this list into your working notes and tick each item as you finish it. An i
 - [ ] Each issue read, with its decisions (Step 1)
 - [ ] Each issue's files scoped, or marked unknown (Step 2)
 - [ ] Each issue in exactly one session, each overlap left named (Step 3)
-- [ ] The Human's yes to the split (Step 4)
+- [ ] The user's yes to the split (Step 4)
 - [ ] The split recorded on every issue (Step 5)
 ```
 
 ### Step 1: Read each issue
-For each issue the Human named:
+For each issue the user named:
 Call MCP tool: `issue_get`
-Parameters: id (each issue the Human named)
-Wait for: its text and decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the Human.
-When the Human says "the open issues" without naming them:
+Parameters: id (each issue the user named)
+Wait for: its text and decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the user.
+When the user says "the open issues" without naming them:
 Call MCP tool: `issue_list`
 Parameters: none (state defaults to open)
-Wait for: the open issues; confirm the list with the Human first.
-For a goal not yet recorded, agree its text with the Human in chat, then:
+Wait for: the open issues; confirm the list with the user first.
+For a goal not yet recorded, agree its text with the user in chat, then:
 Call MCP tool: `issue_form_list`
 Parameters: none
 Wait for: the project's issue forms and their fields
@@ -53,16 +53,16 @@ Decide the sessions on this evidence:
 Stop when each issue sits in exactly one session.
 
 ### Step 4: Propose the split and wait
-Show the Human, for each session: its issues, and the files that tie them together. Then each overlap you could not remove: the file, and the sessions that both touch it.
-Ask the Human to approve or change the split. Wait for a yes; a change sends you back to Step 3. Never start a session or a task for this split before the yes.
+Show the user, for each session: its issues, and the files that tie them together. Then each overlap you could not remove: the file, and the sessions that both touch it.
+Ask the user to approve or change the split. Wait for a yes; a change sends you back to Step 3. Never start a session or a task for this split before the yes.
 
 ### Step 5: Record the approved split
 For each issue:
 Call MCP tool: `issue_note`
 Parameters: issue_id (from Step 1), kind `decision`, body (its session, the other issues in it, and the overlaps that touch it)
 Wait for: the decision on the issue, so every session reads the split from the record.
-The Human starts the sessions. In each, the planner plans its issues with the tmb-planning skill.
-When the Human gives a session an area ("you own Dashboard"), record it there with `settings_set` and `session_areas`, such as `["area/dashboard"]`. Start from that area's open issues, and file what belongs elsewhere under that area's label instead of doing it.
+The user starts the sessions. In each, the planner plans its issues with the tmb-planning skill.
+When the user gives a session an area ("you own Dashboard"), record it there with `settings_set` and `session_areas`, such as `["area/dashboard"]`. Start from that area's open issues, and file what belongs elsewhere under that area's label instead of doing it.
 
 ## Examples
 
@@ -71,14 +71,14 @@ User says: "run the CSV export, the dark mode and the login rate limit at once"
 Actions:
 1. `issue_get` on each; `code_graph_scope` gives `src/reports/`, `src/theme/` and `src/auth/`, and `src/app/routes.ts` for both the export and the rate limit.
 2. One shared file, so the export and the rate limit could merge; it is a route table every feature touches, so they stay apart.
-3. The proposal: three sessions, with `src/app/routes.ts` named as the overlap left. The Human says yes.
+3. The proposal: three sessions, with `src/app/routes.ts` named as the overlap left. The user says yes.
 4. `issue_note` decision on each issue.
-Result: three sessions the Human starts; the route table conflict, if any, is settled at the later close.
+Result: three sessions the user starts; the route table conflict, if any, is settled at the later close.
 
 Example 2: issues that share their code
 User says: "work on these two pricing bugs in parallel"
 Actions: `code_graph_scope` puts both in `src/pricing/discount.ts` → one session for both, and the proposal says why.
-Result: the Human approves one session instead of two that would conflict.
+Result: the user approves one session instead of two that would conflict.
 
 ## Troubleshooting
 
@@ -88,7 +88,7 @@ Solution: pass the issue's goal as the objective.
 
 Error: the scope comes back empty for an issue
 Cause: the issue names nothing the graph knows, or the graph has not read that part of the project.
-Solution: treat the issue's files as unknown (Step 3) and tell the Human.
+Solution: treat the issue's files as unknown (Step 3) and tell the user.
 
 Error: two sessions report a conflict at close
 Cause: an overlap the split left, or one no scope foresaw.

@@ -21,7 +21,7 @@ The other drivers read `TMB_BIN` (the tmb to set up with, by default tmb on PATH
 
 ## Prompts
 
-tmb is a product for users, so an agent run tests what a user would really type, not what the engine expects to hear. The Human writes each prompt, and an agent never edits one to make a test pass.
+tmb is a product for users, so an agent run tests what a user of tmb would really type, not what the engine expects to hear. The user you work for writes each prompt, and an agent never edits one to make a test pass.
 
 - **Write as a user would.** Short and loose. Name the goal, not tmb's tools, records or steps.
 - **Do not ask for a step tmb should take by itself.** If bro should record a goal without being told, a prompt that says "record this" tests nothing.

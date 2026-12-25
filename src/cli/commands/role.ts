@@ -81,15 +81,15 @@ export class RoleCommand extends RecordCommand {
     return `  tmb role list             List each role's permissions in this project; a role the project
                             changed is marked, a granted permission with + and a revoked one with -
   tmb role grant <role> <permission>
-                            Give a role a permission (the Human only, on a terminal)
+                            Give a role a permission (the user only, on a terminal)
   tmb role revoke <role> <permission>
-                            Take a permission away from a role (the Human only, on a terminal)
+                            Take a permission away from a role (the user only, on a terminal)
   tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--server <url> --model <name> [--effort <effort>]]
                             Run a role on the host --host or role_hosts names for it, in the folder
                             of its work, and record what that host reports; prints its final answer
                             and exits with its exit code. A brief's startOn holds the whole command.
                             --host <id> names the host for this start alone, winning over role_hosts
-                            and writing no setting, on the Human's word.
+                            and writing no setting, on the user's word.
                             --server <url> and --model <name> (with optional --effort) run the role
                             on a local model server for this start alone, winning over role_models
                             and writing no setting; all need a host from --host or role_hosts.

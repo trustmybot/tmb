@@ -53,7 +53,7 @@ describe("tmb issue show", () => {
         "  - unmet: logout works",
         "  - removed: old",
         "",
-        "Next action: check the evidence for the 1 unmet outcome, then tick it with that evidence once the task items that serve it are ticked, or get the Human's recorded removal; tmb closes the issue once every outcome is ticked or struck out.",
+        "Next action: check the evidence for the 1 unmet outcome, then tick it with that evidence once the task items that serve it are ticked, or get the user's recorded removal; tmb closes the issue once every outcome is ticked or struck out.",
       ].join("\n"),
     );
   });
@@ -62,7 +62,7 @@ describe("tmb issue show", () => {
     const id = create("No section here.");
     mergeTaskOn(id);
     const text = await show(id);
-    expect(text).toContain("Outcomes, as recorded in the issue body (not verified acceptance):\n  No required outcomes listed; acceptance is the Human's.\n");
+    expect(text).toContain("Outcomes, as recorded in the issue body (not verified acceptance):\n  No required outcomes listed; acceptance is the user's.\n");
     expect(text).toContain("Next action: list its required outcomes and tick each, with its evidence, once the task items that serve it are ticked, or close the issue by hand.");
   });
 

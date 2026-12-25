@@ -7,7 +7,7 @@ import type { Actor, Store } from "../record/index.ts";
 export type ActiveFreeze = NonNullable<ReturnType<Store["activeFreeze"]>>;
 
 function who(actor: Actor): string {
-  if (actor.kind === "human") return "the Human";
+  if (actor.kind === "human") return "the user";
   return actor.kind === "tmb" ? `tmb (${actor.source})` : `${actor.role} on ${actor.host}`;
 }
 
@@ -16,7 +16,7 @@ export function frozenRefusal(freeze: ActiveFreeze, doing: string): string {
   const reason = freeze.reason.replace(/\s+/g, " ").trim();
   return (
     `the project is frozen, so ${doing} is refused and nothing was done: ${who(freeze.createdBy)} froze it at ${freeze.createdAt} (${freeze.id}), because: ${reason}. ` +
-    `Only the Human lifts the freeze, with \`${runningName()} unfreeze\`; then try again.`
+    `Only the user lifts the freeze, with \`${runningName()} unfreeze\`; then try again.`
   );
 }
 

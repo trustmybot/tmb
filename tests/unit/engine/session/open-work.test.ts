@@ -190,7 +190,7 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
 
     const told = openWork(store, OPEN_WORK_MAX, branchAtNewestTask());
     expect(featureLine("feat/reviewed", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review;`);
-    expect(featureLine("feat/waived", told)).toContain(`tip ${sha(2).slice(0, 12)} waived by the Human;`);
+    expect(featureLine("feat/waived", told)).toContain(`tip ${sha(2).slice(0, 12)} waived by the user;`);
     expect(featureLine("feat/moved", told)).toContain(`tip ${sha(4).slice(0, 12)} not yet reviewed;`);
   });
 

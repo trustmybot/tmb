@@ -84,7 +84,7 @@ const DEFINITIONS = {
     title: "Record an issue",
     permission: "issue.create",
     description:
-      "Record an issue in tmb's record; nothing is sent to GitHub (the syncer brings in an issue made there). Use it when the Human asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
+      "Record an issue in tmb's record; nothing is sent to GitHub (the syncer brings in an issue made there). Use it when the user asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -103,7 +103,7 @@ const DEFINITIONS = {
     title: "List issues",
     permission: "record.read",
     description:
-      "List issues, newest first or by priority. Use it when the Human asks what is open, and before planning.",
+      "List issues, newest first or by priority. Use it when the user asks what is open, and before planning.",
     inputSchema: op.issueListSchema,
     run: op.issueList,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -112,7 +112,7 @@ const DEFINITIONS = {
     title: "Read an issue or a pull request",
     permission: "record.read",
     description:
-      "Read an issue with its notes and decisions, its pull requests with their reviews and comments, newest first, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it. An id or reference that names no issue but a pull request the record holds returns that pull request with its commits, reviews and comments.",
+      "Read an issue with its notes and decisions, its pull requests with their reviews and comments, newest first, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the user. Use it before working on it. An id or reference that names no issue but a pull request the record holds returns that pull request with its commits, reviews and comments.",
     inputSchema: op.issueGetSchema,
     run: op.issueRead,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -131,7 +131,7 @@ const DEFINITIONS = {
     title: "Add a note to an issue",
     permission: "issue.note",
     description:
-      "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (the syncer brings in a comment made there). Use it when you and the Human settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
+      "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (the syncer brings in a comment made there). Use it when you and the user settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -141,7 +141,7 @@ const DEFINITIONS = {
     title: "Search issues",
     permission: "record.read",
     description:
-      "Search issues, notes, decisions, tasks, design docs and pull request reviews by words, for ranked snippets: an entry matches any word, and more words, rarer words and title matches rank higher. One hit per issue; `more` counts its other matches. Use it to find earlier work or decisions before asking the Human; pass several phrasings in queries when your first words may not be the ones the earlier work used.",
+      "Search issues, notes, decisions, tasks, design docs and pull request reviews by words, for ranked snippets: an entry matches any word, and more words, rarer words and title matches rank higher. One hit per issue; `more` counts its other matches. Use it to find earlier work or decisions before asking the user; pass several phrasings in queries when your first words may not be the ones the earlier work used.",
     inputSchema: op.searchSchema,
     run: op.search,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -196,7 +196,7 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers, whether one covers the tip, and the review's checklist. With review panel and the Human's approval, the planner opens a panel review: one reviewer per host reports, each answers the others, then the planner rules. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
+      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers, whether one covers the tip, and the review's checklist. With review panel and the user's approval, the planner opens a panel review: one reviewer per host reports, each answers the others, then the planner rules. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
     // It opens and ends a panel review.
@@ -215,7 +215,7 @@ const DEFINITIONS = {
     title: "Waive a feature's review",
     permission: "feature.waive",
     get description() {
-      return `Waive a feature branch's review at its tip, with the reason, so its pull request may open unreviewed. Use it when the Human decides to skip review. Only the Human waives (\`${runningName()} feature waive\`); agents are refused.`;
+      return `Waive a feature branch's review at its tip, with the reason, so its pull request may open unreviewed. Use it when the user decides to skip review. Only the user waives (\`${runningName()} feature waive\`); agents are refused.`;
     },
     inputSchema: reviewInputs.featureWaiveSchema,
     run: review.featureWaive,
@@ -316,7 +316,7 @@ const DEFINITIONS = {
     title: "Change the settings",
     permission: "settings.set",
     description:
-      "Set the project's settings; only those you pass change. Use it to fill empty ones with your recommendations, and when the Human asks for a change.",
+      "Set the project's settings; only those you pass change. Use it to fill empty ones with your recommendations, and when the user asks for a change.",
     inputSchema: settings.settingsSetSchema,
     run: settings.settingsSet,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -325,7 +325,7 @@ const DEFINITIONS = {
     title: "List the open setting questions",
     permission: "record.read",
     description:
-      "Read the Human's onboarding questions for your host's question UI: the account, issue sync, whose mentions count, the remote's issue lists, role models and how each host is billed, plus tmb's values for unasked empty settings. " +
+      "Read the user's onboarding questions for your host's question UI: the account, issue sync, whose mentions count, the remote's issue lists, role models and how each host is billed, plus tmb's values for unasked empty settings. " +
       "Use it when settings are unset or an answer changes; then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
@@ -372,7 +372,7 @@ const DEFINITIONS = {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,
     possiblePermissions: onboard.ONBOARD_ANSWER_PERMISSIONS,
     description:
-      "Store the Human's answers to settings_questions in one call, the picked lists included; if one is not a valid answer, none is stored. Use it once the Human has answered. Only the Human's answers, never yours.",
+      "Store the user's answers to settings_questions in one call, the picked lists included; if one is not a valid answer, none is stored. Use it once the user has answered. Only the user's answers, never yours.",
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -381,7 +381,7 @@ const DEFINITIONS = {
     title: "List the team's roles",
     permission: "record.read",
     description:
-      "List each role's permissions, tmb's defaults with the project's changes, and project-created roles. Use it when the Human asks who may do what, before changing a role, and before starting a created one: with startOn, run its command in its folder instead of a subagent.",
+      "List each role's permissions, tmb's defaults with the project's changes, and project-created roles. Use it when the user asks who may do what, before changing a role, and before starting a created one: with startOn, run its command in its folder instead of a subagent.",
     inputSchema: roles.roleListSchema,
     run: roles.roleList,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -390,7 +390,7 @@ const DEFINITIONS = {
     title: "Set a role's permission",
     permission: "permissions.manage",
     description:
-      "Grant or revoke one permission for worker or a project-created role. Use it when the Human asks or such a role needs it. Refused for the Human's permissions, removing tmb, your own role, and one you lack.",
+      "Grant or revoke one permission for worker or a project-created role. Use it when the user asks or such a role needs it. Refused for the user's permissions, removing tmb, your own role, and one you lack.",
     inputSchema: roles.roleChangeSchema,
     run: roles.roleChange,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -564,7 +564,7 @@ const DEFINITIONS = {
     title: "Send a tmb bug report",
     permission: "feedback.send",
     description:
-      "Send a feedback_draft report as a public issue on tmb's repo from the Human's GitHub account, or the filled bug form. Use it when the Human read the draft whole and said yes; refused without that yes.",
+      "Send a feedback_draft report as a public issue on tmb's repo from the user's GitHub account, or the filled bug form. Use it when the user read the draft whole and said yes; refused without that yes.",
     inputSchema: feedback.feedbackSendSchema,
     run: feedback.feedbackSend,
     repeatsOutside: "sent the report",

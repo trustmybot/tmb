@@ -193,7 +193,7 @@ describe("a change in conflict with GitHub's", () => {
       throw new Error("asked GitHub");
     });
     expect(answer).not.toHaveProperty("pending");
-    expect(store.pendingChanges.list(id)).toMatchObject([{ state: "discarded", why: "the Human kept GitHub's value", theirs: { value: "Theirs" } }]);
+    expect(store.pendingChanges.list(id)).toMatchObject([{ state: "discarded", why: "the user kept GitHub's value", theirs: { value: "Theirs" } }]);
   });
 
   test("refused beside links and a field taken back says that one is dropped and the other not written", async () => {
@@ -220,7 +220,7 @@ describe("a change in conflict with GitHub's", () => {
   test("is only the Human's to answer", async () => {
     const id = mirrored();
     await refusal(run("issue_update", HUMAN, { id, title: "Mine" }, conflicting(conflict("title", "Theirs"))));
-    expect((await refusal(run("issue_update", PLANNER, { id, take_remote: ["title"] }))).message).toContain("only the Human answers a pending change");
+    expect((await refusal(run("issue_update", PLANNER, { id, take_remote: ["title"] }))).message).toContain("only the user answers a pending change");
     await refusal(run("issue_update", PLANNER, { id, title: "Mine", replace_remote: { title: "token-title" } }, taking));
     expect(rows(id)).toEqual([["title", "Mine", "conflict"]]);
   });

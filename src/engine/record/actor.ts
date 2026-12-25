@@ -88,7 +88,7 @@ export function assertActor(actor: unknown): asserts actor is Actor {
 
 /** Refuses a write whose actor is missing or malformed; the store's own check, which lets tmb write. */
 export function assertWriter(actor: unknown): asserts actor is Actor {
-  if (actor === undefined || actor === null) throw new ActorError("a write needs an actor: the Human, or a role and a host");
+  if (actor === undefined || actor === null) throw new ActorError("a write needs an actor: the user, or a role and a host");
   if (typeof actor !== "object") throw new ActorError(`actor must be an object, got ${typeof actor}`);
   const { kind, role, host, source, remote, session } = actor as Record<string, unknown>;
   if (!ACTOR_KINDS.includes(kind as (typeof ACTOR_KINDS)[number])) throw new ActorError(`actor kind must be one of ${ACTOR_KINDS.join(", ")}, got ${JSON.stringify(kind)}`);
@@ -100,7 +100,7 @@ export function assertWriter(actor: unknown): asserts actor is Actor {
     throw new ActorError("only an agent names a session, by its sessions row's id");
   }
   if (kind === "human") {
-    if ((role !== undefined && role !== null) || (host !== undefined && host !== null)) throw new ActorError("the Human carries no role or host");
+    if ((role !== undefined && role !== null) || (host !== undefined && host !== null)) throw new ActorError("the user carries no role or host");
     return;
   }
   if (kind === "tmb") {

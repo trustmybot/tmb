@@ -1,6 +1,6 @@
 ---
 name: tmb-code-cleanup
-description: Finds code a project can remove or merge, and keeps its code and tests inside well-drawn modules, from the code graph - code nothing reaches, code only tests reach, copied helpers, and tests that load another module. Use when the Human says "slim the codebase", "find dead code", "what can we delete", "remove duplicates", "the repo is bloated", "reorganize the tests by module" or "does any module break its boundary". Covers classing each candidate by what reaches it, the checks that rule out a false positive, removing a node together with its tests, one area per module and per module's tests, and handing the confirmed list to planning. Do NOT use for scoping or starting the change itself (use tmb-planning instead), for writing areas or concepts (use tmb-code-graph-knowledge instead) or for reviewing a finished branch (use tmb-code-review instead).
+description: Finds code a project can remove or merge, and keeps its code and tests inside well-drawn modules, from the code graph - code nothing reaches, code only tests reach, copied helpers, and tests that load another module. Use when the user says "slim the codebase", "find dead code", "what can we delete", "remove duplicates", "the repo is bloated", "reorganize the tests by module" or "does any module break its boundary". Covers classing each candidate by what reaches it, the checks that rule out a false positive, removing a node together with its tests, one area per module and per module's tests, and handing the confirmed list to planning. Do NOT use for scoping or starting the change itself (use tmb-planning instead), for writing areas or concepts (use tmb-code-graph-knowledge instead) or for reviewing a finished branch (use tmb-code-review instead).
 metadata:
   mcp-server: tmb
 ---
@@ -76,8 +76,8 @@ For each concept on the card:
 Call MCP tool: `code_graph_concept_list`
 Parameters: name (the concept, from Step 2's card)
 Wait for: its body, its anchors in order and whether each still exists.
-- A candidate a concept anchors is designed and not yet wired, or superseded. Never decide which: list it for the Human.
-- A concept that anchors one path while a parallel path is test-only points at the superseded one. List it for the Human too.
+- A candidate a concept anchors is designed and not yet wired, or superseded. Never decide which: list it for the user.
+- A concept that anchors one path while a parallel path is test-only points at the superseded one. List it for the user too.
 - A file in no area that nothing imports may be run by a workflow or a script: Step 4 decides.
 
 #### Step 6: Report what the graph got wrong
@@ -87,7 +87,7 @@ Parameters: lookup (`code_graph_dead` or `code_graph_duplicates`), query (what y
 Wait for: the report recorded. Ten rows with one cause make one report.
 
 #### Step 7: Hand the list over
-Group the confirmed candidates by class, surest first, with the lines each removes. Give the Human the list, and apart from it the ones only they can rule on (Step 5).
+Group the confirmed candidates by class, surest first, with the lines each removes. Give the user the list, and apart from it the ones only they can rule on (Step 5).
 Then follow tmb-planning: one issue and one branch per group, with the tests of the touched modules as its checks. Never prune tests by coverage overlap: line coverage cannot show that a test is redundant.
 
 ### Phase 2: Keep code and tests inside their modules
@@ -105,7 +105,7 @@ Wait for: the file pairs, each with its count and sample edges.
 Judge each pair by reading the import line: an import of types alone breaks no rule, and the graph does not mark it. In one reorganization 224 of 230 such imports were type-only. What is left is a test that loads another module's code: move the test to the module it exercises, or load through that module's entry file.
 
 #### Step 10: Make the rule a check
-A rule only prose guards drifts back. Put the project's boundary lint, where it has one, in the checks of every task that moves a file, and name it in the issue. With no such lint, say so to the Human and propose one as its own issue.
+A rule only prose guards drifts back. Put the project's boundary lint, where it has one, in the checks of every task that moves a file, and name it in the issue. With no such lint, say so to the user and propose one as its own issue.
 
 #### Step 11: Pick the tests a move needs
 Call MCP tool: `code_graph_tests_for`
@@ -120,8 +120,8 @@ User says: "the repo feels bloated, what can we delete?"
 Actions:
 1. `code_graph_dead` lists 292 unused and 42 test-only rows; `code_graph_duplicates` shows `isObject` in nine files.
 2. `code_graph_symbol` and `git grep` leave 11 exports with no edge, 6 reached only through an index file, and one helper copied nine times with one body.
-3. `code_graph_impact` adds a pricing function whose only caller is a test-only wrapper; its `code_graph_symbol` card names a concept that anchors it, so it goes to the Human.
-Result: three groups for tmb-planning (dead exports, re-exports, one shared helper) and one question for the Human.
+3. `code_graph_impact` adds a pricing function whose only caller is a test-only wrapper; its `code_graph_symbol` card names a concept that anchors it, so it goes to the user.
+Result: three groups for tmb-planning (dead exports, re-exports, one shared helper) and one question for the user.
 
 Example 2: tests that reach across modules
 User says: "reorganize the tests by module"

@@ -11,7 +11,7 @@ flowchart LR
 
 ## How to read the tables
 
-**The last cell names a column when tmb keeps the field, and starts with "Not kept" when it does not.** What a column holds, and when it is NULL, is in [TRAJECTORY.md](TRAJECTORY.md#details-schema). Which items come in at all is the Human's choice ([the setting](TRAJECTORY.md#how-much-of-the-remote-comes-in)).
+**The last cell names a column when tmb keeps the field, and starts with "Not kept" when it does not.** What a column holds, and when it is NULL, is in [TRAJECTORY.md](TRAJECTORY.md#details-schema). Which items come in at all is the user's choice ([the setting](TRAJECTORY.md#how-much-of-the-remote-comes-in)).
 
 A field is named as GitHub's REST API names it, in `snake_case`, or as its GraphQL API does, in `camelCase`. A few fields that go together share a row.
 
@@ -23,7 +23,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | An API address | It says where to ask GitHub next, and is built from the number |
 | One request per item | No list and no batched ask gives it, so each item would cost a request of its own |
 
-**An item held from before tmb kept a field is filled when it next changes on GitHub, or by a backfill, never on its own.** The fields only the batched ask gives, such as `isPinned`, `additions` and `reviews`, need one: `tmb sync backfill github-fields` reads them once, after the Human's yes, for one request per 100 items ([the rule, scope and cost](TRAJECTORY.md#a-backfill-runs-only-on-the-humans-yes)). The fields a list gives are filled by `tmb sync backfill list-fields` ([which rows and which fields](TRAJECTORY.md#a-backfill-runs-only-on-the-humans-yes)).
+**An item held from before tmb kept a field is filled when it next changes on GitHub, or by a backfill, never on its own.** The fields only the batched ask gives, such as `isPinned`, `additions` and `reviews`, need one: `tmb sync backfill github-fields` reads them once, after the user's yes, for one request per 100 items ([the rule, scope and cost](TRAJECTORY.md#a-backfill-runs-only-on-the-users-yes)). The fields a list gives are filled by `tmb sync backfill list-fields` ([which rows and which fields](TRAJECTORY.md#a-backfill-runs-only-on-the-users-yes)).
 
 - **Example.** `html_url` on a comment is kept, in `comments.url`.
 - **Edge case.** A field is kept in part, such as `auto_merge`: the cell names the column, then says what is lost.

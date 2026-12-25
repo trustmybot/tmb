@@ -387,7 +387,7 @@ export function takeBack(store: Store, actor: Actor, changes: readonly PendingCh
     if (moved.length > 0) throw new HandlerError("refused", `issue ${issueId} was not changed: your earlier change to its ${labels(moved)} was sent to GitHub or replaced just now. Look at the issue again.`);
     const inDoubt = now.filter(({ field }) => isUnheard(store, issueId, field));
     for (const change of now) {
-      const why = inDoubt.includes(change) ? "the Human kept GitHub's value; an earlier send of it may have reached GitHub" : "the Human kept GitHub's value";
+      const why = inDoubt.includes(change) ? "the user kept GitHub's value; an earlier send of it may have reached GitHub" : "the user kept GitHub's value";
       store.pendingChanges.update(actor, change.id, { state: "discarded", why });
     }
     const said = `Your earlier change to its ${labels(now)} is dropped, as you asked.`;

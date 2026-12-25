@@ -75,12 +75,12 @@ Priority is an issue field on GitHub, which the organization defines, not a labe
 <!-- labels.toml group=decision -->
 ### Decision — at most one
 
-What the planner decided for the Human.
+What the planner decided for the user.
 
 | Label | Means |
 |---|---|
-| `decision/needs-human` | bro decided something on the Human's behalf; the body lists those decisions in one section |
-| `decision/human-reviewed` | The Human answered the decisions bro listed |
+| `decision/needs-human` | bro decided something on the user's behalf; the body lists those decisions in one section |
+| `decision/human-reviewed` | The user answered the decisions bro listed |
 <!-- /labels.toml -->
 
 ## Checks

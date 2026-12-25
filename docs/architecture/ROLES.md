@@ -4,7 +4,7 @@ What each tmb role is for, what it may and may not do, and why the roles are spl
 
 ```mermaid
 flowchart LR
-    H["Human<br/>goal, waiver, merge"] --> P["Planner (bro)<br/>issue, spec, design fit, pull request"]
+    H["User<br/>goal, waiver, merge"] --> P["Planner (bro)<br/>issue, spec, design fit, pull request"]
     P -- "starts, with a task" --> W["Worker<br/>code in the task's worktree"]
     P -- "starts, with a branch" --> R["Reviewer<br/>verdict, no edits"]
     W -- "close: checks" --> E[Engine]
@@ -15,10 +15,10 @@ flowchart LR
 
 | Role | Who | Owns | Why it exists |
 |---|---|---|---|
-| Human | The developer | Intent | Sets the goal, waives a review, and merges. |
-| Planner, addressed as bro | The host's main agent | The spec and design fit | Holds the full picture: the system design and alignment with the Human. It does everything except coding, is the only agent that talks to the Human, and owns the plan, the spec and the design call. |
+| User, the Human on the high-level pages | The developer tmb works for | Intent | Sets the goal, waives a review, and merges. |
+| Planner, addressed as bro | The host's main agent | The spec and design fit | Holds the full picture: the system design and alignment with the user. It does everything except coding, is the only agent that talks to the user, and owns the plan, the spec and the design call. |
 | Worker | A subagent the host starts | Functionality | Codes. A contradiction it meets between the spec, a doc or a decision and the code goes in one short note in its report; it does no wider search. |
-| Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. The gates accept only its verdict, the planner's ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), or a Human waiver. It reuses the evidence in its brief and probes what that leaves open; a contradiction it meets is a note, not a finding. |
+| Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. The gates accept only its verdict, the planner's ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), or the user's waiver. It reuses the evidence in its brief and probes what that leaves open; a contradiction it meets is a note, not a finding. |
 
 A worker, a reviewer or an agent the project created may instead be another host's main agent, started by the planner ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
 
@@ -47,19 +47,19 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 ## Planner (bro)
 
-**The planner does everything except coding, and it is the only agent that talks to the Human.** Its persona is not a role file: the engine gives it to the host's main agent at every session start, with the rules and the open work from the record.
+**The planner does everything except coding, and it is the only agent that talks to the user.** Its persona is not a role file: the engine gives it to the host's main agent at every session start, with the rules and the open work from the record.
 
 | The planner | Rule |
 |---|---|
-| **Plans and routes** | Agrees the goal's text with the Human and records it as an issue with its checklist, scopes the work from the code graph, names the feature branch, writes the task spec with the task's checklist, and asks the engine to start the task. |
+| **Plans and routes** | Agrees the goal's text with the user and records it as an issue with its checklist, scopes the work from the code graph, names the feature branch, writes the task spec with the task's checklist, and asks the engine to start the task. |
 | **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. The one verdict it records is its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), on what the reviewers found and answered. |
 | **Sees to the pull request** | Reads the verdict from the record, never from reply text, and gets the pull request open only once a pass or a waiver covers the work. |
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
-| **Keeps the code graph's knowledge** | Records and removes concepts, the flows and rules the code carries out, and writes, redraws and removes the project's areas without asking the Human. By default only the planner writes or removes an area; a role granted `code_graph.write` may too. |
-| **Owns product acceptance** | For each outcome an issue requires, once the task items that serve it are ticked, records an observable example, the evidence that shows it and its status: met, unmet, untested, blocked or removed by the Human. It runs the product check after a waived review too, at the first stable slice and before it reports a goal met; an intermediate pull request claims no goal met. An unmet outcome goes to the Human, and its fix is a new task. On uncertain work, the first task tests the riskiest assumption. At a significant delivery it reports to the Human unasked: outcomes met and open, the review and an explicit recommendation. |
-| **Picks the review** | Picks a standard or a deep review while planning, before a task starts, with its reason, and may change it as the work turns out; the Human's ask wins. A deep review always runs the tmb-system-review skill, Focused (a self-assessment) or Independent (a fresh context), without asking; a Full one runs only when the Human asks. A [panel review](../flows/3_WORKFLOW.md#panel-review) needs the Human's yes each time. It reuses a review whose evidence and assumptions still hold and reassesses only what a change touches. Workers and the reviewer never pick. |
-| **Talks to the Human** | Only the planner asks the Human questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
-| **Never takes the Human's steps** | It never waives a review (tmb refuses an agent's waiver; the Human waives on a terminal) and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-never-takes-the-humans-steps)). |
+| **Keeps the code graph's knowledge** | Records and removes concepts, the flows and rules the code carries out, and writes, redraws and removes the project's areas without asking the user. By default only the planner writes or removes an area; a role granted `code_graph.write` may too. |
+| **Owns product acceptance** | For each outcome an issue requires, once the task items that serve it are ticked, records an observable example, the evidence that shows it and its status: met, unmet, untested, blocked or removed by the user. It runs the product check after a waived review too, at the first stable slice and before it reports a goal met; an intermediate pull request claims no goal met. An unmet outcome goes to the user, and its fix is a new task. On uncertain work, the first task tests the riskiest assumption. At a significant delivery it reports to the user unasked: outcomes met and open, the review and an explicit recommendation. |
+| **Picks the review** | Picks a standard or a deep review while planning, before a task starts, with its reason, and may change it as the work turns out; the user's ask wins. A deep review always runs the tmb-system-review skill, Focused (a self-assessment) or Independent (a fresh context), without asking; a Full one runs only when the user asks. A [panel review](../flows/3_WORKFLOW.md#panel-review) needs the user's yes each time. It reuses a review whose evidence and assumptions still hold and reassesses only what a change touches. Workers and the reviewer never pick. |
+| **Talks to the user** | Only the planner asks the user questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
+| **Never takes the user's steps** | It never waives a review (tmb refuses an agent's waiver; the user waives on a terminal) and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-never-takes-the-users-steps)). |
 | **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel sessions](#parallel-sessions)). |
 | **Keeps the codebase small** | With the [tmb-code-cleanup](../../prompts/skills/tmb-code-cleanup/SKILL.md) skill: finds code to remove or merge from the code graph, and keeps code and tests inside their modules. |
 
@@ -154,13 +154,13 @@ A parallel session is one session with the work it took. The host starts session
 
 | tmb gives | Rule |
 |---|---|
-| **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue once the Human agrees its text, and each decision on its issue, so every session sees them. |
+| **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue once the user agrees its text, and each decision on its issue, so every session sees them. |
 | **The open work at session start** | Whichever session started it: open issues with their newest decision (shown for orientation; the decisions in force are read together with `issue_get`), tasks in progress with their issue, feature branch, worktree and the host session that started each, and pull requests that ended since the last session. |
 | **A check of the feature branches first** | The planner's prompt has it add to an open feature branch rather than cut a second one for the same work. Feature names are unique in the record. |
 | **Shared files named at task start** | When a file in the new task's spec is also in another open task's spec, the task still starts and the answer names those tasks. It is information, never a refusal. Only tasks in the same repo are compared. |
 | **No lock, and no lost merge** | Each task has its own branch and worktree, so two tasks may change the same file. A fast-forward merge is refused when the feature branch moved under it: the engine rebases the later task and runs its checks again first. So git settles the overlap, and a clash holds back only the later task's close. |
 | **A main folder no session switches under another** | The engine cuts and moves branches without checking them out. |
-| **A report of the main folder at close** | The close lists what changed there since the task started. With several sessions that can be another session's edit or the Human's own, so tmb puts nothing back and the planner raises the list to the Human. |
+| **A report of the main folder at close** | The close lists what changed there since the task started. With several sessions that can be another session's edit or the user's own, so tmb puts nothing back and the planner raises the list to the user. |
 | **A health check that finds what stalled** | An open code task no agent run is on, a run past its role's usual time, and a worktree the host's files do not wire. The planner's session start names the count in one line. |
 | **One gate for all** | The gates and the review judge commits, not sessions. |
 
@@ -168,20 +168,20 @@ A parallel session is one session with the work it took. The host starts session
 
 ### The planner's split
 
-**The [tmb-parallel-sessions](../../prompts/skills/tmb-parallel-sessions/SKILL.md) skill guides parallel work.** The planner proposes a split and never starts sessions unasked. It reads each issue's likely files from the code graph and keeps issues that touch the same files in one session. It tells the Human which overlaps it could not remove, and the Human approves the split.
+**The [tmb-parallel-sessions](../../prompts/skills/tmb-parallel-sessions/SKILL.md) skill guides parallel work.** The planner proposes a split and never starts sessions unasked. It reads each issue's likely files from the code graph and keeps issues that touch the same files in one session. It tells the user which overlaps it could not remove, and the user approves the split.
 
 ### What is left to the host
 
 - Starting a session, a worker or a reviewer, and running several at once.
 - Messages between sessions, and each session's end-of-turn report.
 - The list of running sessions.
-- Permission prompts shown to the Human.
+- Permission prompts shown to the user.
 
 Two sessions may both be planners.
 
 ### What tmb leaves out
 
-- **No merge queue, session priority or merge order of its own.** The Human decides what merges first by merging it first.
+- **No merge queue, session priority or merge order of its own.** The user decides what merges first by merging it first.
 - **No file leases and no dependency between sessions.** Two sessions that changed the same file meet as an ordinary rebase or merge conflict.
 - **No hub.** No session holds the state of the others.
 
@@ -199,4 +199,4 @@ A consultant is one kind of created agent, created with `team_role_create`'s `co
 
 - **Cannot write workflow state.** Its task, status, verdict and decision writes are refused, by a mark the engine keeps in the record, not by its prompt ([Consultants](../flows/4_EXTENDING.md#consultants)).
 - **Writes analyses** as notes on the issue.
-- **Advises, never decides.** The planner reports its analysis to the Human, and the Human decides.
+- **Advises, never decides.** The planner reports its analysis to the user, and the user decides.

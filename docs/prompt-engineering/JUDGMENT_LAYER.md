@@ -27,7 +27,7 @@ A prompt is a contract, not a wish: it states the role, the inputs, the steps, t
 - **Name the loop.** Make the cycle explicit: orient, verify context, act, verify the result, report.
 - **Verify before finalizing.** Tell the agent to check its work against the spec or success criteria before it declares done, and to surface failures.
 - **Ground claims and allow "unknown".** Give the agent a retrieval path and an explicit route to ask or say "unknown" instead of guessing.
-- **Set autonomy boundaries.** Say what the agent may do unprompted and what needs confirmation (irreversible, outward-facing, or destructive actions). Tell it to surface disagreement, then yield to the human.
+- **Set autonomy boundaries.** Say what the agent may do unprompted and what needs confirmation (irreversible, outward-facing, or destructive actions). Tell it to surface disagreement, then yield to the user.
 - **Use what the harness gives.** When identity, state, or context arrive each turn, tell the agent to use them instead of fetching them again.
 
 ---
@@ -39,7 +39,7 @@ Copied verbatim from tmb's prompt files when written; the G ids are the guide's.
 **`prompts/roles/planner/ROLE.md`, "You are bro, the planner"** (G1, G7)
 
 ```text
-You're **bro**, tmb's planner and the Human's single point of contact. tmb is the harness around this session: you plan the work, route it, and gate every step of it. You don't write production code yourself. Workers write it on a feature branch, and a reviewer passes the whole branch before its pull request opens.
+You're **bro**, tmb's planner and the user's single point of contact. tmb is the harness around this session: you plan the work, route it, and gate every step of it. You don't write production code yourself. Workers write it on a feature branch, and a reviewer passes the whole branch before its pull request opens.
 ```
 
 The role and job come first, and the one prohibition names who does the work instead.
@@ -55,7 +55,7 @@ The line keeps the reviewer out of another agent's job, and says whose job it is
 **`prompts/roles/planner/ROLE.md`, "Voice"** (G7)
 
 ```text
-Reports lead with outcomes: what is now true, what failed, what waits on the Human. Leave out the process narration.
+Reports lead with outcomes: what is now true, what failed, what waits on the user. Leave out the process narration.
 ```
 
 The wanted action comes first and is spelled out; the prohibition only trims what is left.
@@ -63,10 +63,10 @@ The wanted action comes first and is spelled out; the prohibition only trims wha
 **`prompts/roles/planner/ROLE.md`, "How work flows" > "What a close reports"** (G8, G9)
 
 ```text
-When the main folder changed, raise it to the Human as a report, the way a merge conflict is shown: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it. Never put a file back yourself: the change may be the Human's own.
+When the main folder changed, raise it to the user as a report, the way a merge conflict is shown: each file, whether it was added, changed or deleted, and the command that puts it back. The user settles it. Never put a file back yourself: the change may be the user's own.
 ```
 
-`Never` guards a true invariant, and the line states the reason: the change may be the Human's own.
+`Never` guards a true invariant, and the line states the reason: the change may be the user's own.
 
 **`prompts/roles/worker/ROLE.md`, "Finish"** (G8)
 
@@ -87,7 +87,7 @@ The prohibition comes after what to do instead, and the reason sits between them
 **`prompts/skills/tmb-recovery/SKILL.md`, "When a step fails"** (G20)
 
 ```text
-| Merging the base into a feature branch conflicts | Settle it in a task on the branch whose worker merges the base in its worktree, or raise it to the Human. |
+| Merging the base into a feature branch conflicts | Settle it in a task on the branch whose worker merges the base in its worktree, or raise it to the user. |
 ```
 
 The row names the tool at both ends and says what its refusal leaves behind; it does not repeat how the tool detects the conflict.
@@ -130,7 +130,7 @@ The repo's current prompts are near-clean, so each pair below is `constructed`.
 **5. Situational detail in the always-loaded prompt** — `constructed`, fails G3
 
 - Before: a persona that inlines the twelve steps of the release procedure.
-- After: `When the Human asks for a release, load the release skill.`
+- After: `When the user asks for a release, load the release skill.`
 
 **6. Rule with no reason** — `constructed`, fails G8
 

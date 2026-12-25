@@ -40,7 +40,7 @@ export class FreezeCommand extends ParsedCommand<string> {
   usage(): string {
     return `  tmb freeze --reason <text>
                             Freeze all work in the project: starting a task and closing one
-                            are refused until tmb unfreeze (the Human only, on a terminal)`;
+                            are refused until tmb unfreeze (the user only, on a terminal)`;
   }
 
   protected parse(args: readonly string[]): string {
@@ -77,7 +77,7 @@ export class UnfreezeCommand extends ParsedCommand<void> {
   }
 
   usage(): string {
-    return `  tmb unfreeze              Lift the freeze tmb freeze put on the project's work (the Human
+    return `  tmb unfreeze              Lift the freeze tmb freeze put on the project's work (the user
                             only, on a terminal)`;
   }
 

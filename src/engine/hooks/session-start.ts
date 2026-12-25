@@ -52,7 +52,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   ];
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
   facts.push(...sync, ...lists, ...billing);
-  facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
+  facts.push("The planner changes the settings when the user asks, or the user edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
 
@@ -81,7 +81,7 @@ function billingUnansweredLines(settings: Settings): string[] {
 function incompleteGraphSection(projectDir: string, store: Store): string {
   const lines = projectGapLines(projectDir, store);
   if (lines.length === 0) return "";
-  return `${INCOMPLETE_GRAPH_HEADING}\n\nTell the Human this in your first answer.\n\n${lines.map((line) => `- ${oneLineText(line)}`).join("\n")}`;
+  return `${INCOMPLETE_GRAPH_HEADING}\n\nTell the user this in your first answer.\n\n${lines.map((line) => `- ${oneLineText(line)}`).join("\n")}`;
 }
 
 function oneLine(error: unknown): string {
@@ -178,7 +178,7 @@ function attributionSection(store: Store, projectDir: string, { hostFamily, mode
   const without = by.has(false) ? `; one posted to ${by.get(false)!.join(" or ")} ends with none` : "";
   const posts = by.has(true) ? `so does a body posted to the remote${without}` : "a body posted to the remote ends with none";
   const { human, planner } = attributionLines(model, hostFamily);
-  return `${ATTRIBUTION_HEADING}\n\nAn issue's body, a note and a decision recorded in tmb end with one of these as the last line, and ${posts}.\n\nThe Human agreed the text or asked for it:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
+  return `${ATTRIBUTION_HEADING}\n\nAn issue's body, a note and a decision recorded in tmb end with one of these as the last line, and ${posts}.\n\nThe user agreed the text or asked for it:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */

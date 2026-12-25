@@ -26,7 +26,7 @@ describe("tool descriptions say when to use the tool", () => {
   test("the rule rejects a description with no clause and accepts one with it", () => {
     expect(WHEN_TO_USE.test("List issues, newest first.")).toBe(false);
     expect(WHEN_TO_USE.test("Refused when the program is off.")).toBe(false);
-    expect(WHEN_TO_USE.test("List issues. Use it when the Human asks what is open.")).toBe(true);
+    expect(WHEN_TO_USE.test("List issues. Use it when the user asks what is open.")).toBe(true);
     expect(WHEN_TO_USE.test("List issues. Use it before planning.")).toBe(true);
   });
 });

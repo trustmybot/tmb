@@ -48,7 +48,7 @@ describe("settings_questions", () => {
       "the reference's list": line("docs/reference/README.md", "**It asks you "),
       "the reference's table": line("docs/reference/README.md", "| `settings_questions` | The onboarding questions"),
       flow: line("docs/flows/2_ONBOARD.md", "Planner asks the account"),
-      skill: line("prompts/skills/tmb-onboarding/SKILL.md", "Wait for: the cards for the Human"),
+      skill: line("prompts/skills/tmb-onboarding/SKILL.md", "Wait for: the cards for the user"),
     };
     for (const [where, text] of Object.entries(texts)) expect(CARDS.filter((card) => !card.test(text)).map(String), where).toEqual([]);
   });
@@ -191,7 +191,7 @@ describe("how much of the remote comes in", () => {
 
   test("the planner is told that ignore brings in the least, and that sync.enabled = false brings in nothing", async () => {
     const { then } = await onboardQuestions(store, PLANNER, {}, plain());
-    expect(then).toContain("ignore brings in the least, not nothing: the pull requests the Human or tmb opened, and the issues tmb is asked to work on with their open parents and blockers.");
+    expect(then).toContain("ignore brings in the least, not nothing: the pull requests the user or tmb opened, and the issues tmb is asked to work on with their open parents and blockers.");
     expect(then).toContain("sync.enabled = false brings in nothing");
   });
 
@@ -221,7 +221,7 @@ describe("how much of the remote comes in", () => {
     expect(readSettings(store)).toMatchObject({ sync: null, role_models: null });
     expect(store.listSettingChanges()).toEqual([]);
     const { then } = await onboardQuestions(store, PLANNER, {}, plain());
-    expect(then).toContain("If the Human picks participating, settle their GitHub login first");
+    expect(then).toContain("If the user picks participating, settle their GitHub login first");
     writeSetting(store, HUMAN, "account", "octo");
     expect((await onboardQuestions(store, PLANNER, {}, plain())).then).not.toContain("GitHub login first");
   });
@@ -458,7 +458,7 @@ describe("the account card", () => {
 
   test("tells the planner to pass the card's answer with participating, and with no card to settle the login first", async () => {
     const then = async () => (await onboardQuestions(store, PLANNER, {}, context({ ui: false }))).then;
-    expect(await then()).toContain("If the Human picks participating, settle their GitHub login first");
+    expect(await then()).toContain("If the user picks participating, settle their GitHub login first");
     signedIn("octo");
     expect(await then()).toContain("pass the account card's answer in the same settings_answer call");
     expect(await then()).not.toContain("settle their GitHub login first");

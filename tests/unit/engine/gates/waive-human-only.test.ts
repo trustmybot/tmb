@@ -41,7 +41,7 @@ describe("only the Human waives a review", () => {
         const refused = await refusalOf(() => OPERATIONS[waiver.operation].run(store, agent(role), waiver.input, context()));
         expect(refused.code).toBe("refused");
         expect(refused.message).toContain(`(${waiver.permission})`);
-        expect(refused.message).toContain("only the Human waives");
+        expect(refused.message).toContain("only the user waives");
         expect(refused.message).toContain(waiver.command);
         expect((await refusalOf(() => requirePermission(agent(role), waiver.permission))).message).toBe(refused.message);
       });
@@ -49,7 +49,7 @@ describe("only the Human waives a review", () => {
 
     test(`a project grants ${waiver.permission} to no agent role, and a grant already recorded gives none`, () => {
       for (const role of [...AGENT_ROLES, "designer"]) {
-        expect(roleChangeRefusal(role, waiver.permission, "grant")).toContain("is the Human's alone");
+        expect(roleChangeRefusal(role, waiver.permission, "grant")).toContain("is the user's alone");
         expect(mayTake(agent(role), waiver.permission, [{ role, permission: waiver.permission, change: "grant" }])).toBe(false);
       }
     });

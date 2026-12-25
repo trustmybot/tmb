@@ -790,7 +790,7 @@ describe("a send whose answer was lost", () => {
     expect(guardOf(field)).toBeNull();
   });
 
-  test.each(SENDS)("of the Human's own edit of the $field is judged so too", async ({ field, mine, back: before, event }) => {
+  test.each(SENDS)("of the user's own edit of the $field is judged so too", async ({ field, mine, back: before, event }) => {
     const remote = await ready();
     lost(remote, "after");
     const input = inputOf(field, mine);
@@ -904,7 +904,7 @@ describe("a send whose answer was lost", () => {
     await edit(remote.writer, { take_remote: ["title"] });
     await poll(remote);
     expect(remote.sent).toEqual([]);
-    expect(only()).toMatchObject({ state: "discarded", why: "the Human kept GitHub's value; an earlier send of it may have reached GitHub" });
+    expect(only()).toMatchObject({ state: "discarded", why: "the user kept GitHub's value; an earlier send of it may have reached GitHub" });
   });
 
   test("of an issue closed or moved on GitHub since: the Human is asked about the closed one, and nothing goes to another repository", async () => {

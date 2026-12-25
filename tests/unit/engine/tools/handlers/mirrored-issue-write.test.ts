@@ -73,7 +73,7 @@ describe("a change to a mirrored issue's milestone", () => {
     await run("issue_update", HUMAN, { id, milestone: "" }, writer);
     expect(edits[1]!.milestone).toBeNull();
     expect(store.getIssue(id)!.milestone).toBeNull();
-    expect(takeOutsideChanges(store)).toContain(": milestone removed, by the Human");
+    expect(takeOutsideChanges(store)).toContain(": milestone removed, by the user");
   });
 
   test.each([

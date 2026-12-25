@@ -57,7 +57,7 @@ describe("the permission table", () => {
     expect(mayTake(HUMAN, "project.freeze")).toBe(true);
     for (const role of ["planner", "worker", "reviewer", "designer"]) expect(mayTake(agent(role), "project.freeze")).toBe(false);
     expect(isHumanStep("project.freeze")).toBe(true);
-    expect(roleChangeRefusal("planner", "project.freeze", "grant")).toContain("is the Human's alone");
+    expect(roleChangeRefusal("planner", "project.freeze", "grant")).toContain("is the user's alone");
   });
 
   test("the Human and the planner share what they decide together: issues, feature branches, settings, roles and feedback, not the waivers", () => {
@@ -73,7 +73,7 @@ describe("the permission table", () => {
   test("the Human holds nothing between the planner and its agents, and is granted none of it", () => {
     for (const action of ["task.start", "task.close", "task.abandon", "review.record", "code_graph.write"] as const) {
       expect(mayTake(HUMAN, action)).toBe(false);
-      expect(roleChangeRefusal("human", action, "grant")).toContain("the Human's own permissions");
+      expect(roleChangeRefusal("human", action, "grant")).toContain("the user's own permissions");
     }
     for (const action of ["task.start", "task.close", "task.abandon", "code_graph.write"] as const) expect(mayTake(agent("planner"), action)).toBe(true);
   });
@@ -94,7 +94,7 @@ describe("the permission table", () => {
       expect(mayTake(HUMAN, action)).toBe(true);
       for (const role of ["planner", "worker", "reviewer", "designer"]) {
         expect(mayTake(agent(role), action)).toBe(false);
-        expect(roleChangeRefusal(role, action, "grant")).toContain("is the Human's alone");
+        expect(roleChangeRefusal(role, action, "grant")).toContain("is the user's alone");
       }
       expect(Object.values(OPERATIONS).filter((operation) => (operation as { permission?: string }).permission === action)).toEqual([]);
     }
@@ -184,12 +184,12 @@ describe("a project's grants and revokes", () => {
 
   test("the fixed steps, what every role may do, the Human's own permissions and an unknown permission are refused, writing nothing", () => {
     const change = (for_role: string, action: string, kind = "grant") => refusal(() => OPERATIONS.team_role_permission_set.run(store, HUMAN, { for_role, permission: action, change: kind }, context())).message;
-    expect(change("planner", "project.purge")).toContain("is the Human's alone");
-    expect(change("planner", "tmb.uninstall")).toContain("is the Human's alone");
-    expect(change("planner", "project.freeze")).toContain("is the Human's alone");
-    expect(change("worker", "project.freeze")).toContain("is the Human's alone");
+    expect(change("planner", "project.purge")).toContain("is the user's alone");
+    expect(change("planner", "tmb.uninstall")).toContain("is the user's alone");
+    expect(change("planner", "project.freeze")).toContain("is the user's alone");
+    expect(change("worker", "project.freeze")).toContain("is the user's alone");
     expect(change("worker", "record.read", "revoke")).toContain("every role may do");
-    expect(change("human", "feature.waive", "revoke")).toContain("the Human's own permissions");
+    expect(change("human", "feature.waive", "revoke")).toContain("the user's own permissions");
     expect(change("worker", "task.anything")).toContain("is no permission");
     for (const old of ["task.drop", "feature.drop"]) {
       const refused = change("worker", old);
@@ -268,7 +268,7 @@ describe("roles a project creates", () => {
     expect(refused("team_role_create", { ...designer, name: "Designer" })).toContain("lowercase");
     for (const name of ["planner", "worker", "reviewer", "human", "bro", "main-agent", "unnamed-agent"]) expect(refused("team_role_create", { ...designer, name })).toContain("is a name tmb keeps");
     expect(refused("team_role_create", { ...designer, purpose: " " })).toContain("purpose");
-    expect(refused("team_role_create", { ...designer, permissions: ["project.purge"] })).toContain("is the Human's alone");
+    expect(refused("team_role_create", { ...designer, permissions: ["project.purge"] })).toContain("is the user's alone");
     expect(refused("team_role_create", { ...designer, permissions: ["review.record"] })).toContain("review.record");
     expect(refused("team_role_create", designer, agent("worker"))).toContain("(team.role_create)");
     expect(store.listRoles()).toEqual([]);

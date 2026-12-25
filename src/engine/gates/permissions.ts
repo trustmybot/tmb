@@ -174,8 +174,8 @@ export function roleChangeRefusal(role: string, permission: string, change: Role
   // A former name is refused, not taken: the caller learns the name the permission has now.
   if (Object.hasOwn(RENAMED_PERMISSIONS, permission)) return `${permission} is now ${RENAMED_PERMISSIONS[permission]}; give the permission as ${RENAMED_PERMISSIONS[permission]}`;
   if (!isPermission(permission)) return `${JSON.stringify(permission)} is no permission; the permissions are ${Object.keys(PERMISSIONS).join(", ")}`;
-  if (role === HUMAN_ROLE) return "the Human's own permissions are not granted or revoked";
-  if (isHumanAlone(permission)) return `${permission} is the Human's alone (to ${PERMISSIONS[permission]}), so no role is granted it`;
+  if (role === HUMAN_ROLE) return "the user's own permissions are not granted or revoked";
+  if (isHumanAlone(permission)) return `${permission} is the user's alone (to ${PERMISSIONS[permission]}), so no role is granted it`;
   if (change === "revoke" && (EVERY_ROLE as readonly string[]).includes(permission)) return `${permission} is what every role may do, so it is not revoked`;
   return null;
 }
@@ -188,9 +188,9 @@ export function roleChangeRefusal(role: string, permission: string, change: Role
 export function agentGrantRefusal(actor: Actor, role: RoleName, permission: Permission, changes: readonly RolePermissionChange[]): string | null {
   const own = roleOf(actor);
   if (actor.kind !== "agent" || own === null) return null;
-  if (own === role) return `an agent does not grant permissions to its own role; the Human grants ${permission} to the ${role} with \`${runningName()} role grant ${role} ${permission}\``;
-  if (own === PLANNER_ROLE && permission === "review.record") return `the planner holds review.record for its ruling on a panel review only, so it does not grant it; the Human grants it with \`${runningName()} role grant ${role} ${permission}\``;
-  if (!effectivePermissions(own, changes).has(permission)) return `the ${own} does not hold ${permission}, so it does not grant it; the Human grants it with \`${runningName()} role grant ${role} ${permission}\``;
+  if (own === role) return `an agent does not grant permissions to its own role; the user grants ${permission} to the ${role} with \`${runningName()} role grant ${role} ${permission}\``;
+  if (own === PLANNER_ROLE && permission === "review.record") return `the planner holds review.record for its ruling on a panel review only, so it does not grant it; the user grants it with \`${runningName()} role grant ${role} ${permission}\``;
+  if (!effectivePermissions(own, changes).has(permission)) return `the ${own} does not hold ${permission}, so it does not grant it; the user grants it with \`${runningName()} role grant ${role} ${permission}\``;
   return null;
 }
 
@@ -200,7 +200,7 @@ export function isHumanStep(permission: Permission): boolean {
 }
 
 function named(role: RoleName): string {
-  return role === HUMAN_ROLE ? "the Human" : `the ${role}`;
+  return role === HUMAN_ROLE ? "the user" : `the ${role}`;
 }
 
 /** What a consultant holds, whatever its grants say: it reads, and advises through notes on an issue. */
@@ -225,7 +225,7 @@ export function requirePermission(actor: Actor, permission: Permission, changes:
   const refused = `${role === null ? "tmb" : named(role)} may not ${PERMISSIONS[permission]} (${permission})`;
   const waiver = HUMAN_WAIVERS[permission];
   if (waiver !== undefined && actor.kind === "agent") {
-    throw new HandlerError("refused", `${refused}: only the Human waives a review, with \`${runningName()} ${waiver}\` on a terminal; report to the Human instead, and give them the reason to waive`);
+    throw new HandlerError("refused", `${refused}: only the user waives a review, with \`${runningName()} ${waiver}\` on a terminal; report to the user instead, and give them the reason to waive`);
   }
   throw new HandlerError("refused", refused);
 }

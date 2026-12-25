@@ -12,9 +12,9 @@ export class HumanGate {
   async allows(argv: readonly string[]): Promise<boolean> {
     const step = humanOnlyStep(argv);
     if (step === null) return true;
-    // The command line records its caller as the Human: it asks the same check as a tool call.
+    // The command line records its caller as the user: it asks the same check as a tool call.
     if (!mayTake(HUMAN, step.permission)) {
-      this.runtime.err(`tmb: the Human may not ${step.what}; nothing was done.`);
+      this.runtime.err(`tmb: the user may not ${step.what}; nothing was done.`);
       return false;
     }
     if (!isHumanStep(step.permission)) return true;

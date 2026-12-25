@@ -14,7 +14,7 @@ Writing a prompt takes two steps: place it, then write it.
 - [PROMPT_FILES.md](PROMPT_FILES.md) — Step 1, where a prompt goes and for whom: a flowchart that settles `prompts/roles/`, `prompts/skills/` or `prompts/rules/`, and when to split a file out.
 - [PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md) — Step 2, the one guide for writing and reviewing tmb's prompts: roles, skills, rules, tool text, cases and grading. It is itself a skill: copied to a host's skill folder as `tmb-prompt-engineering/SKILL.md`, it works unchanged.
 
-The pages below are reference for the Human: why and how tmb made its prompt decisions. Writing a prompt does not require them.
+The pages below are reference for the user: why and how tmb made its prompt decisions. Writing a prompt does not require them.
 
 - [PROMPT_RESEARCH.md](PROMPT_RESEARCH.md) — The research: each rule with its evidence tier and sources, popular advice without support, and the survey of prompt file types.
 - [DETERMINISTIC_LAYER.md](DETERMINISTIC_LAYER.md) — The deterministic layer: the six layers and what each guarantees, the boundary test, the coverage matrix, how to add a check, and the prompt cache zones.

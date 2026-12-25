@@ -4,8 +4,8 @@ How tmb fits a host, the program that runs the agents: Claude Code, Codex or Ant
 
 ```mermaid
 flowchart LR
-    H["Human"] --> P
-    subgraph Host["Host, under the Human's own login"]
+    H["User"] --> P
+    subgraph Host["Host, under the user's own login"]
         P["Planner: the main agent"]
         W["Workers: subagents"]
         R["Reviewer: a subagent"]
@@ -33,7 +33,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 
 - **Example 1: every rule is in the engine.** Each rule is written once, against tmb's own events. A host hook and git's hook only raise an event.
 - **Example 2: hooks are for gates.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a gate needs one, and git's own hook is used wherever git has one.
-- **Example 3: tmb leaves the rest to the host.** tmb decides no start of an agent, runs no model and manages no parallel sessions. It runs a host's own command in two cases, both under the Human's login: `skill_eval`, the host's eval command, and `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
+- **Example 3: tmb leaves the rest to the host.** tmb decides no start of an agent, runs no model and manages no parallel sessions. It runs a host's own command in two cases, both under the user's login: `skill_eval`, the host's eval command, and `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
 - **Edge case.** An adapter grows a rule of its own. That is a defect.
 
 ## What an adapter provides
@@ -43,21 +43,21 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Part | What it does |
 |---|---|
 | Detect | Finds the host's program on the machine. |
-| Set up | Registers tmb's tool server with the host, writes the roles and the skills in the host's format, and wires the host's events to the engine. When the Human runs init in a project; [Codex's tool server and events](#where-codex-finds-the-tool-server-and-the-hooks) are one entry for all projects. |
-| Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the Human's own entries. The engine gives only the list and names no host key. |
-| Name what is left | Lists the steps only the Human can take, such as trusting the project, and any wiring that is missing. |
+| Set up | Registers tmb's tool server with the host, writes the roles and the skills in the host's format, and wires the host's events to the engine. When the user runs init in a project; [Codex's tool server and events](#where-codex-finds-the-tool-server-and-the-hooks) are one entry for all projects. |
+| Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the user's own entries. The engine gives only the list and names no host key. |
+| Name what is left | Lists the steps only the user can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
-| Ask the Human | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers ([Questions reach the Human the host's way](#questions-reach-the-human-the-hosts-way)). |
+| Ask the user | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers ([Questions reach the user the host's way](#questions-reach-the-user-the-hosts-way)). |
 | Recommend models | Names the host's models and efforts, the pair it recommends for each role, and how a start names another ([Each role runs on its own model](#each-role-runs-on-its-own-model)). |
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
 | Session listener | Names the host's hooks that start, renew and stop the syncer's listener, and how long its lease lasts ([Session listener](#the-session-listener-follows-the-hosts-session)). The engine holds no default: a host whose adapter names none gets no listener. |
-| Restart the host | Says how the Human restarts the host, for a session whose tool server cannot move to a new build by itself. |
+| Restart the host | Says how the user restarts the host, for a session whose tool server cannot move to a new build by itself. |
 | Reload tool definitions | Says what loads a tool's full new definition in a running session, for the line of a session's move ([Hot update](../flows/1_INSTALL.md#hot-update)); a host with no such way names a new session. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
 | Last activity | Says when a subagent, or a whole session, last did something, or that it cannot tell ([When an agent last did something](#when-an-agent-last-did-something)). |
 | Remove | Undoes exactly what setup added. |
 
-The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#7-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
+The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#7-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the user's and stays. Every role gets the shared rules at its start.
 
 | Host | Support | Tools | Roles | Skills |
 |---|---|---|---|---|
@@ -94,7 +94,7 @@ tmb changes only its own part: every other byte of `config.toml`, every other ho
 
 - **Example 1.** `tmb init` in a second project adds it to the list and changes nothing else. `tmb remove` there takes it off the list and says that the entry stays, naming the projects that use it. The last project's `tmb remove` takes the entry, the hooks and the list out; a listed project whose record is gone does not count.
 - **Example 2.** An earlier tmb wired the project's own `.codex/config.toml` and `.codex/hooks.json`. The next `tmb init` wires the user's folder, then takes tmb's part out of those two files: from then on the shared hooks act there. A file is deleted if tmb made it and nothing else is left, and git's own bytes go back if what is left says what git holds.
-- **Example 3.** The refresh after an update runs in that project before any init. It refreshes the project's own files and moves nothing: Codex does not run a new hook until the Human reviews it, so moved hooks would leave tmb's gates off with no word. Until init, [the project's own hooks act and the shared ones stay silent](#until-a-project-is-moved-its-own-hooks-act).
+- **Example 3.** The refresh after an update runs in that project before any init. It refreshes the project's own files and moves nothing: Codex does not run a new hook until the user reviews it, so moved hooks would leave tmb's gates off with no word. Until init, [the project's own hooks act and the shared ones stay silent](#until-a-project-is-moved-its-own-hooks-act).
 - **Edge case 1.** The entry runs another tmb program, such as `tmb-dev`. Init replaces it and names both programs in one line: one entry runs one program, for every project on it. The refresh after an update never does: it leaves an entry of another program as it is ([ENGINE.md](ENGINE.md#one-program-one-build-one-engine)).
 - **Edge case 2.** A file there cannot be parsed. Init, remove and uninstall stop, name the file, and write nothing to it.
 
@@ -106,11 +106,11 @@ It looks in the `.codex/hooks.json` files Codex reads for the session: those fro
 
 - **Example 1.** Project A is moved, project B is not. A session starts in B, and Codex runs both hook lines. B's own line gives the planner its text, and the shared one ends silently. After `tmb init` in B, the shared line alone gives it.
 - **Example 2.** The planner spawns a worker in B. The gate judges the spawn once and opens one run.
-- **Edge case 1.** The Human starts a session in a linked worktree of project B, and the worktree has no `.codex` folder. Codex does not read B's own hooks there, so the shared ones act. In a worker `tmb role start` runs in that worktree, Codex reads B's own hooks, so the shared ones stay silent.
+- **Edge case 1.** The user starts a session in a linked worktree of project B, and the worktree has no `.codex` folder. Codex does not read B's own hooks there, so the shared ones act. In a worker `tmb role start` runs in that worktree, Codex reads B's own hooks, so the shared ones stay silent.
 - **Edge case 2.** The worktree's branch still commits tmb's old hooks, and the main checkout has none. Codex never reads the worktree's copy, so the shared hooks act.
 - **Edge case 3.** The project's hooks file cannot be read as JSON. It wires nothing tmb can tell, so the shared hooks act.
 - **Edge case 4.** `tmb init` moves a project while a Codex session runs in it. Codex may hold the hooks it read at its start, so restart that session.
-- **Edge case 5.** A commit brings tmb's old hooks back into a moved project's own `.codex/hooks.json`, as a merge of an older branch can. The shared hooks go silent there, and Codex runs no hook the Human has not reviewed, so no gate acts until they review those hooks in Codex or run `tmb init` again.
+- **Edge case 5.** A commit brings tmb's old hooks back into a moved project's own `.codex/hooks.json`, as a merge of an older branch can. The shared hooks go silent there, and Codex runs no hook the user has not reviewed, so no gate acts until they review those hooks in Codex or run `tmb init` again.
 - **Edge case 6.** A worker that `tmb role start` runs in a worktree of B starts a plain `codex` itself. That Codex inherits the variables of the start but not the worker's command, and its session did not claim the worker's run, so the variables are absent to its hooks and only the files Codex reads by itself count. Where the worktree has no `.codex` folder, it reads none of B's own hooks, so the shared hooks act for it. Where the worktree has one and the main checkout's file wires tmb's hooks, Codex reads those, so they act and the shared hooks stay silent.
 
 ## The tool server learns its session the host's way
@@ -133,18 +133,18 @@ The tool server's front also writes the session into its own lease: at its start
 
 ## What a host needs before its first session
 
-**Some hosts run a project's tool server and hooks only after the Human allowed them. Setup writes what it can, and names the rest as the Human's steps.**
+**Some hosts run a project's tool server and hooks only after the user allowed them. Setup writes what it can, and names the rest as the user's steps.**
 
-| Host | What setup writes | What is left to the Human |
+| Host | What setup writes | What is left to the user |
 |---|---|---|
 | Claude Code | [The tool server](#where-claude-code-finds-the-tool-server), and the hooks in the project's `.claude/settings.local.json` | Trusting the project, when the host asks |
-| Codex | [The tool server and the hooks](#where-codex-finds-the-tool-server-and-the-hooks) in the user's Codex folder, the server marked so its tools need no approval per call | Trusting the project's path; adding `[sandbox_workspace_write] writable_roots` for the `objects`, `refs`, `logs` and `worktrees` folders under the git common dir, as absolute paths, to the user's `config.toml`, or to the `writable_roots` list already there; and reviewing tmb's hooks, once per machine and again when they change. Codex keeps trust per path, so each worktree is a new path for a session the Human starts there; a role `tmb role start` runs in a worktree under the project folder needs the project folder's trust alone, as a real run of codex-cli 0.179.0 showed. Codex's sandbox keeps `.git` read-only, and a linked worktree's commits write under the main repository's git dir, so without those roots a worker cannot commit. tmb names the lines and never writes them: loosening the sandbox is the Human's call |
-| Antigravity | The tool server in `.agents/mcp_config.json`; the hooks in `.agents/hooks.json`, under the key `tmb` | Allowing tmb's tools: the rule `mcp(tmb/*)` under `permissions.allow` in agy's user settings, `~/.gemini/antigravity-cli/settings.json`, or in a run's `--settings`, which the command of a run tmb starts carries, so such a run needs no rule of the Human's. agy reads no project file for permissions: a rule in the project's `.agents/settings.json` or `.gemini/settings.json` is ignored, and a hook's allow does not approve a tool server's call. Without the rule an interactive session asks the Human at each call, and a headless run started by hand (`agy -p`) denies the call. tmb names the rule and never writes it to a file: the user's settings are the Human's |
+| Codex | [The tool server and the hooks](#where-codex-finds-the-tool-server-and-the-hooks) in the user's Codex folder, the server marked so its tools need no approval per call | Trusting the project's path; adding `[sandbox_workspace_write] writable_roots` for the `objects`, `refs`, `logs` and `worktrees` folders under the git common dir, as absolute paths, to the user's `config.toml`, or to the `writable_roots` list already there; and reviewing tmb's hooks, once per machine and again when they change. Codex keeps trust per path, so each worktree is a new path for a session the user starts there; a role `tmb role start` runs in a worktree under the project folder needs the project folder's trust alone, as a real run of codex-cli 0.179.0 showed. Codex's sandbox keeps `.git` read-only, and a linked worktree's commits write under the main repository's git dir, so without those roots a worker cannot commit. tmb names the lines and never writes them: loosening the sandbox is the user's call |
+| Antigravity | The tool server in `.agents/mcp_config.json`; the hooks in `.agents/hooks.json`, under the key `tmb` | Allowing tmb's tools: the rule `mcp(tmb/*)` under `permissions.allow` in agy's user settings, `~/.gemini/antigravity-cli/settings.json`, or in a run's `--settings`, which the command of a run tmb starts carries, so such a run needs no rule of the user's. agy reads no project file for permissions: a rule in the project's `.agents/settings.json` or `.gemini/settings.json` is ignored, and a hook's allow does not approve a tool server's call. Without the rule an interactive session asks the user at each call, and a headless run started by hand (`agy -p`) denies the call. tmb names the rule and never writes it to a file: the user's settings are the user's |
 
 - **Example.** `tmb init` runs in a project with Codex installed. It wires the user's Codex folder and prints three steps: trust this folder in Codex, add the sandbox lines it names, and review tmb's hooks there. A config that already lets the folders be written gets no sandbox step.
 - **Edge case 1.** Codex runs with no one to ask, as a worker does. A tool that needs approval is cancelled there, which is why setup marks tmb's server as approved: without it no headless agent can call a tmb tool.
 - **Edge case 2.** agy runs headless with no allow rule for a call it would ask about, one of tmb's tools or a command. It denies the call, names it in the run's `denied_actions` and ends the run with no answer. A run tmb starts carries the rules its role needs. If agy still refuses an action and its output names it, the run's stop detail does too. The gates still hold, as they come from hooks, not from tmb's tools.
-- **Edge case 3.** The Human has not reviewed tmb's hooks in Codex, or in a project still wired in its own files has not trusted the project. Codex runs no hook of tmb's, so no gate is asked. The close and the push still check every change.
+- **Edge case 3.** The user has not reviewed tmb's hooks in Codex, or in a project still wired in its own files has not trusted the project. Codex runs no hook of tmb's, so no gate is asked. The close and the push still check every change.
 
 ## The session listener follows the host's session
 
@@ -156,7 +156,7 @@ The tool server's front also writes the session into its own lease: at its start
 | Codex | SessionStart | UserPromptSubmit, PreToolUse | SessionEnd, once no other session of the project is open | 30 minutes, kept in the adapter |
 | Antigravity | SessionStart of the main agent | PreToolUse | None: agy has no session end event, and its Stop ends a turn, not the session, so the lease runs out. A Stop with nothing left running ends the [session's row](#where-a-runs-model-effort-and-usage-come-from), and the next PreToolUse makes it active again, so a renew is never refused in a session that goes on | 30 minutes, kept in the adapter |
 
-- **Example 1.** The Human types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
+- **Example 1.** The user types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
 - **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session, and never after the listener's stream failed, such as with no gh: then only a start hook tries again.
 - **Example 3.** Two sessions are open in one project, and one ends. Its SessionEnd hook finds the other session still open, so the listener keeps running.
 - **Edge case.** A host whose adapter names no listener hooks. No listener ever runs there, and the syncer polls only.
@@ -181,8 +181,8 @@ The tool server's front also writes the session into its own lease: at its start
 
 Why this way:
 
-- **It runs on the Human's subscription.** The work is ordinary use of the host by its own user. Anthropic's terms do not allow a third-party program to route requests through a user's subscription login, so a design where tmb starts Claude itself would need an API key.
-- **It uses what the host already does well:** parallel subagents, a model and effort per role, isolation in worktrees that link the project's shared folders, and permission prompts shown to the Human.
+- **It runs on the user's subscription.** The work is ordinary use of the host by its own user. Anthropic's terms do not allow a third-party program to route requests through a user's subscription login, so a design where tmb starts Claude itself would need an API key.
+- **It uses what the host already does well:** parallel subagents, a model and effort per role, isolation in worktrees that link the project's shared folders, and permission prompts shown to the user.
 - **It works wherever the host runs.** Claude Code fires the same events in its command line and in its desktop app. Planned: tmb's own desktop program (trustmybot/tmb#79).
 
 ## A worker or reviewer on another host
@@ -193,7 +193,7 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 
 | Step | Who |
 |---|---|
-| Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`, or `--host <id>` on `tmb role start` for one start alone. Unset, each role is the planner's own subagent unless its pair in `role_models` names a server, when `tmb role start` runs it ([A role on a local model](#a-role-on-a-local-model)) | The Human; the planner sets `role_hosts` or passes `--host` only when the Human asks |
+| Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`, or `--host <id>` on `tmb role start` for one start alone. Unset, each role is the planner's own subagent unless its pair in `role_models` names a server, when `tmb role start` runs it ([A role on a local model](#a-role-on-a-local-model)) | The user; the planner sets `role_hosts` or passes `--host` only when the user asks |
 | Prepare the task's branch, worktree and brief. When the role's host is not the planner's, the brief carries the tmb command to run instead of the subagent start | Engine |
 | Run that command in the folder the brief names, in the background, and wait for it to exit: the task's worktree for a worker, the review folder for a reviewer | Planner |
 | Start the host's own run of one prompt in that folder, with its stdin its prompt or nothing and the start line in its environment: `task_id=<id>` for a worker, `feature=<name>` for a reviewer, `agent=<role>` for a created role | `tmb role start`, with the command the host's adapter builds |
@@ -203,7 +203,7 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 | End the run at each stop of the session's turn, and reopen it at the session's next prompt or tool call | Engine, asked by that host's adapter |
 | Read the host's output to its end, store what it reports on the run, print the final answer and exit with the host's exit code | `tmb role start`, through the adapter's reader |
 
-**The planner's command is `tmb role start <role> <start line>`**, with `--host <id>` to name a host for that start alone and `--review standard` or `--review deep` for the reviewer. It is whole as the brief gives it when `role_hosts` names the host: the review is the one picked at planning, or the one `feature_brief` was asked for in its `review` field. When the Human asks for another host for one start and not the whole project, the planner passes `--host <id>` for that role instead of changing `role_hosts`; `--host` wins over `role_hosts` for that start alone, writes no setting, and is checked against the hosts the project is set up for before anything starts. A reviewer of a [panel review](../flows/3_WORKFLOW.md#panel-review) still needs `--review panel --host <id>`, on a host the panel names, whatever `role_hosts` says. tmb reads the host from `--host` or `role_hosts` and the folder from the record when it runs, and refuses, before any host starts, work that takes no start now: a task that is not in progress, a branch with no review worktree, a host the project is not set up for, or a role that neither `--host` nor `role_hosts` names a host for. For a role the project created, what the agent is to do comes after the start line, as further arguments: tmb joins them with spaces and puts them on the lines after the start line. A lone `-` among them stands for what standard input holds, on a line of its own in the place the `-` stands. So the command holds no line break and no `\n`: `tmb role start counter agent=counter Count the lines of lines.txt.` A start line with the instructions after a line break in that same argument still works. With no `-`, standard input is never read: a planner's shell may leave a pipe open there, and a start that read it would wait the pipe out. Nor is it read for a worker or the reviewer, whose brief holds their work and whose start takes nothing after the start line, a `-` included. A first line that is not the role's start line is refused with what was given and the forms a start line takes. The `startOn` of `team_role_list` ends at `agent=<name>` and says where the instructions go in its `instructions`, as `tmb role start --help` does.
+**The planner's command is `tmb role start <role> <start line>`**, with `--host <id>` to name a host for that start alone and `--review standard` or `--review deep` for the reviewer. It is whole as the brief gives it when `role_hosts` names the host: the review is the one picked at planning, or the one `feature_brief` was asked for in its `review` field. When the user asks for another host for one start and not the whole project, the planner passes `--host <id>` for that role instead of changing `role_hosts`; `--host` wins over `role_hosts` for that start alone, writes no setting, and is checked against the hosts the project is set up for before anything starts. A reviewer of a [panel review](../flows/3_WORKFLOW.md#panel-review) still needs `--review panel --host <id>`, on a host the panel names, whatever `role_hosts` says. tmb reads the host from `--host` or `role_hosts` and the folder from the record when it runs, and refuses, before any host starts, work that takes no start now: a task that is not in progress, a branch with no review worktree, a host the project is not set up for, or a role that neither `--host` nor `role_hosts` names a host for. For a role the project created, what the agent is to do comes after the start line, as further arguments: tmb joins them with spaces and puts them on the lines after the start line. A lone `-` among them stands for what standard input holds, on a line of its own in the place the `-` stands. So the command holds no line break and no `\n`: `tmb role start counter agent=counter Count the lines of lines.txt.` A start line with the instructions after a line break in that same argument still works. With no `-`, standard input is never read: a planner's shell may leave a pipe open there, and a start that read it would wait the pipe out. Nor is it read for a worker or the reviewer, whose brief holds their work and whose start takes nothing after the start line, a `-` included. A first line that is not the role's start line is refused with what was given and the forms a start line takes. The `startOn` of `team_role_list` ends at `agent=<name>` and says where the instructions go in its `instructions`, as `tmb role start --help` does.
 
 **A role starts on any host the project is set up for, whichever host's session changed the team.** `team_role_create`, `team_role_permission_set` and `team_role_delete`, and a `settings_set` or `settings_answer` that changes `role_models` or `role_hosts`, rewrite the agent files of every host set up, each with its own models, as `tmb role grant` and `tmb role revoke` do. A host whose files cannot be written is named in the tool's answer, in `notes`, and the call still succeeds. When a started host fails, no session claims the run and that host holds no agent file for the role, `tmb role start` says so and names `tmb init`, which writes the files again.
 
@@ -283,7 +283,7 @@ What real runs showed (codex-cli 0.179.0 and Claude Code 2.1.353, 2026-12-23, in
 Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-23, agy 1.6.2): a worker on Codex, on Claude Code and on Antigravity each took a one-function task from claim to close, and a reviewer on Antigravity and on Codex each recorded its verdict. The variables were seen to reach Claude Code's session start hook, and agy's session start and stop hooks. A variable in the environment of `codex exec` was seen to reach Codex's session start hook (2026-12-24).
 
 - **Example.** `role_hosts` has `worker = "codex"` and the planner is on Claude Code. `task_start` answers with `tmb role start worker task_id=<id>`; the planner runs it in the task's worktree; tmb starts `codex exec`, whose main agent claims the task, writes it and closes it; the run names Codex and holds what Codex reported.
-- **Edge case 1.** The Human pastes the start line as the first prompt of a session they opened by hand in the task's worktree. The claim is the same, so that session is the worker.
+- **Edge case 1.** The user pastes the start line as the first prompt of a session they opened by hand in the task's worktree. The claim is the same, so that session is the worker.
 - **Edge case 2.** The prompt names a task, but the session is in the main folder. No run opens, and the session stays the planner.
 - **Edge case 3.** `role_hosts` names the planner's own host. The role is a subagent, as when it is unset, unless its pair in `role_models` names a server, when `tmb role start` runs it ([A role on a local model](#a-role-on-a-local-model)).
 - **Edge case 4.** A planner on Codex creates the agent `counter` with `role_hosts` naming Claude Code for it. `.claude/agents/counter.md` is written with the create, so `claude --agent counter` finds it.
@@ -332,7 +332,7 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 | The role prompts guide | They tell the planner what to do. | Yes. An agent can ignore a prompt. |
 | The gate holds | The host asks the engine at a gate. | No. |
 
-## Questions reach the Human the host's way
+## Questions reach the user the host's way
 
 **A command's questions come from its plan, which the engine words once (Planned, trustmybot/tmb#594: [COMMAND_PLAN.md](COMMAND_PLAN.md)). The adapter shows them with the host's own question UI. The terminal asks only where the host has none.**
 
@@ -352,15 +352,15 @@ flowchart TD
 | Word each question and its options, give tmb's suggestion | Engine |
 | Fit the questions to the host's question UI | Adapter |
 | Recommend, order, sum up long output and show the cards | Planner |
-| Choose | Human |
+| Choose | User |
 | Check the answers and store them, all or none | Engine |
 
 - **Example 1: in a Claude Code session.** The planner gets onboarding's questions from `settings_questions`. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
 - **Example 2: on a bare terminal.** `tmb doctor --fix` lists its fixes and asks once, `[y/N]`.
-- **Example 3: long output.** A command prints forty lines. In a session the planner tells the Human what matters in a few lines and offers the rest.
+- **Example 3: long output.** A command prints forty lines. In a session the planner tells the user what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. The engine knows no such limit.
 - **Edge case 2: a command typed inside a session. Planned (trustmybot/tmb#594).** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards. Today such a command changes nothing and says to run it in a terminal, as `tmb doctor --fix` does.
-- **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the Human may take, such as waiving a review, is not taken ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-humans-alone)).
+- **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the user may take, such as waiving a review, is not taken ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-users-alone)).
 
 No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing. The one exception is the feedback draft, whose questions the feedback skill and `tmb feedback` each word.
 
@@ -372,18 +372,18 @@ No role prompt or skill words a question of its own, so the card and the termina
 |---|---|
 | Name a default model and effort in each subagent role's header ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#3-write-a-role)) | tmb |
 | Name the host's models and efforts, and the pair it recommends for each role | Adapter |
-| Choose a pair for the worker and for the reviewer, at onboarding or later ([2_ONBOARD.md](../flows/2_ONBOARD.md)) | Human |
+| Choose a pair for the worker and for the reviewer, at onboarding or later ([2_ONBOARD.md](../flows/2_ONBOARD.md)) | User |
 | Write each role's pair into its definition: the project's for this host when set, else the header's, with the header's other fields the host reads. A host reads its own table of `role_models` alone, with full model IDs ([CONFIG.md](CONFIG.md#role_models)) | Adapter |
 | Write the host's counterpart of a header's model the host does not know: Codex runs `opus` as `gpt-6.2-sol`, at the header's effort, and Antigravity runs it as `gemini-4-neon` at the header's effort in tmb's own command, and as `pro` in a subagent, whose agent file can name no other. A model with no counterpart leaves the role on the session's model | Adapter |
 | Start one subagent on another pair when the task calls for it, the way the adapter says the host takes it | Planner |
 
-- **Example 1.** Onboarding in Claude Code recommends Opus at medium effort for the worker and for the reviewer. The Human keeps both. Every worker and reviewer then runs on them, whatever model the planner's session uses.
+- **Example 1.** Onboarding in Claude Code recommends Opus at medium effort for the worker and for the reviewer. The user keeps both. Every worker and reviewer then runs on them, whatever model the planner's session uses.
 - **Example 2.** A feature branch holds only docs tasks. The planner starts the reviewer on a cheaper model for that review. The reviewer's stored pair does not change.
 - **Example 3.** A task is hard. The planner starts its worker at a higher effort.
-- **Edge case 1.** The Human picks "same as this session". The project stores that choice, and the adapter writes the role to run on the session's model and effort, whatever its header names. In Claude Code the role's model is `inherit`, with no effort. In Antigravity it is `inherit` too: agy's agent file takes `inherit`, `flash` or `pro` and no effort, and agy lists no agent whose file names an id. So a role on an id gets the word of its family, at that word's own effort, and one on an id of another family, or on a model with no counterpart, gets `inherit`. In Codex the agent file names no model and no effort.
+- **Edge case 1.** The user picks "same as this session". The project stores that choice, and the adapter writes the role to run on the session's model and effort, whatever its header names. In Claude Code the role's model is `inherit`, with no effort. In Antigravity it is `inherit` too: agy's agent file takes `inherit`, `flash` or `pro` and no effort, and agy lists no agent whose file names an id. So a role on an id gets the word of its family, at that word's own effort, and one on an id of another family, or on a model with no counterpart, gets `inherit`. In Codex the agent file names no model and no effort.
 - **Edge case 2.** A role has no pair. A shipped role runs on its header's pair, or on the host's counterpart of it; a role the project created has no header, so it runs on the session's model and effort.
 - **Edge case 3.** A pair names a model but no effort. The role takes no effort, so the host uses its default for that model: the header's effort may not suit another model.
-- **Edge case 4.** The Human types a model the adapter did not list, such as a local one. The engine stores the name as given and never checks it, and the model's provider is the host's own setup.
+- **Edge case 4.** The user types a model the adapter did not list, such as a local one. The engine stores the name as given and never checks it, and the model's provider is the host's own setup.
 
 Every record names the role that made it. How the role is checked is in [ROLES.md](ROLES.md#how-roles-are-enforced).
 
@@ -432,7 +432,7 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 | Host | What names it | Else |
 |---|---|---|
 | Claude Code | The last `api-request-route` line of the session's own transcript that names one, such as `anthropic`, read with its next prompt or its end. Claude Code writes the line in an interactive session and in one [tmb started](#a-worker-or-reviewer-on-another-host). A subagent's own transcript holds no such line, so its run gets its session's, read at its stop. Where the transcript of a run tmb started names none, the `provider` beside the model in its `result`, such as `firstParty` | Unknown, as with `unrecorded`, Claude Code's word for a route it did not record, and in a version that writes no such line |
-| Codex | `session_meta.model_provider` in the thread's own rollout, such as `openai` or the name of a provider the Human configured. It is read with the tokens, so a session's comes with its next prompt or its end | Unknown |
+| Codex | `session_meta.model_provider` in the thread's own rollout, such as `openai` or the name of a provider the user configured. It is read with the tokens, so a session's comes with its next prompt or its end | Unknown |
 | Antigravity | Nothing in its hooks, transcript or output | Always unknown |
 
 - **Edge case.** Claude Code's `result` also names an `apiKeySource`, a service tier and a region, and its `api-request-route` line a `credential`. None is a provider, so tmb takes none of them as one.

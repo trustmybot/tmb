@@ -28,7 +28,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, 
     findings.push(finding("settings", {
       status: "warn",
       summary: `the labels ${repo === null ? "" : `of the repo ${repo} `}in the config file fail the rules, so tmb uses its default list: ${problem}`,
-      fix: { say: `fix ${repo === null ? "labels" : `repos.${JSON.stringify(repo)}.labels`} in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
+      fix: { say: `fix ${repo === null ? "labels" : `repos.${JSON.stringify(repo)}.labels`} in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the user to` },
     }));
   }
   for (const { repo, unread } of unreadLists(store, settings)) {

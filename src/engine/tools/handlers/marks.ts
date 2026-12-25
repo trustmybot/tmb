@@ -23,9 +23,9 @@ function blockingCount(count: number): string {
   return `${count} blocking finding${count === 1 ? "" : "s"}`;
 }
 
-/** Who waived a review, as a mark names them: the Human, or the role that waived it. */
+/** Who waived a review, as a mark names them: the user, or the role that waived it. */
 export function waivedBy(by: Actor): string {
-  if (by.kind === "human") return "the Human";
+  if (by.kind === "human") return "the user";
   return by.kind === "agent" ? `the ${by.role}` : "tmb";
 }
 
