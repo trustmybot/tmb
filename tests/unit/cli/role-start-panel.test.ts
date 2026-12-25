@@ -32,6 +32,7 @@ test("--host names a host set up in the project for any start, and --review pane
   expect(await start("--review", "deep", "--host", "host-gone")).toEqual({ code: 1, err: expect.stringMatching(/--host: .*host-a or host-b.*got "host-gone"/u) });
   expect(await start("--review", "deep", "--host", "host-a")).toEqual({ code: 1, err: expect.stringContaining('--host: tmb has no adapter for "host-a"') });
   expect(new RoleCommand({ output: { out: () => {}, err: () => {} }, cwd: () => record.dir }).usage()).toMatch(/--host <id>.*user's word/su);
+  expect(new RoleCommand({ output: { out: () => {}, err: () => {} }, cwd: () => record.dir }).usage()).toMatch(/tmb role start planner.*refused on a host set up as the project's reviewer/su);
 });
 
 test("a review of no such name is a usage error that names panel too", async () => {
