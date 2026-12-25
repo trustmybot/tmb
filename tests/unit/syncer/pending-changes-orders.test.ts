@@ -890,6 +890,9 @@ const withoutPart = (key: string): Change => ({ name: `${key} off`, to: ({ [key]
 const SAME: Change = { name: "what the issue shows", to: (parts) => parts };
 /** An edit whose answer is lost after GitHub took it, a change of someone's, and a second edit, which is asked about. */
 const LOST_THEN_ASKED = (first: string, theirs: string, second: string): string[] => [`the Human sets ${first} (answer lost)`, `someone sets ${theirs} on GitHub`, `the Human sets ${second} (well)`];
+/** The line of the body that no edit of another line touches, and the lines that keep it apart. */
+const APART = "9";
+const BETWEEN = ["= kept", "= kept too"];
 const MERGED: MergedUnit[] = [
   {
     field: "labels",
@@ -907,18 +910,20 @@ const MERGED: MergedUnit[] = [
   },
   {
     field: "body",
-    every: 6,
+    every: 19,
     starts: [
       { after: [], length: 3 },
-      { after: LOST_THEN_ASKED("0 one of mine", "1 two of theirs", "2 three of mine"), length: 2 },
+      { after: LOST_THEN_ASKED("0 one of mine", "2 two of theirs", "4 three of mine"), length: 2 },
       { after: ["someone sets 0 one of theirs on GitHub", "the Human sets 0 one of mine (well)"], length: 2 },
-      { after: ["someone sets 0 one of theirs on GitHub", "the Human sets 0 one of mine (well)", "someone sets 1 two of theirs on GitHub", "a sync (well)"], length: 2 },
+      { after: ["someone sets 0 one of theirs on GitHub", "the Human sets 0 one of mine (well)", "someone sets 2 two of theirs on GitHub", "a sync (well)"], length: 2 },
+      { after: ["the Human sets 1 added (lost on its way)", "someone sets 2 two of theirs on GitHub"], length: 2 },
+      { after: ["the Human sets 4 off (answer lost)", "someone sets 2 two of theirs on GitHub"], length: 2 },
     ],
-    first: { 0: "one", 1: "two", 2: "three" },
-    write: (parts) => Object.values(parts).join("\n"),
-    read: (value) => Object.fromEntries((value as string).split("\n").map((line, at) => [String(at), line])),
-    edits: [withPart("0", "one of mine"), withPart("0", "one of mine, later"), withPart("2", "three of mine")],
-    others: [withPart("1", "two of theirs"), withPart("0", "one of theirs"), withPart("0", "one")],
+    first: { 0: "one", 2: "two", 4: "three", [APART]: "end" },
+    write: (parts) => Object.entries(parts).flatMap(([key, text]) => (key === APART ? [...BETWEEN, `${key} ${text}`] : [`${key} ${text}`])).join("\n"),
+    read: (value) => Object.fromEntries((value as string).split("\n").filter((line) => !BETWEEN.includes(line)).map((line) => [line[0]!, line.slice(2)])),
+    edits: [withPart("0", "one of mine"), withPart("0", "one of mine, later"), withPart("4", "three of mine"), withPart("1", "added"), withoutPart("4")],
+    others: [withPart("2", "two of theirs"), withPart("0", "one of theirs"), withPart("0", "one"), withoutPart("1"), withPart(APART, "end of theirs")],
   },
 ];
 
@@ -941,6 +946,8 @@ type MergeWorld = {
   made: string[];
   /** Whether a send's answer never came, or a conflict was shown, so a value that merges may be asked about all the same. */
   isInDoubt: boolean;
+  /** Whether a line of a body ever came or went, so touching changes of both sides are asked about as one block, the Human's text standing in all of it. */
+  hasOtherLines: boolean;
   /** The conflict a call last showed the Human, as a dialog left open still holds it. */
   dialog: { mine: Parts; theirs: Parts; token: string } | null;
 };
@@ -970,7 +977,7 @@ class MergePlay {
   }
 
   async begin(): Promise<void> {
-    this.world = { now: START, github: { parts: this.unit.first, updatedAt: START }, setBy: {}, tried: {}, theirs: {}, wanted: null, touched: [], asked: [], made: [], isInDoubt: false, dialog: null };
+    this.world = { now: START, github: { parts: this.unit.first, updatedAt: START }, setBy: {}, tried: {}, theirs: {}, wanted: null, touched: [], asked: [], made: [], isInDoubt: false, hasOtherLines: false, dialog: null };
     await this.at(() => this.sync("well"));
     this.issueId = String(this.store.mirror.findMirrored("issue", "I1")!.id);
   }
@@ -1012,6 +1019,7 @@ class MergePlay {
       touched.push(...changed.filter((key) => !touched.includes(key)));
       touched.sort();
     }
+    this.noteLines(parts);
     this.world.github = { parts, updatedAt: this.tick() };
     this.noteMade();
   }
@@ -1019,6 +1027,10 @@ class MergePlay {
   private noteMade(): void {
     const { wanted, github, made } = this.world;
     if (wanted !== null) this.world.made = [...new Set([...made, ...this.differing(wanted.over, wanted.typed).filter((key) => github.parts[key] === wanted.typed[key])])].sort();
+  }
+
+  private noteLines(parts: Parts): void {
+    if (this.unit.field === "body" && this.differing(this.unit.first, parts).some((key) => (key in this.unit.first) !== (key in parts))) this.world.hasOtherLines = true;
   }
 
   private differing(one: Parts, other: Parts): string[] {
@@ -1122,6 +1134,7 @@ class MergePlay {
   private async edit({ to }: Change, writer: RemoteIssueWriter): Promise<void> {
     const over = this.record();
     const typed = to(over);
+    this.noteLines(typed);
     this.world.wanted = this.differing(over, typed).length === 0 && this.underWay === 0 ? null : { typed, over, at: new Date().toISOString(), isInstead: this.underWay > 0 || this.world.isInDoubt || this.live().length > 0, takesBack: [] };
     this.world.asked = [...new Set([...this.world.asked, ...this.differing(over, typed)])].sort();
     this.world.made = [];
@@ -1141,18 +1154,18 @@ class MergePlay {
   /** A change of the Human's is asked about only where a send is in doubt, or where someone else changed a line they changed too. */
   private judgeAsked(): void {
     const { asked, touched, isInDoubt } = this.world;
-    if (!isInDoubt && (this.unit.field === "labels" || !asked.some((key) => touched.includes(key)))) this.wrong.push("the Human is asked about changes that merge");
+    if (!isInDoubt && (this.unit.field === "labels" || !(this.world.hasOtherLines ? touched.some((key) => key !== APART) : asked.some((key) => touched.includes(key))))) this.wrong.push("the Human is asked about changes that merge");
     this.world.isInDoubt = true;
   }
 
-  /** What a conflict keeps as the Human's holds each part someone set on GitHub that the Human did not change. One that reads as an older edit of theirs cannot be told from it. */
+  /** What a conflict keeps as the Human's holds each part someone set on GitHub that the Human did not change, but for one in a block of lines that came or went. One that reads as an older edit of theirs cannot be told from it. */
   private judgeMine({ askedAt, value }: PendingChange): void {
-    const { github, setBy, tried, wanted } = this.world;
+    const { github, setBy, tried, wanted, hasOtherLines } = this.world;
     if (wanted === null || askedAt !== wanted.at) return;
     const kept = this.unit.read(value);
     const own = [...this.differing(wanted.over, wanted.typed), ...wanted.takesBack];
     for (const key of this.differing(github.parts, kept)) {
-      if (setBy[key] === "other" && !own.includes(key) && !tried[key]?.includes(github.parts[key] ?? "off")) this.wrong.push(`${key} is ${kept[key] ?? "off"} in the Human's version of a conflict, and someone set it to ${github.parts[key] ?? "off"}`);
+      if (setBy[key] === "other" && !own.includes(key) && !(hasOtherLines && key !== APART) && !tried[key]?.includes(github.parts[key] ?? "off")) this.wrong.push(`${key} is ${kept[key] ?? "off"} in the Human's version of a conflict, and someone set it to ${github.parts[key] ?? "off"}`);
     }
   }
 
@@ -1174,7 +1187,9 @@ class MergePlay {
     // Whether it was made or waits for the answer, its value has the Human's own changes, and all of GitHub's to other parts.
     const own = this.differing(wanted.over, wanted.typed);
     for (const key of own) if (value[key] !== wanted.typed[key] && !this.world.made.includes(key)) this.wrong.push(`${key} is ${value[key] ?? "off"} in the kept change, and the Human asked for ${wanted.typed[key] ?? "off"}`);
-    if (row.state !== "applied" || !wanted.isInstead) return;
+    if (row.state !== "applied") return;
+    for (const key of own) if (github.parts[key] !== wanted.typed[key] && !this.world.made.includes(key)) this.wrong.push(`the change is applied, and GitHub never held ${key} as ${wanted.typed[key] ?? "off"}`);
+    if (!wanted.isInstead) return;
     for (const key of this.differing(wanted.typed, github.parts)) if (setBy[key] === "me" && !this.isGivenBack(key, github.parts[key])) this.wrong.push(`GitHub holds ${key} as ${github.parts[key] ?? "off"} by the Human's older change, and the newest is applied`);
   }
 

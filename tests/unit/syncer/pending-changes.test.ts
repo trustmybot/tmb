@@ -2560,6 +2560,26 @@ describe("both sides' changes to a list or a body", () => {
         await edit(remote.writer, { body: mine, replace_remote: { body: token } });
         expect(remote.issue().body).toBe(mine);
       });
+
+      test.each([["GitHub's neighbour changed", theirs], ["GitHub holding that text", CHECKLIST]])("and taken back while it was being sent, with %s, is asked about unless GitHub holds it as asked", async (_what, now) => {
+        const remote = await ready();
+        const takeBack = async () => {
+          remote.inTheWay.write = remote.inTheWay.writing = undefined;
+          expect(await edit(remote.writer, { body: CHECKLIST })).toMatchObject({ pending: [{ state: "waiting" }] });
+        };
+        if (hasLanded) remote.inTheWay.writing = async () => (await takeBack(), dies());
+        else remote.inTheWay.write = async () => (await takeBack(), offline);
+        expect((await refusal(edit(remote.writer, { body: first }))).message).toContain("another change of yours to it was made while this one was on its way");
+        if (remote.issue().body !== now) remote.change({ body: now }, later(5));
+        const sent = remote.sent.length;
+        await poll(remote);
+        await poll(remote);
+        expect(remote.sent).toHaveLength(sent);
+        expect(remote.issue().body).toBe(now);
+        const taken = changes().at(-1)!;
+        if (now === CHECKLIST) expect(taken).toMatchObject({ value: CHECKLIST, state: "applied" });
+        else expect(taken).toMatchObject({ value: CHECKLIST.replace("End", "Their end"), state: "conflict", theirs: { value: theirs } });
+      });
     });
   });
 

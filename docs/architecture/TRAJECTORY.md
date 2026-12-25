@@ -497,7 +497,7 @@ flowchart LR
 - **Example, an older token.** Both reword the first line and the user is asked. `ann` adds a last line, and a sync reads it. The user answers from a dialog opened before, with the token it showed. They are asked again, and theirs holds their first line and her last one.
 - **A token no conflict showed** names no base, so an edit of a list or a body with one is refused, nothing is sent, and the change that waits stays as it was.
 - **Limit.** A name or a line somebody sets to the value of the user's own older edit, whose send got no answer, cannot be told from that edit and may be replaced.
-- **Limit.** Where somebody changed lines of such an older edit so that the numbers of lines differ, the user is asked, and theirs holds their newest text for that whole block.
+- **Limit.** Where somebody changed lines in or beside such an older edit so that the numbers of lines differ, tmb cannot tell the two apart in that block. It takes the text the older edit replaced as GitHub's there, and merges the newest edit onto it. The user is asked, unless GitHub holds the outcome: theirs holds their newest text for that whole block, and GitHub's edits everywhere else.
 - **Limit.** Of two overlapping calls, the older may record the value it read before the newer one's write, until the next sync. An edit made over that value does not take off what the newer one added.
 
 **The comparison, the answers and what they leave open:**
