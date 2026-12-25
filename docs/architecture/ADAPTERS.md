@@ -303,7 +303,7 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **What to give the model.** A model that can call tools, at least 64k of context, and a small task whose spec names the files and gives the expected results. Run one local role at a time: two share the server's memory and its cache.
 - **Which role suits it.** The worker, with a strong model as the reviewer. The checks of `task_close` catch a worker that is wrong or says it closed when it did not; nothing catches a reviewer that passes a branch without reading it, and the measured one did.
 
-**Measured (2026-12-25).** `gpt-oss:20b` at medium effort on Ollama 0.40.8, on a Mac with an M2 Pro and 32 GB, with Claude Code 2.1.353 and codex-cli 0.179.0. The worker's task was one function of about 15 lines with its tests, in a small project; the code of each closed run also gave the right answer on cases its spec did not name.
+**Measured (2026-12-25).** `gpt-oss:20b` at medium effort on Ollama 0.40.8, on a Mac with an M2 Pro and 32 GB, with Claude Code 2.1.353 and codex-cli 0.179.0. The worker's task was one short function with its tests, in a small project; the code of each closed run also gave the right answer on cases its spec did not name.
 
 | Role and host | Runs that ended as they should | Time of those | Input tokens, new and from the cache |
 |---|---|---|---|
