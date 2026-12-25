@@ -248,8 +248,12 @@ The line then says that the host may still show the old definition, that a call 
 
 **A newer tmb that opens a record upgrades it by itself.** It runs every pending step in one transaction, so the record is never left between versions.
 
-- **Example.** tmb takes no backup before an upgrade.
-- **Edge case.** An older tmb refuses a record that a newer one reshaped. It names the program that wrote it and the command that moves on, never a version number. Such a project never holds this tmb's update back.
+**Before the first step it copies the whole record to `.tmb/trajectory.before-upgrade.db`.** The copy holds the record as the upgrade found it. Each upgrade replaces the copy before, so one is kept. A new record, and one that needs no upgrade, gets none.
+
+- **Example 1.** Two sessions open the same older record at once. One copies and upgrades it; the other waits, then finds it upgraded.
+- **Example 2.** An upgrade went wrong, and the Human goes back to the copy. What was written since the upgrade is not in it. Quit every session and `tmb dashboard` of the project, and move `trajectory.db`, `trajectory.db-wal` and `trajectory.db-shm` out of `.tmb/`, all that are there: a `-wal` file left behind would be read into the copy. Then copy `trajectory.before-upgrade.db` to `trajectory.db`. Open it with the older build, or one that corrects the upgrade: the build that ran it would run it again.
+- **Edge case 1.** The copy cannot be written, as on a full disk. The upgrade does not run and the command is refused, with the reason and the fix: free space, then try again. The record is unchanged, the older build still reads it, and the copy before stays.
+- **Edge case 2.** An older tmb refuses a record that a newer one reshaped. It names the program that wrote it and the command that moves on, never a version number. Such a project never holds this tmb's update back.
 
 ### The host files follow at a session start
 
