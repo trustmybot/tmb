@@ -30,6 +30,8 @@ const SHIPPED = [
   "tmb-paper-review",
   "tmb-code-cleanup",
   "tmb-codebase-upkeep",
+  "tmb-truest",
+  "tmb-spec",
 ];
 
 describe("tmb's own skills", () => {
