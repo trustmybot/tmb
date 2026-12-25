@@ -193,6 +193,8 @@ export interface HostAdapter {
    * names the real project, so a check that starts tmb acts on its own worktree. Absent when there are none.
    */
   readonly checkHiddenVariables?: readonly string[];
+  /** The family of the host's own models, such as Claude: what an agent's entry in the record names when its model is not known. Absent when the host names none. */
+  readonly modelFamily?: string;
   /**
    * The `task_name` a start of a worker or reviewer on the record `id` carries, for a host that
    * encrypts the start's message before tmb's hook reads it and so identifies the start by its name

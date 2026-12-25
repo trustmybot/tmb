@@ -32,7 +32,7 @@ describe("command line", () => {
     const shown = tmbJson(["issue", "show", id], project);
     expect(shown.issue.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
     expect(shown.newestDecision.body).toBe("Pick the plain way");
-    expect(tmb(["issue", "show", id], project)).toContain("Newest decision: Pick the plain way");
+    expect(tmb(["issue", "show", id], project)).toContain("Newest decision by planner: Pick the plain way");
 
     expect(tmb(["search", "plain"], project)).toContain(id);
     expect(tmbJson(["search", "plain"], project).issues[0].issueId).toBe(id);

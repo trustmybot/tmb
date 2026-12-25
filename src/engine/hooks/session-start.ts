@@ -169,15 +169,16 @@ function hostNoteSection(hostNote: string | undefined): string {
 }
 
 /**
- * The two lines a post on the remote ends with, each under what it is for; empty when the
- * `attribution` setting is off in every repo or the adapter names no family. Where repos differ, it names those whose posts take no line.
+ * The two lines an entry recorded in tmb and a post on the remote end with, each under what it is for; empty when the adapter
+ * names no family. Posts take none where the `attribution` setting is off; where repos differ, it names those.
  */
 function attributionSection(store: Store, projectDir: string, { hostFamily, model }: SessionStartTexts): string {
   const by = reposByValue(readSettings(store), attributionOn);
-  if (hostFamily === undefined || !by.has(true)) return "";
+  if (hostFamily === undefined) return "";
   const without = by.has(false) ? `; one posted to ${by.get(false)!.join(" or ")} ends with none` : "";
+  const posts = by.has(true) ? `so does a body posted to the remote${without}` : "a body posted to the remote ends with none";
   const { human, planner } = attributionLines(model, hostFamily);
-  return `${ATTRIBUTION_HEADING}\n\nA body posted to the remote ends with one of these as its last line${without}.\n\nThe user agreed the text or asked for it to be posted:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
+  return `${ATTRIBUTION_HEADING}\n\nAn issue's body, a note and a decision recorded in tmb end with one of these as the last line, and ${posts}.\n\nThe user agreed the text or asked for it:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */

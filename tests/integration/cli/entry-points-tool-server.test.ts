@@ -74,6 +74,23 @@ describe("tool server", () => {
     }
   });
 
+  test.each([
+    ["claude-code", "Claude"],
+    ["codex", "Codex"],
+    ["antigravity", "Gemini"],
+  ])("a decision an agent on %s records with no attribution line is the planner's own, of the family %s", async (host, family) => {
+    const project = newGitProject();
+    tmb(["init"], project);
+    const client = await connect(project, host);
+    try {
+      const issue = await callAnswer(client, "issue_create", { title: "Served issue", role: "planner" });
+      const decision = await callAnswer(client, "issue_note", { issue_id: issue.id, kind: "decision", body: "Go", role: "planner" });
+      expect(decision).toMatchObject({ author: `planner (${family})`, unsigned: expect.stringContaining("not the user's") });
+    } finally {
+      await client.close();
+    }
+  });
+
   test("tells the agent to run tmb init when the project's config file has no record beside it", async () => {
     const project = newGitProject();
     mkdirSync(path.join(project, ".tmb"));

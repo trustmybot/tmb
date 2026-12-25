@@ -3,7 +3,7 @@
 // whose wiring failed, so a broken install is never silent (trustmybot/tmb#468). Each open feature
 // branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3),
 // and to the open feature branches it waits on, derived from issue links (IP-13).
-import { baseReason, DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
+import { baseReason, type Comment, DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
 import { shownSource } from "../team/index.ts";
 import { type LoginsByRepo, loginsByRepo, readSettings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
@@ -37,12 +37,15 @@ function openIssues(store: Store, max: number, areas: readonly string[]): string
   return parts.join("\n\n");
 }
 
+/** A decision cut short, with whose it is when the record says. */
+const decisionText = ({ author, body }: Comment): string => `decision${author === undefined ? "" : ` by ${author}`}: ${clip(body)}`;
+
 function issueList(store: Store, max: number, open: readonly IssueSummary[]): string {
   const logins = loginsByRepo(store);
   const lines = open.slice(0, max).map((issue) => {
     const decision = store.newestDecision(issue.id);
     const others = othersAssignees(issue.assignees, logins(store.mirror.rowOf("issue", issue.id)?.repo_id));
-    return `- ${issue.id} ${titleOf(store, issue, logins)}${others ? ` (assigned to ${others.join(", ")})` : ""}${decision ? ` (decision: ${clip(decision.body)})` : ""}`;
+    return `- ${issue.id} ${titleOf(store, issue, logins)}${others ? ` (assigned to ${others.join(", ")})` : ""}${decision ? ` (${decisionText(decision)})` : ""}`;
   });
   if (open.length > max) lines.push(`- …and ${open.length - max} older open issues; issue_list shows them all.`);
   return `Newest first:\n\n${lines.join("\n")}`;
@@ -96,7 +99,7 @@ function goalAbove(store: Store, issueId: string, logins: LoginsByRepo): string 
   const parent = store.parentsOf(issueId, 1)[0];
   if (parent === undefined) return "none";
   const decision = store.newestDecision(parent.id);
-  return `${parent.id} ${titleOf(store, parent, logins)}${decision ? `, decision: ${clip(decision.body)}` : ""}`;
+  return `${parent.id} ${titleOf(store, parent, logins)}${decision ? `, ${decisionText(decision)}` : ""}`;
 }
 
 /**

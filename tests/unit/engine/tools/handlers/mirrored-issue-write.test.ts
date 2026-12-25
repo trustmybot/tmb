@@ -553,6 +553,16 @@ describe("a change to the body of a mirrored issue whose text lost its attributi
     expect(store.mirror.rowOf("issue", id)).toMatchObject({ body, decided_by: null, agent_family: null });
   });
 
+  test("with attribution false sends no line, the row's or its own, and the record keeps the row's", async () => {
+    writeSetting(store, HUMAN, "attribution", false);
+    const id = signed();
+    const { writer, edits } = own();
+    await run("issue_update", HUMAN, { id, body: "A new goal" }, writer);
+    await run("issue_update", HUMAN, { id, body: `Another goal\n\n${HUMAN_LINE}` }, writer);
+    expect(edits.map(({ body }) => body)).toEqual(["A new goal", "Another goal"]);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "Another goal", decided_by: "planner", agent_family: "Claude" });
+  });
+
   test("that changes only the title sends no body", async () => {
     const id = signed();
     const { writer, edits } = taking({ author: ACCOUNT, body: `Goal\n\n${LINE}` });
