@@ -347,3 +347,7 @@ test.each(["tasks", "task"])("the %s step on what a task used says a review of s
   expect(step).not.toMatch(/branch/);
   expect(step).not.toMatch(/not added in|alone/);
 });
+
+test("no step on the pages that tell delivery by pull request names a feature branch", () => {
+  for (const page of ["overview", "live", "issues", "issue", "pulls", "pull", "tasks", "task"]) for (const text of textsOf(page)) expect(text).not.toMatch(/feature branch|branch review/i);
+});

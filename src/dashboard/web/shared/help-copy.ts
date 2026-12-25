@@ -74,7 +74,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'A name in this column with this link is changed on GitHub, where the issue comes from. Press the link to change it there.' },
   ],
   pulls: [
-    { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, of a feature branch, and those that only close an issue. [Nothing] finds the ones tied to no work in this record.' },
+    { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, those of an issue, and those not read yet. [Nothing] finds the ones tied to no work in this record.' },
     { target: 'filter-failed_check', title: 'Failed checks', text: '[Has a failed check] finds every pull request a check failed on, even when the check passed later.' },
     trajectoryStep('pulls'),
   ],
