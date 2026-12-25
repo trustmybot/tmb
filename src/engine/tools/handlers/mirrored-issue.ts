@@ -1,0 +1,153 @@
+// What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
+// later try of one that waited both go through here, so the record reads the same whichever of them sent it.
+import { isDeepStrictEqual } from "node:util";
+import { type Actor, attributionColumns, attributionOf, type FieldValue, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, writeAttribution } from "../../record/index.ts";
+import { loginsOf, settingsByRepo } from "../../workspace/index.ts";
+import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
+
+export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
+
+/** The account in force for the issue's repo, as the syncer's fold reads a post's attribution line by it. */
+export const accountOf = (store: Store, row: MirroredRow) => settingsByRepo(store)(row.repo_id).account;
+
+/**
+ * A new body as it is sent. The stored text lost its attribution line, so the body carries it again, unless it ends with its own. A row
+ * holds a line only of a post by the project's account, so none with no account set.
+ */
+export function sentBody(store: Store, row: MirroredRow, body: string): string {
+  const line = accountOf(store, row) ? attributionOf(row) : null;
+  return line === null || readAttribution(body) !== null ? body : writeAttribution(body, line);
+}
+
+/** Writes what the remote holds of these fields after a change into the issue's row, as `actor`; nothing when the row already says it. */
+export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, fields: ReadonlySet<RemoteIssueField>, answer: TakenAnswer): void {
+  const held = answer.issue;
+  const after: Record<string, unknown> = {};
+  if (fields.has("title")) after.title = held.title;
+  if (fields.has("body")) {
+    const read = readOwnAttribution(held, loginsOf(accountOf(store, row)));
+    after.body = read?.text ?? held.body;
+    if (read !== null) Object.assign(after, attributionColumns(read));
+  }
+  if (fields.has("state") || fields.has("status")) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held) });
+  if (fields.has("milestone")) after.milestone_id = held.milestoneRemoteId === null ? null : (store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);
+  // Labels, type and assignees are stored as the syncer's fold stores them: the remote's own lists and name.
+  if (fields.has("labels") && held.labels !== undefined) after.labels = held.labels;
+  if (fields.has("assignees") && held.assignees !== undefined) after.assignees = held.assignees;
+  if (fields.has("type") && held.type !== undefined) after.type = held.type;
+  // Read again after the wait: a poll may have brought the same change in meanwhile.
+  const now = store.mirror.rowOf("issue", row.id) ?? row;
+  if (fields.has("priority") && held.fields !== undefined) Object.assign(after, priorityColumns(now, held.fields));
+  // A list or an object is stored as JSON text, so it is compared by what it says.
+  const same = (stored: unknown, value: unknown) => (typeof value === "object" && value !== null ? typeof stored === "string" && isDeepStrictEqual(JSON.parse(stored), value) : (stored ?? null) === value);
+  const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => !same(now[column], value)));
+  // A status always goes with its category, in one event.
+  if (data.status !== undefined) data.status_category = after.status_category;
+  // The remote's time moves only when the record missed nothing before the write, so the next sync still takes the issue as changed (issue-status.ts).
+  const nothingUnread = answer.remoteUpdatedAtBeforeWrite !== undefined && answer.remoteUpdatedAtBeforeWrite === now.remote_updated_at;
+  if (Object.keys(data).length > 0) store.mirror.updateMirrored(actor, "issue", row.id, { ...data, ...(nothingUnread ? { remote_updated_at: held.remoteUpdatedAt } : {}) });
+}
+
+/** Whether two bodies say the same on the remote: whatever their line endings, their trailing white space and the attribution line of the account's post. */
+export function isSameBody(one: string, other: string): boolean {
+  const key = (body: string) => (readAttribution(body)?.text ?? body).replace(/\r\n?/g, "\n").trimEnd();
+  return key(one) === key(other);
+}
+
+/** Whether two values the record stores of a field say the same; a list in any order. */
+function isSameStored(one: FieldValue, other: FieldValue): boolean {
+  const key = (value: FieldValue) => (value === null || typeof value === "string" ? JSON.stringify(value) : "length" in value ? namesKey(value) : JSON.stringify([value.state, value.status ?? null]));
+  return key(one) === key(other);
+}
+
+/**
+ * A value tmb itself wrote is not somebody else's change. Once a write of tmb's landed, whoever asked for it, each waiting change of a field
+ * it set, on its way or not, takes the value now held as the one it replaces, where the value it was to replace until then is the one the write replaced; else
+ * somebody changed the field in between, and the change is judged against its own base as ever. A change in conflict stays the Human's to
+ * answer.
+ */
+export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote = [] }: TakenAnswer): void {
+  for (const { id, field, state, base, theirs } of store.pendingChanges.live(issueId)) {
+    const written = wrote.find((each) => each.field === field);
+    if (written === undefined || state === "conflict") continue;
+    const { before, after } = written;
+    // With a token the change waits to replace the value the Human answered, not its base.
+    if (theirs !== null && theirs.token !== null) {
+      if (theirs.token === before.token) store.pendingChanges.update(actor, id, { base: after.value, theirs: { value: after.value, changedAt: issue.remoteUpdatedAt, changedBy: null, token: after.token } });
+    } else if (base !== undefined && isSameStored(base, before.value)) store.pendingChanges.update(actor, id, { base: after.value });
+  }
+}
+
+/** Whether a write changed the value the remote holds. */
+export const hasMoved = ({ before, after }: WrittenValue): boolean => !isSameStored(before.value, after.value);
+
+/**
+ * Whether the remote took a part of `edit`, a value it now holds otherwise: this write changed what it holds, or it holds a part of it,
+ * from before the write or not, that the `older` change would undo. So an older change is never sent over what the Human asked for later,
+ * while one the remote took nothing of leaves it. A list's parts are its names, a state with its status has those two, and any other value
+ * has none.
+ */
+export function isTakenInPart(edit: FieldValue, older: FieldValue, written: WrittenValue): boolean {
+  if (hasMoved(written)) return true;
+  const held = written.after.value;
+  if (isList(edit) && isList(older) && isList(held)) {
+    const has = (list: readonly string[], name: string) => list.some((each) => each.toLowerCase() === name.toLowerCase());
+    return held.some((name) => has(edit, name) && !has(older, name));
+  }
+  if (!isPair(edit) || !isPair(older) || !isPair(held)) return false;
+  return (["state", "status"] as const).some((part) => edit[part] !== undefined && edit[part] === held[part] && older[part] !== undefined && older[part] !== edit[part]);
+}
+const isList = (value: FieldValue): value is readonly string[] => Array.isArray(value);
+const isPair = (value: FieldValue): value is StateWithStatus => typeof value === "object" && value !== null && !isList(value);
+
+/**
+ * The `priority` and the `fields` of a row whose remote now holds the fields `held`, one always with the other: of `fields` only the
+ * `Priority` moves, so what else changed there still comes in with a sync. Nothing for a priority off tmb's list, which only the syncer may write.
+ */
+function priorityColumns(row: MirroredRow, held: Readonly<Record<string, string>>): { priority?: string | null; fields?: Record<string, unknown> } {
+  const priority = priorityIn(held);
+  if (priority !== null && !(ISSUE_PRIORITIES as readonly string[]).includes(priority)) return {};
+  if (typeof row.fields !== "string") return { priority, fields: held };
+  const { [PRIORITY_FIELD]: _before, ...others } = JSON.parse(row.fields) as Record<string, unknown>;
+  return { priority, fields: priority === null ? others : { ...others, [PRIORITY_FIELD]: held[PRIORITY_FIELD] } };
+}
+
+/** A field the remote answered without taking its change: `names` is what it holds instead, in the words a person is shown, null when its answer leaves the field out. An agent can read them, so of a title or a body, which may be a stranger's, they say only that it is another. */
+export type NotTaken = { field: RemoteIssueField; names: readonly string[] | null };
+
+/** The most characters of a text a conflict's refusal repeats; a longer one, or one of several lines, is cut to its first line. */
+const SHOWN_TEXT_MAX = 100;
+/** A text as a conflict's refusal shows it to the Human: a long one, or one of several lines, by its first line and length. */
+export function shownText(text: string): string {
+  const [first = ""] = text.split(/\r?\n/);
+  return first === text && text.length <= SHOWN_TEXT_MAX ? JSON.stringify(text) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${text.length} characters)`;
+}
+
+/**
+ * The fields of `edit` the remote did not take, though it answered with no error: it drops a change to the milestone, labels, assignees or
+ * type when the account has no push access. Every field an edit can name is compared, the status before its state.
+ */
+export function notTaken(store: Store, edit: RemoteIssueEdit, held: TakenAnswer["issue"]): NotTaken[] {
+  const found: NotTaken[] = [];
+  const named = (value: string | null) => (value === null ? [] : [value]);
+  const refuse = (field: RemoteIssueField, names: NotTaken["names"]) => void found.push({ field, names });
+  if (edit.status !== undefined && recordableStatus(held).status !== edit.status) refuse("status", named(held.status));
+  const state = wantedState(edit)?.state;
+  if (state !== undefined && held.state !== state) refuse("state", [held.state]);
+  if (edit.title !== undefined && held.title.trim() !== edit.title.trim()) refuse("title", ["another title"]);
+  if (edit.body !== undefined && !isSameBody(held.body, edit.body)) refuse("body", held.body === "" ? [] : ["another description"]);
+  const milestone = edit.milestone === null ? null : edit.milestone?.remoteId;
+  if (milestone !== undefined && held.milestoneRemoteId !== milestone) {
+    const title = held.milestoneRemoteId === null ? undefined : store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.title;
+    refuse("milestone", named(typeof title === "string" ? title : held.milestoneRemoteId));
+  }
+  const compare = (field: RemoteIssueField, asked: readonly string[], answered: readonly string[] | undefined) => {
+    if (answered === undefined) refuse(field, null);
+    else if (namesKey(answered) !== namesKey(asked)) refuse(field, answered);
+  };
+  if (edit.labels !== undefined) compare("labels", edit.labels, held.labels);
+  if (edit.assignees !== undefined) compare("assignees", edit.assignees, held.assignees);
+  if (edit.type !== undefined) compare("type", named(edit.type), held.type === undefined ? undefined : named(held.type));
+  if (edit.priority !== undefined) compare("priority", named(edit.priority), held.fields === undefined ? undefined : named(priorityIn(held.fields)));
+  return found;
+}

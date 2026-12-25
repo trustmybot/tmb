@@ -44,7 +44,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | `labels[].name` | Label names | `issues.labels` |
 | `assignees[].login` | Accounts it is assigned to | `issues.assignees` |
 | `milestone` | Its milestone | `issues.milestone_id` |
-| `issue_field_values` (name, value) | Issue fields, such as Priority | `issues.fields`, each value as text |
+| `issue_field_values` (name, value) | Issue fields, such as Priority | `issues.fields`, each value as text, and the one named `Priority` in `issues.priority` too |
 | `user.login` | Who opened it | `issues.remote_author` |
 | `author_association` | The opener's role: OWNER, MEMBER, NONE and so on | `issues.author_association` |
 | `created_at` | When it was opened | `issues.remote_created_at` |
@@ -272,7 +272,7 @@ An item holds its labels by name. The record's [`labels`](TRAJECTORY.md#labels) 
 | `Organization.teams` | The teams of the repo's owner | Of the account's logins only, their slugs in the `teams` row of [`sync_state`](TRAJECTORY.md#sync_state), read under the scope `read:org` ([when](TRAJECTORY.md#a-team-of-the-projects-account)) |
 | Reactions, who reacted | Each account and its reaction | Not kept. One request per item; the counts are kept |
 | Timeline, the close | Who closed it | The event's account |
-| Timeline: `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, renamed title, review requested or its request removed, `merged`, converted to draft, ready for review, `locked`, `unlocked`, and `pinned` and `unpinned` on an issue | Who made each change | The event's account, from the item's 30 newest. The time is not kept; `tmb sync backfill change-accounts` names older changes |
+| Timeline: `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, renamed title, review requested or its request removed, `merged`, converted to draft, ready for review, `locked`, `unlocked`, and on an issue `pinned`, `unpinned`, and `issue_field_added`, `issue_field_changed` and `issue_field_removed` of the field `Priority` | Who made each change | The event's account, from the item's 30 newest, those of the issue fields apart. The time is not kept; `tmb sync backfill change-accounts` names older changes |
 | Timeline, other events, such as `issue_type_added`, a new base branch or force-pushed | Who changed what, and when | Not kept. One request per item. The record's own events say what changed, at the time the sync saw it, with no account |
 | Discussions | The repo's discussions and their comments | Not kept: they are another kind of item, with a list of their own, and the sync has no such kind |
 | Pinned issues of the repo | The repo's pinned issues | `issues.pinned` on each |

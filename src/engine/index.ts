@@ -97,6 +97,7 @@ export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/index.ts";
+export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./session/index.ts";
 export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBackfill, keepBackfill, keepBackfillAccount, keptBackfills, signedInLogins } from "./session/index.ts";
 export { unreadTeamsFound } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
@@ -137,8 +138,8 @@ export { baseBranchOf, baseLayerState, GraphUnusable, graphProblem, graphUnusabl
 export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
 export { type OldGraph, oldGraphs } from "./workspace/index.ts";
 export { countedLanguages, gapFix, gapState, gapText, installsTool, joinGaps, reindexStep, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, TOOL_WARNING_SHARE, type ToolGap } from "./workspace/index.ts";
-export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
-export { HandlerError } from "./tools/index.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./tools/handlers/index.ts";
+export { ConflictError, type FieldConflict, HandlerError, NoRemoteWriterError, type ShownPendingChange } from "./tools/index.ts";
 export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreeRemoval, reviewWorktreesOf, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, isPullRequestDetail, type PullRequestDetail, type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, type IssueList, type IssueUpdateResult, markLine, type OperationName, type PanelStatus, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type WaiveResult } from "./tools/handlers/index.ts";
@@ -151,7 +152,7 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, progr
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { closeIssuesIfDone, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
-export { moveIssues, trySendPendingMarks } from "./tools/handlers/index.ts";
+export { bodyInDoubt, type ListedPendingChange, listPending, moveIssues, type PendingItem, sendPendingChanges, shownPending, trySendPendingMarks } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";
@@ -161,7 +162,7 @@ export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type
 export { type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type PrTests, type RepoPolicies, type RepoPolicy } from "./workspace/index.ts";
 export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
-export { type Actor, type ClaimRefusal, type Comment, type PullRequest, type PullRequestReview, emptySyncRow, type CheckPass, type FailedCheck, type FailedCheckEnding, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type SeenAccount, type RemoteReview, type ReleaseLists, type RemoteRelease, type RemoteTag, type PassesAround, pageFailedCheckWork, tasksOfBranchReviews, type Feature, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type HeldPullRequest, type EvidenceMatch, type LinkedTask, type PullRequestLinkSource, type LinkEvidence, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type SplitReader, type EndedUsage, type HostEvents, type HostProcess, type HostReport, type HostRunReading, type Role, hasTokens, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, isDay, ValueError, type Amount, type AmountLine, type MissingAmount, storedAmountOf } from "./record/index.ts";
+export { type Actor, type ClaimRefusal, type Comment, type PullRequest, type PullRequestReview, emptySyncRow, type CheckPass, type FailedCheck, type FailedCheckEnding, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type SeenAccount, type RemoteReview, type ReleaseLists, type RemoteRelease, type RemoteTag, type PassesAround, pageFailedCheckWork, tasksOfBranchReviews, type Feature, type Issue, type IssueProgress, type IssueSummary, changeField, changeLabel, type FieldValue, type StateWithStatus, PRIORITY_FIELD, priorityIn, ISSUE_STATUSES, CATEGORY_OF_STATUS, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type HeldPullRequest, type EvidenceMatch, type LinkedTask, type PullRequestLinkSource, type LinkEvidence, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type SplitReader, type EndedUsage, type HostEvents, type HostProcess, type HostReport, type HostRunReading, type Role, hasTokens, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, isDay, ValueError, type Amount, type AmountLine, type MissingAmount, storedAmountOf } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";

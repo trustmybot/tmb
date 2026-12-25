@@ -2,9 +2,9 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { RemoteIssueWriter } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
-import { Folder, UNTITLED } from "../../../src/syncer/index.ts";
+import { Folder, syncProject, UNTITLED } from "../../../src/syncer/index.ts";
 import { unsetSetting } from "../../lib/record.ts";
-import { changes, item, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, eventCount, item, nothingChanged, recordedAsk, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -304,5 +304,89 @@ describe("what comes in under each preset, in the order of the rules (trustmybot
     fold(members, [issue(3, { assignees: ["zax"] })]);
     expect(fold(members, [], [comment(1, "issue", 3, { body: "@zax" }), comment(2, "issue", 3)])).toEqual({ held: ["C1", "C2"], asked: [] });
     expect(withStore((store) => store.mirror.findMirrored("comment", "C1"))!.mentioned).toBe(1);
+  });
+});
+
+describe("an issue's priority, from GitHub's issue field Priority", () => {
+  const SYNCER = { kind: "tmb", source: "syncer" } as const;
+  let hour = 0;
+  const foldFields = (fields: Record<string, string> | null) => {
+    const answer = changes();
+    answer.issues[0] = { ...answer.issues[0]!, fields, remoteUpdatedAt: new Date(Date.UTC(2026, 10, 27, hour++)).toISOString() };
+    withStore((store) => new Folder(store, ".").fold(answer));
+    return priority();
+  };
+  const priority = () => withStore((store) => store.mirror.findMirrored("issue", "I1")!.priority);
+  const events = () => withStore((store) => store.history(store.mirror.findMirrored("issue", "I1")!.id));
+
+  test.each([["Urgent", "urgent"], ["HIGH", "high"], ["medium", "medium"], ["Low", "low"], ["P0 - Critical", "P0 - Critical"]])("%s is stored as %s, on a new issue and on a held one", (given, stored) => {
+    expect(foldFields({ Priority: given })).toBe(stored);
+    foldFields({});
+    expect(foldFields({ Priority: given, Effort: "5" })).toBe(stored);
+  });
+
+  test("only the field of that very name counts, never a Project's", () => {
+    expect(foldFields({ priority: "High", "Priority level": "Low" })).toBeNull();
+  });
+
+  test("an answer with no fields leaves it alone, and one whose value was taken off clears it", () => {
+    foldFields({ Priority: "High" });
+    expect(foldFields(null)).toBe("high");
+    expect(foldFields({ Effort: "5" })).toBeNull();
+    expect(events().at(-1)!.data).toMatchObject({ priority: null, fields: { Effort: "5" } });
+  });
+
+  test("one set in tmb is kept by an issue that never had the field, and replaced once it has", () => {
+    foldFields(null);
+    withStore((store) => store.mirror.updateMirrored(SYNCER, "issue", store.mirror.findMirrored("issue", "I1")!.id, { priority: "urgent" }));
+    expect(foldFields({})).toBe("urgent");
+    expect(foldFields({ Effort: "5" })).toBe("urgent");
+    expect(foldFields({ Priority: "Low" })).toBe("low");
+  });
+
+  test("issues held from before take it from the kept fields once, under no name, and only where it differs", () => {
+    foldFields({ Priority: "High" });
+    const take = () => withStore((store) => new Folder(store, ".").takeHeldPriorities("github.com/trustmybot/tmb"));
+    const written = events().length;
+    take();
+    expect(events()).toHaveLength(written);
+    withStore((store) => store.mirror.updateMirrored(SYNCER, "issue", store.mirror.findMirrored("issue", "I1")!.id, { priority: null }));
+    withStore((store) => new Folder(store, ".").takeHeldPriorities("github.com/trustmybot/other"));
+    expect(priority()).toBeNull();
+    take();
+    take();
+    expect(priority()).toBe("high");
+    expect(events()).toHaveLength(written + 2);
+    expect(events().at(-1)).toMatchObject({ actor: SYNCER, data: { priority: "high" } });
+    expect(events().at(-1)!.actor).not.toHaveProperty("remote");
+    expect(Object.keys(events().at(-1)!.data)).toEqual(["priority"]);
+  });
+
+  test("the first sync after an upgrade gives a held issue its priority with no request more, and the next finds nothing to do", async () => {
+    foldFields({ Priority: "High" });
+    const poll = async () => {
+      const asks = recordedAsk(nothingChanged());
+      const before = eventCount();
+      expect((await syncProject(dir, { askFor: () => asks.ask, force: true }))[0]).toMatchObject({ ok: true });
+      return { asked: asks.asked.map(({ path }) => path), events: eventCount() - before };
+    };
+    await poll();
+    const usual = await poll();
+    expect(usual.events).toBe(0);
+    withStore((store) => store.mirror.updateMirrored({ kind: "tmb", source: "upgrade" }, "issue", store.mirror.findMirrored("issue", "I1")!.id, { priority: null }));
+    expect(await poll()).toEqual({ asked: usual.asked, events: 1 });
+    expect(priority()).toBe("high");
+    expect(await poll()).toEqual(usual);
+  });
+
+  test("the planner orders by an imported one as by one set in tmb, a value off the list last", () => {
+    const answer = changes();
+    const raised = (id: string, number: number, Priority: string) => ({ ...answer.issues[0]!, remoteId: id, number, url: `https://github.com/trustmybot/tmb/issues/${number}`, title: Priority, fields: { Priority } });
+    answer.issues = [raised("I1", 1, "Someday"), raised("I3", 3, "Low"), raised("I4", 4, "Urgent")];
+    withStore((store) => {
+      new Folder(store, ".").fold(answer);
+      store.createIssue({ kind: "human" }, { title: "tmb's own", priority: "high" });
+      expect(store.listIssues({ order: "priority" }).map(({ title }) => title)).toEqual(["Urgent", "tmb's own", "Low", "Someday"]);
+    });
   });
 });
