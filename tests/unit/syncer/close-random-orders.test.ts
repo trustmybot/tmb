@@ -24,7 +24,7 @@ beforeEach(() => set("sync", { issues: { state: "all", direction: "bidirectional
 const ORDERS = Number(process.env.ORDERS ?? 400);
 const SEED = Number(process.env.SEED ?? 1);
 /** Orders that showed a wrong end while the rule was being built, played beside the first ones. */
-const FOUND = process.env.ORDERS === undefined ? [409, 489, 626, 2051, 2098, 2426, 2692, 3985, 21656, 36020, 38749, 40212, 42361, 50677, 56605, 56662, 61373, 78935] : [];
+const FOUND = process.env.ORDERS === undefined ? [409, 489, 626, 2051, 2098, 2426, 2692, 3985, 6964, 20614, 21656, 36020, 38749, 40212, 42361, 50677, 56605, 56662, 61373, 78935] : [];
 const HUMAN = { kind: "human" } as const;
 const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
 const START = Date.parse("2026-12-01T00:00:00Z");
