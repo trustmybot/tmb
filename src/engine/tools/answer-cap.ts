@@ -23,6 +23,9 @@ type Step = string | number;
 const NEXT_OFFSET_FIELD = "nextOffset";
 const MORE_FIELD = "more";
 
+/** The answer fields that mark a page: a tool that takes an offset writes at least one on each page it answers. */
+const PAGE_MARKS = ["total", "offset", MORE_FIELD] as const;
+
 /**
  * The answer as the agent receives it: unchanged at or under the cap, else cut to fit it with a note.
  * `inputFields` are the tool's input field names, so the note can point at its paging or limit field;
@@ -35,17 +38,30 @@ export function capAnswer(
   input: Readonly<Record<string, unknown>> = {},
 ): string {
   if (text.length <= cap) return text;
-  const pageOffset = inputFields.includes("offset") ? (typeof input.offset === "number" ? input.offset : 0) : null;
   let root: Json;
   try {
     root = JSON.parse(text) as Json;
   } catch {
     return cutPlainText(text, inputFields, cap);
   }
-  const arrays = cutArrays(root, inputFields, pageOffset, cap);
+  const adviceFields = inputFields.includes("offset") && !isPage(root) ? inputFields.filter((field) => !isPagingField(field)) : inputFields;
+  const pageOffset = adviceFields.includes("offset") ? (typeof input.offset === "number" ? input.offset : 0) : null;
+  const arrays = cutArrays(root, adviceFields, pageOffset, cap);
   if (typeof arrays === "string") return arrays;
   // The string is cut in the whole answer first, which keeps the small arrays; only then in the emptied one.
-  return cutString(root, inputFields, cap) ?? cutString(arrays.emptied, inputFields, cap, arrays.left) ?? cutPlainText(text, inputFields, cap);
+  return cutString(root, adviceFields, cap) ?? cutString(arrays.emptied, adviceFields, cap, arrays.left) ?? cutPlainText(text, adviceFields, cap);
+}
+
+/**
+ * Whether the answer of a tool that takes an offset is a page. An object with no page mark, such as
+ * one row read by name, is not: the tool refuses an offset there, so its note must not suggest one.
+ */
+function isPage(root: Json): boolean {
+  return root === null || typeof root !== "object" || Array.isArray(root) || PAGE_MARKS.some((field) => field in root);
+}
+
+function isPagingField(field: string): boolean {
+  return (PAGING_FIELDS as readonly string[]).includes(field);
 }
 
 /** How to read what was cut: the tool's paging or limit field when it has one, else `other`, which names the field that was cut. */

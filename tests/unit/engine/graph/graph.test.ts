@@ -288,6 +288,17 @@ describe("concepts", () => {
       expect(error.message).toContain(reason);
     });
 
+    test("one concept read by name and cut to the answer cap is not sent to a next offset, which the tool refuses with name", async () => {
+      await graphConceptUpsert(store, PLANNER, { ...concept, name: "Long rule", body: "A long rule.\n".repeat(2_000) }, context());
+      const input = { name: "Long rule" };
+      const answer = JSON.stringify(await conceptList(store, PLANNER, input, context()));
+      const cut = JSON.parse(capAnswer(answer, Object.keys(graphConceptsSchema.properties), TOOL_ANSWER_CAP, input));
+      expect(cut.concepts[0].name).toBe("Long rule");
+      expect(cut[ANSWER_CUT_FIELD]).toContain('cut "concepts[0].body"');
+      expect(cut[ANSWER_CUT_FIELD]).not.toMatch(/offset|limit/);
+      expect(cut).not.toHaveProperty("nextOffset");
+    });
+
     test("a list cut to the answer cap is read to its end by its next offset", async () => {
       for (let index = 0; index < 30; index++) {
         await graphConceptUpsert(store, PLANNER, { ...concept, name: `Rule ${index}`, body: "A long rule. ".repeat(100) }, context());

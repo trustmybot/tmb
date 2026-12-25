@@ -178,7 +178,7 @@ describe("capAnswer", () => {
   test("a one-item page whose item passes the cap is cut at a line boundary inside the item", () => {
     const lines = Array.from({ length: 3_000 }, (_, index) => `body line ${index}`);
     const body = `${lines.join("\n")}\n`;
-    const text = JSON.stringify({ runs: [{ id: "r", body }] });
+    const text = JSON.stringify({ runs: [{ id: "r", body }], total: 8 });
     const capped = capAnswer(text, ["offset"], TOOL_ANSWER_CAP, { offset: 7 });
     expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
     const answer = JSON.parse(capped) as { runs: { id: string; body: string }[]; nextOffset: number; [ANSWER_CUT_FIELD]: string };
@@ -226,7 +226,7 @@ describe("capAnswer", () => {
   });
 
   test("a one-item page whose item has no string is kept with its list shortened", () => {
-    const text = JSON.stringify({ runs: [{ id: 1, counts: Array.from({ length: 5_000 }, (_, index) => index) }] });
+    const text = JSON.stringify({ runs: [{ id: 1, counts: Array.from({ length: 5_000 }, (_, index) => index) }], total: 1 });
     const capped = capAnswer(text, ["offset"], TOOL_ANSWER_CAP, { offset: 0 });
     const answer = JSON.parse(capped) as { runs: { id: number; counts: number[] }[]; nextOffset: number; [ANSWER_CUT_FIELD]: string };
     expect(answer.runs[0]?.id).toBe(1);
@@ -237,13 +237,25 @@ describe("capAnswer", () => {
 
   test("an over-long first item is never cut inside a surrogate pair", () => {
     const title = "😀".repeat(15_000);
-    const capped = capAnswer(JSON.stringify({ issues: [{ title }, item(1)] }), ["offset"], TOOL_ANSWER_CAP, { offset: 0 });
+    const capped = capAnswer(JSON.stringify({ issues: [{ title }, item(1)], total: 2 }), ["offset"], TOOL_ANSWER_CAP, { offset: 0 });
     expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
     const answer = JSON.parse(capped) as { issues: { title: string }[]; nextOffset: number };
     expect(answer.nextOffset).toBe(1);
     const kept = answer.issues[0]?.title as string;
     expect(kept.length % 2).toBe(0);
     expect(title.startsWith(kept)).toBe(true);
+  });
+
+  test.each([
+    ["a long string", { id: "one", body: "words of a rule\n".repeat(2_000) }],
+    ["a long list", { id: "one", anchors: Array.from({ length: 2_000 }, (_, index) => item(index)) }],
+  ])("an answer that is not a page, from a tool that takes an offset, gets no paging advice: %s", (_, row) => {
+    const capped = capAnswer(JSON.stringify({ rows: [row] }), ["name", "limit", "offset"], TOOL_ANSWER_CAP, { name: "one" });
+    expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const answer = JSON.parse(capped) as { rows: { id: string }[]; nextOffset?: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.rows[0]?.id).toBe("one");
+    expect(answer.nextOffset).toBeUndefined();
+    expect(answer[ANSWER_CUT_FIELD]).not.toMatch(/offset|limit/);
   });
 
   test("a list that is not paged, with one over-long first item, is cut as before: no item kept and no field cut", () => {

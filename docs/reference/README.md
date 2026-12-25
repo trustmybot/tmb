@@ -365,7 +365,7 @@ The code graph comes from the [@trustmybot/code-graph](https://github.com/trustm
 
 To look code up yourself, run the `code-graph` command in the repo; `code-graph --help` lists its commands. tmb [installs it](../flows/1_INSTALL.md#the-code-graph-command). Agents use tmb's `code_graph_*` tools.
 
-The command lacks some of what the agents have: it lists no areas and no concepts, and it cannot read the code as a task or a feature branch sees it. It also reads the graph as tmb last brought it up to date, and says when that is behind HEAD.
+Unlike the agents' tools, the command cannot read the code as a task or a feature branch sees it. It also reads the graph as tmb last brought it up to date, and says when that is behind HEAD.
 
 ### Closing a task
 
