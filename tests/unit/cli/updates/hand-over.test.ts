@@ -84,12 +84,11 @@ function session(options: { replacement?: FrontReplacement; takeOver?: HandOver;
 }
 
 /** A replacement that keeps every hand-over and then fails, as an execve that throws. */
-function failing(successor: () => Promise<Successor | string> = async () => ({ version: INSTALLED, current: () => true }), ready: Promise<unknown> = Promise.resolve()) {
+function failing(successor: () => Promise<Successor | string> = async () => ({ version: INSTALLED, current: () => true })) {
   const handed: HandOver[] = [];
   const reasons: (string | null)[] = [];
   let asked = 0;
   const replacement: FrontReplacement = {
-    ready,
     successor: () => (asked++, successor()),
     replace: (handOver) => {
       handed.push(handOver);
@@ -121,20 +120,6 @@ describe("the quiet moment", () => {
     await until(() => handed.length === 1);
     expect(text(host.answers(4)[0]!)).toBe(`${INSTALLED} was told "yes"`);
     expect(handed[0]!.engineRequestCount).toBe(1);
-    await host.close();
-  });
-
-  test("waits until the front's own look for an update is over", async () => {
-    let over = () => {};
-    const { replacement, handed } = failing(undefined, new Promise<void>((resolve) => (over = resolve)));
-    const host = session({ replacement });
-    await host.open();
-    host.install();
-    await host.call(2);
-    await Bun.sleep(150);
-    expect(handed).toHaveLength(0);
-    over();
-    await until(() => handed.length === 1);
     await host.close();
   });
 
@@ -316,7 +301,7 @@ describe.skipIf(process.platform === "win32")("the replacement by the installed 
   };
   const asked = () => readFileSync(path.join(scratch, "asked"), "utf8").trim().split("\n").length;
   const replacement = (execve: Execve | null) =>
-    replacementBy({ file: installed(), args: ["mcp", "--host", "test"], env: { KEPT: "1", GONE: undefined, TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: "x" }, handOverFile: file, ready: Promise.resolve(), onStays: () => {}, execve });
+    replacementBy({ file: installed(), args: ["mcp", "--host", "test"], env: { KEPT: "1", GONE: undefined, TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: "x" }, handOverFile: file, onStays: () => {}, execve });
 
   test("asks an installed file once, and again when it changes", async () => {
     const by = replacement(() => {});

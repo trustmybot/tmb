@@ -7,6 +7,7 @@ import { upsertArea, upsertConcept } from "@trustmybot/code-graph";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
+import { graphAreas } from "../../../src/dashboard/routes/issue-options.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { type HandGraph, insertGraph, LAYER } from "./graph-rows.ts";
@@ -289,6 +290,34 @@ describe("the words a concept is also asked as", () => {
       const html = renderToStaticMarkup(createElement(Concepts, { data: { ...view.concepts(), commit, baseBranch: "main" } }));
       expect(html).toMatch(/<p data-concept-text[^>]*>It polls\.<\/p>/);
       expect(html).not.toMatch(/also asked as/i);
+    } finally {
+      graph.close();
+      own.close();
+    }
+  });
+});
+
+describe("an area's search words", () => {
+  test("find it in the search and in the Areas view, and no view, folder or label shows them", () => {
+    const own = openRecord({ base_branch: "main" });
+    const commit = gitRepo(own.dir, { "src/a.ts": "x\n", "web/b.ts": "x\n" });
+    own.builtAt(commit);
+    const graph = own.openGraph();
+    try {
+      insertGraph(graph, { files: { "src/a.ts": ts("poll"), "web/b.ts": ts("draw") } });
+      for (const [name, purpose, folder] of [["syncer", "Reads the remote\n\nAlso asked as: refresh, stale tickets", "src"], ["web", "Draws", "web"]] as const) {
+        expect(upsertArea(graph, PLANNER, { name, purpose, include: [folder], exclude: [] }, commit)).toHaveProperty("area");
+      }
+      const view = new CodeGraphView(graph, LAYER);
+      expect(view.search("tickets").areas).toEqual({ first: [{ name: "syncer", purpose: "Reads the remote" }], mayHaveMore: false });
+      expect(view.tree(".")!.areas.map(({ purpose }) => purpose).sort()).toEqual(["Draws", "Reads the remote"]);
+      expect(graphAreas(own.dir, null)).toContainEqual({ name: "syncer", purpose: "Reads the remote" });
+
+      global.window = { location: { hash: "#/code/areas?q=tickets" }, addEventListener() {}, removeEventListener() {} };
+      const html = renderToStaticMarkup(createElement(Areas, { data: { ...view.areas(), commit, baseBranch: "main" } }));
+      expect(Array.from(html.matchAll(/data-area="([^"]+)"/g), (m) => m[1])).toEqual(["syncer"]);
+      expect(html).toContain(">Reads the remote</p>");
+      expect(html).not.toMatch(/also asked as|stale tickets/i);
     } finally {
       graph.close();
       own.close();

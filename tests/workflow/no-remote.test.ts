@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
-import type { FeatureSummary, TaskCloseResult } from "../../src/engine/index.ts";
+import type { FeatureBrief, FeatureSummary, TaskCloseResult } from "../../src/engine/index.ts";
 import { callAnswer, callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 import { closing, doneMarks } from "../lib/checklist.ts";
@@ -47,7 +47,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       // 1. The close folds the task and skips the backup push, with no error.
       const closed = await callJson<TaskCloseResult>(client, "task_close", { ...closing(task), role: "worker" });
       expect(closed.push).toMatchObject({ result: "skipped" });
-      const brief = await callAnswer(client, "feature_brief", { feature: "feat/greet" });
+      const brief = await callJson<FeatureBrief>(client, "feature_brief", { feature: "feat/greet" });
 
       // 2. The reviewer's pass says no pull request opens.
       expect(startSubagent(project, "reviewer", `${brief.reviewLine}\nReview the branch.`)).toBeNull();
@@ -59,15 +59,15 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       expect(passed.localMerge).toEqual({ dir: project, command: "git switch main && git merge --no-ff feat/greet", otherwise: expect.any(String) });
 
       // 3. The branch is approved; nothing reached GitHub.
-      expect((await callAnswer(client, "feature_brief", { feature: "feat/greet" })).state).toBe("approved");
+      expect((await callJson<FeatureBrief>(client, "feature_brief", { feature: "feat/greet" })).state).toBe("approved");
       expect(ghCalled()).toBe(false);
 
       // 4. A fix task opens the ready branch again; its new tip needs a new pass or waiver before it is ready.
       const fix = await callAnswer(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/greet", intent: "Greet by name", files: ["src"], criteria: ["SC1: x"] });
-      expect((await callAnswer(client, "feature_brief", { feature: "feat/greet" })).state).toBe("open");
+      expect((await callJson<FeatureBrief>(client, "feature_brief", { feature: "feat/greet" })).state).toBe("open");
       const fixed = commitFile(fix.worktree, "src/greet.ts", "export const greet = (name) => 'hi ' + name;\n", "greet by name");
       await callJson<TaskCloseResult>(client, "task_close", { ...closing(fix), role: "worker" });
-      expect(await callAnswer(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ tip: fixed, covered: false });
+      expect(await callJson<FeatureBrief>(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ tip: fixed, covered: false });
       expect(human(["feature", "waive", "feat/greet", "--reason", "The Human read the fix"], project)).toContain(passed.localMerge!.command);
 
       // 5. Until the Human merges, it stays ready; after, it is merged and the session start says so.

@@ -21,6 +21,7 @@ export { HelpToggletip } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';
 export { lastTrajectoryPage, rememberTrajectoryPage, TRAJECTORY_NAME, TRAJECTORY_PAGES, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf } from './TrajectoryArea.tsx';
 export { Loading } from './Loading.tsx';
+export { OnceReposRead } from './OnceReposRead.tsx';
 export { checksStatus, endingStatus, endingWord, MayComeFrom, PullRequestLink, pullRequestName, pullRequestStatus, RemoteLink, TaskLinks } from './remoteChecks.tsx';
 export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';
 export { RepoFilter } from './RepoFilter.tsx';

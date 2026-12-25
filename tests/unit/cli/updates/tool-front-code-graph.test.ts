@@ -177,7 +177,6 @@ describe("a failed move", () => {
 test("the front replaces itself after such a move, and one that took over knows the code-graph of the engine it opened", async () => {
   const handed: HandOver[] = [];
   const replacement: FrontReplacement = {
-    ready: Promise.resolve(),
     successor: async () => ({ version: "1.0.0", current: () => true }),
     replace: (handOver) => {
       handed.push(handOver);

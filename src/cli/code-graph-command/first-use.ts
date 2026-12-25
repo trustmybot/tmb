@@ -9,8 +9,8 @@ import { flawOf, isBringing, recentFailure } from "./bring.ts";
 /** Marks the call tmb runs again, so it is run again once only. */
 const RUN_AGAIN_VARIABLE = "TMB_RUN_AGAIN";
 
-/** The words that name a call that never reads the graph; `update`, `code-graph` and `place-code-graph` bring one themselves. */
-const RUNS_WITHOUT_CODE_GRAPH: ReadonlySet<string> = new Set(["graph", "index", "update", "code-graph", "place-code-graph", "uninstall", "help", "--help", "-h", "version", "--version", "-v"]);
+/** The words that name a call that never reads the graph; `update`, `code-graph`, `place-code-graph` and `look-for-update` bring one themselves. */
+const RUNS_WITHOUT_CODE_GRAPH: ReadonlySet<string> = new Set(["graph", "index", "update", "code-graph", "place-code-graph", "look-for-update", "uninstall", "help", "--help", "-h", "version", "--version", "-v"]);
 
 /** Whether this is a call run again; takes the mark away, so no program tmb starts has it. */
 export function takeRunAgainMark(): boolean {

@@ -67,7 +67,6 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       reloadTools: "a new chat",
       program: "tmb",
       replacement: {
-        ready: Promise.resolve(),
         successor: async () => ({ version: INSTALLED, current: () => true }),
         replace: () => {
           replacements++;

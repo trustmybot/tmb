@@ -4,13 +4,13 @@
 // A blocking finding of a panel outlives it: the next verdict on the branch, a ruling or not, says what became of it.
 import { existsSync } from "node:fs";
 import type { Actor, Feature, Panel, Review, Run, Store } from "../../record/index.ts";
-import { PANEL_REPORT, panelAt, PLANNER_ROLE, REVIEWER } from "../../record/index.ts";
+import { PANEL_REPORT, panelAt, PLANNER_ROLE, REVIEWER, rulingOf } from "../../record/index.ts";
 import { openRunsOf, roleCommandOf, STOPPED } from "../../team/index.ts";
 import { hostsSetUp, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
-import { openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
+import { behindBase, openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
 import { answeredBy, firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
 import { type Finding, findingsOf, type MissingReport, type PanelNote, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus, type ReportedFinding } from "./review-inputs.ts";
 import { requireTipTmbMade, type TipRefusal } from "./review-tree.ts";
@@ -24,7 +24,7 @@ const PART_MEANS: Record<PanelPart, string> = {
   report:
     "You are one of several reviewers, each on its own host, who judge this same commit apart. Review the whole branch and hand in your findings with feature_review; they are a report, not the branch's verdict. The brief leaves out the branch's earlier reviews, and nothing here shows another reviewer's work: do not look for it.",
   answer:
-    'The panel\'s reports are in, and the checklist holds what the other hosts\' reviewers found. Try to refute each finding: judge the checklist, not the whole range again. Mark each done, with a note that opens with "holds", "does not hold" or "not shown", then what you ran or the lines you quote. A finding that holds changes neither your verdict nor blocking: a new or wider fault you meet goes in blocking or notes, and the verdict is fail only when blocking names one. Hand it in with feature_review: it is your answer, not the branch\'s verdict, which the planner gives.',
+    'The panel\'s reports are in, and the checklist holds what the other hosts\' reviewers found. Try to refute each finding: judge the checklist, not the whole range again. Mark each done, with a note that opens with "holds", "does not hold" or "not shown", then what you ran or the lines you quote. "Holds" means against this branch: a defect that was on the base already does not hold, unless the branch widens it or newly reaches it. A finding that holds changes neither your verdict nor blocking: a new or wider fault you meet goes in blocking or notes, and the verdict is fail only when blocking names one. Hand it in with feature_review: it is your answer, not the branch\'s verdict, which the planner gives.',
 };
 
 /** One report or answer with the host and model of the run that wrote it. */
@@ -73,10 +73,6 @@ const runsAtWork = (store: Store, feature: Feature): Run[] => reviewerRunsOf(sto
 
 /** Whether a panel waits for a reviewer on `host`: one on a host taken out of the project since holds nothing. */
 const holdsPanel = (startable: readonly string[], host: string | null): boolean => host === null || startable.includes(host);
-
-/** The planner's ruling: the pass or fail recorded at the panel's commit since it opened; null while it has none. */
-const rulingOf = (store: Store, feature: Feature, panel: Panel): Review | null =>
-  store.listFeatureReviews(feature.id).findLast((review) => review.commitSha === panel.commit && review.createdAt >= panel.at) ?? null;
 
 /**
  * Whether `tip` waits for a reviewer because of a panel, whatever verdict or waiver it had before: a host has a part in the
@@ -136,9 +132,12 @@ const answersTo = ({ answers }: PanelState, { reported, review }: PanelFinding):
       .map((finding) => `${answer.host}, ${modelName(answer.model)}: ${finding.answers!.note}`),
   );
 
+/** Whether a finding of a report or an answer is one of the brief's panel.notes. */
+const isNote = (finding: Finding): boolean => !finding.blocking && finding.answers === undefined;
+
 /** The item that settles a panel's finding; `answers` are what the other hosts said of it, for the planner's ruling alone. */
 const settleItem = ({ reported }: PanelFinding, answers: readonly string[] = []): ReviewItem => ({
-  text: `Shown to hold against this branch, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold, as when it was on the base already or is fixed since; the note opens with "holds" or "does not hold", then says why and what you ran (found by ${reported.by}): ${reported.text}${answeredBy(answers)}`,
+  text: `Shown to hold against this branch, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold, as when the base had it already and the branch neither widens nor newly reaches it, or it is fixed since; the note opens with "holds" or "does not hold", then says why and what you ran (found by ${reported.by}): ${reported.text}${answeredBy(answers)}`,
   reported,
   answered: answers,
 });
@@ -242,18 +241,14 @@ function rulingWaitsFor(state: PanelState): string | null {
   return `${answersOf(state, state.unstarted)}, which the planner starts, or the reason it cannot answer, which the planner gives in its ruling by marking that host's checklist item done with it`;
 }
 
-/** Whether the planner may rule now, giving the reason for each answer never started; `dir` is the repo's folder. */
-export const rulingOpen = (store: Store, dir: string, state: PanelState): boolean => state.settled === null && rulingHeldBy(state) === null && baseMovedOf(store, dir, state) === null;
+/** Whether the planner may rule now, giving the reason for each answer never started. */
+export const rulingOpen = (state: PanelState): boolean => state.settled === null && rulingHeldBy(state) === null;
 
-/** Why no ruling can be recorded at the panel's tip: the base moved. Null when the tip holds it. */
-function baseMovedOf(store: Store, dir: string, { feature, panel }: PanelState): string | null {
-  try {
-    requireTipHoldsBase(store, dir, feature, panel.commit, "the base moved since the panel opened and its ruling would be refused");
-    return null;
-  } catch (error) {
-    if (!(error instanceof HandlerError)) throw error;
-    return `${error.message}. What was handed in is kept: there an ordinary review gets its blocking findings, or a new panel does, with a new yes`;
-  }
+/** That the base moved since the panel opened, and what that asks once it is ruled on; null when its tip holds the base, or git cannot read it, which refuses the ruling with why. A panel judges its own commit, so nothing in it waits for this. */
+function baseMovedOf(store: Store, dir: string, { feature, panel, settled }: PanelState): string | null {
+  const behind = behindBase(store, dir, feature, panel.commit);
+  if (behind === null || !behind.moved) return null;
+  return settled !== null ? behind.why : `${behind.why}. Do so once you ruled: until then the panel goes on at this commit, and a new tip would end it`;
 }
 
 /** The part a reviewer on `host` has in the panel now, null when it has none: a host whose answer run ended without one may still answer. */
@@ -328,8 +323,9 @@ function answerItem({ answers, missingAnswers, unstarted }: PanelState, host: st
  * included, comes after what was there before it.
  */
 export function rulingItemsOf(state: PanelState): ReviewItem[] {
+  const notes = [...state.reports, ...state.answers].flatMap(({ review }) => findingsOf(review).filter(isNote)).length;
   const own = [
-    "Each note in the brief's panel.notes, with its answers, read for one that should block",
+    `The notes in the brief's panel.notes, ${notes} in all, read to the last, each with its answers, for one that should block`,
     "Findings named in blocking that say the same merged into one that names every host that found it",
     "Each finding named in blocking names the hosts that found it, or the planner; one marked below as holding needs no naming there",
   ].map((text): ReviewItem => ({ text }));
@@ -349,8 +345,8 @@ const countOf = ({ host, model, review }: HostReport): PanelReportCount => ({ ho
 /** The panel as the reviewer of `part` reads it: what it is to do, and nothing of any other host. */
 export const panelRoleOf = (part: PanelPart): PanelRole => ({ part, means: PART_MEANS[part] });
 
-/** The note tmb adds to the ruling: which hosts reported and answered, with which model and how many blocking findings, and which did not and why; `reasons` are the planner's, by host, for an answer never started. */
-export function panelNote({ panel, reports, answers, missing, missingAnswers }: PanelState, reasons: ReadonlyMap<string, string>): Finding {
+/** The note tmb adds to the ruling: which hosts reported and answered, with which model and how many blocking findings, and which did not and why; `base` is the base branch and its commit that the branch was judged against, and `reasons` are the planner's, by host, for an answer never started. */
+export function panelNote({ feature, panel, reports, answers, missing, missingAnswers }: PanelState, base: string, reasons: ReadonlyMap<string, string>): Finding {
   const names = (list: readonly HostReport[]): string => list.map(countOf).map(({ host, model, blocking }) => `${host} (${modelName(model)}, ${blocking} blocking)`).join(", ");
   const without = (what: string, list: readonly MissingReport[]): string[] => list.map(({ host, why }) => `no ${what} from ${host}: ${why}`);
   const parts = [
@@ -360,7 +356,7 @@ export function panelNote({ panel, reports, answers, missing, missingAnswers }: 
     ...without("answer", missingAnswers.map(({ host, why }) => ({ host, why: reasons.has(host) ? `${why}; the planner's reason: ${reasons.get(host)}` : why }))),
     ...(answers.length + missingAnswers.length === 0 ? ["no finding to answer"] : []),
   ];
-  return { text: `Panel review at ${panel.commit.slice(0, 12)}: ${parts.join("; ")}.`, blocking: false };
+  return { text: `Panel review at ${panel.commit.slice(0, 12)} against ${feature.baseBranch} at ${base.slice(0, 12)}: ${parts.join("; ")}.`, blocking: false };
 }
 
 /** What an agent may start in a panel now, and what it may start in place of a run that is dead. */
@@ -369,16 +365,16 @@ type PanelStarts = Pick<PanelStatus, "starts" | "replacements">;
 /** The panel as the planner reads it, with what it may start now: nothing, for a reader that starts none; `dir` is its repo's folder. */
 export function panelStatusOf(store: Store, dir: string, state: PanelState, { starts, replacements }: PanelStarts = { starts: [], replacements: [] }): PanelStatus {
   const { panel, reports, answers, missing, missingAnswers, settled } = state;
-  // With the reports in, a base that moved comes before the answers: tmb would refuse the ruling they are for.
-  const waitsFor = settled !== null ? null : (reportsWaitFor(state) ?? baseMovedOf(store, dir, state) ?? rulingWaitsFor(state));
-  const notes = !rulingOpen(store, dir, state) ? [] : [...reports, ...answers].flatMap(({ review }) => panelFindingsOf(store, review, (finding) => !finding.blocking && finding.answers === undefined)).map((note): PanelNote => ({ ...note.reported, answers: answersTo(state, note) }));
-  return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, answers: answers.map(countOf), missingAnswers, notes, settled: settledOf(state), waitsFor, starts, replacements };
+  const waitsFor = settled !== null ? null : rulingWaitsFor(state);
+  const baseMoved = baseMovedOf(store, dir, state);
+  const notes = !rulingOpen(state) ? [] : [...reports, ...answers].flatMap(({ review }) => panelFindingsOf(store, review, isNote)).map((note): PanelNote => ({ ...note.reported, answers: answersTo(state, note) }));
+  return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, answers: answers.map(countOf), missingAnswers, notes, settled: settledOf(state), waitsFor, ...(baseMoved === null ? {} : { baseMoved }), starts, replacements };
 }
 
 /**
  * The starts an agent may make now: one per host that owes a report or an answer and has no run open; and apart, one per
  * such host with a run open, for when that run is dead, which tmb cannot tell. The folder each command runs in is made
- * here. A settled panel has none, and no answer starts once the base moved.
+ * here. A settled panel has none.
  */
 export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, context: OperationContext, state: PanelState): PanelStarts {
   const { feature, panel, running } = state;
@@ -397,10 +393,9 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
       : { part, startOn: startOnOf(host, REVIEWER, line, folder(host), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand) };
   // A host taken out of the project since the panel opened starts nothing.
   const startable = panelHosts(store);
-  const answersOpen = state.missingAnswers.length > 0 && baseMovedOf(store, featureDir(store, context.projectDir, feature), state) === null;
   const starts = panel.hosts.flatMap((host): PanelStart[] => {
     const part = partIn(state, host);
-    if (part === null || (part === "answer" && !answersOpen) || !startable.includes(host) || running.some((each) => each.host === host)) return [];
+    if (part === null || !startable.includes(host) || running.some((each) => each.host === host)) return [];
     return [on(part, host, folderOf)];
   });
   const replacements = running.map(({ part, host, runs }): PanelReplacement => {
@@ -457,7 +452,7 @@ const PANEL_NOT_OPENED: TipRefusal = {
 function newPanel(store: Store, projectDir: string, feature: Feature, tip: string, approval: string | undefined, closed: string | undefined): Panel {
   if (closed !== undefined) throw refused(`no panel review of ${feature.name} opens: ${closed}`);
   const dir = featureDir(store, projectDir, feature);
-  // Its ruling would be refused for any of these, and every report for the tip, once each reviewer had done its work.
+  // An open task would refuse its ruling, and a tip tmb did not make every report, once each reviewer had done its work; one behind its base would need another review from the start.
   refuseReviewWithOpenTasks(store, feature, PANEL_NOT_OPENED.notDone, "asks for the panel again");
   requireTipTmbMade(store, dir, feature, tip, PANEL_NOT_OPENED);
   requireTipHoldsBase(store, dir, feature, tip, PANEL_NOT_OPENED.notDone);

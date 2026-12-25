@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MilestoneIcon, PlusIcon } from '@primer/octicons-react';
 import { isStale, type Milestone, type MilestoneChange, useMilestoneWrite } from '../../api/index.ts';
-import { ENTITY_LINK, goQuery, inRepo, Loading, pageHref, RemoteLink, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
+import { ENTITY_LINK, goQuery, inRepo, Loading, OnceReposRead, pageHref, RemoteLink, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
 import { Blankslate, Box, BoxRow, Button, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { MILESTONE_STATE_PARAM, type MilestoneTab, milestoneTabParams, WriteError } from '../issues/index.ts';
@@ -51,7 +51,11 @@ export function MilestonesView() {
       <p role="status" className="sr-only">
         {created !== null && `The milestone ${created} was created.`}
       </p>
-      {creating && <NewMilestone onCreated={showCreated} onCancel={() => setCreating(false)} />}
+      {creating && (
+        <OnceReposRead>
+          <NewMilestone onCreated={showCreated} onCancel={() => setCreating(false)} />
+        </OnceReposRead>
+      )}
       {q.data && <WriteError error={q.error} />}
       {/* A list once read stays through a failed refresh, so an edit under way in it is not lost. */}
       <Loading q={{ data: q.data, error: q.data ? null : q.error }}>{(milestones) => <MilestoneList milestones={milestones} />}</Loading>

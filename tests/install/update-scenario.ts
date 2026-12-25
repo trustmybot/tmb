@@ -1,12 +1,13 @@
 // One install updating itself, the way a user's does: an older tmb is installed, a host
-// session starts its tool server, and the newer build on its channel is installed at once.
+// session starts its tool server, and the newer build on its channel is installed at once, by
+// `tmb update` or by the open session itself.
 // Whatever tasks and runs are open, a command typed in the project runs the new build at once and
 // the session moves to it at its next tool call (trustmybot/tmb#159, #827). Shared by the
 // Install test against the real release repo and the integration test against a local one.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../src/engine/workspace/project.ts";
@@ -90,6 +91,18 @@ export async function runUpdate(scenario: Scenario, ...args: string[]): Promise<
   return { status, output: `${stdout}${stderr}`.trim() };
 }
 
+/** Sets what the install does by itself about a newer build, as `tmb update mode` does. */
+export function setMode(scenario: Scenario, mode: "auto" | "notify" | "off"): void {
+  mkdirSync(scenario.stateDir, { recursive: true });
+  writeFileSync(path.join(scenario.stateDir, "update-mode.json"), JSON.stringify({ mode }));
+}
+
+/** Makes the last look for an update have started `minutes` ago. */
+export function lastLookWas(scenario: Scenario, minutes: number): void {
+  mkdirSync(scenario.stateDir, { recursive: true });
+  writeFileSync(path.join(scenario.stateDir, "check.json"), JSON.stringify({ at: new Date(Date.now() - minutes * 60_000).toISOString() }));
+}
+
 function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -156,7 +169,7 @@ export async function startSession(scenario: Scenario): Promise<Session> {
  * Waits until a session's background look has kept a newer build for the next swap. On a
  * timeout, says what the look recorded and what the session printed.
  */
-export async function waitForStaged(scenario: Scenario, session: Session, timeoutMs = 300_000): Promise<void> {
+async function waitForStaged(scenario: Scenario, session: Session, timeoutMs = 300_000): Promise<void> {
   const lastCheck = path.join(scenario.stateDir, "last-check.json");
   const staged = path.join(scenario.stateDir, "staged.json");
   try {
@@ -187,8 +200,9 @@ export function openTask(scenario: Scenario): void {
 }
 
 /**
- * The whole story for one channel, from an older install to `expected`: the update installs at
- * once while a session runs with a task in progress and a live run open; a command typed in the
+ * The whole story for one channel, from an older install to `expected`, in mode `notify`: a session's
+ * look keeps the build and installs nothing, and `tmb update` installs it at
+ * once while the session runs with a task in progress and a live run open; a command typed in the
  * project runs the new build at once, and the session moves to it at its next tool call. Logs the
  * steps it saw, in order, and throws at the first one that is wrong. With `moves` false, a move
  * to `expected` may fail (a release older than the move), and the session must say so.
@@ -199,10 +213,13 @@ export async function updatesItself(scenario: Scenario, expected: string, log: (
   if (before === expected) throw new Error(`the installed tmb is already ${expected}; the scenario needs an older one`);
   log(`installed ${before}`);
 
+  setMode(scenario, "notify");
   openTask(scenario);
   const session = await startSession(scenario);
   await waitForStaged(scenario, session);
-  log("a session start kept the newer build");
+  await (await startSession(scenario)).end();
+  if (installedVersion(scenario) !== before) throw new Error(`in mode notify, a session installed ${installedVersion(scenario)}`);
+  log("in mode notify, a session start kept the newer build, and a session's end did not install it");
 
   const updated = await runUpdate(scenario);
   if (updated.status !== 0) throw new Error(`tmb update failed: ${updated.output}`);
@@ -231,11 +248,37 @@ export async function updatesItself(scenario: Scenario, expected: string, log: (
   await session.end();
   const kept = path.join(scenario.stateDir, "builds", before);
   if (!existsSync(kept)) throw new Error(`the build ${before} the session ran was not kept`);
-  log(`after the session ended, ${before} is still kept until the Human removes it`);
+  log(`after the session ended, ${before} is still kept until the next install`);
 
   const again = await runUpdate(scenario);
   if (again.status !== 0 || !again.output.includes("newest")) throw new Error(`tmb update after the swap: ${again.output}`);
   log(`tmb update: ${again.output}`);
+}
+
+/**
+ * The open session's own update, in mode `auto`: a session that is open while `expected` is published installs
+ * it once a look is due, with no command and no session starting or ending, and its next tool call runs on it.
+ * Logs the steps it saw, in order, and throws at the first one that is wrong.
+ */
+export async function openSessionInstalls(scenario: Scenario, expected: string, log: (line: string) => void = () => {}): Promise<void> {
+  const before = installedVersion(scenario);
+  lastLookWas(scenario, 0);
+  const session = await startSession(scenario);
+  const first = await session.call();
+  if (first.includes("moved this session") || installedVersion(scenario) !== before) throw new Error(`within the interval, the session looked for an update: ${first}`);
+  log(`within the interval, the session runs on ${before}`);
+
+  // The interval passes: the time of the last look is moved back rather than waited for.
+  lastLookWas(scenario, 24 * 60);
+  const lastCheck = path.join(scenario.stateDir, "last-check.json");
+  await waitFor("the open session to install the newer build", () => existsSync(lastCheck) && installedVersion(scenario) === expected, 90_000);
+  await waitFor("the look to end", () => /"outcome":\s*"installed"/.test(readFileSync(lastCheck, "utf8")), 60_000);
+  log(`with no command, the open session installed ${expected}`);
+
+  const next = await session.call();
+  if (!next.includes(`moved this session from ${before} to ${expected}`)) throw new Error(`the session's next tool call did not run on ${expected}: ${next}; it printed: ${session.stderr().trim()}`);
+  log(`its next tool call runs on ${expected}`);
+  await session.end();
 }
 
 /**
@@ -245,6 +288,8 @@ export async function updatesItself(scenario: Scenario, expected: string, log: (
  * calls start the download, and once it is there the next call moves. Throws at the first step that is wrong.
  */
 export async function movesOnceCodeGraphIsThere(scenario: Scenario, next: string, expected: string, releases: CodeGraphReleases, log: (line: string) => void = () => {}): Promise<void> {
+  // The build is put there by hand below, not by the session's own look.
+  setMode(scenario, "off");
   const session = await startSession(scenario);
   const answered = async (when: string): Promise<string> => {
     const text = await session.call();

@@ -66,6 +66,7 @@ export const CODE_GRAPH_NAMES: readonly (keyof typeof CodeGraph)[] = [
   "projectMap",
   "recordMiss",
   "removeArea",
+  "removeConcept",
   "removeDatabase",
   "scope",
   "stillBuiltWith",

@@ -1,7 +1,8 @@
 // Opens the project's database file, or refuses it with a named cause. The caller passes
 // the path; the store never works out where the file lives.
 import { Database, SQLiteError } from "bun:sqlite";
-import { existsSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
+import path from "node:path";
 import { notWritableParts, runningProgram, unwritableOf, DAMAGED } from "../platform/index.ts";
 import { version as tmbVersion } from "../platform/index.ts";
 import { newerRecordMessage, readShapeWriter, SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
@@ -9,6 +10,9 @@ import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "./schema.ts";
 import { Store } from "./store.ts";
 
 export const BUSY_TIMEOUT_MS = 5000;
+
+/** The copy of the record as it was before its last upgrade, in the record's folder. */
+export const BEFORE_UPGRADE_COPY = "trajectory.before-upgrade.db";
 
 export type StoreOpenFailure = "missing" | "unreadable" | "unwritable" | "newer";
 
@@ -93,15 +97,50 @@ function useWal(db: Database): void {
   }
 }
 
+/** The record could not be copied, so its upgrade did not run. */
+class CopyFailed extends Error {}
+
+/**
+ * Writes the whole record at `dbPath` to BEFORE_UPGRADE_COPY beside it, in place of the copy before.
+ * Call it under the write lock, before the first write: a second connection then reads the record
+ * exactly as the upgrade found it, and no other process writes the temporary file.
+ */
+function copyBeforeUpgrade(dbPath: string): void {
+  const copy = path.join(path.dirname(dbPath), BEFORE_UPGRADE_COPY);
+  const part = `${copy}.part`;
+  const dropPart = (): void => {
+    for (const file of [part, `${part}-journal`]) rmSync(file, { force: true });
+  };
+  try {
+    // One a cut-short copy left; VACUUM INTO refuses a file that holds anything.
+    dropPart();
+    const reader = new Database(dbPath, { readonly: true });
+    try {
+      reader.query("VACUUM INTO ?").run(part);
+    } finally {
+      reader.close();
+    }
+    renameSync(part, copy);
+  } catch (error) {
+    try {
+      dropPart();
+    } catch {
+      // The next copy tries again; what stopped this one is the error to report.
+    }
+    throw new CopyFailed(`tmb could not copy ${dbPath} to ${copy} before upgrading it (${describe(error)}), so the record is not upgraded and is unchanged`);
+  }
+}
+
 /**
  * Runs every schema step the database still lacks in one transaction, so it is never left
- * between versions. The version is read again under the write lock: another process may
- * have upgraded the file since it was first read.
+ * between versions, after copying a record that already holds a schema. The version is read again
+ * under the write lock: another process may have upgraded the file since it was first read.
  */
-function upgrade(db: Database, writer: ShapeWriter): void {
+function upgrade(db: Database, dbPath: string, writer: ShapeWriter): void {
   db.transaction(() => {
     const { user_version: from } = db.query("PRAGMA user_version").get() as { user_version: number };
     if (from >= SCHEMA_VERSION) return;
+    if (from > 0) copyBeforeUpgrade(dbPath);
     for (const step of SCHEMA_STEPS.slice(from)) runStep(db, step);
     // A step may copy a table that others point at, so the upgrade runs with foreign keys off
     // and refuses to commit a record whose links it broke.
@@ -115,8 +154,8 @@ function upgrade(db: Database, writer: ShapeWriter): void {
 
 /**
  * Opens the record database at `dbPath`. With `create`, a missing file is made and
- * given the current schema; a database an older tmb made is upgraded. Refuses a missing file without `create`, an empty file without `create`, a file that is not
- * a readable tmb database, one whose open needs a write it may not make, and a database made by a newer tmb, naming the tmb that wrote it.
+ * given the current schema; a database an older tmb made is copied beside itself, then upgraded. Refuses a missing file without `create`, an empty file without `create`, a file that is not
+ * a readable tmb database, one whose open needs a write it may not make, an older one it cannot copy, and a database made by a newer tmb, naming the tmb that wrote it.
  * `writer` signs a shape this open writes; the running tmb unless given.
  */
 export function openStore(dbPath: string, options: { create: boolean; writer?: ShapeWriter }): OpenResult {
@@ -156,11 +195,14 @@ export function openStore(dbPath: string, options: { create: boolean; writer?: S
 
     useWal(db);
     // Foreign keys go on after the upgrade: SQLite cannot turn them off inside its transaction.
-    if (header.version < SCHEMA_VERSION) upgrade(db, options.writer ?? currentWriter());
+    if (header.version < SCHEMA_VERSION) upgrade(db, dbPath, options.writer ?? currentWriter());
     db.run("PRAGMA foreign_keys = ON");
     return { ok: true, store: new Store(db) };
   } catch (error) {
     db.close();
+    if (error instanceof CopyFailed && !DAMAGED.test(error.message) && unwritableOf(dbPath) === null) {
+      return failed("unwritable", `${error.message}. To fix it, free space on its disk and make sure tmb can write in ${path.dirname(dbPath)}, then try again`);
+    }
     return threw(dbPath, error, `cannot use ${dbPath}: ${describe(error)}`);
   }
 }

@@ -90,6 +90,8 @@ export type FrontOptions = {
   onMoveFailed: (reason: string) => void;
   /** Called with a `tools/call`'s `params._meta` when the host's message arrives, before the call is sent on. */
   onToolCallMeta?: (meta: unknown) => void;
+  /** Called with each message of the host's but a ping, which a host sends by itself. */
+  onHostMessage?: () => void;
   /** What the Human does to restart this host, in the host's words. */
   restartHost: string;
   /** What loads the full new tool definitions into a conversation of this host, in the host's words: the subject of "... loads the full new definitions". */
@@ -646,13 +648,8 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   /** Looks for a quiet moment once what is under way in this turn is over. */
   const tryLater = () => {
-    if (ready && behind && !replacing) setImmediate(() => void tryReplace());
+    if (replacement !== undefined && behind && !replacing) setImmediate(() => void tryReplace());
   };
-  let ready = false;
-  void replacement?.ready.then(() => {
-    ready = true;
-    tryLater();
-  });
 
   /** Replaces this process with the installed build at a quiet moment, when that build takes a front over. */
   const tryReplace = async () => {
@@ -762,6 +759,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       inTurn(() => engine.send(line));
       return;
     }
+    if (message.method !== "ping") options.onHostMessage?.();
     // The host's answer goes to the engine that asked, which may be one that drains.
     const asked = message.method === undefined && typeof message.id === "string" ? engineRequests.get(message.id) : undefined;
     if (asked !== undefined) {

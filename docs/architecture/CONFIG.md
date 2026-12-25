@@ -626,12 +626,13 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 
 ## Kept per machine, not in the record
 
-**Two settings belong to the person, not the project.** They are kept in each channel's program state folder, such as `~/.local/state/tmb-dev`.
+**Three settings belong to the person, not the project.** They are kept in each channel's program state folder, such as `~/.local/state/tmb-dev`.
 
 | Setting | Values | Default | Set by | Effect |
 |---|---|---|---|---|
 | feedback program | `on` \| `off` | `on` on dev and rc, `off` on stable | `tmb feedback on` and `off`; on stable, the first run's question | Whether the planner may offer to draft a bug report. `tmb feedback` works either way. |
 | explanation style | `adaptive` \| `plain` \| `technical` | `adaptive` | `tmb explain <style>`; `tmb explain` shows it | How the planner explains technical work in its replies to the Human: `adaptive` matches the Human's own wording, `plain` leads with the outcome in everyday words and defines each term on first use, `technical` uses precise field terms with no glossing. Only the planner's session start carries it; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style. |
+| update mode | `auto` \| `notify` \| `off` | `auto` | `tmb update mode <mode>`; `tmb update mode` shows it | What tmb does by itself about a newer build while a session is open: `auto` installs it, `notify` keeps it and has the planner tell the Human once, `off` never looks ([1_INSTALL.md](../flows/1_INSTALL.md#an-open-session-looks-for-updates)). `tmb update` works in every mode. |
 
 ## Environment variables
 
@@ -639,7 +640,7 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 |---|---|
 | `TMB_START_LINE`, `TMB_START_ID` | Set by `tmb role start` on the host it starts, never by hand: the start line of the role the session is for, and an id of that one start ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
-| `TMB_NO_UPDATE=1` | Turns self-update and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
+| `TMB_NO_UPDATE=1` | Turns self-update, whatever the update mode, and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |
 | `DO_NOT_TRACK=1` | The same as `TMB_NO_FEEDBACK=1`. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo. |

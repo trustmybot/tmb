@@ -2,7 +2,7 @@
 // by the table, and the help reads it.
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import type { Command, Runtime } from "../program/index.ts";
-import { CodeGraphCommand, type CommandList, ConfigCommand, DashboardCommand, DoctorCommand, ExplainCommand, FeatureCommand, FeedbackCommand, FreezeCommand, HelpCommand, HistoryCommand, HookCommand, InitCommand, IssueCommand, McpCommand, PlaceCodeGraphCommand, PrePushCommand, PurgeCommand, RemoveCommand, removedCommands, RoleCommand, SearchCommand, SkillCommand, SyncCommand, TaskCommand, ToolsCommand, UnfreezeCommand, UninstallCommand, UpdateCommand } from "../commands/index.ts";
+import { CodeGraphCommand, type CommandList, ConfigCommand, DashboardCommand, DoctorCommand, ExplainCommand, FeatureCommand, FeedbackCommand, FreezeCommand, HelpCommand, HistoryCommand, HookCommand, InitCommand, IssueCommand, LookForUpdateCommand, McpCommand, PlaceCodeGraphCommand, PrePushCommand, PurgeCommand, RemoveCommand, removedCommands, RoleCommand, SearchCommand, SkillCommand, SyncCommand, TaskCommand, ToolsCommand, UnfreezeCommand, UninstallCommand, UpdateCommand } from "../commands/index.ts";
 
 export class CommandTable implements CommandList {
   readonly commands: readonly Command[];
@@ -46,6 +46,7 @@ export class CommandTable implements CommandList {
       new HookCommand(runtime),
       new PrePushCommand(runtime),
       new PlaceCodeGraphCommand(runtime),
+      new LookForUpdateCommand(runtime),
     ];
     this.byName = new Map(this.commands.map((command) => [command.name, command]));
   }

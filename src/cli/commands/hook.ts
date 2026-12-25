@@ -5,12 +5,14 @@ import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
 import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName, startsRole } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
-import { unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { lastSynced, sessionStartLine } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
 const SESSION_START_EVENT = "session-start";
+/** The event of a prompt, on the hosts that have one. */
+const PROMPT_EVENT = "user-prompt-submit";
 
 /**
  * The longest a session start waits for a poll of the remote before it briefs from the record as it
@@ -113,10 +115,10 @@ export class HookCommand extends ParsedCommand<HookOptions> {
             ...this.runtime.hookRun(),
             feedback: this.runtime.feedbackEnvironment([adapter]),
             refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, sync),
-            doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession),
+            doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession, adapter),
             activity: activityProbeOf(HOST_ADAPTERS),
           }
-        : this.runtime.hookRun();
+        : { ...this.runtime.hookRun(), updateNotice: () => this.updateNotice() };
     const reply = adapter.answerHook(event, stdinText, run);
     const { stdout, stderr, exitCode } = typeof reply === "string" ? { stdout: reply, stderr: "", exitCode: 0 } : reply;
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.
@@ -129,6 +131,8 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     // the spawned process is the listener, whose pid the start's claim names.
     if (event === SESSION_START_EVENT && !opensPlanner) return exitCode;
     followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
+    // What renews the listener shows the session in use, as the first prompt after a pause; a session's start has its front look.
+    if (adapter.sessionListener?.renew.includes(event)) startLookWhenDue(this.runtime.updater(), this.runtime.env);
     if (event === SESSION_START_EVENT && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // The adapter's exit code is part of its answer, such as a host that reads one code as its deny.
     return exitCode;
@@ -153,6 +157,17 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     return said.length === 0 ? null : said.join("\n");
   }
 
+  /** What `updateNotice` has the planner say; a run no one answers in, or that tmb started for a role, would use it up unread. Never throws. */
+  private updateNotice(): string | null {
+    const { unattended, start } = this.runtime.hookRun();
+    if (unattended || start !== undefined) return null;
+    try {
+      return updateNotice(this.runtime.updater());
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Names the running session a session start belongs to with the title the Human gave it: the
    * session whose tool server shares the nearest process above this hook, in the same project.
@@ -168,12 +183,13 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     }
   }
 
-  /** The planner's one line on what doctor finds, at a session start (trustmybot/tmb#160). Never throws. */
-  private doctorLine(projectDir: string, startingSession: string | null): string | null {
+  /** The planner's one line on what doctor finds, at a session start (trustmybot/tmb#160); a host with no prompt event has the news of a newer build here too. Never throws. */
+  private doctorLine(projectDir: string, startingSession: string | null, adapter: HostAdapter): string | null {
+    const notice = adapter.sessionListener?.renew.includes(PROMPT_EVENT) === true ? null : this.updateNotice();
     try {
-      return sessionStartLine(this.runtime.doctorEnvironment(projectDir), startingSession);
+      return [sessionStartLine(this.runtime.doctorEnvironment(projectDir), startingSession), notice].filter((line) => line !== null).join(". ") || null;
     } catch {
-      return null;
+      return notice;
     }
   }
 }
