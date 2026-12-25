@@ -65,10 +65,16 @@ function refused(why: string, answer: Answer, now: Date): Refused {
   return lasting ? { ok: false, why } : { ok: false, why, temporary: true };
 }
 
+/** The most pages of one of the remote's lists that are read, so a list whose pages never end does not hold up a write for ever. */
+const LIST_PAGES_MAX = 100;
+
 /** The first item `is` holds for in one of the remote's lists, read page by page until it is found; null when none is. `whyNot` words a refusal of the read. */
 async function findListed(ask: Ask, list: { host: string; path: string; apiVersion?: string }, called: string, whyNot: (answer: Answer) => string | null, is: (item: Record<string, any> | null) => boolean, now: Date): Promise<{ found: Record<string, any> | null } | Refused> {
+  const read = new Set<string>();
   let path: string | null = list.path;
   while (path !== null) {
+    if (read.has(path) || read.size >= LIST_PAGES_MAX) return { ok: false, why: `GitHub's list of ${called} could not be read to its end: its pages go on without one`, temporary: true };
+    read.add(path);
     const answer = await ask({ ...list, path });
     const why = whyNot(answer);
     if (why !== null) return refused(why, answer, now);

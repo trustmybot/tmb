@@ -337,4 +337,21 @@ describe("the syncer's send of what waits", () => {
     expect(store.pendingChanges.live(first)).toMatchObject([{ state: "waiting", why: "tmb failed to send it: broken" }]);
     expect(rows(second)).toEqual([["title", "New", "applied"]]);
   });
+
+  test("a conflict that names no change of an issue leaves that issue's change waiting, and the next issue is still sent", async () => {
+    const first = mirrored();
+    const second = mirrored({ remote_id: "I2", remote_url: `https://${REMOTE}/issues/2` });
+    store.pendingChanges.keep(HUMAN, { issueId: first, field: "status", value: "done", base: "todo", baseUpdatedAt: SYNCED, askedAt: SYNCED, state: "waiting", why: null, theirs: null });
+    await run("issue_update", HUMAN, { id: second, title: "New" }, down);
+    const { edits, writer } = listening();
+    let calls = 0;
+    await sendPendingChanges(store, REMOTE, (target, ...rest) => {
+      if (++calls > 20) throw new Error("the writer was called more than 20 times");
+      return target.url.endsWith("/1") ? conflicting(conflict("state", { state: "open", status: null }))(target, ...rest) : writer(target, ...rest);
+    });
+    expect(calls).toBe(2);
+    expect(edits).toEqual([{ title: "New" }]);
+    expect(rows(first)).toEqual([["status", "done", "waiting"]]);
+    expect(rows(second)).toEqual([["title", "New", "applied"]]);
+  });
 });

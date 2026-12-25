@@ -673,6 +673,25 @@ describe("the priority, GitHub's issue field Priority", () => {
     expect(pages).toEqual(["orgs/trustmybot/issue-fields", "https://api.github.com/orgs/trustmybot/issue-fields?page=2"]);
   });
 
+  test.each<[string, (page: number) => number, number]>([
+    ["names the page it was read from", () => 2, 2],
+    ["goes round in a circle", (page) => (page === 3 ? 2 : page + 1), 3],
+    ["always names a new page", (page) => page + 1, 100],
+  ])("a list of fields whose next page %s ends, says so, and nothing is sent", async (_what, nextOf, reads) => {
+    let asked = 0;
+    const ask: Ask = async ({ path }) => {
+      if (!path.includes("orgs/")) return printed(200, rawIssue({ issue_field_values: [] }));
+      if (++asked > 200) throw new Error("the list was read more than 200 times");
+      const page = Number(/page=(\d+)/.exec(path)?.[1] ?? 1);
+      return printed(200, [FIELDS[0]], { link: `<https://api.github.com/orgs/trustmybot/issue-fields?page=${nextOf(page)}>; rel="next"` });
+    };
+    const sent: Change[] = [];
+    const answer = await writeIssue({ ask, send: async (change) => (sent.push(change), printed(200, [])), target: { ...TARGET, base: base(null) }, edit: { priority: "low" }, now: NOW });
+    expect(answer).toEqual({ ok: false, why: "GitHub's list of issue fields could not be read to its end: its pages go on without one", temporary: true });
+    expect(asked).toBe(reads);
+    expect(sent).toEqual([]);
+  });
+
   test("is not sent when the write of the other fields is not taken", async () => {
     for (const [patch, more] of [[NO_NETWORK, { temporary: true }], [printed(403, {}), {}]] as const) {
       const remote = github(null, { patch });

@@ -407,7 +407,7 @@ class IssueSend {
     });
   }
 
-  /** Sends these changes in one write and settles each; what a conflict or a refusal of one leaves of the others is sent after it. */
+  /** Sends these changes in one write and settles each; what a conflict or a refusal of one leaves of the others is sent after it. It goes on only with fewer changes than it had, so it ends. */
   private async send(row: MirroredRow, changes: readonly PendingChange[]): Promise<SendOutcome> {
     if (changes.length === 0) return GO_ON;
     const edit = this.editOf(row, changes);
@@ -422,16 +422,21 @@ class IssueSend {
       this.allowed(row, this.waiting().filter(({ why }) => !why?.startsWith(MOVED)));
       return GO_ON;
     }
-    if (answer.conflicts !== undefined && answer.conflicts.length > 0) return this.send(row, this.settleConflicts(changes, answer.conflicts));
-    if (answer.temporary) {
+    if (answer.conflicts !== undefined && answer.conflicts.length > 0) {
+      const left = this.settleConflicts(changes, answer.conflicts);
+      if (left.length < changes.length) return this.send(row, left);
+      if (changes.length === 1) {
+        this.note(changes, { why: `GitHub reported a conflict on the issue's ${list(answer.conflicts.map(({ field }) => field))}, which this change to its ${changes[0]!.field} does not name, so the change was not sent` });
+        return GO_ON;
+      }
+    } else if (answer.temporary) {
       this.note(changes, { why: answer.why });
       return { goOn: false, waitUntil: answer.waitUntil ?? null };
-    }
-    if (changes.length === 1) {
+    } else if (changes.length === 1) {
       this.note(changes, { state: "conflict", why: answer.why });
       return GO_ON;
     }
-    // One of them is refused and the answer does not say which, so each is tried by itself.
+    // One of them is refused, or met a conflict, and the answer does not say which, so each is tried by itself.
     for (const change of changes) {
       const outcome = await this.send(row, [change]);
       if (!outcome.goOn) return outcome;

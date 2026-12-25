@@ -258,6 +258,52 @@ describe("a change GitHub's own meets", () => {
   });
 });
 
+describe("a waiting change kept as a status of its own, whose conflict is on the state and so names no change", () => {
+  /** Ends a run that never stops asking, which no test timeout can. */
+  const limitReads = (remote: GitHub) => {
+    let reads = 0;
+    remote.inTheWay.read = () => {
+      if (++reads > 20) throw new Error("the issue was read more than 20 times");
+      return undefined;
+    };
+    return () => reads;
+  };
+  const WHY = "GitHub reported a conflict on the issue's state, which this change to its status does not name, so the change was not sent";
+
+  test("ends after one read of the issue, sends nothing, and waits saying why", async () => {
+    const remote = await synced();
+    keep("status", "done", "todo");
+    const reads = limitReads(remote);
+    await poll(remote);
+    expect(reads()).toBe(1);
+    expect(remote.sent).toEqual([]);
+    expect(only()).toMatchObject({ state: "waiting", sendingUntil: null, theirs: null, why: WHY });
+  });
+
+  test("beside a state kept as a text: the state is settled, and the status waits", async () => {
+    const remote = await synced();
+    keep("state", "closed", "open");
+    keep("status", "done", "todo");
+    const reads = limitReads(remote);
+    await poll(remote);
+    expect(reads()).toBe(2);
+    expect(remote.sent).toEqual([]);
+    expect(changes()).toMatchObject([{ field: "state", state: "conflict" }, { field: "status", state: "waiting", why: WHY }]);
+  });
+
+  test("holds back only itself: the issue's other changes are sent", async () => {
+    const remote = await synced();
+    keep("status", "done", "todo");
+    keep("title", "New", "Old");
+    keep("labels", ["b"], ["a"]);
+    const reads = limitReads(remote);
+    await poll(remote);
+    expect(reads()).toBe(4);
+    expect(remote.sent).toEqual([{ title: "New" }, { labels: ["b"] }]);
+    expect(changes().map(({ field, state, why }) => [field, state, why])).toEqual([["status", "waiting", WHY], ["title", "applied", null], ["labels", "applied", null]]);
+  });
+});
+
 describe("a change is not sent", () => {
   test("once the direction is pull: it waits and names the setting; sent when it is allowed again", async () => {
     const remote = await synced();
