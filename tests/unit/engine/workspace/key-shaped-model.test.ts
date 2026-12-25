@@ -583,7 +583,7 @@ describe("two secrets, one right after the other", () => {
   ]);
   const BETWEEN = [" ", "\n", "\r\n", "\\n", "\\\\n", "\\r\\n", '"', "'", "> ", "\n> "];
   // A token's shape may take the letter of an escape before it.
-  const ONLY_MARKS = /^(?:<removed>|\s|\\+[nr]?|["'>])*$/;
+  const ONLY_MARKS = /^(?:<removed>|\s|\\[nr]?|["'>])*$/;
 
   /** Every ordered pair of `first` and `second`, with each of `between`: nothing of either stays. */
   function expectNothingLeft(first: readonly [string, () => string][], second: readonly [string, () => string][], between: readonly string[]): void {
