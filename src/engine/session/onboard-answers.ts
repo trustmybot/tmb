@@ -3,6 +3,7 @@
 import { type Answer, AnswerError, type Answers, checkAnswer, type Question, refusedAnswer, YES } from "./questionnaire.ts";
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
+import { hasKeyShape } from "../platform/index.ts";
 import { parseRoleModel } from "../team/index.ts";
 import { type HostBilling, type HostBillings, type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
@@ -18,6 +19,8 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
     if (kind === "role_model") {
+      // A host that lists no models takes any name, so only the shape stops a pasted key (trustmybot/tmb#1059).
+      if (hasKeyShape(answer as string)) throw refusedAnswer(question);
       return roleModelText(parseRoleModel(answer as string));
     }
   } catch (error) {

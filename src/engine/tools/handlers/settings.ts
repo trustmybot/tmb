@@ -1,6 +1,6 @@
 // The project's settings through the record's tools: the planner reads them, applies the ones
 // it recommends when a session starts with them empty, and changes one when the Human asks.
-import { runningName } from "../../platform/index.ts";
+import { runningName, withoutKeys } from "../../platform/index.ts";
 import { detectBaseBranch } from "../../workspace/index.ts";
 import { detectChecks } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
@@ -285,6 +285,16 @@ function mergedRepos(current: RepoPolicies, value: unknown): RepoPolicies {
   return { ...current, ...given };
 }
 
+/** Runs `use`, taking any key out of its refusals: they name what was given, a field's or a repo's name included (trustmybot/tmb#1059). */
+export function refusingWithoutKeys<T>(use: () => T): T {
+  try {
+    return use();
+  } catch (error) {
+    if (error instanceof HandlerError) throw new HandlerError(error.code, withoutKeys(error.message));
+    throw error;
+  }
+}
+
 /** The project's settings for one caller: read them, and set the ones the planner may. */
 export class SettingsService {
   constructor(
@@ -378,6 +388,10 @@ export class SettingsService {
   }
 
   set(input: unknown): SettingsSetResult {
+    return refusingWithoutKeys(() => this.change(input));
+  }
+
+  private change(input: unknown): SettingsSetResult {
     if (typeof input === "object" && input !== null && !Array.isArray(input)) {
       const keys = Object.keys(input);
       const hint = renamedHint(keys);

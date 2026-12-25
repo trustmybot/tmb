@@ -47,7 +47,7 @@ import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
-import { type ProjectSetting, emptySettings } from "./settings.ts";
+import { type ProjectSetting, emptySettings, refusingWithoutKeys } from "./settings.ts";
 
 // --- settings_questions --------------------------------------------------------------------
 
@@ -255,6 +255,10 @@ function writePreset(store: Store, actor: Actor, preset: SyncPreset): boolean {
  * answer its question takes. The record names the caller.
  */
 export function onboardAnswer(store: Store, actor: Actor, input: unknown, context: OperationContext): OnboardAnswerResult {
+  return refusingWithoutKeys(() => storeAnswers(store, actor, input, context));
+}
+
+function storeAnswers(store: Store, actor: Actor, input: unknown, context: OperationContext): OnboardAnswerResult {
   const { answers: given } = validateInput<{ answers: Record<string, unknown> }>("settings_answer", onboardAnswerSchema, input, {
     answers: `answers must be an object, {<question's text or id>: <answer>}; ${NOT_REPEATED}. Nothing was stored.`,
   });

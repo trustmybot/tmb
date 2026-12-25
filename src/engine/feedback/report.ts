@@ -4,6 +4,7 @@
 //   version; the command or tool that failed; the error and tmb's own stack; the kinds of the
 //   last few events in the record, not their content; a sentence on what was being done.
 //   Never: source code, file contents, prompts, an agent's messages, environment variables.
+import { REMOVED, withoutKeys } from "../platform/index.ts";
 import { type BugForm, type FeedbackRepo, type FormAnswers, formIssueBody, type IssueFormField, type KnownField } from "./form.ts";
 
 /** What the person or the planner says about the failure. */
@@ -33,19 +34,7 @@ export type ReportFacts = {
 /** Paths to clean: the project's folder becomes `<project>`, the home folder `~`. */
 export type CleanPaths = { home: string | null; project: string | null };
 
-export const REMOVED = "<removed>";
-
-const SECRET_PATTERNS: RegExp[] = [
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
-  /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}\b/g,
-  /\bxox[abeprs]-[A-Za-z0-9-]{10,}\b/g,
-  /\bA(?:KIA|SIA)[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-];
+export { REMOVED };
 
 /** Escapes text for a regular expression. */
 function literal(text: string): string {
@@ -73,7 +62,7 @@ export function cleanText(text: string, paths: CleanPaths): string {
   let out = text;
   if (paths.project) out = replaceFolder(out, paths.project, "<project>");
   if (paths.home) out = replaceFolder(out, paths.home, "~");
-  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REMOVED);
+  out = withoutKeys(out);
   // Credentials in a URL: scheme://user:password@host.
   out = out.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, `$1${REMOVED}@`);
   // An authorization header's value.

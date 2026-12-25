@@ -2,6 +2,7 @@
 // subagent: every refusal is a SettingError that says what failed.
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
+import { hasKeyShape, withoutKeys } from "../platform/index.ts";
 import { renamedHint } from "./setting-renames.ts";
 import { isNamedHost, knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
@@ -26,7 +27,8 @@ export class SettingError extends Error {
   readonly keyPath: readonly string[] | null;
 
   constructor(message: string, keyPath: readonly string[] | null = null) {
-    super(message);
+    // A refused value or name of any setting may be a key pasted by mistake (trustmybot/tmb#1059).
+    super(withoutKeys(message));
     this.keyPath = keyPath;
   }
 }
@@ -215,13 +217,18 @@ function hostRoleModels(host: string, value: unknown): RoleModels {
     const unknown = Object.keys(fields).filter((key) => key !== "model" && key !== "effort");
     if (unknown.length > 0) throw new SettingError(`the role ${role}'s model takes model and effort, not ${unknown.join(", ")}`, [...at, unknown[0]!]);
     const model = atKey([...at, "model"], () => nonEmptyText(`the role ${role}'s model`, fields.model));
+    const effort = fields.effort === undefined ? undefined : atKey([...at, "effort"], () => nonEmptyText(`the role ${role}'s effort`, fields.effort));
+    // Before the host's list, whose refusal names the model given.
+    for (const [field, typed] of [["model", model], ["effort", effort]] as const) {
+      if (typed !== undefined && hasKeyShape(typed)) throw new SettingError(`the role ${role}'s ${field} has the shape of an API key; ${NOT_REPEATED}`, [...at, field]);
+    }
     // The session word in any case is stored as the CLI's parseRoleModel stores it, so every reader matches it (trustmybot/tmb#564).
     const onSession = model.toLowerCase() === SESSION_MODEL;
     if (!onSession && known !== null && !known.includes(model)) {
       throw new SettingError(`${host} does not know the model ${JSON.stringify(model)} for the role ${role}; it knows ${known.join(", ")}, or ${SESSION_MODEL} for the session's own`, [...at, "model"]);
     }
     const pair: RoleModel = { model: onSession ? SESSION_MODEL : model };
-    if (fields.effort !== undefined) pair.effort = atKey([...at, "effort"], () => nonEmptyText(`the role ${role}'s effort`, fields.effort));
+    if (effort !== undefined) pair.effort = effort;
     models[role] = pair;
   }
   return models;
