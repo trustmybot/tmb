@@ -12,7 +12,6 @@ import type { Actor } from "../../../src/engine/record/index.ts";
 import { writeSetting } from "../../../src/engine/workspace/index.ts";
 import { git } from "../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
-import { mirrorPull } from "../../lib/record.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 
 setDefaultTimeout(30_000);
@@ -59,8 +58,7 @@ test("with issue sync off, a page read records the merge as the Human once origi
   expect(listed).toMatchObject({ url: PR, state: "open", linked_to: "feature", feature_name: "feat/x" });
   expect(await get(`pull-requests/${listed.id}`)).toMatchObject({ pull_request: { id: listed.id }, failed_checks: [], issues: [], tasks: [] });
   expect((await fetch(new URL("api/pull-requests/none", dashboard.url))).status).toBe(404);
-  expect(await get(`pull-requests/${listed.id}/commits`)).toMatchObject({ commits: [], missing: "not_stored" });
-  expect((await fetch(new URL("api/pull-requests/none/commits", dashboard.url))).status).toBe(404);
+  expect((await fetch(new URL(`api/pull-requests/${listed.id}/commits`, dashboard.url))).status).toBe(404);
   // The Human merges the pull request on GitHub; the local copy of origin's main is not fetched yet.
   git(project, "push", "-q", "origin", `${tip}:refs/heads/main`);
   git(project, "update-ref", "refs/remotes/origin/main", base);
@@ -83,20 +81,7 @@ test("with issue sync on, a pr_open feature stays as the record has it", async (
   expect(features[0].state).toBe("pr_open");
 });
 
-test("a pull request's commits are served from the project's own clone, on a route of their own", async () => {
-  gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
-  git(project, "checkout", "-q", "-b", "feat/z");
-  const head = commitFiles(project, { "b.txt": "b\n" }, "the feature's change");
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  const id = mirrorPull(opened.store, { kind: "tmb", source: "syncer" }, "github.com/o/r", 8, { state: "open", head, base: "main" });
-  opened.store.close();
-  dashboard = startDashboard({ projectDir: project, port: 0 });
-  const answer = (await (await fetch(new URL(`api/pull-requests/${id}/commits`, dashboard.url))).json()) as any;
-  expect(answer).toMatchObject({ total: 1, missing: null, commits: [{ sha: head, subject: "the feature's change", task_id: null }] });
-});
-
-test("no route changes a pull request: a change's route does not exist, and any other method on its three reads answers the read and writes nothing", async () => {
+test("no route changes a pull request: a change's route does not exist, and any other method on its two reads answers the read and writes nothing", async () => {
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   const feature = opened.store.createFeature(PLANNER, { name: "feat/z", baseBranch: "main", baseCommit: "0".repeat(40) });
@@ -109,7 +94,7 @@ test("no route changes a pull request: a change's route does not exist, and any 
   const send = (method: string, route: string) =>
     fetch(new URL(`api/${route}`, dashboard!.url), { method, headers: { "content-type": "application/json", [TOKEN_HEADER]: token }, body: JSON.stringify({ state: "closed", title: "Changed from the page" }) });
   for (const change of ["close", "reopen", "merge", "edit", "comment", "review", "approve"]) expect((await send("POST", `pull-requests/${id}/${change}`)).status).toBe(404);
-  for (const route of ["pull-requests", `pull-requests/${id}`, `pull-requests/${id}/commits`]) {
+  for (const route of ["pull-requests", `pull-requests/${id}`]) {
     const read = await get(route);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(await (await send(method, route)).json()).toEqual(read);
     expect(await get(route)).toEqual(read);

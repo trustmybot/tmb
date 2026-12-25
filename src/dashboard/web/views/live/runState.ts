@@ -1,5 +1,4 @@
 import type { LiveRun } from '../../api/index.ts';
-import { capitalized } from '../../shared/index.ts';
 import { MINUTE_MS } from '../../ui/index.ts';
 
 /** An open run's state: its status, and the words the page shows for it. */
@@ -15,7 +14,4 @@ export function runState(run: LiveRun, now: number): RunState {
 /** How many open runs are running, by the same judgement as each run's own words. */
 export const runningCount = (runs: readonly LiveRun[], now: number): number => runs.filter((run) => runState(run, now).status === 'running').length;
 
-export const HOST_NOT_RECORDED = 'Host not recorded';
-
-/** A host's name in words, from the id the record keeps: each part of it with a capital. */
-export const hostWords = (host: string | null): string => (host === null || host === '' ? HOST_NOT_RECORDED : host.split('-').map(capitalized).join(' '));
+export { HOST_NOT_RECORDED, hostWords } from '../../shared/index.ts';

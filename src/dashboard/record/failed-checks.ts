@@ -2,7 +2,7 @@
 // come from and the tasks that fix it (failed-check-work.ts); this only shapes its answer and links nothing itself.
 import { type FailedCheckEnding, pageFailedCheckWork, type Store } from "../../engine/index.ts";
 
-export type LinkedTask = { id: string; title: string };
+export type LinkedTask = { id: string; title: string; state: string };
 
 export type FailedRemoteCheck = {
   id: string;
@@ -34,7 +34,7 @@ export const failedRemoteCheckCount = (store: Store, pullRequestIds?: string[]):
 
 /** The failed checks of `pullRequestIds`, or of every pull request when left out, the newest failure first. */
 export function failedRemoteChecks(store: Store, { pullRequestIds, limit = Number.MAX_SAFE_INTEGER }: { pullRequestIds?: string[]; limit?: number } = {}): FailedRemoteCheck[] {
-  const linked = ({ task }: { task: LinkedTask }): LinkedTask => ({ id: task.id, title: task.title });
+  const linked = ({ task }: { task: LinkedTask }): LinkedTask => ({ id: task.id, title: task.title, state: task.state });
   return pageFailedCheckWork(store, { pullRequestIds, limit, offset: 0 }).checks.map(({ check, pullRequestUrl, ending, passedReviews, mayComeFrom, fixedBy }) => ({
     id: check.id,
     name: check.name,

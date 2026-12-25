@@ -157,9 +157,8 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
-import { type PullRequestCommits, pullRequestCommits } from "./pull-request-commits.ts";
 import { type Connections, latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns, sessionLiveness } from "./live-work.ts";
-import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
+import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
 export type Row = Record<string, unknown>;
@@ -341,6 +340,11 @@ SELECT w.session_id, p.path FROM (
   SELECT session_id, repo_id FROM tasks WHERE session_id IS NOT NULL
   UNION SELECT r.session_id, COALESCE(t.repo_id, vt.repo_id, f.repo_id)${RUN_FROM} WHERE r.session_id IS NOT NULL
 ) w JOIN repos p ON p.id = w.repo_id WHERE w.session_id IN (SELECT value FROM json_each(?)) ORDER BY p.path`;
+
+/** The runs of one role on the tasks given, oldest first. */
+const WORKER_RUNS_SQL = `
+SELECT r.task_id, ${RUN_HOST} AS host, r.model, r.requested_model, r.started_at, r.ended_at FROM runs r
+WHERE r.role = ?1 AND r.task_id IN (SELECT value FROM json_each(?2)) ORDER BY r.started_at, r.id`;
 
 // A check run's row names no feature branch, so it is its task's.
 const CHECK_RUN_SQL = `
@@ -602,7 +606,7 @@ export type StoppedRun = { runId: string; taskId: string | null; taskTitle: stri
 /** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
 export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
 /** One refused gate decision; `reason` is its reason's first line, and `task` the task of the run it stopped, null when it names none. */
-export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; task: LinkedTask | null; at: string };
+export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; task: Pick<LinkedTask, "id" | "title"> | null; at: string };
 /** The gate's refusals, newest first, over its answered decisions; `withoutRepo` counts the refusals a read of one repo leaves out as they name none. */
 export type GateRefusals = { refusals: Listed<GateRefusal>; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
 
@@ -1299,11 +1303,38 @@ export class RecordQueries {
   }
 
   pullRequestDetail(id: string): PullRequestDetail | null {
-    return pullRequestDetail(this.db, this.store, id);
+    return pullRequestDetail(this.db, this.store, id, (taskId, featureId) => this.pullRequestTasks(taskId, featureId));
   }
 
-  pullRequestCommits(projectDir: string, id: string): Promise<PullRequestCommits | null> {
-    return pullRequestCommits(this.db, projectDir, id);
+  /** A pull request's task, or its feature branch's tasks, from the rows the Tasks page lists, each with its issue, its newest worker run's host and model and how long its ended worker runs took. */
+  private pullRequestTasks(taskId: string | null, featureId: string | null): PullRequestTask[] {
+    const listed = this.all(`${TASK_LIST_SQL} WHERE t.id = ?1 OR t.feature_id = ?2 ORDER BY t.id`, taskId as string, featureId as string).map(taskRow);
+    const ids = JSON.stringify(listed.map((task) => task.id));
+    const workOf = Map.groupBy(this.all(WORKER_RUNS_SQL, WORKER, ids), (run) => run.task_id);
+    const issueStates = new Map(this.all("SELECT i.id, i.state FROM issues i WHERE i.id IN (SELECT t.issue_id FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?)))", ids).map((issue) => [issue.id, String(issue.state)]));
+    return this.listedTasks(listed, [], this.closings(undefined)).map((task): PullRequestTask => {
+      const work = workOf.get(task.id) ?? [];
+      const newest = work.at(-1);
+      const ended = work.filter((run) => run.ended_at !== null);
+      const intent = (task.spec as { intent?: unknown } | null)?.intent;
+      return {
+        id: String(task.id),
+        title: String(task.title),
+        state: String(task.state),
+        kind: task.kind as string | null,
+        intent: typeof intent === "string" && intent !== "" ? intent : null,
+        commit_sha: task.commit_sha as string | null,
+        agent_runs: Number(task.agent_runs),
+        tokens: task.tokens as TaskTokenTotal,
+        amount: task.amount as TaskAmountTotal,
+        closed_at: task.closed_at as string | null,
+        host: (newest?.host ?? null) as string | null,
+        model: (newest?.model ?? null) as string | null,
+        requested_model: (newest?.requested_model ?? null) as string | null,
+        work_ms: ended.length === 0 ? null : ended.reduce((sum, run) => sum + Date.parse(String(run.ended_at)) - Date.parse(String(run.started_at)), 0),
+        issue: { id: String(task.issue_id), title: String(task.issue_title), state: issueStates.get(task.issue_id)! },
+      };
+    });
   }
 
   features(repo?: string): Row[] {
