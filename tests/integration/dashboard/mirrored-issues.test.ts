@@ -61,7 +61,7 @@ test("a close the remote took is recorded as the Human's", async () => {
   };
   const { status, sent } = await close(answer);
   expect(status).toBe(200);
-  expect(sent).toEqual([{ target: { remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-11-26T00:00:00Z", base: { state: { state: "open", status: null } }, logins: null }, edit: { state: "closed" } }]);
+  expect(sent).toEqual([{ target: { remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-11-26T00:00:00Z", base: { state: { state: "open", status: null } }, logins: null, isStatusRead: false }, edit: { state: "closed" } }]);
   expect(recorded()).toMatchObject({ state: "closed", actor: { kind: "human" }, events: 2 });
 });
 
