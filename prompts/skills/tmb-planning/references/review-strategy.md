@@ -33,7 +33,7 @@ For a change whose miss would cost far more than several reviews. Ask the Human 
    Wait for: `panel`, whose `starts` holds one start per host.
 2. Start every one at once: a start with `startOn` by running its command in the background, one with `startLine` as a reviewer subagent whose prompt is that line alone. Give none of them another's findings, or your own.
 3. When each has ended, call `feature_brief` again with the feature alone. `waitsFor` says what is still missing, and `missing` names each host with no report and why. Start a missing one again, or go on without it once two reported. A run whose host died stays open and holds the panel: once you know it is dead, run its start in `replacements`, which ends it.
-4. `starts` then holds the last reviewer's. Start it: its verdict alone passes or fails the branch.
+4. `starts` then holds the last reviewer's. Start it: its verdict alone passes or fails the branch. When `waitsFor` says the base moved, there is none to start: merge the base in and start an ordinary review, which gets the reports' blocking findings.
 5. Tell the Human the verdict, which host found each blocking finding, each reported finding the last reviewer showed not to hold with what it ran, and each missing host with why; for one that never started, its command's own output says why. With no verdict, because a finding could be shown neither way, put that finding to the Human.
 
 A new tip ends the panel: a fix is then judged by an ordinary review, or by a new panel with a new yes. Blocking findings no verdict settled go on that review's checklist. To drop a panel at the same tip, call `feature_brief` with review `standard` or `deep`.
