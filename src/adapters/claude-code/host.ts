@@ -136,8 +136,12 @@ export const LOCAL_RUN = {
   model: "claude-opus-4-6",
   /** A fixed word that is no secret, so Claude Code sends no real credential to the local server. */
   authToken: "tmb-local",
-  /** The context length the docs tell the user to give the server, for `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. */
-  autoCompactWindow: 64_000,
+  /** The smallest context window Claude Code accepts for `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; a lower value warns and falls back to 100,000. */
+  autoCompactWindow: 100_000,
+  /** `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, so compaction triggers at about 48,000 to 52,000 tokens of the 100,000 window, leaving room for an answer inside a 64k server window. */
+  autoCompactPct: 55,
+  /** `CLAUDE_CODE_MAX_OUTPUT_TOKENS`: caps one answer so the conversation and its answer fit in the server's 64k window. */
+  maxOutputTokens: 12_000,
   /**
    * Environment variables removed from the started process and blanked in the inline `--settings`'s
    * `env`. Both are needed: removing them from the process environment stops inherited values, and
