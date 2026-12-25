@@ -100,6 +100,23 @@ describe("the sessions a project's running tool servers name", () => {
     expect(tmb.connections(project)).toEqual({ sessions: [{ host: "claude-code", id: "start-only" }], unnamed: true });
   });
 
+  test("a lease with hostSession: null reads as naming no session", () => {
+    const tmb = updater();
+    const pid = liveProcess().pid!;
+    mkdirSync(path.dirname(leaseFile(pid)), { recursive: true });
+    writeFileSync(leaseFile(pid), JSON.stringify({ pid, project, startedAt: new Date().toISOString(), build: "0.1.0-dev.1", hostSession: null }));
+    expect(tmb.connections(project)).toEqual({ sessions: [], unnamed: true });
+  });
+
+  test("addHostSession returns whether the lease now holds the session", () => {
+    const tmb = updater();
+    const pid = liveProcess().pid!;
+    expect(tmb.addHostSession(pid, { host: "codex", id: "c-1" })).toBe(false);
+    tmb.startSession(project, pid);
+    expect(tmb.addHostSession(pid, { host: "codex", id: "c-1" })).toBe(true);
+    expect(tmb.addHostSession(pid, { host: "codex", id: "c-1" })).toBe(true);
+  });
+
   test("addHostSession records sessions once, keeps every lease update before and after, and deduplicates across both fields", () => {
     const tmb = updater();
     const pid = liveProcess().pid!;

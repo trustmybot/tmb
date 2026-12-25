@@ -1,4 +1,4 @@
-// `tmb role start`: run a role on the host role_hosts names, and keep in the record what that host reported of the
+// `tmb role start`: run a role on the host --host or role_hosts names, and keep in the record what that host reported of the
 // run (ADAPTERS.md, "A worker or reviewer on another host"). Its stdout is the host's final answer alone.
 import { spawn } from "node:child_process";
 import { once } from "node:events";

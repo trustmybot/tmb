@@ -158,7 +158,7 @@ describe("the starts of a panel", () => {
     expect(refusal(() => panelOn(C)).message).toContain(`names the hosts ${A}, ${B}, not ${C}`);
     expect(refusal(() => panelOn("host-gone")).message).toContain("--host: ");
     expect(refusal(() => plan({ review: "panel" })).message).toContain("needs --host <id>");
-    expect(refusal(() => plan({ review: "deep", host: B })).message).toContain("--host goes only with --review panel");
+    expect(plan({ review: "deep", host: B }).host).toBe(B);
     await report(A);
     await report(B);
     planner();
