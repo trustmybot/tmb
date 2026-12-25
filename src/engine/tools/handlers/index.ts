@@ -19,6 +19,7 @@ export * from "./feature-branches.ts";
 export * from "./feature-inputs.ts";
 export { replacedTip } from "./feature-branch-push.ts";
 export * from "./feedback.ts";
+export * from "./code-search.ts";
 export * from "./graph.ts";
 export * from "./graph-areas.ts";
 export * from "./graph-concepts.ts";

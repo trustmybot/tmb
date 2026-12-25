@@ -8,6 +8,7 @@ import { ALWAYS_LOAD_KEY, listTools } from "../../../../src/engine/tools/server.
 setDefaultTimeout(30_000);
 
 const PLANNING = [
+  "code_search",
   "code_graph_area_set",
   "code_graph_area_remove",
   "code_graph_area_list",
@@ -42,8 +43,8 @@ describe("tmb's code graph tools in tools/list", () => {
     for (const name of CODING) expect({ name, group: groupOf(name) }).toEqual({ name, group: "coding" });
   });
 
-  test("tmb tools outside the code graph carry no group", () => {
-    const grouped = own.filter((tool) => !tool.name.startsWith("code_graph_") && tool._meta?.[TOOL_GROUP_KEY] !== undefined);
+  test("tmb tools that read no code graph carry no group", () => {
+    const grouped = own.filter((tool) => !tool.name.startsWith("code_graph_") && tool.name !== "code_search" && tool._meta?.[TOOL_GROUP_KEY] !== undefined);
     expect(grouped.map((tool) => tool.name)).toEqual([]);
   });
 
