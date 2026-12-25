@@ -394,6 +394,34 @@ describe("what the Human changes there", () => {
   });
 });
 
+describe("a choice made while another change of the issue is being saved", () => {
+  const issueNamed = (title: string) => withStore((store) => store.createIssue(HUMAN, { title, body: "" }));
+  /** What the page sent, in order, without the time each was made over. */
+  const sentIn = (view: NewIssueView) => view.writes.map(({ path: at, body: { updated_at: _, ...fields } }) => [at.split("/").at(-1), fields]);
+  const mostAtOnce = (views: NewIssueView[]) => Math.max(...views.map(({ running }) => running));
+
+  test("is saved too, after it, and each field says Saving… until its own is", async () => {
+    const id = issueNamed("Slow to save");
+    const views = await page(id, [
+      { wait: "Choose labels" },
+      { holdWrites: true },
+      { menu: "Assignees", pick: "ZAzax" },
+      { menu: "Labels", pick: "area/tests" },
+      { release: "oldest" },
+      { wait: "Assignees saved" },
+      { release: "oldest" },
+      { wait: "Labels saved" },
+    ]);
+    expect(views[3]!.sections["Assignees"]).toStartWith("AssigneesSaving…ZAzax");
+    expect(views[3]!.sections["Labels"]).toStartWith("LabelsSaving…area/tests");
+    expect(views[3]!.writes).toHaveLength(1);
+    expect(views[5]!.sections["Labels"]).toStartWith("LabelsSaving…area/tests");
+    expect(sentIn(views.at(-1)!)).toEqual([["edit", { assignees: ["zax"] }], ["edit", { labels: ["area/tests"] }]]);
+    expect(mostAtOnce(views)).toBe(1);
+    expect((await detail(id)).issue).toMatchObject({ assignees: ["zax"], labels: ["area/tests"] });
+  });
+});
+
 test("a feature branch tmb found merged itself shows its newest pull request as merged", async () => {
   withStore((store) => store.updateFeature(PLANNER, ids.featureId, { state: "merged" }));
   expect((await detail(ids.issueId)).pull_requests.map((p) => [p.url.split("/").at(-1), p.state])).toEqual([["11", "merged"], ["12", "open"]]);
