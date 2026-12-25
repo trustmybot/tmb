@@ -18,7 +18,7 @@ import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
-import { behindBase, checksOf, docReviewOf, featureBriefOf, mergeBaseOf, openReviewWorktree, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { behindBase, checksOf, docReviewOf, featureBriefOf, heldBaseOf, openReviewWorktree, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { ordinaryItemsOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen, settlePanel } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { hostStartOf } from "./start-on.ts";
@@ -165,7 +165,7 @@ export class FeatureReviewService {
       if (existsSync(reviewWorktree)) requireUntouchedReview(reviewWorktree, tip, this.context.hostOwnFiles?.(reviewWorktree));
       requireTipTmbMade(store, dir, feature, tip);
       // A ruling is on the panel's own commit, against the base that commit holds, wherever the base went since; the commit the suite compared with stays.
-      const heldBase = (): string => before?.base ?? mergeBaseOf(store, dir, feature, tip);
+      const heldBase = (): string => before?.base ?? heldBaseOf(store, dir, feature, tip, "the verdict was not recorded");
       const base = part !== null ? null : ruling ? heldBase() : requireTipHoldsBase(store, dir, feature, tip, "the verdict was not recorded");
       if (!ruling) refuseReviewerWhoWrote(store, actor, feature);
       // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
@@ -218,7 +218,7 @@ export class FeatureReviewService {
     const behind = covered || !ruling ? null : behindBase(store, dir, feature, tip);
     const { localMerge, next } = covered
       ? this.afterCoverage(feature, dir, tip)
-      : { localMerge: null, next: `the planner reworks each blocking finding as a task on ${feature.name}, then starts the reviewer again${behind === null ? "" : `. The base moved: ${behind}`}` };
+      : { localMerge: null, next: `the planner reworks each blocking finding as a task on ${feature.name}, then starts the reviewer again${behind?.moved === true ? `. The base moved: ${behind.why}` : ""}` };
     return { review, feature: feature.name, covered, next, localMerge, mark, ...(cleanupProblem === null ? {} : { cleanupProblem }) };
   }
 
@@ -229,7 +229,7 @@ export class FeatureReviewService {
   private afterCoverage(feature: Feature, dir: string, tip: string): { localMerge: LocalMerge | null; next: string } {
     const open = this.store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
     // The verdict or waiver is already recorded, so a base that cannot be read is a reason to wait, not a refusal.
-    const waits = open.length > 0 ? `${open.length} task(s) on ${feature.name} are not done yet` : behindBase(this.store, dir, feature, tip);
+    const waits = open.length > 0 ? `${open.length} task(s) on ${feature.name} are not done yet` : (behindBase(this.store, dir, feature, tip)?.why ?? null);
     if (hasOrigin(dir)) {
       const next = waits === null ? `push ${feature.name} at ${tip} to origin; its pull request into ${feature.baseBranch} may then open, and one already open takes the push` : `the pull request waits: ${waits}`;
       return { localMerge: null, next };

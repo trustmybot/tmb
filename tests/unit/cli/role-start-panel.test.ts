@@ -73,5 +73,5 @@ test("the printed brief says that the base moved under an open panel, and keeps 
   git(dir, "commit", "-q", "--allow-empty", "-m", "moved");
   const brief = await printed();
   expect(brief).toContain("merge it into the branch once the panel is ruled on");
-  expect(brief).toMatch(/the base moved: .*merge main into feat\/x and have the new tip reviewed before the pull request\. Do so once you ruled/u);
+  expect(brief).toMatch(/the base moved: .*fetch main, merge it into feat\/x, and open the pull request only once the new tip is reviewed\. Do so once you ruled/u);
 });

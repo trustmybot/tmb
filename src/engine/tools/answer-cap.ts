@@ -19,6 +19,8 @@ const BRIEF_TASK_LISTS = [["review", "tasks"], ["groups"]] as const;
 /** The lists of feature_brief that its `from` reads on in, in the order it numbers their entries, and the input field itself. */
 const BRIEF_ENTRY_LISTS = [["checklist"], ["panel", "notes"]] as const;
 const BRIEF_FROM_FIELD = "from";
+/** The fields that tell feature_brief's brief from any other answer: another tool may take a `from` of its own. */
+const BRIEF_MARKS = ["checklist", "reviewRange"] as const;
 /** The room kept for the sentence that names the `from` to call. */
 const FROM_ADVICE_ROOM = 200;
 
@@ -50,13 +52,17 @@ export function capAnswer(
   } catch {
     return cutPlainText(text, inputFields, cap);
   }
-  return inputFields.includes(BRIEF_FROM_FIELD) ? cutBrief(root, text, inputFields, cap) : cutAnswer(root, text, inputFields, cap, input);
+  return isBrief(root) ? cutBrief(root, text, inputFields, cap, input) : cutAnswer(root, text, inputFields, cap, input);
+}
+
+function isBrief(root: Json): boolean {
+  return root !== null && typeof root === "object" && !Array.isArray(root) && BRIEF_MARKS.every((field) => field in root);
 }
 
 /** An answer cut by cutAnswer whose note, when an entry of BRIEF_ENTRY_LISTS was left out or cut, names the `from` to call for it. */
-function cutBrief(root: Json, text: string, inputFields: readonly string[], cap: number): string {
+function cutBrief(root: Json, text: string, inputFields: readonly string[], cap: number, input: Readonly<Record<string, unknown>>): string {
   const entriesOf = (answer: Json): string[][] => BRIEF_ENTRY_LISTS.map((path) => valueAt(answer, path)).map((list) => (Array.isArray(list) ? list.map((entry) => JSON.stringify(entry)) : []));
-  const cut = cutAnswer(root, text, inputFields, cap - FROM_ADVICE_ROOM, {});
+  const cut = cutAnswer(root, text, inputFields, cap - FROM_ADVICE_ROOM, input);
   let answer: { [key: string]: Json };
   try {
     answer = JSON.parse(cut) as { [key: string]: Json };

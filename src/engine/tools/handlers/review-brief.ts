@@ -3,7 +3,7 @@
 // reviews in a worktree of its own, detached at the tip, which feature_brief hands it.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
+import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import { type Feature, type Review, type Store, featureDependencies } from "../../record/index.ts";
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
@@ -122,11 +122,18 @@ function baseOf(store: Store, dir: string, feature: Feature): string {
  */
 export function mergeBaseOf(store: Store, dir: string, feature: Feature, tip: string): string {
   try {
-    const merged = runGit(dir, ["merge-base", baseOf(store, dir, feature), tip]);
-    return merged.ok ? merged.stdout : feature.baseCommit;
+    return heldBaseOf(store, dir, feature, tip, "its merge base is not known");
   } catch {
     return feature.baseCommit;
   }
+}
+
+/** The commit of its base branch that `tip` holds, wherever the base went since. `doing` names what was refused. A base git cannot read refuses with why. */
+export function heldBaseOf(store: Store, dir: string, feature: Feature, tip: string, doing: string): string {
+  const base = baseOf(store, dir, feature);
+  const merged = runGit(dir, ["merge-base", base, tip]);
+  if (merged.ok) return merged.stdout;
+  throw new HandlerError("refused", `git finds no commit that the feature branch ${feature.name} at ${tip} shares with its base branch ${feature.baseBranch} (${base}), so ${doing}: ${gitFailure(merged)}`);
 }
 
 /**
@@ -142,13 +149,14 @@ export function requireTipHoldsBase(store: Store, dir: string, feature: Feature,
   );
 }
 
-/** That `tip` does not hold the tip of the feature's base branch, and what that asks before the pull request, or why git cannot say; null when it holds it. */
-export function behindBase(store: Store, dir: string, feature: Feature, tip: string): string | null {
+/** That `tip` does not hold the tip of the feature's base branch, and what that asks before the pull request, or, with `moved` false, why git cannot say; null when it holds it. */
+export function behindBase(store: Store, dir: string, feature: Feature, tip: string): { moved: boolean; why: string } | null {
   try {
     const base = baseOf(store, dir, feature);
-    return isAncestor(dir, base, tip) ? null : `${tip} does not hold the tip of the base branch ${feature.baseBranch} (${base}): merge ${feature.baseBranch} into ${feature.name} and have the new tip reviewed before the pull request`;
+    if (isAncestor(dir, base, tip)) return null;
+    return { moved: true, why: `${tip} does not hold the tip of the base branch ${feature.baseBranch} (${base}): fetch ${feature.baseBranch}, merge it into ${feature.name}, and open the pull request only once the new tip is reviewed` };
   } catch (error) {
-    if (error instanceof HandlerError) return error.message;
+    if (error instanceof HandlerError) return { moved: false, why: error.message };
     throw error;
   }
 }

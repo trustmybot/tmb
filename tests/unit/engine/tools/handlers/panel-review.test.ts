@@ -9,6 +9,7 @@ import { type Actor, PANEL_REPORT } from "../../../../../src/engine/record/index
 import { beginHostStart, coveredCommits, endedReviewWorktrees, featureBrief, featureDrop, featureWaive, history, hostStartPlan, reviewRecord, reviewWorktreePath, reviewWorktreesOf, runList, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
 import { featureBriefSchema, type PanelRole, type PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { requireTipHoldsBase } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
@@ -372,7 +373,7 @@ describe("the planner's ruling", () => {
     expect(brief.checklist).toEqual([
       expect.stringContaining(`1. The answer of ${A} is in: read`),
       expect.stringContaining(`2. The answer of ${B} is in: read`),
-      expect.stringContaining("3. Each note in the brief's panel.notes"),
+      expect.stringContaining("3. The notes in the brief's panel.notes, "),
       expect.stringContaining("4. Findings named in blocking that say the same merged"),
       expect.stringContaining("5. Each finding named in blocking names"),
       `6. ${found(A, "one")} (answered by host-b, host-b-model: holds: a test shows it)`,
@@ -760,15 +761,15 @@ describe("a panel, its base and the branch's open tasks", () => {
       expect("baseMoved" in status()).toBe(false);
       moveBase();
       const moved = git(project, "rev-parse", "main");
-      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): merge main into feat/goal and have the new tip reviewed before the pull request\\. Do so once you ruled`, "u")) });
+      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): fetch main, merge it into feat/goal, and open the pull request only once the new tip is reviewed\\. Do so once you ruled`, "u")) });
       await answer(B);
       expect(status().waitsFor).toBeNull();
       const ruled = tip();
       const result = await rule(verdict === "pass" ? {} : { blocking: ["it is wrong"] });
-      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): merge main into ${FEATURE} and have the new tip reviewed`) });
+      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): fetch main, merge it into ${FEATURE}, and open the pull request only once the new tip is reviewed`) });
       expect(result.review.findings.at(-1)!.text).toStartWith(`Panel review at ${ruled.slice(0, 12)} against main at ${judged.slice(0, 12)}: `);
       expect(feature().state).toBe("open");
-      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/before the pull request$/u) });
+      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/only once the new tip is reviewed$/u) });
 
       mergeInto(project, path.join(scratch, "holder"), FEATURE);
       const merged = planner();
@@ -791,6 +792,21 @@ describe("a panel, its base and the branch's open tasks", () => {
     expect(review.verdict).toBe("pass");
     expect(review.findings.at(-1)!.text).toContain(`against main at ${judged.slice(0, 12)}: `);
     expect(readFileSync(ran, "utf8").trim().split("\n").sort()).toEqual([tip(), judged].sort());
+  });
+
+  test("a ruling is refused with git's reason when the base cannot be read, and the brief does not say that the base moved", async () => {
+    await opened();
+    await report(A);
+    await report(B);
+    git(project, "branch", "-m", "main", "trunk");
+    const brief = planner();
+    expect(brief.base).toBeNull();
+    expect("baseMoved" in brief.panel!).toBe(false);
+    for (const given of [{}, { blocking: ["it is wrong"] }]) expect(await ruleRefused(given)).toBe(refusal(() => requireTipHoldsBase(store, project, feature(), tip(), "")).message);
+    expect(await ruleRefused()).toContain("main");
+    expect(store.listFeatureReviews(feature().id)).toEqual([]);
+    git(project, "branch", "-m", "trunk", "main");
+    expect((await rule()).covered).toBe(true);
   });
 
   test("an ordinary verdict at the panel's tip is refused once the base moved, as before", async () => {
@@ -836,6 +852,7 @@ describe("a list too long for one answer", () => {
     const full = planner();
     const notes = (full.panel as PanelStatus).notes;
     expect(notes).toHaveLength(20);
+    expect(full.checklist!.filter((item) => item.includes("panel.notes, 20 in all, read to the last"))).toHaveLength(1);
     const from = Number(brief.answer_cut.match(/Call feature_brief with feature and from (\d+) to read on/u)![1]);
     const shown = [...brief.checklist, ...brief.panel.notes];
     expect(shown.slice(0, from - 1)).toEqual([...full.checklist!, ...notes].slice(0, from - 1));

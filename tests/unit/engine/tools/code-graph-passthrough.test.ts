@@ -25,6 +25,8 @@ import {
   taskStart,
   WRITING_CODE_GRAPH_TOOLS,
 } from "../../../../src/engine/tools/handlers/index.ts";
+import { ANSWER_CUT_FIELD, capAnswer, TOOL_ANSWER_CAP } from "../../../../src/engine/tools/answer-cap.ts";
+import { codeGraphInputFields } from "../../../../src/engine/tools/handlers/code-graph-passthrough.ts";
 import { listTools, ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
@@ -298,6 +300,38 @@ describe("tools/call runs code-graph's tool on tmb's view", () => {
       { lookup: "code_graph_scope", query: "ghostFn", detail: "anchor not found" },
       { lookup: "code_graph_scope", query: "zzqqxx", detail: "nothing in scope" },
     ]);
+  });
+
+  test("code_graph_edges, which takes from and offset, is read to its last row from any offset when its answers are cut", async () => {
+    const count = 90;
+    const fileOf = (area: string, index: number) => `src/${area}/${"a-folder-with-a-long-name/".repeat(4)}part-${index}.ts`;
+    const files = Array.from({ length: count }, (_, index) => [
+      [fileOf("callee", index), `export function callee${index}(): number {\n  return ${index};\n}\n`],
+      [fileOf("caller", index), `import { callee${index} } from "../${"../".repeat(4)}callee/${"a-folder-with-a-long-name/".repeat(4)}part-${index}";\n\nexport function caller${index}(): number {\n  return callee${index}();\n}\n`],
+    ]).flat();
+    commit(project, Object.fromEntries(files));
+    for (const name of ["callee", "caller"]) await graphAreaUpsert(store, PLANNER, { name, purpose: `The ${name}s.`, include: [`src/${name}/**`] }, context());
+    type Page = { total: number; pairs: unknown[]; nextOffset?: number; [ANSWER_CUT_FIELD]?: string };
+    const readOn = async (from: number) => {
+      const rows: unknown[] = [];
+      let cuts = 0;
+      let total = 0;
+      for (let offset: number | undefined = from; offset !== undefined; ) {
+        const input: Record<string, unknown> = { from: "caller", to: "callee", limit: 100, offset };
+        const page = JSON.parse(capAnswer(JSON.stringify(await call("code_graph_edges", input)), codeGraphInputFields("code_graph_edges"), TOOL_ANSWER_CAP, input)) as Page;
+        if (page[ANSWER_CUT_FIELD] !== undefined) cuts += 1;
+        expect(page[ANSWER_CUT_FIELD] ?? "").not.toContain("feature_brief");
+        expect(page.nextOffset ?? Infinity).toBeGreaterThan(offset);
+        rows.push(...page.pairs);
+        total = page.total;
+        offset = page.nextOffset;
+      }
+      return { rows, cuts, total };
+    };
+    const whole = await readOn(0);
+    expect(whole.cuts).toBeGreaterThan(1);
+    expect(whole.rows).toHaveLength(whole.total);
+    expect((await readOn(7)).rows).toEqual(whole.rows.slice(7));
   });
 
   test("code-graph's refusal is tmb's, its text unchanged", async () => {

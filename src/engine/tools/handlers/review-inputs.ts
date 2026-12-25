@@ -79,7 +79,7 @@ export type PanelReplacement = PanelStart & { runs: string[]; when: string };
  * `waitsFor` what that ruling waits for, null once it waits for nothing and in a settled panel.
  * With only answers never started left, it says both ways on, and the ruling is open: the brief's checklist asks why each is missing.
  * `missingAnswers` is empty until the reports are in, and `notes` until the ruling is open. `baseMoved` says that the tip no longer
- * holds the base and what that asks before the pull request; it holds nothing in the panel up, and is absent when the tip holds it.
+ * holds the base and what that asks before the pull request; it holds nothing in the panel up, and is absent when the tip holds it or git cannot read the base.
  */
 export type PanelStatus = {
   hosts: string[];

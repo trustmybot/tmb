@@ -126,6 +126,21 @@ describe("capAnswer", () => {
     expect(answer[ANSWER_CUT_FIELD]).toContain(`Ask again with offset ${next} to read the rest`);
   });
 
+  test("a page of a tool with both from and offset is cut as any other: counted from the call's offset, at the full cap, to its last row", () => {
+    const rows = Array.from({ length: 1_000 }, (_, index) => item(index));
+    const read: unknown[] = [];
+    for (let offset: number | undefined = 300; offset !== undefined; ) {
+      const text = JSON.stringify({ rows: rows.slice(offset), total: rows.length, offset });
+      const capped = capAnswer(text, ["from", "to", "limit", "offset"], TOOL_ANSWER_CAP, { from: "cart", offset });
+      expect(capped).toBe(capAnswer(text, ["to", "limit", "offset"], TOOL_ANSWER_CAP, { offset }));
+      const page = JSON.parse(capped) as { rows: unknown[]; nextOffset?: number };
+      read.push(...page.rows);
+      expect(page.nextOffset ?? Infinity).toBeGreaterThan(offset);
+      offset = page.nextOffset;
+    }
+    expect(read).toEqual(rows.slice(300));
+  });
+
   test("a boolean more becomes true on a cut page", () => {
     const items = Array.from({ length: 1_000 }, (_, index) => item(index));
     const capped = capAnswer(JSON.stringify({ items, more: false }), ["offset"], TOOL_ANSWER_CAP, {});
