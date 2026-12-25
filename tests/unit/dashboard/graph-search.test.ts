@@ -75,6 +75,42 @@ describe("an entry that stays from an earlier search", () => {
   });
 });
 
+describe("a chosen entry", () => {
+  const NONE_CHOSEN = { chosen: [], isOpen: true };
+
+  test("is forgotten in another repo whose entry has the same id, and Enter opens nothing", () => {
+    expect(report.chosenInRepo.chosen).toEqual(["Functionzzsrc/a.ts:5"]);
+    expect(report.enterInOtherRepo).toMatchObject({ ...NONE_CHOSEN, options: ["Functionothersrc/a.ts:5"], hash: "#/code" });
+    expect(report.backInRepo).toMatchObject({ ...NONE_CHOSEN, options: report.chosenInRepo.options });
+  });
+
+  test("is forgotten when the address changes the area, there and back", () => {
+    expect(report.chosenInProject.chosen).toEqual(["Functionzzsrc/a.ts:5"]);
+    expect(report.enterInArea).toMatchObject({ ...NONE_CHOSEN, options: report.chosenInProject.options, hash: "#/code?area=shop" });
+    expect(report.backInProject).toMatchObject({ ...NONE_CHOSEN, options: report.chosenInProject.options });
+  });
+
+  test("is forgotten when the area's label is removed", () => {
+    expect(report.chosenInArea.chosen).toEqual(["Functionzzsrc/a.ts:5"]);
+    expect(report.enterAfterLabel).toMatchObject({ ...NONE_CHOSEN, options: report.chosenInArea.options, hash: "#/code" });
+  });
+});
+
+describe("closing the search", () => {
+  test("by Escape forgets the earlier results and the chosen entry", () => {
+    expect(report.afterEscape).toMatchObject(ONLY_SEARCHING);
+    expect(report.sameWordsAfterEscape).toMatchObject({ options: ["Functionzzsrc/a.ts:5"], chosen: [] });
+  });
+
+  test("by its button forgets the earlier results", () => {
+    expect(report.afterCloseButton).toMatchObject(ONLY_SEARCHING);
+  });
+
+  test("forgets them when its box was cleared first", () => {
+    expect(report.afterClearingAndEscape).toMatchObject(ONLY_SEARCHING);
+  });
+});
+
 describe("the Code group", () => {
   const none = { first: [], mayHaveMore: false };
   const kindWords = (kinds: string[]) => {
