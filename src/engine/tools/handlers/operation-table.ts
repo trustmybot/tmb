@@ -5,6 +5,7 @@ import { runningName } from "../../platform/index.ts";
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
+import * as codeSearch from "./code-search.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
@@ -411,6 +412,16 @@ const DEFINITIONS = {
     inputSchema: roles.roleDeleteSchema,
     run: roles.roleDelete,
     annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  code_search: {
+    title: "Search the code by topic",
+    group: "planning",
+    permission: "code_graph.read",
+    description:
+      "Search the code graph by topic: up to three concepts (flows and rules) and areas about it, best match first, and apart from them the files and symbols found. Use it when you have a topic or a question, such as \"how does sync work\" or \"where are permissions checked\"; for a known symbol name or path use code_graph_find, and for issues and decisions issue_search. With area, both lists stay in it and the areas nested in it; when no concept or area there matches, outside names up to three from elsewhere.",
+    inputSchema: codeSearch.codeSearchSchema,
+    run: codeSearch.codeSearch,
+    annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_concept_set: {
     title: "Record a code-graph concept",

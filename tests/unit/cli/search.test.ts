@@ -1,8 +1,12 @@
-// `tmb search` shows one line per hit, with the count of an issue's other matches.
+// `tmb search`: areas, concepts, code and issues by topic, each under its heading; the filters that
+// narrow it; and issues still found when the code graph cannot be read.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { SearchCommand } from "../../../src/cli/commands/search.ts";
+import { UsageError } from "../../../src/cli/program/index.ts";
 import { git } from "../../lib/git.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
+import { openRecord, runTool, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -12,12 +16,13 @@ let record: TestRecord;
 
 beforeEach(() => {
   record = openRecord();
-  git(record.dir, "init", "-q");
 });
 
 afterEach(() => record.close());
 
 describe("tmb search", () => {
+  beforeEach(() => void git(record.dir, "init", "-q"));
+
   test("shows how many more entries of an issue matched, only when there are any", async () => {
     const { store, dir } = record;
     const many = store.createIssue(HUMAN, { title: "Walrus plan" });
@@ -44,5 +49,122 @@ describe("tmb search", () => {
     expect(text).toContain(`${pullRequest}  open    https://github.com/o/r/pull/4\n  pull_request_review ${member}: a walrus from a member`);
     expect(text).toContain(`${pullRequest}  open    https://github.com/o/r/pull/4\n  pull_request_review ${stranger}: (text left out: written by sam, NONE)`);
     expect(text).not.toContain("script");
+  });
+});
+
+const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
+
+/** Runs `tmb search` in the record's project; what it wrote to each stream, and its exit code. */
+async function search(...args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const [out, err]: [string[], string[]] = [[], []];
+  const code = await new SearchCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => record.dir }).run(args);
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+const HEADINGS = ["Areas and concepts:", "Code:", "Issues, notes and decisions:"];
+const headingsOf = (out: string) => out.split("\n").filter((line) => HEADINGS.includes(line));
+
+describe("tmb search in a project with a code graph", () => {
+  let issue: string;
+
+  beforeEach(async () => {
+    const { dir, store } = record;
+    gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.ts": "export function applyDiscount(total: number) {\n  return total;\n}\n", "src/mail.ts": "export function sendMail() {}\n" }, "main", OWN_IDENTITY);
+    record.set("base_branch", "main");
+    const planner = (tool: string, input: Record<string, unknown>) => runTool(tool, store, PLANNER, input, { projectDir: dir });
+    await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", include: ["src/pricing/**"] });
+    await planner("code_graph_area_set", { name: "mail", purpose: "Messages.", include: ["src/mail.ts"] });
+    await planner("code_graph_concept_set", { name: "Discount rule", kind: "rule", body: "It is never negative.", anchors: ["src/pricing/discount.ts#applyDiscount"] });
+    issue = store.createIssue(HUMAN, { title: "The discount is wrong" });
+  });
+
+  test("with no filter it shows areas and concepts, then code, then issues, each under its heading", async () => {
+    const { code, out, err } = await search("how", "does", "the", "discount", "work");
+    expect({ code, err }).toEqual({ code: 0, err: "" });
+    expect(headingsOf(out)).toEqual(HEADINGS);
+    expect(out).toContain("concept  Discount rule  (rule, verified)\n  It is never negative.\n  1. src/pricing/discount.ts#applyDiscount");
+    expect(out).toContain("area     pricing\n  Prices and discounts.");
+    expect(out).toContain("function  applyDiscount  src/pricing/discount.ts:1");
+    expect(out).toContain(`${issue}  open    The discount is wrong`);
+  });
+
+  test("leaves out an empty group, and says when all are", async () => {
+    expect(headingsOf((await search("sendMail")).out)).toEqual(["Code:"]);
+    expect((await search("zzqqxx")).out).toBe("No matches.");
+  });
+
+  test("--type searches one of the four, and filters go in any order with --area", async () => {
+    for (const type of ["concept", "area"]) {
+      const { out } = await search("discount", "--type", type);
+      expect(headingsOf(out)).toEqual(["Areas and concepts:"]);
+      expect(out).toContain(`${type.padEnd(7)}  `);
+      expect(out).not.toContain(`${(type === "area" ? "concept" : "area").padEnd(7)}  `);
+    }
+    expect(headingsOf((await search("discount", "--type", "code")).out)).toEqual(["Code:"]);
+    expect(headingsOf((await search("discount", "--type", "issue")).out)).toEqual(["Issues, notes and decisions:"]);
+    expect(await search("--type", "code", "--area", "pricing", "discount")).toEqual(await search("discount", "--area", "pricing", "--type", "code"));
+  });
+
+  test("--area leaves issues out and names matches outside it apart", async () => {
+    expect(headingsOf((await search("discount", "--area", "pricing")).out)).toEqual(["Areas and concepts:", "Code:"]);
+    expect((await search("discount", "--area", "mail")).out).toMatch(/^No concept or area in the area mail matches, and no code in it does; search again without the area\.\n\nAreas and concepts outside mail:\n(concept  Discount rule|area     pricing)\n/);
+  });
+
+  test("an unknown area fails with the closest name", async () => {
+    expect(await search("discount", "--area", "pricnig")).toEqual({ code: 1, out: "", err: 'tmb search: no area "pricnig" in the code graph; the closest is pricing' });
+  });
+
+  test("--limit is the most of each group", async () => {
+    const found = JSON.parse((await search("discount", "--limit", "1", "--json")).out) as Record<string, unknown[]>;
+    expect(Object.entries(found).map(([group, hits]) => [group, hits.length])).toEqual([["topics", 1], ["code", 1], ["issues", 1]]);
+    expect((await search("discount", "--limit", "0")).code).toBe(1);
+  });
+
+  test("--json gives what code_search answers, and leaves out what was not searched", async () => {
+    const answer = (await runTool("code_search", record.store, PLANNER, { query: "discount" }, { projectDir: record.dir })) as { topics: unknown; code: unknown };
+    const found = JSON.parse((await search("discount", "--json")).out) as Record<string, unknown>;
+    expect(found).toMatchObject({ topics: answer.topics, code: answer.code, issues: [{ id: issue }] });
+    const keys = async (...args: string[]) => Object.keys(JSON.parse((await search("discount", "--json", ...args)).out) as object);
+    expect(await keys("--type", "issue")).toEqual(["issues"]);
+    expect(await keys("--type", "area")).toEqual(["topics"]);
+    expect(await keys("--area", "pricing")).toEqual(["topics", "code"]);
+  });
+
+  test("a graph that cannot be read: issues are still shown, with why code is not; a search of code alone fails with it", async () => {
+    writeFileSync(record.graphFile(), "not a database at all ".repeat(200));
+    const { code, out, err } = await search("discount");
+    expect(code).toBe(0);
+    expect(headingsOf(out)).toEqual(["Issues, notes and decisions:"]);
+    expect(err).toStartWith("Areas, concepts and code were not searched: The code graph of this project cannot be built: ");
+    expect(err).not.toContain("\n");
+    const alone = await search("discount", "--type", "code");
+    expect(alone).toMatchObject({ code: 1, out: "" });
+    expect(alone.err).toContain("is damaged");
+  });
+});
+
+describe("tmb search with no graph built", () => {
+  test("shows issues, says why code was not searched, and builds nothing; a search of code alone fails with the reason", async () => {
+    gitRepo(record.dir, { "a.ts": "export function walrus() {}\n" }, "main", OWN_IDENTITY);
+    record.set("base_branch", "main");
+    const issue = record.store.createIssue(HUMAN, { title: "Walrus plan" });
+    const reason = "the code graph of this project is not built yet; the dashboard's Code Graph page builds it, as an agent's first lookup does";
+    const full = await search("walrus");
+    expect(full).toMatchObject({ code: 0, err: `Areas, concepts and code were not searched: ${reason}` });
+    expect(full.out).toContain(issue);
+    expect(Object.keys(JSON.parse((await search("walrus", "--json")).out) as object)).toEqual(["issues"]);
+    expect(await search("walrus", "--type", "concept")).toEqual({ code: 1, out: "", err: `tmb search: ${reason}` });
+  });
+});
+
+describe("tmb search's usage errors", () => {
+  const usageError = (...args: string[]) => search(...args).then(() => null, (error: unknown) => (error instanceof UsageError ? error.message : error));
+
+  test("an unknown type names the four, and an area takes words and no issues", async () => {
+    expect(await usageError("x", "--type", "note")).toBe("--type takes concept, area, code or issue, got note");
+    expect(await usageError("x", "--type", "issue", "--area", "pricing")).toStartWith("--area cannot go with --type issue: ");
+    expect(await usageError("x", "--type", "issue", "--repo", "api")).toStartWith("--repo cannot go with --type issue: ");
+    expect(await usageError("--area", "pricing")).toBe("--area needs search words; the dashboard's Code Graph page lists the concepts of an area");
+    expect(await usageError()).toBe("missing search words");
   });
 });

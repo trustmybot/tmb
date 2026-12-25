@@ -1,0 +1,232 @@
+// The search by topic: concepts and areas ranked together, then find's hits, over one repo's graph;
+// what an area narrows and what it says when nothing in it matches; and code_search, its tool.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
+import { type CodeSearchAnswer, type CodeSearchQuestion, HandlerError, searchCode, writeSetting } from "../../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { featureStart, type GraphAnswer, graphAreaUpsert, graphConceptUpsert, runTool } from "../../../../src/engine/tools/handlers/index.ts";
+import { listTools } from "../../../../src/engine/tools/server.ts";
+import { git } from "../../../lib/git.ts";
+import { commitFiles, gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { graphFind } from "./code-graph-calls.ts";
+
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
+
+const FILES = {
+  ".gitignore": ".tmb/\n",
+  "src/shop/cart.ts": "export function cartTotal(items: number[]): number {\n  return items.reduce((a, b) => a + b, 0);\n}\n",
+  "src/shop/pricing/discount.ts": "export function applyDiscount(total: number, percent: number): number {\n  return total - (total * percent) / 100;\n}\n",
+  "src/mail/send.ts": "export function sendReceipt(to: string): string {\n  return to;\n}\n",
+  "tests/discount.test.ts": 'import { applyDiscount } from "../src/shop/pricing/discount";\n\nexport function discount(): number {\n  return applyDiscount(1, 1);\n}\n',
+};
+
+let project: string;
+let store: Store;
+
+const context = () => ({ projectDir: project });
+const codeSearch = (input: Record<string, unknown>, actor: Actor = PLANNER) => runTool("code_search", store, actor, input, context()) as Promise<GraphAnswer<CodeSearchAnswer>>;
+const names = (found: { name: string }[] | undefined) => (found ?? []).map(({ name }) => name).sort();
+
+function withGraph<T>(use: (db: ReturnType<typeof openGraphDb>) => T): T {
+  const db = openGraphDb(project);
+  try {
+    return use(db);
+  } finally {
+    db.close();
+  }
+}
+
+const search = (question: CodeSearchQuestion) => withGraph((db) => searchCode(db, "base", question));
+const misses = () => withGraph((db) => db.query("SELECT lookup, query, detail FROM misses ORDER BY id").all());
+
+async function refusal(call: () => unknown): Promise<HandlerError> {
+  try {
+    await call();
+  } catch (error) {
+    if (error instanceof HandlerError) return error;
+    throw error;
+  }
+  throw new Error("expected a HandlerError, but the call succeeded");
+}
+
+beforeEach(async () => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-code-search-")));
+  gitRepo(project, FILES, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
+  if (!opened.ok) throw opened.error;
+  store = opened.store;
+  writeSetting(store, HUMAN, "base_branch", "main");
+  const area = (name: string, purpose: string, include: string, parent?: string) => graphAreaUpsert(store, PLANNER, { name, purpose, include: [include], ...(parent === undefined ? {} : { parent }) }, context());
+  await area("shop", "The cart and what it costs.", "src/shop/**");
+  await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", "shop");
+  await area("mail", "Messages to customers.", "src/mail/**");
+  const concept = (name: string, kind: string, body: string, anchors: string[]) => graphConceptUpsert(store, PLANNER, { name, kind, body, anchors }, context());
+  await concept("Loyalty rule", "rule", "A discount never makes a total negative. Also asked as: why is my coupon refused?", ["src/shop/pricing/discount.ts#applyDiscount"]);
+  await concept("Checkout", "flow", "The cart is summed, then a receipt goes out by mail.", ["src/shop/cart.ts#cartTotal", "src/mail/send.ts"]);
+});
+
+afterEach(() => {
+  store.close();
+  rmSync(project, { recursive: true, force: true });
+});
+
+describe("a search by topic", () => {
+  test("a question gives the concepts and areas about it, whole, and find's hits unchanged", async () => {
+    const answer = search({ words: "how does checkout work" });
+    expect(answer.topics?.[0]).toEqual({
+      kind: "concept",
+      name: "Checkout",
+      conceptKind: "flow",
+      text: "The cart is summed, then a receipt goes out by mail.",
+      status: "verified",
+      steps: [
+        { path: "src/shop/cart.ts", name: "cartTotal" },
+        { path: "src/mail/send.ts", name: null },
+      ],
+    });
+    for (const words of ["discount", "how does checkout work"]) expect(search({ words }).code).toEqual((await graphFind(store, PLANNER, { query: words }, context())).hits);
+    expect(search({ words: "discount", limit: 1 }).code).toEqual((await graphFind(store, PLANNER, { query: "discount", k: 1 }, context())).hits);
+  });
+
+  test("concepts and areas are ranked as one list: whichever is named by the word leads", () => {
+    expect(search({ words: "mail" }).topics?.[0]).toEqual({ kind: "area", name: "mail", purpose: "Messages to customers." });
+    expect(names(search({ words: "mail" }).topics)).toEqual(["Checkout", "mail"]);
+    expect(search({ words: "loyalty discounts" }).topics?.[0]?.name).toBe("Loyalty rule");
+  });
+
+  test("a word's rarity is counted over both kinds, so a rare word outweighs one that many entries of the other kind hold", async () => {
+    for (const name of ["ledger north", "ledger south", "ledger east", "ledger west"]) await graphAreaUpsert(store, PLANNER, { name, purpose: "Accounts.", include: ["src/mail/**"] }, context());
+    await graphConceptUpsert(store, PLANNER, { name: "Ferret", kind: "rule", body: "One of a kind.", anchors: ["src/mail/send.ts"] }, context());
+    expect(search({ words: "ledger ferret" }).topics?.[0]?.name).toBe("Ferret");
+  });
+
+  test("a concept is found by its everyday words, which its text leaves out", () => {
+    expect(search({ words: "coupon" }).topics).toMatchObject([{ name: "Loyalty rule", text: "A discount never makes a total negative." }]);
+  });
+
+  test("at most three topics come unless a limit is given, and each kind asked for alone has the limit to itself", async () => {
+    for (const n of [1, 2, 3, 4]) {
+      await graphAreaUpsert(store, PLANNER, { name: `parcel ${n}`, purpose: "Parcels.", include: ["src/mail/**"] }, context());
+      await graphConceptUpsert(store, PLANNER, { name: `Parcel rule ${n}`, kind: "rule", body: "Parcels.", anchors: ["src/mail/send.ts"] }, context());
+    }
+    expect(search({ words: "parcel" }).topics).toHaveLength(3);
+    expect(search({ words: "parcel", limit: 5 }).topics).toHaveLength(5);
+    for (const type of ["concept", "area"] as const) expect(search({ words: "parcel", types: [type], limit: 4 }).topics?.map(({ kind }) => kind)).toEqual(Array(4).fill(type));
+  });
+
+  test("only the types asked for are searched, and the others are left out", () => {
+    expect(Object.keys(search({ words: "discount", types: ["code"] }))).toEqual(["code"]);
+    expect(Object.keys(search({ words: "discount", types: ["area"] }))).toEqual(["topics"]);
+    expect(names(search({ words: "mail", types: ["concept"] }).topics)).toEqual(["Checkout"]);
+  });
+
+  test("words that match nothing, or are only punctuation, give two empty lists", () => {
+    expect(search({ words: "zzqqxx" })).toEqual({ topics: [], code: [] });
+    expect(search({ words: "?" }).topics).toEqual([]);
+  });
+
+  test("the dashboard's options keep to symbols and put product code before test code", () => {
+    expect(search({ words: "discount" }).code?.[0]).toMatchObject({ kind: "symbol", lane: "test" });
+    const symbols = search({ words: "discount", symbolsOnly: true }).code!;
+    expect(new Set(symbols.map(({ kind }) => kind))).toEqual(new Set(["symbol"]));
+    const ordered = search({ words: "discount", productFirst: true }).code!.map((hit) => (hit.kind === "dir" ? "product" : hit.lane));
+    expect(ordered).toContain("test");
+    expect(ordered.lastIndexOf("product")).toBeLessThan(ordered.indexOf("test"));
+    expect(search({ words: "discount", symbolsOnly: true, productFirst: true, limit: 1 }).code).toMatchObject([{ name: "applyDiscount", lane: "product" }]);
+  });
+});
+
+describe("a search in an area", () => {
+  test("covers the areas nested in it, and a concept with any step there comes with all its steps", () => {
+    expect(names(search({ words: "discounts", area: "shop" }).topics)).toEqual(["Loyalty rule", "pricing"]);
+    const [checkout] = search({ words: "checkout", area: "mail" }).topics!;
+    expect(checkout).toMatchObject({ name: "Checkout", steps: [{ path: "src/shop/cart.ts" }, { path: "src/mail/send.ts" }] });
+    expect(names(search({ words: "cart", area: "pricing" }).topics)).toEqual([]);
+  });
+
+  test("keeps the code inside it", async () => {
+    const answer = search({ words: "discount", area: "shop" });
+    expect(answer.code!.length).toBeGreaterThan(0);
+    for (const hit of answer.code!) expect(hit.path).toStartWith("src/shop");
+    expect(answer.code).toEqual((await graphFind(store, PLANNER, { query: "discount", area: "shop" }, context())).hits);
+  });
+
+  test("with no concept or area inside, says so and names those outside, marked apart", () => {
+    const answer = search({ words: "receipt cart", area: "pricing" });
+    expect(answer.topics).toEqual([]);
+    expect(answer.note).toStartWith("No concept or area in the area pricing matches");
+    expect(answer.outside).toContainEqual({ kind: "concept", name: "Checkout" });
+    expect(search({ words: "discount", area: "shop" })).not.toHaveProperty("outside");
+  });
+
+  test("names at most three from outside, only of the types asked for", async () => {
+    for (const n of [1, 2, 3, 4]) await graphAreaUpsert(store, PLANNER, { name: `parcel ${n}`, purpose: "Parcels.", include: ["src/mail/**"] }, context());
+    expect(search({ words: "parcel", area: "pricing", limit: 10 }).outside).toHaveLength(3);
+    expect(search({ words: "mail", area: "pricing", types: ["concept"] }).outside).toEqual([{ kind: "concept", name: "Checkout" }]);
+  });
+
+  test("with no code inside either, says to search again without the area", () => {
+    expect(search({ words: "sendReceipt", area: "pricing" })).toMatchObject({ code: [], note: "No concept or area in the area pricing matches, and no code in it does; search again without the area." });
+    expect(search({ words: "sendReceipt", area: "pricing", types: ["code"] })).toEqual({ code: [], note: "No code in the area pricing matches; search again without the area." });
+  });
+
+  test("an unknown area is refused with the closest names, or with all of them when none is close", async () => {
+    const close = await refusal(() => search({ words: "discount", area: "pricnig" }));
+    expect(close).toMatchObject({ code: "not_found", message: 'no area "pricnig" in the code graph; the closest is pricing' });
+    expect((await refusal(() => search({ words: "discount", area: "warehouse" }))).message).toBe('no area "warehouse" in the code graph; the areas are tests, mail, pricing, shop');
+  });
+
+  test("an area with no words is refused and points to its concept list", async () => {
+    for (const call of [() => codeSearch({ area: "pricing" }), () => codeSearch({ area: "pricing", query: " " }), () => search({ words: "", area: "pricing" })]) {
+      expect(await refusal(call)).toMatchObject({ code: "invalid_input", message: 'a search in an area needs words; to list the concepts of pricing, call code_graph_concept_list with area "pricing"' });
+    }
+    expect((await refusal(() => codeSearch({}))).message).toContain("query");
+  });
+});
+
+describe("code_search", () => {
+  test("answers what the engine's function finds, with the graph's freshness and the untrusted note", async () => {
+    const { freshness, untrusted, ...answer } = await codeSearch({ query: "discount", area: "shop", limit: 2 });
+    expect(answer).toEqual(search({ words: "discount", area: "shop", limit: 2 }));
+    expect(freshness).toMatchObject({ baseBranch: "main", commit: git(project, "rev-parse", "main") });
+    expect(untrusted).toBe(UNTRUSTED_NOTE);
+  });
+
+  test("reads a feature branch's code when one is named", async () => {
+    featureStart(store, HUMAN, { name: "feat/tax" }, context());
+    git(project, "checkout", "-q", "feat/tax");
+    commitFiles(project, { "src/shop/pricing/tax.ts": "export function addTax(total: number) { return total; }\n" }, "tax");
+    git(project, "checkout", "-q", "main");
+    const paths = async (input: object) => (await codeSearch({ query: "addTax", types: ["code"], ...input })).code!.map((hit) => hit.path);
+    expect(await paths({})).not.toContain("src/shop/pricing/tax.ts");
+    expect(await paths({ feature: "feat/tax" })).toContain("src/shop/pricing/tax.ts");
+  });
+
+  test("records a miss only when it finds nothing", async () => {
+    await codeSearch({ query: "discount" });
+    expect(misses()).toEqual([]);
+    await codeSearch({ query: "zzqqxx" });
+    await codeSearch({ query: "sendReceipt", area: "pricing" });
+    expect(misses()).toEqual([
+      { lookup: "code_search", query: "zzqqxx", detail: "" },
+      { lookup: "code_search", query: "sendReceipt", detail: "in the area pricing" },
+    ]);
+  });
+
+  test("a caller without code_graph.read is refused", async () => {
+    expect((await refusal(() => codeSearch({ query: "discount" }, { kind: "tmb", source: "lifecycle" }))).message).toContain("code_graph.read");
+  });
+
+  test("its description says to use code_graph_find for a known name or path, and issue_search for issues", () => {
+    const { description } = listTools().find(({ name }) => name === "code_search")!;
+    expect(description).toContain("for a known symbol name or path use code_graph_find");
+    expect(description).toContain("for issues and decisions issue_search");
+  });
+});
