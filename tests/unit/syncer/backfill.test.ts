@@ -4,10 +4,11 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { LIST_FIELDS_ROW } from "../../../src/syncer/backfill.ts";
 import { detailsQuery, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type BackfillOptions, type BackfillOutcome, Folder, GITHUB_FIELDS_ROW, listBackfills, type RemoteComment, type Request, runBackfill, syncProject } from "../../../src/syncer/index.ts";
 import { syncRowOf } from "../../lib/record.ts";
-import { batchedAsks, changes, dir, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, emptySyncRow, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -369,6 +370,96 @@ describe("list-fields", () => {
     expect(await fill(asks, { authors: ["BOB"] })).toMatchObject({ read: 2, left: 1, owed: 0 });
     expect(asks.asked.map((request) => request.graphql!.variables.ids)).toEqual([["I1"], ["P4", "I2"]]);
     expect(held()).toMatchObject({ issues: [{ remote_author: "ann" }, { remote_author: "bob" }, { remote_author: null }], pulls: [{ body: "ping @ann", mentioned: 1 }] });
+  });
+
+  describe("a pull request of tmb's own work held with no author", () => {
+    const PLANNER = { kind: "agent", role: "planner", host: "h" } as const;
+    const urlOf = (number: number): string => `https://${REMOTE}/pull/${number}`;
+    /** Holds pull requests an agent recorded as it opened them, as the folds before their author was kept left them: read, with no author. */
+    const ownPulls = (...numbers: number[]): void =>
+      withStore((store) => {
+        for (const number of numbers) {
+          const feature = store.createFeature(PLANNER, { name: `feat/${number}`, baseBranch: "dev", baseCommit: "ba5e000" });
+          store.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: urlOf(number) });
+          store.mirror.updateMirrored(SYNCER, "pull_request", store.mirror.pullRequestAt(urlOf(number))!.id, { remote: REMOTE, remote_id: `P${number}`, remote_updated_at: AT, state: "merged", locked: false, title: "t", author_association: "MEMBER" });
+        }
+      });
+    /** The row of a project that ran the backfill before it covered the author: listed once, with nothing left to read. */
+    const listedBefore = (): void => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LIST_FIELDS_ROW), fullPassAt: AT }));
+    /** A remote whose lists show no item, whose read of one alone learns nothing, and whose batched ask gives these nodes. */
+    const still = (nodes: Record<string, Raw>): Remote =>
+      recordedAsk([["graphql", graphqlStandIn(nodes)], ["comments", list([])], ["/issues", list([])], ["/pulls", list([])], ["/milestones", list([])]]);
+    const authors = () => queryRecord("SELECT remote_id, author FROM pull_requests ORDER BY url");
+
+    test("is owed once more after an earlier run, and filled on a run alone, whatever the login", async () => {
+      mine();
+      listedBefore();
+      ownPulls(1, 2);
+      // Answered by the earlier run and still without a value: not asked for again.
+      oldIssue("GONE", 3);
+      const asks = still({ P1: pullNode(), P2: pullNode({ author: { login: "tmb-bot" } }) });
+      await poll(asks);
+      expect(batchedAsks(asks.asked)).toEqual([]);
+      expect(authors()).toEqual([{ remote_id: "P1", author: null }, { remote_id: "P2", author: null }]);
+      const rows = syncRows();
+      expect(await fill(asks, { dryRun: true })).toMatchObject({ owed: 2, left: 0, requests: 1 });
+      expect(syncRows()).toEqual(rows);
+      expect(await owes()).toBe(2);
+      expect(await fill(asks)).toMatchObject({ read: 2, left: 0, owed: 0 });
+      expect(authors()).toEqual([{ remote_id: "P1", author: "ann" }, { remote_id: "P2", author: "tmb-bot" }]);
+      const filled = held();
+      withStore((store) => store.rebuildProjections());
+      expect(held()).toEqual(filled);
+    });
+
+    test("is counted by a dry run before the first poll that knows the author is read, which writes nothing", async () => {
+      mine();
+      listedBefore();
+      ownPulls(1);
+      const rows = syncRows();
+      expect(await fill(stand({}), { dryRun: true })).toMatchObject({ owed: 1, requests: 1 });
+      expect(syncRows()).toEqual(rows);
+    });
+
+    test("keeps the items an earlier run left to read beside it", async () => {
+      mine();
+      oldPull("P7", 7);
+      withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LIST_FIELDS_ROW), fullPassAt: AT, resume: JSON.stringify([{ kind: "pull_request", remoteId: "P7", close: false }]) }));
+      ownPulls(1);
+      expect(await fill(stand({ P1: pullNode(), P7: pullNode() }))).toMatchObject({ read: 2, owed: 0 });
+      expect(authors()).toEqual([{ remote_id: "P1", author: "ann" }, { remote_id: "P7", author: "ann" }]);
+    });
+
+    test("whose account GitHub no longer names is asked for once, and owed no more", async () => {
+      mine();
+      ownPulls(1);
+      const asks = still({ P1: pullNode({ author: null }) });
+      expect(await fill(asks)).toMatchObject({ read: 1, owed: 0 });
+      expect(authors()).toEqual([{ remote_id: "P1", author: null }]);
+      await poll(asks);
+      expect(await owes()).toBe(0);
+      expect(await fill(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
+      expect(batchedAsks(asks.asked)).toHaveLength(1);
+    });
+
+    test("stays the user's in each kind once its author is another login, while one the syncer made goes by its author", async () => {
+      mine();
+      ownPulls(1);
+      oldPull("P2", 2, "tmb-bot");
+      withStore((store) => {
+        const [own, found] = [1, 2].map((number) => store.mirror.pullRequestAt(urlOf(number))!.id) as [string, string];
+        store.mirror.updateMirrored(SYNCER, "pull_request", own, { author: "tmb-bot" });
+        store.mirror.updateMirrored(SYNCER, "pull_request", found, { feature_id: store.listFeatures()[0]!.id, link_source: "tmb" });
+        const repo = store.findRepo(".")!;
+        for (const items of [store.mirror.detailsUnread(repo), store.mirror.listFieldsLacking(repo), store.mirror.changesUnnamed(repo, ["title"])]) {
+          for (const item of items) expect(item).toMatchObject({ author: "tmb-bot", ours: item.remoteId === "P1" });
+        }
+      });
+      const none = remote([], []);
+      expect(await run(none, { dryRun: true })).toMatchObject({ owed: 1, left: 1 });
+      expect(await runBackfill(dir, dir, "change-accounts", { dryRun: true })).toMatchObject({ owed: 1, left: 0 });
+      expect(await runBackfill(dir, dir, "pull-request-links", { dryRun: true })).toMatchObject({ links: { tmb: 1 } });
+    });
   });
 
   test("never runs in a poll, which only counts what it owes, and reads no pull request while their sync is off", async () => {

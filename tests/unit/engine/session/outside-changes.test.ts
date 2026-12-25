@@ -888,6 +888,30 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
     expect(told()).toEqual([expect.stringContaining(`${own} "Mine": comment added: "COMMENT words", by "mia" (MEMBER)`)]);
   });
 
+  test("tmb's own pull request is told as before once its author is named, which is itself no news", () => {
+    const feature = store.createFeature(PLANNER, { name: "feat/own", baseBranch: "main", baseCommit: "abc1234" });
+    store.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pullUrl(2) });
+    const pr = store.mirror.pullRequestAt(pullUrl(2))!.id;
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { remote: REMOTE, remote_id: "P2", title: "OWN words", locked: false });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { author: "eve", author_association: "NONE" });
+    expect(takeOutsideChanges(store)).toBe("");
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { title: "NEW words" });
+    const lines = told();
+    expect(lines).toEqual([expect.stringContaining(`: retitled "NEW words", by the remote, through tmb's syncer at`)]);
+    expect(lines[0]).not.toContain("eve");
+  });
+
+  test("a stranger's pull request that tmb linked and no agent recorded stays a stranger's", () => {
+    const feature_id = store.createFeature(PLANNER, { name: "feat/own", baseBranch: "main", baseCommit: "abc1234" });
+    const pr = pull(2, STRANGER, { feature_id, link_source: "tmb" });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { title: "NEW words" });
+    const lines = told();
+    expect(lines).toEqual([expect.stringContaining(`: retitled, opened by "eve" (NONE)`)]);
+    expect(lines[0]).not.toContain("words");
+  });
+
   test("a review asked on the planner's own pull request and its finished checks are told", () => {
     const feature_id = store.createFeature(PLANNER, { name: "feat/own", baseBranch: "main", baseCommit: "abc1234" });
     const pr = pull(2, OWN, { feature_id, link_source: "tmb" });

@@ -174,7 +174,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Case is ignored. Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. Whom the planner assigns and asks for a review, and how a list counts: [ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review).
 - **The login the sync signs in as.** `settings_get` gives it as `detected.account`, null until a poll's batched ask or a backfill has read it. When `account` does not include it, `tmb doctor` warns and names both.
 - **Example.** `account = ["ann", "ann-work"]`: an issue assigned to either login is the user's.
-- **Edge case.** `account` is `ana` and `gh` is signed in as `ana-bot`, an agent's own login. The warning is right and nothing needs a change, so a session start does not count it.
+- **Edge case.** `account` is `ana` and `gh` is signed in as `ana-bot`, an agent's own login. The warning is right and, while `ana-bot` is an OWNER, MEMBER or COLLABORATOR of the repo, nothing needs a change, so a session start does not count it. With any other role the text of the pull requests it opens is [withheld from agents](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it): add it after your own login, `["ana", "ana-bot"]`, as the first one is assigned and asked for the review. Its posts then count as yours.
 - **Older builds:** a tmb from before lists refuses a config file whose `account` is one, and tmb's next write of any setting turns a single login into a list, so update every tmb on the project first.
 
 ### `attribution`

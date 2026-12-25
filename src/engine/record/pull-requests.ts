@@ -26,6 +26,15 @@ export function linkedPullRequestUrl(table: "features" | "tasks", alias: string 
   return `(SELECT pull_requests.url FROM pull_requests WHERE pull_requests.${column} = ${alias}.id AND pull_requests.link_source = 'tmb' ORDER BY pull_requests.id DESC LIMIT 1)`;
 }
 
+/**
+ * The SQL condition, 1 or 0, that the `pull_requests` row under `alias` is tmb's own work: tmb linked it as the one that
+ * delivers its work, and an agent recorded it as it opened it, whoever its author is. The author judges any other that
+ * names one; one that tmb linked and that names none is tmb's own. The one place this rule stands: code asks
+ * `MirrorRepository.isOwnPullRequest`.
+ */
+export const ownPullRequest = (alias: string = "pull_requests"): string =>
+  `(${alias}.link_source IS 'tmb' AND (${alias}.author IS NULL OR json_extract(${alias}.created_by, '$.kind') IS 'agent'))`;
+
 /** The `remotes` row of the remote repository the pull request is on, when the record holds one. */
 function remoteOfUrl(log: EventLog, url: string): string | null {
   const found = PULL_REQUEST_URL.exec(url.trim());
@@ -36,8 +45,8 @@ function remoteOfUrl(log: EventLog, url: string): string | null {
 
 /**
  * Records the pull request of a feature branch or a task at `url`: makes its row, or, when the
- * record holds one at that address, links it to that work and marks it open. Its author is NULL:
- * the feature branch or task says who opened it. On a fork, `headRemote` names origin, the repository
+ * record holds one at that address, links it to that work and marks it open. Its author is NULL
+ * until the syncer reads it, as nothing asks the remote who is signed in. On a fork, `headRemote` names origin, the repository
  * its branch is in, as host/owner/name: the text the syncer keeps in head_remote (trustmybot/tmb#411).
  */
 export function recordOpenedPullRequest(log: EventLog, actor: Actor, opener: PullRequestOpener, url: string, headCommit: string | null, headRemote: string | null = null): string {
@@ -127,7 +136,7 @@ const THREADS_CUT = "It has more review threads or replies than the syncer reads
 /** Said of a pull request with more commits than the syncer reads. */
 const COMMITS_CUT = "It has more commits than the syncer reads: only the first 100 are in the record, oldest first, and the newer ones are at its url.";
 
-type PullRequestRow = AttributionRow & { id: string; url: string; state: PullRequestState; link_source: PullRequestLinkSource | null } & Record<
+type PullRequestRow = AttributionRow & { ours: number; id: string; url: string; state: PullRequestState; link_source: PullRequestLinkSource | null } & Record<
     "title" | "body" | "base_branch" | "head_branch" | "author" | "author_association" | "requested_reviewers" | "requested_teams" | "review_decision" | "checks" | "remote_closed_at" | "remote_merged_at" | "merge_commit" | "auto_merge" | "lock_reason" | "mergeable" | "merge_state" | "reactions" | "remote_gone_at",
     string | null
   > &
@@ -141,7 +150,7 @@ type PullRequestRow = AttributionRow & { id: string; url: string; state: PullReq
 export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest[] {
   const rows = log.db
     .query(
-      `SELECT p.*,
+      `SELECT p.*, ${ownPullRequest("p")} AS ours,
         CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id AND n.link_source = 'tmb') THEN 'merged' ELSE p.state END AS state
       FROM pull_requests p
       JOIN issues i ON i.id = ?
@@ -159,7 +168,7 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
 export function pullRequestById(log: EventLog, id: string): PullRequest | null {
   const row = log.db
     .query(
-      `SELECT p.*,
+      `SELECT p.*, ${ownPullRequest("p")} AS ours,
         CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id AND n.link_source = 'tmb') THEN 'merged' ELSE p.state END AS state
       FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id WHERE p.id = ?`,
     )
@@ -181,15 +190,15 @@ function readPullRequest(log: EventLog, row: PullRequestRow): PullRequest {
 }
 
 function toPullRequest(row: PullRequestRow): PullRequest {
-  // Text the syncer read on a pull request tmb did not link as its own work is someone else's, whoever wrote it.
-  const unnamed = row.author === null && row.link_source !== "tmb" && (row.title !== null || row.body !== null);
+  // Text the syncer read on a pull request that is not tmb's own work is someone else's, whoever wrote it.
+  const isOthers = row.ours !== 1 && (row.author !== null || row.title !== null || row.body !== null);
   return {
     id: row.id,
     url: row.url,
     state: row.state,
     draft: row.draft === 1,
     ...authorField(row),
-    ...(row.author !== null || unnamed ? { remoteAuthor: row.author } : {}),
+    ...(isOthers ? { remoteAuthor: row.author } : {}),
     ...(row.link_source === null ? {} : { linkSource: row.link_source }),
     ...given({
       title: row.title,
