@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { beginHostStart, HandlerError, type HostProcess, type HostStartPlan, messageOf, openProjectStore, projectRootOf, recordHostRun, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
+import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, hostStartPlan, type HostStartPlan, type LocalServerFetch, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -17,6 +17,8 @@ export type RoleStartPorts = {
   /** Reads all of stdin. */
   readonly readStdin: () => Promise<string>;
   readonly once: (signal: NodeJS.Signals, listener: () => void) => void;
+  /** Checks a local model server before the host starts; defaults to global fetch. */
+  readonly fetch?: LocalServerFetch;
 };
 
 /** The signals whoever started this command stops it with, which reach the host too. */
@@ -35,11 +37,23 @@ export class RoleStarter {
   /** Runs the role to its end; resolves to the host's exit code. */
   async start(cwd: string, request: RoleStartRequest): Promise<number> {
     const projectDir = projectRootOf(cwd);
-    const plan = this.planOf(projectDir, request);
+    const plan = this.planOf(projectDir, request, false);
     if (plan === null) return NOT_STARTED;
+    if (plan.local !== undefined) {
+      const refusal = await checkLocalModel(plan.local.server, plan.local.model, { fetch: this.ports.fetch });
+      if (refusal !== null) {
+        this.error(refusal);
+        return NOT_STARTED;
+      }
+    }
+    if (request.role === REVIEWER && this.planOf(projectDir, request, true) === null) return NOT_STARTED;
     const adapter = this.adapters.find(({ id }) => id === plan.host)!;
     const reader = adapter.runReader();
-    const start = { line: request.prompt, id: randomUUID() };
+    const start: RoleStart = {
+      line: request.prompt,
+      id: randomUUID(),
+      ...(plan.local === undefined ? {} : { requestedModel: plan.local.model, ...(plan.local.effort === undefined ? {} : { effort: plan.local.effort }) }),
+    };
     if (plan.warning !== undefined) this.error(plan.warning);
     const ended = await this.run(plan, roleStartEnvironment(start, projectDir), (line) => {
       if (line.trim() !== "" && !reader.read(line)) this.error(`${adapter.name}: ${line}`);
@@ -51,7 +65,11 @@ export class RoleStarter {
     const reading = reader.end();
     if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
     try {
-      const run = recordHostRun({ projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession }, reading, ended);
+      const run = recordHostRun(
+        { projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession, ...(plan.local === undefined ? {} : { localModel: plan.local.model }) },
+        reading,
+        ended,
+      );
       if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${this.unclaimedCause(adapter, [plan.folder, projectDir], request.role, ended.exitCode)}`);
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
@@ -74,14 +92,14 @@ export class RoleStarter {
     this.output.err(`tmb role start: ${text}`);
   }
 
-  private planOf(projectDir: string, request: RoleStartRequest): HostStartPlan | null {
+  private planOf(projectDir: string, request: RoleStartRequest, commit: boolean): HostStartPlan | null {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
       this.output.err(cannotOpenLine(projectDir, opened.error));
       return null;
     }
     try {
-      return beginHostStart(opened.store, projectDir, request);
+      return commit ? beginHostStart(opened.store, projectDir, request) : hostStartPlan(opened.store, projectDir, request);
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
       this.error(error.message);
@@ -92,10 +110,15 @@ export class RoleStarter {
   }
 
   /** The host's process from its start to its end, with each line it writes on stdout read as it comes. */
-  private async run({ argv, stdin, folder }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
+  private async run({ argv, stdin, folder, env: commandEnv }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
     const began = Date.now();
     const [program, ...args] = argv;
-    const child = spawn(program!, args, { cwd: folder, env: { ...withoutHandOverVariables(this.ports.env), ...variables }, stdio: ["pipe", "pipe", "inherit"] });
+    const env: NodeJS.ProcessEnv = { ...withoutHandOverVariables(this.ports.env), ...variables };
+    for (const [key, value] of Object.entries(commandEnv ?? {})) {
+      if (value === undefined) delete env[key];
+      else env[key] = value;
+    }
+    const child = spawn(program!, args, { cwd: folder, env, stdio: ["pipe", "pipe", "inherit"] });
     // A host that ends before it read its prompt closes the pipe; its exit says why.
     child.stdin.on("error", () => {});
     child.stdin.end(stdin);

@@ -9,6 +9,8 @@ export type HostModelRules = {
   readsOldRoleModels?: boolean;
   /** Whether the host's agent files take no effort, so a role's start there asks for none, whatever its pair or header names. */
   takesNoEffort?: boolean;
+  /** Whether the host can run a role on a model a local server serves (`server` in `role_models` or `--server` on `tmb role start`). */
+  takesServer?: boolean;
 };
 
 const hosts = new Map<string, HostModelRules>();
@@ -42,6 +44,11 @@ export function knownModelsOf(id: string): readonly string[] | null {
 /** Whether a role on host `id` can be given an effort; true for a host that says nothing of it. */
 export function hostTakesEffort(id: string): boolean {
   return hosts.get(id)?.takesNoEffort !== true;
+}
+
+/** Whether host `id` can run a role on a local server; false for a host that says nothing of it. */
+export function hostTakesServer(id: string): boolean {
+  return hosts.get(id)?.takesServer === true;
 }
 
 /** The id of the host an old role-to-pair `role_models` reads as, or null while no host claims it. */

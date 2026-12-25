@@ -153,12 +153,13 @@ const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY
 void REPO_POLICY_FIELDS_COMPLETE;
 
 /**
- * The model, and the effort when one is named, a role's subagents run on. A model is a full model
- * ID, such as `claude-sonnet-5-5`; the host's adapter offers them, and a host that lists the models
- * it knows has a pair checked against that list (host-models.ts). A name the Human types for a
- * host that lists none is kept as typed.
+ * The model, the effort when one is named, and the local server's base address when a local server
+ * serves it, that a role runs on. A model is a full model ID, such as `claude-sonnet-5-5`; the
+ * host's adapter offers them, and a host that lists the models it knows has a pair with no server
+ * checked against that list (host-models.ts). A name the Human types for a host that lists none,
+ * or beside a server, is kept as typed.
  */
-export type RoleModel = { model: string; effort?: string };
+export type RoleModel = { model: string; effort?: string; server?: string };
 /**
  * One host's subagent roles' own models by the role's name, the session word for the session's
  * model and effort; a role left out runs on its header's pair, or on the host's counterpart of it,

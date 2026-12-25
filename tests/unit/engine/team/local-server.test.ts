@@ -1,0 +1,92 @@
+// Pre-flight check of a local model server before a host starts, and pair comparison with `server`.
+import { describe, expect, test } from "bun:test";
+import { checkLocalModel, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, sameRoleModel } from "../../../../src/engine/index.ts";
+
+const SERVER = "http://127.0.0.1:11434";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+describe("checkLocalModel", () => {
+  test("exports a short positive timeout constant", () => {
+    expect(LOCAL_SERVER_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(LOCAL_SERVER_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
+  });
+
+  test("refuses when the server does not answer, naming the address and saying to start it", async () => {
+    const failing: LocalServerFetch = async () => {
+      throw new Error("ECONNREFUSED");
+    };
+    const refusal = await checkLocalModel(SERVER, "qwen3:8b", { fetch: failing });
+    expect(refusal).toContain(SERVER);
+    expect(refusal).toMatch(/start the server/i);
+  });
+
+  test("refuses when /v1/models does not return a model list", async () => {
+    const badStatus: LocalServerFetch = async () => new Response("nope", { status: 503 });
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: badStatus })).toContain(SERVER);
+
+    const badJson: LocalServerFetch = async () => new Response("<html>hi</html>", { status: 200 });
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: badJson })).toMatch(/start the server/i);
+
+    const badShape: LocalServerFetch = async () => jsonResponse({ models: ["qwen3:8b"] });
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: badShape })).toMatch(/start the server/i);
+  });
+
+  test("refuses a model not in the server's list, naming the listed models", async () => {
+    const fetcher: LocalServerFetch = async (url) => {
+      expect(url).toBe(`${SERVER}/v1/models`);
+      return jsonResponse({ data: [{ id: "llama3:8b" }, { id: "mistral:latest" }] });
+    };
+    const refusal = await checkLocalModel(SERVER, "qwen3:8b", { fetch: fetcher });
+    expect(refusal).toContain("qwen3:8b");
+    expect(refusal).toContain("llama3:8b, mistral:latest");
+
+    const empty: LocalServerFetch = async () => jsonResponse({ data: [] });
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: empty })).toContain("lists no models");
+  });
+
+  test("matches a model with no :tag against <name>:latest, and requires exact tag when given", async () => {
+    const fetcher: LocalServerFetch = async (url) => {
+      if (url.endsWith("/v1/models")) return jsonResponse({ data: [{ id: "qwen3:latest" }] });
+      return new Response(null, { status: 404 });
+    };
+    expect(await checkLocalModel(SERVER, "qwen3", { fetch: fetcher })).toBeNull();
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: fetcher })).toContain("qwen3:latest");
+  });
+
+  test("refuses when /api/show returns 200 with capabilities lacking tools, and passes otherwise", async () => {
+    const seenBodies: unknown[] = [];
+    const withShow = (showResponse: () => Promise<Response>): LocalServerFetch => async (url, init) => {
+      if (url.endsWith("/v1/models")) return jsonResponse({ data: [{ id: "qwen3:8b" }] });
+      expect(url).toBe(`${SERVER}/api/show`);
+      expect(init?.method).toBe("POST");
+      seenBodies.push(JSON.parse(String(init?.body)));
+      return showResponse();
+    };
+
+    const noTools = await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => jsonResponse({ capabilities: ["completion", "thinking"] })) });
+    expect(noTools).toMatch(/cannot call tools/i);
+    expect(seenBodies).toEqual([{ model: "qwen3:8b" }]);
+
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => jsonResponse({ capabilities: ["completion", "tools"] })) })).toBeNull();
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => new Response(null, { status: 404 })) })).toBeNull();
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => jsonResponse({ details: {} })) })).toBeNull();
+    expect(
+      await checkLocalModel(SERVER, "qwen3:8b", {
+        fetch: withShow(async () => {
+          throw new Error("connection reset");
+        }),
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("sameRoleModel with server", () => {
+  test("distinguishes pairs by server", () => {
+    expect(sameRoleModel({ model: "qwen3:8b", server: SERVER }, { model: "qwen3:8b", server: SERVER })).toBe(true);
+    expect(sameRoleModel({ model: "qwen3:8b", server: SERVER }, { model: "qwen3:8b" })).toBe(false);
+    expect(sameRoleModel({ model: "qwen3:8b", server: SERVER }, { model: "qwen3:8b", server: "http://127.0.0.1:8080" })).toBe(false);
+  });
+});

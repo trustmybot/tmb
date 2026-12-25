@@ -39,14 +39,15 @@ export type ModelAdvice = {
   readonly startOn: string;
 };
 
-/** What a host's run of a role is built from: the role's name, and its model and effort on that host as its agent file is written from. */
-export type RoleRun = { readonly name: string; readonly model?: string; readonly effort?: string };
+/** What a host's run of a role is built from: the role's name, its model and effort on that host, and the local server's base address when a local server serves it. */
+export type RoleRun = { readonly name: string; readonly model?: string; readonly effort?: string; readonly server?: string };
 
 /**
- * A host's command: its argv, and what it reads on stdin, which is ended at once when there is none. `warning`
- * says what the host will not do in the folder the command runs in, for whoever starts it to tell before it runs.
+ * A host's command: its argv, what it reads on stdin (which is ended at once when there is none),
+ * `warning` saying what the host will not do in the folder the command runs in, and `env` holding
+ * environment variables to set or (with undefined) remove from the inherited environment.
  */
-export type HostCommand = { readonly argv: string[]; readonly stdin?: string; readonly warning?: string };
+export type HostCommand = { readonly argv: string[]; readonly stdin?: string; readonly warning?: string; readonly env?: Readonly<Record<string, string | undefined>> };
 
 /** A host's own run of one prompt as a role, `prompt` opening with the start line, `folder` where it runs and `projectDir` the project folder tmb resolved for the start. */
 export type RoleCommand = (role: RoleRun, prompt: string, folder: string, projectDir: string) => HostCommand;
@@ -100,9 +101,9 @@ export function parseRoleModel(text: string): RoleModel {
   return { model: typed };
 }
 
-/** Whether two pairs name the same model and effort. */
+/** Whether two pairs name the same model, effort and server. */
 export function sameRoleModel(a: RoleModel, b: RoleModel): boolean {
-  return a.model === b.model && a.effort === b.effort;
+  return a.model === b.model && a.effort === b.effort && a.server === b.server;
 }
 
 /** The stored role models with `changes` applied to the host's own map: a pair sets the role's own, null takes it away. Other hosts' maps stay. */

@@ -288,6 +288,14 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **Edge case 3.** `role_hosts` names the planner's own host. The role is a subagent, as when it is unset.
 - **Edge case 4.** A planner on Codex creates the agent `counter` with `role_hosts` naming Claude Code for it. `.claude/agents/counter.md` is written with the create, so `claude --agent counter` finds it.
 
+## A role on a local model
+
+**A worker, a reviewer or a created role can run on a model served by a local server on the user's own machine, while the planner's session stays on its own model.** tmb neither starts nor installs the server or the model: the server is the user's own to start before running the role.
+
+- **Setting and options.** [`role_models`](CONFIG.md#role_models) takes an optional `server` key beside `model` (and optional `effort`): an `http` or `https` base address with no user, password, query or hash, stored without a trailing `/`, accepted only on a host whose adapter takes a local server. Because a subagent runs on its session's own server, a pair with a `server` is left out of the host's agent files, and the role starts through `tmb role start` — when `role_hosts` leaves the role out and the pair on the caller's own host has a `server`, the brief's `startOn` carries `tmb role start ... --host <that host>`. For a single start without changing settings, `tmb role start` takes `--server <url>` and `--model <name>` together (with optional `--effort <effort>`), alongside a host from `--host` or `role_hosts`; they win over `role_models` for that start and write nothing.
+- **Check before the host runs.** Before the host process starts and before the record changes, tmb checks the server with a short timeout: `GET <server>/v1/models` must answer with an OpenAI-style model list containing the requested model (a name with no `:tag` also matches `<name>:latest`), and `POST <server>/api/show` with `{"model": <name>}` (which Ollama serves) must not answer 200 with a `capabilities` list lacking `tools` (any other answer passes, since other servers do not serve it). Any refusal, or a host that takes no server, exits 1 with one line on stderr.
+- **Record.** The start's environment carries the asked model and effort so the claimed run records those as `requestedModel` and `effort`, not the setting's or the role header's. When the host ends, every usage entry and the run's `model` are stored under the server's model name, `provider` is set to `local` on both the run and its session whatever the host called it, and `vendorReportedCost` is stripped because a host works it out from another model's price. With no price rows for `local`, the run's `amount` stays missing with `no_price`.
+
 ## Cold start
 
 **A plain host agent does not work out that it is the planner, so tmb tells it at the start of every session.** `tmb init` wires this once ([1_INSTALL.md](../flows/1_INSTALL.md#session-start)).

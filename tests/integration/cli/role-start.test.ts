@@ -287,6 +287,9 @@ test("a start the record refuses says why, and a call with a word missing is a u
   expect(extra.status).toBe(2);
   expect(extra.stderr).toContain('the worker starts with its start line alone, as its brief holds its work, got "and more" after it');
   expect(roleStart(["reviewer", "feature=x", "--review", "light"], process.env).stderr).toContain("--review takes standard or deep");
+  expect(roleStart(["worker", "task_id=01MAB0000000000000000000AB", "--server", "http://127.0.0.1:11434"], process.env)).toMatchObject({ status: 2, stderr: expect.stringContaining("--server <url> and --model <name> must be given together") });
+  expect(roleStart(["worker", "task_id=01MAB0000000000000000000AB", "--model", "qwen3:8b"], process.env)).toMatchObject({ status: 2, stderr: expect.stringContaining("--server <url> and --model <name> must be given together") });
+  expect(roleStart(["worker", "task_id=01MAB0000000000000000000AB", "--effort", "low"], process.env)).toMatchObject({ status: 2, stderr: expect.stringContaining("--effort needs --server <url> and --model <name>") });
 });
 
 describe.skipIf(!POSIX)("a host named with --host for one start", () => {

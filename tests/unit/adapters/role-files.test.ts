@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { HOST_ADAPTERS, type HostAdapter, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
-import type { SubagentRole } from "../../../src/engine/index.ts";
+import { registerHostModels, type SubagentRole, withRoleModels } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -82,5 +82,29 @@ describe("writeRoleFiles", () => {
     record.close();
     record = openRecord();
     expect(writeRoleFiles(record.store, record.dir, [fakeHost("host-a", () => ["Wrote."])])).toEqual([]);
+  });
+
+  test("the agent files of a role whose pair has a server are those of the role with no pair set", () => {
+    registerHostModels("host-local", { takesServer: true });
+    try {
+      const unsetRecord = openRecord({ host_roles: { "host-local": "planner" } });
+      const localRecord = openRecord({
+        host_roles: { "host-local": "planner" },
+        role_models: { "host-local": { worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" } } },
+      });
+      try {
+        let fromUnset: readonly SubagentRole[] = [];
+        let fromLocal: readonly SubagentRole[] = [];
+        writeRoleFiles(unsetRecord.store, unsetRecord.dir, [fakeHost("host-local", (roles) => ((fromUnset = roles), ["Wrote."]))]);
+        writeRoleFiles(localRecord.store, localRecord.dir, [fakeHost("host-local", (roles) => ((fromLocal = roles), ["Wrote."]))]);
+        expect(fromLocal).toEqual(fromUnset);
+        expect(withRoleModels(fromUnset, { "host-local": { worker: { model: "qwen3:8b", server: "http://127.0.0.1:11434" } } }, "host-local")).toEqual([...fromUnset]);
+      } finally {
+        unsetRecord.close();
+        localRecord.close();
+      }
+    } finally {
+      registerHostModels("host-local", {});
+    }
   });
 });
