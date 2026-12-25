@@ -7,6 +7,7 @@ import {
   CheckCircleFillIcon,
   CheckCircleIcon,
   CheckIcon,
+  CheckboxIcon,
   ChecklistIcon,
   CircleIcon,
   CircleSlashIcon,
@@ -16,6 +17,7 @@ import {
   DashIcon,
   DotFillIcon,
   EyeIcon,
+  FileRemovedIcon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestIcon,
@@ -35,6 +37,7 @@ import {
   PersonIcon,
   PlayIcon,
   QuestionIcon,
+  ReportIcon,
   ShieldCheckIcon,
   ShieldXIcon,
   SkipIcon,
@@ -46,6 +49,7 @@ import {
   ThumbsupIcon,
   ToolsIcon,
   TrashIcon,
+  UnlinkIcon,
   UploadIcon,
   VerifiedIcon,
   XCircleFillIcon,
@@ -121,6 +125,11 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   check_open: look('bad', StopIcon, 'still failing'),
   check_closed: look('neutral', NoEntryIcon, 'closed while failing'),
   check_not_known: look('neutral', QuestionIcon, 'not known yet'),
+
+  graph_ok: look('ok', CheckboxIcon, 'up to date'),
+  graph_broken: look('bad', UnlinkIcon, 'broken'),
+  graph_review: look('warn', ReportIcon, 'needs review'),
+  code_gone: look('bad', FileRemovedIcon, 'code is gone'),
 };
 
 const UNKNOWN_ICON = CircleIcon;

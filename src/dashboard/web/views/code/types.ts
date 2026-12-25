@@ -97,3 +97,36 @@ export type DiagramLink = { from: string; columns: string[]; to: string; referre
 export type Diagram = { tables: DiagramTable[]; links: DiagramLink[] };
 /** One database's diagram; `database` is null for the tables in no named database. */
 export type DiagramData = Base & { database: string | null; diagram: Diagram; mermaid: string };
+
+/** Where the page opens a pattern: a folder or a file. */
+export type GraphPlace = { dir: string } | { file: string };
+/** A function, or a whole file when `qualifiedName` is empty, that an area or a concept names. */
+export type CodeAnchor = { path: string; qualifiedName: string; present: boolean };
+/** A named part of the code; `status` is ok, broken or review. */
+export type Area = {
+  name: string;
+  purpose: string;
+  parent: string | null;
+  include: { pattern: string; place: GraphPlace | null }[];
+  exclude: string[];
+  placements: CodeAnchor[];
+  builtin: boolean;
+  status: string;
+  statusReason: string | null;
+  files: number;
+  concepts: { name: string; kind: ConceptKind }[];
+};
+export type AreasData = Base & { files: number; unplaced: number; areas: Area[] };
+export type ConceptKind = 'flow' | 'rule';
+/** A flow or a rule that spans files; `status` is verified or broken. */
+export type Concept = {
+  name: string;
+  kind: ConceptKind;
+  body: string;
+  designPage: { path: string; heading: string | null; present: boolean } | null;
+  status: string;
+  statusReason: string | null;
+  steps: CodeAnchor[];
+  areas: string[];
+};
+export type ConceptsData = Base & { concepts: Concept[] };

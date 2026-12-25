@@ -87,3 +87,43 @@ export type SearchHit = { id: number; name: string; qualifiedName: string; kind:
 
 /** One database's diagram as the page reads it: the database asked for (null for the tables in none), its tables and links, and its Mermaid erDiagram text. */
 export type DiagramResult = { database: string | null; diagram: DatabaseDiagram; mermaid: string };
+
+/** A folder or a file of the graph, as the page opens it. */
+export type GraphPlace = { dir: string } | { file: string };
+
+/** A function, or a whole file when `qualifiedName` is empty, that an area or a concept names; `present` is false once the code is gone. */
+export type CodeAnchor = { path: string; qualifiedName: string; present: boolean };
+
+/** One area: `files` it holds, where each include pattern opens (`place` null when the graph holds nothing there), and the concepts that have a step in it. */
+export type AreaEntry = {
+  name: string;
+  purpose: string;
+  parent: string | null;
+  include: { pattern: string; place: GraphPlace | null }[];
+  exclude: string[];
+  /** The functions and classes it holds by name. */
+  placements: CodeAnchor[];
+  builtin: boolean;
+  status: string;
+  statusReason: string | null;
+  files: number;
+  concepts: { name: string; kind: string }[];
+};
+
+/** The areas, the built-in one last; `files` counts the whole repo's and `unplaced` those in no area. */
+export type AreasResult = { files: number; unplaced: number; areas: AreaEntry[] };
+
+/** One flow or rule: its steps in the order stored, and the main area of each step still there, each once. */
+export type ConceptEntry = {
+  name: string;
+  kind: string;
+  body: string;
+  /** `present` is false when the graph holds no such file. */
+  designPage: { path: string; heading: string | null; present: boolean } | null;
+  status: string;
+  statusReason: string | null;
+  steps: CodeAnchor[];
+  areas: string[];
+};
+
+export type ConceptsResult = { concepts: ConceptEntry[] };

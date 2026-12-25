@@ -5,7 +5,7 @@ import { hrefWith, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
 import { functionPlace, graphQuery, placeParams, type Place } from './address.ts';
 import { rootName } from './folders.ts';
-import type { CallCounts, Hit } from './types.ts';
+import type { Base, CallCounts, Hit } from './types.ts';
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const lines = (start: number | null, end: number | null) => (start === null ? '' : end === null || end === start ? `line ${start}` : `lines ${start}–${end}`);
@@ -20,6 +20,15 @@ export const placeHref = (place: Place) => hrefWith(placeParams(place), 'code');
 
 export function open(place: Place) {
   window.location.hash = placeHref(place);
+}
+
+/** The branch and commit the page's data was read at. */
+export function GraphFooter({ data }: { data: Base }) {
+  return (
+    <p className="text-xs text-fg-muted">
+      From the graph of {data.baseBranch} at {data.commit.slice(0, 7)}.
+    </p>
+  );
 }
 
 export const LINK = 'text-fg-link hover:underline';

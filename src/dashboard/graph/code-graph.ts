@@ -16,12 +16,14 @@ import {
   FUNCTION_KINDS,
   languageCounts,
   listAreas,
+  listConcepts,
   NODE_LABELS,
   symbolCard,
   UnknownDatabaseError,
+  unplacedFiles,
 } from "../../engine/index.ts";
 import { HttpError } from "../http/index.ts";
-import type { DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
+import type { AreasResult, ConceptsResult, DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, GraphPlace, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 // Functions, not constants: a tmb whose code-graph did not load still loads this file, so it reads none of code-graph's values before a call.
 const kindList = (): string[] => [...FUNCTION_KINDS];
@@ -45,6 +47,13 @@ export function childOf(dir: string, path: string): string | null {
   if (!path.startsWith(`${dir}/`)) return null;
   const slash = path.indexOf("/", dir.length + 1);
   return slash === -1 ? path : path.slice(0, slash);
+}
+
+/** The folder a pattern starts at: its folders before the first one with a wildcard, or the whole of a pattern without one. */
+export function literalStart(pattern: string): string {
+  const parts = pattern.replace(/^\.?\//, "").replace(/\/+$/, "").split("/");
+  const wild = parts.findIndex((part) => /[*?[\]{}]/.test(part));
+  return (wild === -1 ? parts : parts.slice(0, wild)).join("/") || ".";
 }
 
 type SymbolRow = {
@@ -331,6 +340,65 @@ export class CodeGraphView {
       line: r.start_line,
       unnamed: r.unnamed === 1,
     }));
+  }
+
+  private hasFile(path: string): boolean {
+    return this.db.query("SELECT 1 FROM files WHERE layer = ? AND path = ?").get(this.layer, path) !== null;
+  }
+
+  /** Where a pattern opens: the file it names, or the folder it starts at; null when the graph holds neither. */
+  private placeOf(pattern: string): GraphPlace | null {
+    const path = literalStart(pattern);
+    if (this.db.query("SELECT 1 FROM dirs WHERE layer = ? AND path = ?").get(this.layer, path) !== null) return { dir: path };
+    return this.hasFile(path) ? { file: path } : null;
+  }
+
+  /** The project's areas with where each pattern opens and the concepts that have a step in it, the built-in one last. */
+  areas(): AreasResult {
+    const { db, layer } = this;
+    const concepts = listConcepts(db);
+    const areasByPath = areasOf(db, concepts.flatMap((c) => c.anchors.map((a) => a.path)));
+    const { n: files } = db.query("SELECT count(*) AS n FROM files WHERE layer = ?").get(layer) as { n: number };
+    return {
+      files,
+      unplaced: unplacedFiles(db, layer, 1).count,
+      areas: listAreas(db)
+        .sort((a, b) => Number(a.builtin) - Number(b.builtin))
+        .map((a) => ({
+          name: a.name,
+          purpose: a.purpose,
+          parent: a.parent,
+          include: a.include.map((pattern) => ({ pattern, place: this.placeOf(pattern) })),
+          exclude: a.exclude,
+          placements: a.placements.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
+          builtin: a.builtin,
+          status: a.status,
+          statusReason: a.statusReason,
+          files: a.files,
+          concepts: concepts.filter((c) => c.anchors.some((anchor) => anchor.present && areasByPath.get(anchor.path)?.includes(a.name))).map(({ name, kind }) => ({ name, kind })),
+        })),
+    };
+  }
+
+  /** The project's flows and rules, each with its steps in the order stored and the main areas they touch. */
+  concepts(): ConceptsResult {
+    const concepts = listConcepts(this.db);
+    const areasByPath = areasOf(this.db, concepts.flatMap((c) => c.anchors.map((a) => a.path)));
+    return {
+      concepts: concepts.map((c) => {
+        const [page, heading] = c.designPage?.split("#", 2) ?? [];
+        return {
+          name: c.name,
+          kind: c.kind,
+          body: c.body,
+          designPage: page === undefined ? null : { path: page, heading: heading ?? null, present: this.hasFile(page) },
+          status: c.status,
+          statusReason: c.statusReason,
+          steps: c.anchors.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
+          areas: [...new Set(c.anchors.flatMap((a) => (a.present ? (areasByPath.get(a.path)?.slice(0, 1) ?? []) : [])))],
+        };
+      }),
+    };
   }
 
   /** The project's named databases with their table counts, and how many tables are in no named database. */
