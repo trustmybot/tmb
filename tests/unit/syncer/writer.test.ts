@@ -591,10 +591,10 @@ describe("the priority, GitHub's issue field Priority", () => {
     expect(remote.requests).toEqual(["GET repos/trustmybot/tmb/issues/1"]);
   });
 
-  const field = (typename: string, name: string, createdAt: string, login: string) => ({ __typename: typename, createdAt, actor: { login }, issueField: { name } });
+  const field = (typename: string, name: string, createdAt: string, login: string, set?: string) => ({ __typename: typename, createdAt, actor: { login }, issueField: { name }, ...(set === undefined ? {} : { newValue: set }) });
   test("changed on both sides holds the whole call back, with when and who from that field's own events; its token lets the write through", async () => {
     const updated_at = "2026-11-27T12:00:00Z";
-    const events = [field("IssueFieldChangedEvent", "Priority", "2026-11-27T10:00:00Z", "ann"), field("IssueFieldChangedEvent", "Effort", "2026-11-27T11:00:00Z", "eve")];
+    const events = [field("IssueFieldChangedEvent", "Priority", "2026-11-27T10:00:02Z", "ann", "Low"), field("IssueFieldChangedEvent", "Priority", "2026-11-27T10:30:02Z", "cy", "Urgent"), field("IssueFieldChangedEvent", "Effort", "2026-11-27T11:00:02Z", "eve", "Low")];
     const remote = github("Low", { events, issue: { updated_at } });
     const first = await remote.write({ title: "New", priority: "urgent" }, { base: base("high") });
     expect(first).toMatchObject({ ok: false, conflicts: [{ field: "priority", theirs: "low", changedAt: "2026-11-27T10:00:00Z", changedBy: "ann" }] });
@@ -605,8 +605,21 @@ describe("the priority, GitHub's issue field Priority", () => {
     expect(remote.sent.map(({ method }) => method)).toEqual(["POST"]);
   });
 
+  test("no event tells of is dated by the issue's update time, under no login", async () => {
+    const events = [field("IssueFieldChangedEvent", "Priority", "2026-11-27T10:00:02Z", "ann", "High")];
+    const remote = github("Low", { events, issue: { updated_at: "2026-11-27T12:00:00Z" } });
+    expect(await remote.write({ priority: "urgent" }, { base: base("high") })).toMatchObject({ conflicts: [{ theirs: "low", changedAt: "2026-11-27T12:00:00Z", changedBy: null }] });
+  });
+
+  test("after an earlier send whose answer was lost, a page of events that ends after that send is a doubt for the Human", async () => {
+    const events = Array.from({ length: 30 }, () => field("IssueFieldChangedEvent", "Effort", "2026-11-27T10:05:02Z", "eve", "5"));
+    const remote = github("High", { events, issue: { updated_at: "2026-11-27T10:05:00Z" } });
+    expect(await remote.write({ priority: "low" }, { sentAfter: { priority: "2026-11-27T10:00:00Z" } })).toMatchObject({ conflicts: [{ theirs: "high", inDoubt: true }] });
+    expect(remote.sent).toEqual([]);
+  });
+
   test("removed on GitHub is a conflict with a new one, dated by the removal; a value off tmb's list is shown as GitHub words it", async () => {
-    const remote = github(null, { events: [field("IssueFieldRemovedEvent", "Priority", "2026-11-27T10:00:00Z", "ann")], issue: { updated_at: "2026-11-27T12:00:00Z" } });
+    const remote = github(null, { events: [field("IssueFieldRemovedEvent", "Priority", "2026-11-27T10:00:02Z", "ann")], issue: { updated_at: "2026-11-27T12:00:00Z" } });
     expect(await remote.write({ priority: "low" }, { base: base("high") })).toMatchObject({ conflicts: [{ theirs: null, changedAt: "2026-11-27T10:00:00Z", changedBy: "ann" }] });
     expect(await github("Someday").write({ priority: "low" }, { base: base("high") })).toMatchObject({ conflicts: [{ theirs: "Someday" }] });
   });

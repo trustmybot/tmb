@@ -18,23 +18,37 @@ const READ = "2026-11-26T00:00:00Z";
 const status = (code: number, headers: Record<string, string> = {}): Answer => ({ sent: true, status: code, headers, body: JSON.stringify({ message: "no" }) });
 const offline: Answer = { sent: false, why: "no_network", said: "no route" };
 
+const secondsAfter = (at: string, seconds: number): string => new Date(Date.parse(at) + seconds * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+
 /** A value of the issue field Priority as an issue's answer gives it. */
 const priorityValue = (name: string) => ({ issue_field_id: 7, issue_field_name: "Priority", data_type: "single_select", single_select_option: { name } });
 
-/** GitHub with one issue, the changes it was sent, every request it was asked, and the answers a test puts in the way. */
+/** How much later than the issue's `updated_at` GitHub dates the event of a change of an issue field, as measured on 2026-12-24. */
+const FIELD_EVENT_DELAY_SECONDS = 2;
+
+/**
+ * GitHub with one issue, the changes it was sent, every request it was asked, and the answers a test puts in the way. A change of the
+ * priority moves `updated_at` as any change does, and its event names the value set.
+ */
 function github() {
   let issue: Record<string, any> = {
     node_id: "I1", number: 1, html_url: `https://${REMOTE}/issues/1`, title: "Old", body: "", state: "open", state_reason: null, labels: [{ name: "a" }],
     assignees: [], milestone: null, user: { login: "ann" }, author_association: "OWNER", created_at: READ, updated_at: READ,
   };
-  const timeline: { __typename: string; createdAt: string; actor: { login: string }; issueField?: { name: string } }[] = [];
+  const timeline: { __typename: string; createdAt: string; actor: { login: string }; issueField?: { name: string }; value?: string; newValue?: string }[] = [];
   const sent: Record<string, unknown>[] = [];
   const asked: Request[] = [];
   /** `read` answers the read of the issue in its place, `write` the write; `writing` runs once the write is on its way. */
   const inTheWay: { read?: () => Answer | undefined; write?: (fields: Record<string, unknown>) => Answer | undefined; writing?: (fields: Record<string, unknown>) => void | Promise<void>; timeline?: () => Answer | undefined } = {};
-  const change = (fields: Record<string, unknown>, at: string, event?: string) => {
+  const heldPriority = (): string | undefined => issue.issue_field_values?.[0]?.single_select_option.name;
+  const change = (fields: Record<string, unknown>, at: string, event?: string, login = "bo") => {
+    const before = heldPriority();
     issue = { ...issue, ...fields, updated_at: at };
-    if (event !== undefined) timeline.push({ __typename: event, createdAt: at, actor: { login: "bo" }, ...(event.startsWith("IssueField") ? { issueField: { name: "Priority" } } : {}) });
+    if (event !== undefined) timeline.push({ __typename: event, createdAt: at, actor: { login } });
+    const now = heldPriority();
+    if (now === before) return;
+    const made = now === undefined ? { __typename: "IssueFieldRemovedEvent" } : before === undefined ? { __typename: "IssueFieldAddedEvent", value: now } : { __typename: "IssueFieldChangedEvent", newValue: now };
+    timeline.push({ ...made, createdAt: secondsAfter(at, FIELD_EVENT_DELAY_SECONDS), actor: { login }, issueField: { name: "Priority" } });
   };
   const isFieldEvent = ({ issueField }: (typeof timeline)[number]) => issueField !== undefined;
   const ask: Ask = async (request) => {
@@ -58,7 +72,7 @@ function github() {
         if (refused !== undefined) return refused;
         sent.push(fields);
         if (method === "POST") {
-          change({ issue_field_values: [priorityValue((fields.issue_field_values as { value: string }[])[0]!.value)] }, new Date().toISOString().replace(/\.\d+Z$/, "Z"));
+          change({ issue_field_values: [priorityValue((fields.issue_field_values as { value: string }[])[0]!.value)] }, secondsAfter(new Date().toISOString(), 0), undefined, "me");
           await inTheWay.writing?.(fields);
           return ok(issue.issue_field_values);
         }
@@ -494,6 +508,42 @@ describe("a waiting priority, which is a write of its own", () => {
     expect(only()).toMatchObject({ value: "low", state: "conflict", theirs: { value: "Someday" } });
   });
 
+  test("changed alone on GitHub comes in by the ordinary list and its one batched ask, named with who changed it", async () => {
+    const remote = await prioritized();
+    remote.asked.length = 0;
+    remote.change({ issue_field_values: [priorityValue("Urgent")] }, "2026-12-01T00:00:00Z", undefined, "cy");
+    await poll(remote);
+    expect(row()).toMatchObject({ priority: "urgent", fields: { Priority: "Urgent" } });
+    expect(withStore((store) => store.history(issueId()).at(-1)!.actor)).toMatchObject({ source: "syncer", remote: "cy" });
+    expect(remote.asked.filter(({ graphql }) => graphql !== undefined)).toHaveLength(1);
+    remote.asked.length = 0;
+    await poll(remote);
+    expect(remote.asked.filter(({ graphql }) => graphql !== undefined)).toEqual([]);
+  });
+
+  test.each<[string, string, string]>([
+    ["just after GitHub's change, before the time of its event, is the newer one and waits for the Human", "2026-12-01T00:00:01.500Z", "conflict"],
+    ["just before GitHub's change gives way to it", "2026-11-30T23:59:59.500Z", "superseded"],
+  ])("asked for %s", async (_when, askedAt, state) => {
+    const remote = await prioritized();
+    keep("priority", "low", "high", { askedAt });
+    remote.change({ issue_field_values: [priorityValue("Urgent")] }, "2026-12-01T00:00:00Z");
+    // Another field changed since, so the issue's own time says nothing of the priority's.
+    remote.change({ title: "Theirs" }, "2026-12-01T00:10:00Z", "RenamedTitleEvent");
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    expect(only()).toMatchObject({ value: "low", state, theirs: { value: "urgent", changedAt: "2026-12-01T00:00:00Z", changedBy: "bo" } });
+  });
+
+  test("in conflict follows GitHub's next change, made before the event of the one shown", async () => {
+    const remote = await prioritized();
+    remote.change({ issue_field_values: [priorityValue("Urgent")] }, "2026-12-01T00:00:00Z");
+    await refusal(edit(remote.writer, { priority: "low" }));
+    remote.change({ issue_field_values: [priorityValue("Medium")] }, "2026-12-01T00:00:01Z", undefined, "cy");
+    await poll(remote);
+    expect(only()).toMatchObject({ state: "conflict", theirs: { value: "medium", changedAt: "2026-12-01T00:00:01Z", changedBy: "cy" } });
+  });
+
   test("waits while the settings do not send fields", async () => {
     const remote = await prioritized();
     keep("priority", "low", "high");
@@ -505,7 +555,7 @@ describe("a waiting priority, which is a write of its own", () => {
 });
 
 /** GitHub's time so many seconds from now, for a change made there after what a test sent. */
-const later = (seconds: number): string => new Date(Date.now() + seconds * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+const later = (seconds: number): string => secondsAfter(new Date().toISOString(), seconds);
 /** The Human's own issue_update, sent through `writer`. */
 const edit = (writer: RemoteIssueWriter, input: Record<string, unknown>) => withStore((store) => runTool("issue_update", store, HUMAN, { id: issueId(), ...input }, { projectDir: dir, remoteIssues: writer })) as Promise<any>;
 /** The refusal of a call. */
@@ -518,16 +568,16 @@ const dies = () => {
 const names = (...labels: string[]) => labels.map((name) => ({ name }));
 
 /** One field as GitHub holds it: the edit, the value first held, and what GitHub's becomes, twice. */
-const FIELDS = [
+const FIELDS: { field: string; mine: PendingChange["value"]; event?: string; first: Record<string, unknown>; second: Record<string, unknown>; shownFirst: unknown; shownSecond: unknown }[] = [
   { field: "title", mine: "Mine", event: "RenamedTitleEvent", first: { title: "Theirs" }, second: { title: "Theirs again" }, shownFirst: "Theirs", shownSecond: "Theirs again" },
   { field: "labels", mine: ["area/tests"], event: "LabeledEvent", first: { labels: names("a", "z1") }, second: { labels: names("a", "z1", "z2") }, shownFirst: ["a", "z1"], shownSecond: ["a", "z1", "z2"] },
-  { field: "priority", mine: "low", event: "IssueFieldChangedEvent", first: { issue_field_values: [priorityValue("High")] }, second: { issue_field_values: [priorityValue("Urgent")] }, shownFirst: "high", shownSecond: "urgent" },
+  { field: "priority", mine: "low", first: { issue_field_values: [priorityValue("High")] }, second: { issue_field_values: [priorityValue("Urgent")] }, shownFirst: "high", shownSecond: "urgent" },
 ];
 
 describe.each(FIELDS)("a conflict of the $field, with a sync between the showing and the answer", ({ field, mine, event, first, second, shownFirst, shownSecond }) => {
   async function conflicted() {
     const remote = await synced();
-    remote.change({ issue_field_values: [priorityValue("Someday")] }, "2026-11-27T00:00:00Z", "IssueFieldAddedEvent");
+    remote.change({ issue_field_values: [priorityValue("Someday")] }, "2026-11-27T00:00:00Z");
     await poll(remote);
     remote.change(first, "2026-12-01T00:00:00Z", event);
     const error = await refusal(edit(remote.writer, { [field]: mine }));
@@ -592,10 +642,10 @@ test("a conflict GitHub itself goes back from is asked about again, never writte
 
 describe("a send whose answer was lost", () => {
   /** Each field: the edit, what GitHub held before it, the row's words for both, and the event of a change of it. */
-  const SENDS = [
+  const SENDS: { field: string; mine: PendingChange["value"]; base: PendingChange["value"]; back: Record<string, unknown>; event?: string }[] = [
     { field: "title", mine: "New", base: "Old", back: { title: "Old" }, event: "RenamedTitleEvent" },
     { field: "labels", mine: ["area/tests"], base: ["a"], back: { labels: names("a") }, event: "UnlabeledEvent" },
-    { field: "priority", mine: "low", base: "high", back: { issue_field_values: [priorityValue("High")] }, event: "IssueFieldChangedEvent" },
+    { field: "priority", mine: "low", base: "high", back: { issue_field_values: [priorityValue("High")] } },
     { field: "state", mine: "closed", base: "open", back: { state: "open" }, event: "ReopenedEvent" },
     { field: "milestone", mine: null, base: "M1", back: { milestone: { node_id: "M1", number: 1, title: "One" } }, event: "MilestonedEvent" },
   ];
@@ -762,6 +812,44 @@ describe("a send whose answer was lost", () => {
     expect(only()).toMatchObject({ state: "conflict", theirs: { value: "Old" } });
   });
 
+  describe("of a priority, by events later than the issue's updated_at", () => {
+    const set = (name: string) => ({ issue_field_values: [priorityValue(name)] });
+
+    test("one that never arrived is sent again, though the last change before it has an event later than the send's start", async () => {
+      const remote = await ready();
+      remote.change(set("Low"), "2026-12-01T00:00:00Z");
+      remote.change(set("High"), "2026-12-01T00:00:01Z");
+      await poll(remote);
+      keep("priority", "low", "high");
+      lost(remote, "before");
+      await poll(remote);
+      expect(only()).toMatchObject({ state: "waiting", sentAfter: "2026-12-01T00:00:01Z" });
+      back(remote);
+      remote.change({ title: "Theirs" }, later(60), "RenamedTitleEvent");
+      await poll(remote);
+      expect(remote.sent).toHaveLength(1);
+      expect(only().state).toBe("applied");
+    });
+
+    test("one that arrived, though the issue is still read as before it, is settled in GitHub's own spelling with no second send", async () => {
+      const remote = await ready();
+      keep("priority", "low", "high");
+      const before = remote.issue().issue_field_values;
+      lost(remote, "after");
+      await poll(remote);
+      back(remote);
+      remote.inTheWay.read = () => ok({ ...remote.issue(), issue_field_values: before });
+      const writer: RemoteIssueWriter = async (...asked) => {
+        const answer = await remote.writer(...asked);
+        expect(answer).toMatchObject({ ok: true, issue: { fields: { Priority: "Low" } } });
+        return answer;
+      };
+      await poll(remote, { issueWriterFor: () => writer });
+      expect(remote.sent).toHaveLength(1);
+      expect(only().state).toBe("applied");
+    });
+  });
+
   test("a refusal GitHub gave for sure is no lost answer: the next sync sends it, whatever else changed", async () => {
     const remote = await synced();
     keep("body", "Mine", "");
@@ -817,7 +905,7 @@ describe("a send whose answer was lost", () => {
       await both(remote, by);
       expect(remote.sent).toHaveLength(2);
       back(remote);
-      remote.change({ issue_field_values: [priorityValue("High")] }, later(60), "IssueFieldChangedEvent");
+      remote.change({ issue_field_values: [priorityValue("High")] }, later(60));
       await poll(remote);
       expect(remote.sent).toHaveLength(2);
       expect(states().priority).toBe("superseded");

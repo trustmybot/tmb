@@ -203,8 +203,8 @@ export type ReviewThread = {
   comments: { remoteId: string; minimized: boolean | null; minimizedReason: string | null }[];
 };
 
-/** One change on an item's timeline: what it did, in the remote's words such as closed or renamed_title, the login that did it, null when the remote names none, and when; `field` names the issue field a change of one was made to. */
-export type TimelineItem = { kind: string; account: string | null; at: string; field?: string };
+/** One change on an item's timeline: what it did, in the remote's words such as closed or renamed_title, the login that did it, null when the remote names none, and when; `field` names the issue field a change of one was made to, and `value` what it set, null for none, left out when the remote does not say. */
+export type TimelineItem = { kind: string; account: string | null; at: string; field?: string; value?: string | null };
 
 /**
  * What a list gives of an issue or a pull request, read by the batched ask instead, for a row held from before the

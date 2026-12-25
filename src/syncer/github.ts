@@ -342,8 +342,11 @@ const ISSUE_FIELD_EVENTS = ["IssueFieldAddedEvent", "IssueFieldChangedEvent", "I
 const PULL_REQUEST_EVENTS = [...SHARED_EVENTS, "MergedEvent", "ConvertToDraftEvent", "ReadyForReviewEvent", "ReviewRequestedEvent", "ReviewRequestRemovedEvent"];
 /** An event type as `itemTypes` names it: `RenamedTitleEvent` is RENAMED_TITLE_EVENT. */
 const itemType = (type: string): string => type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toUpperCase();
-const askTimeline = (types: readonly string[], alias = "timeline", more = ""): string =>
-  `${alias}: timelineItems(itemTypes: [${types.map(itemType).join(", ")}], last: ${TIMELINE_PAGE}) { nodes { __typename ${types.map((type) => `... on ${type} { createdAt actor { login }${more} }`).join(" ")} } }`;
+const askTimeline = (types: readonly string[], alias = "timeline", more: (type: string) => string = () => ""): string =>
+  `${alias}: timelineItems(itemTypes: [${types.map(itemType).join(", ")}], last: ${TIMELINE_PAGE}) { nodes { __typename ${types.map((type) => `... on ${type} { createdAt actor { login }${more(type)} }`).join(" ")} } }`;
+/** What a change of an issue field says beside when and who: the field, and the value it set; a removal sets none. */
+const SET_VALUE: Readonly<Record<string, string>> = { IssueFieldAddedEvent: " value", IssueFieldChangedEvent: " newValue" };
+const fieldEvent = (type: string): string => ` issueField { ... on IssueFieldCommon { name } }${SET_VALUE[type] ?? ""}`;
 
 /**
  * The fields a GitHub Enterprise Server may not have, in groups: a group is asked for or left out whole. A server
@@ -369,7 +372,7 @@ const FIELD_GROUPS = {
     fields: [],
     types: [...ISSUE_FIELD_EVENTS, "IssueFieldCommon"],
     argument: "itemTypes",
-    ask: () => askTimeline(ISSUE_FIELD_EVENTS, "fieldTimeline", " issueField { ... on IssueFieldCommon { name } }"),
+    ask: () => askTimeline(ISSUE_FIELD_EVENTS, "fieldTimeline", fieldEvent),
   },
   pullRequestTimeline: { on: "PullRequest", fields: [], types: PULL_REQUEST_EVENTS, argument: "itemTypes", ask: () => askTimeline(PULL_REQUEST_EVENTS) },
   size: { on: "PullRequest", fields: ["additions", "deletions", "changedFiles"], ask: () => "additions deletions changedFiles" },
@@ -554,7 +557,8 @@ function timelineOf(raw: Json): Pick<RemoteDetails, "timeline" | "fieldTimeline"
   if (read.length === 0) return {};
   const items = read.flat().map((one): TimelineItem => {
     const field = textOrNull(one?.issueField?.name);
-    return { kind: itemType(text(one?.__typename)).toLowerCase().replace(/_event$/, ""), account: login(one?.actor), at: text(one?.createdAt), ...(field === null ? {} : { field }) };
+    const value = one?.__typename === "IssueFieldRemovedEvent" ? null : (textOrNull(one?.newValue) ?? textOrNull(one?.value) ?? undefined);
+    return { kind: itemType(text(one?.__typename)).toLowerCase().replace(/_event$/, ""), account: login(one?.actor), at: text(one?.createdAt), ...(field === null ? {} : { field, ...(value === undefined ? {} : { value }) }) };
   });
   return { timeline: items.filter(({ kind, at }) => kind !== "" && at !== "").sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), ...(Array.isArray(raw.fieldTimeline?.nodes) ? { fieldTimeline: true } : {}) };
 }

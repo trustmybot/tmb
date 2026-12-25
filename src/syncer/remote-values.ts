@@ -2,7 +2,7 @@
 // follow it. The writer compares by these and the fold keeps a conflict's value by them, so a token means one thing wherever it was made.
 import { createHash } from "node:crypto";
 import { type MirroredRow, namesKey, priorityIn, readOwnAttribution, type RemoteIssueField, type Store } from "../engine/index.ts";
-import { newestChange } from "./change-accounts.ts";
+import { changeTime, newestChange } from "./change-accounts.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
 
 /** A blank title on the remote still makes an issue the record can show. */
@@ -62,7 +62,7 @@ export function followConflicts(store: Store, row: MirroredRow, before: Mirrored
     const column = COLUMN_OF[field];
     const made = column === undefined ? null : newestChange({ [column]: value }, timeline, before.remote_updated_at, held.remoteUpdatedAt);
     store.pendingChanges.update(syncer, change.id, {
-      theirs: { value: field === "milestone" ? milestoneTitle(store, held.milestoneRemoteId) : stored, changedAt: made?.at ?? held.remoteUpdatedAt, changedBy: made?.account ?? null, token },
+      theirs: { value: field === "milestone" ? milestoneTitle(store, held.milestoneRemoteId) : stored, changedAt: made === null ? held.remoteUpdatedAt : changeTime(made, held.remoteUpdatedAt), changedBy: made?.account ?? null, token },
       // Empty where nothing was shown, which is the token of no value.
       shownToken: change.shownToken ?? known ?? "",
     });
