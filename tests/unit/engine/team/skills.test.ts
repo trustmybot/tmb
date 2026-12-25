@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSkillFolder, SKILLS, SUBAGENT_ROLES } from "../../../../src/engine/index.ts";
+import { FORMER_SKILLS } from "../../../../src/engine/team/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
 setDefaultTimeout(30_000);
@@ -39,5 +40,11 @@ describe("tmb's own skills", () => {
     const preloaded = new Set(SUBAGENT_ROLES.flatMap((subagent) => subagent.skills ?? []));
     expect(preloaded.size).toBeGreaterThan(0);
     expect(namedInRole(role).sort()).toEqual(names.filter((name) => !preloaded.has(name)).sort());
+  });
+
+  test("each former skill name is no skill of today and leads to one that is", () => {
+    const names = new Set(SKILLS.map((skill) => skill.name));
+    expect(Object.keys(FORMER_SKILLS).length).toBeGreaterThan(0);
+    for (const [old, now] of Object.entries(FORMER_SKILLS)) expect([names.has(old), names.has(now)]).toEqual([false, true]);
   });
 });
