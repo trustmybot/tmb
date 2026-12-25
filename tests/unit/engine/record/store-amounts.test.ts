@@ -236,3 +236,90 @@ describe("an amount names its source", () => {
     expect(hostReportOf(s, both)!.vendorReportedCost).toEqual({ amount: 0.5, currency: "USD" });
   });
 });
+
+describe("the provider decides whose prices make the amount", () => {
+  const PRICES = [price({ vendor: "anthropic" }), price({ vendor: "openai", amount: 4 }), price({ vendor: "openrouter", model: "maker/a", amount: 5 })];
+  const COST = [used("a", part(DAY_1))];
+  const NONE: Amount = { lines: [], missing: [{ model: "a", day: "2026-12-21", why: "no_price" }] };
+  const EXPECTED: [string, Amount][] = [["anthropic", whole(line(3, [1]))], ["firstParty", whole(line(3, [1]))], ["openrouter", whole(line(5, [3]))], ["bedrock", NONE]];
+  const reading = (over: Partial<HostRunReading>): HostRunReading => ({
+    report: { hostSessionId: null, models: [], tokens: [], vendorReportedCost: null, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: null, error: null, serviceTier: null, events: {} },
+    answer: null, model: null, provider: null, usage: null, tools: null, nestedTools: null, ...over,
+  });
+  /** Holds PRICES, with the amounts that rebuilt records must give again. */
+  function priced(): Store {
+    const s = open();
+    withPrices(s, ...PRICES);
+    return s;
+  }
+  function expectSameAfterRebuild(s: Store): void {
+    const rows = () => peek((db) => ["runs", "sessions"].map((table) => db.query(`SELECT id, provider, amount FROM ${table} ORDER BY id`).all()));
+    const before = rows();
+    s.rebuildProjections();
+    expect(rows()).toEqual(before);
+  }
+
+  test("on a run, whether the cost, the provider or both in one event come first", () => {
+    const s = priced();
+    for (const [provider, amount] of EXPECTED) {
+      const costFirst = endedRun(s, COST);
+      expect(s.getRun(costFirst)!.amount).toEqual(NONE);
+      s.setRunProvider(WORKER, costFirst, provider);
+      const providerFirst = s.appendRun(WORKER, { role: "worker", startedAt: DAY_1 });
+      s.setRunProvider(WORKER, providerFirst, provider);
+      s.endRun(WORKER, providerFirst, { outcome: "finished", cost: COST });
+      const costAgain = s.appendRun(WORKER, { role: "worker", startedAt: DAY_1 });
+      s.setRunProvider(WORKER, costAgain, provider);
+      s.setRunCost(WORKER, costAgain, COST);
+      const together = s.appendRun(WORKER, { role: "worker", startedAt: DAY_1 });
+      s.setHostReport({ kind: "tmb", source: "lifecycle" }, together, reading({ provider, usage: COST }), { exitCode: 0, signal: null, wallMs: 1 });
+      const reportLast = endedRun(s, COST);
+      s.setHostReport({ kind: "tmb", source: "lifecycle" }, reportLast, reading({ provider }), { exitCode: 0, signal: null, wallMs: 1 });
+      for (const id of [costFirst, providerFirst, costAgain, together, reportLast]) expect(s.getRun(id)).toMatchObject({ provider, amount });
+    }
+    expectSameAfterRebuild(s);
+  });
+
+  test("on a session, in either order, and a change prices all of its cumulative cost again", () => {
+    const s = priced();
+    for (const [provider, amount] of EXPECTED) {
+      const [costFirst, providerFirst] = [openSession(s, `cost-${provider}`), openSession(s, `provider-${provider}`)];
+      s.sessions.recordUsage("host-a", `cost-${provider}`, COST);
+      s.setSessionProvider("host-a", `cost-${provider}`, provider);
+      s.setSessionProvider("host-a", `provider-${provider}`, provider);
+      s.endSession("host-a", `provider-${provider}`, COST);
+      for (const id of [costFirst, providerFirst]) expect(s.getSession(id)).toMatchObject({ provider, amount });
+    }
+    s.setSessionProvider("host-a", "cost-anthropic", "openrouter");
+    expect(s.sessionOf("host-a", "cost-anthropic")!.amount).toEqual(whole(line(5, [3])));
+    expectSameAfterRebuild(s);
+  });
+
+  test("a provider stored with nothing to price writes the provider alone", () => {
+    const s = priced();
+    const run = s.appendRun(WORKER, { role: "worker" });
+    s.setRunProvider(WORKER, run, "anthropic");
+    expect(lastEvent(s, run).data).toEqual({ provider: "anthropic" });
+  });
+
+  test("a late price of the vendor that served the model prices its usage, and another vendor's does not", () => {
+    const s = open();
+    const run = endedRun(s, COST);
+    s.setRunProvider(WORKER, run, "openrouter");
+    s.prices.addPrices({ prices: [price({ vendor: "anthropic" })], days: [] });
+    expect(s.getRun(run)!.amount).toEqual(NONE);
+    s.prices.addPrices({ prices: PRICES, days: [] });
+    expect(s.getRun(run)!.amount).toEqual(whole(line(5, [3])));
+    s.prices.addPrices({ prices: [price({ vendor: "openrouter", model: "other/a" })], days: [] });
+    expect(s.getRun(run)!.amount).toEqual(NONE);
+  });
+
+  test("a split found later is priced for the provider held", () => {
+    const s = priced();
+    const run = endedRun(s, [unsplit("a", M)]);
+    s.setRunProvider(WORKER, run, "openrouter");
+    raw(`UPDATE runs SET amount = NULL WHERE id = '${run}'`);
+    expect(s.prices.settleSplits(s.prices.unsplitUsages(), new Map([[run, COST]]))).toBe(1);
+    expect(s.getRun(run)!.amount).toEqual(whole(line(5, [3])));
+  });
+});

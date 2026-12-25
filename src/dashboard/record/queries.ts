@@ -47,7 +47,7 @@ import {
   WORKER,
   shownPending,
 } from "../../engine/index.ts";
-import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
+import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type PriceReader, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
 import { type ChangeImpact, changeImpactOf, type ExploredRun, type Pivot, type PivotMeasure, pivotOf, type PivotResult } from "./explore.ts";
 import { type Intent, intentFilter, keepsIntents, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
@@ -322,7 +322,7 @@ const ISSUE_KEY_COLUMNS = `r.id AS key_run_id, ${RUN_ISSUE} AS key_issue_id, f.i
 const issueKeyOf = (run: Row) => String(run.key_issue_id ?? run.key_feature_id ?? run.key_run_id);
 const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name, ${RUN_ISSUE_COLUMNS},
-  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.amount, r.billing, r.host_report, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
+  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.amount, r.billing, r.provider, r.host_report, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
   r.created_by, r.created_at${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
 const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
@@ -1358,19 +1358,24 @@ export class RecordQueries {
   private withAmounts(runs: Row[]): Row[] {
     const shown = this.amountReader();
     return runs.map((run) => {
-      const { billing: _billing, host_report: _report, ...rest } = run;
+      const { billing: _billing, provider: _provider, host_report: _report, ...rest } = run;
       return { ...rest, amount: shown(run) };
     });
   }
 
-  /** Reads stored amounts as the pages show them, each model's prices read once. */
+  /** Reads stored amounts as the pages show them, the same prices read once. */
   private amountReader(): (run: Row) => ShownAmount | null {
     const held = new Map<string, PriceRow[]>();
-    const pricesOfModel = (model: string): PriceRow[] => {
-      if (!held.has(model)) held.set(model, this.store.prices.pricesOf([model]));
-      return held.get(model)!;
+    const once = (key: unknown, read: () => PriceRow[]): PriceRow[] => {
+      const text = JSON.stringify(key);
+      if (!held.has(text)) held.set(text, read());
+      return held.get(text)!;
     };
-    return (run) => shownAmountOf(run as AmountRow & { host_report: string | null }, pricesOfModel);
+    const prices: PriceReader = {
+      withIds: (ids) => once(ids, () => this.store.prices.pricesWithIds(ids)),
+      ofModel: (model, provider) => once({ model, provider }, () => this.store.prices.pricesOf([model], provider)),
+    };
+    return (run) => shownAmountOf(run as AmountRow & { host_report: string | null; provider: string | null }, prices);
   }
 
   taskDetail(id: string): Row | null {
