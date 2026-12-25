@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as cg from "@trustmybot/code-graph";
 import * as mcp from "@trustmybot/code-graph/mcp";
-import { checkAnswers, fieldsLacking, QUESTIONS, type Sample } from "../../../../src/engine/graph/answers.ts";
+import { checkAnswers, fieldsLacking, type MayBeEmpty, QUESTIONS, type Sample } from "../../../../src/engine/graph/answers.ts";
 import { makeCodeGraphSample } from "../../../../src/engine/graph/check-copy.ts";
 
 setDefaultTimeout(30_000);
@@ -75,25 +75,33 @@ describe("a code-graph that supports more", () => {
 
   test.each<[string, string, (answer: unknown) => unknown]>([
     ["reads the file", "notReadNote", () => ({})],
-    ["reads the file, and says so with null", "notReadNote", () => ({ unreadFile: null })],
-    ["has no note", "notReadNote", () => null],
     ["names no such language", "languageNamed", () => null],
     ["needs no tool for a language", "languageNamed", (answer) => without(answer, "tool")],
-    ["says with null that a language needs none", "languageNamed", withTool(() => null as unknown as undefined)],
     ["takes a program where it took a library, and the reverse", "languageNamed", withTool((tool) => {
       const { copy } = tool as { copy: { what: string } };
       return { ...tool, copy: "library" in copy ? { what: copy.what, program: "tsc", programInstalls: true } : { what: copy.what, library: "go-types" } };
     })],
     ["lists no tool", "toolRows", () => []],
-    ["has no list of tools", "toolRows", () => null],
     ["offers no tool", "missingTools", () => ({ offers: [], notes: [] })],
-    ["has nothing to say of missing tools", "missingTools", () => null],
   ])("passes when it %s: %s", async (_, name, change) => {
     expect(await refusal(answering(name, change))).toBe("passed");
   });
 
-  test("is refused when it leaves out a list tmb walks", async () => {
-    expect(await refusal(answering("missingTools", () => ({ notes: [] })))).toBe("its missingTools answers lack offers, which tmb reads");
+  test.each<[string, string, (answer: unknown) => unknown]>([
+    ["leaves out a list tmb walks", "missingTools", () => ({ notes: [] })],
+    ["answers null for toolRows", "toolRows", () => null],
+    ["puts null in toolRows", "toolRows", () => [null]],
+    ["answers null for missingTools", "missingTools", () => null],
+    ["answers null for missingTools.offers", "missingTools", () => ({ offers: null, notes: [] })],
+    ["answers null for missingTools.notes", "missingTools", () => ({ offers: [], notes: null })],
+    ["puts null in missingTools.offers", "missingTools", () => ({ offers: [null], notes: [] })],
+    ["answers null for notReadNote", "notReadNote", () => null],
+    ["answers null for notReadNote.unreadFile", "notReadNote", () => ({ unreadFile: null })],
+    ["answers null for languageNamed.tool", "languageNamed", withTool(() => null as unknown as undefined)],
+    ["leaves out languageNamed.tool.copy", "languageNamed", withTool((tool) => without(tool, "copy") as object)],
+    ["answers null for languageNamed.tool.copy", "languageNamed", withTool((tool) => ({ ...tool, copy: null }))],
+  ])("is refused when it %s: %s", async (_, name, change) => {
+    expect(await refusal(answering(name, change))).toMatch(new RegExp(`^its ${name} answers lack .+, which tmb reads$`));
   });
 });
 
@@ -173,15 +181,21 @@ describe("the fields an answer lacks", () => {
     expect(fieldsLacking(answer, fields)).toEqual(expected);
   });
 
-  test.each<[string, unknown, string[], string[]]>([
-    ["none of an answer that is null", null, ["a", "b.c"], []],
-    ["none of an empty list, or one that is null", { a: [], b: null }, ["a[].c", "b[].c"], []],
-    ["none below a part left out or null", [{ a: null }, {}], ["[].a.b"], []],
-    ["a list left out", {}, ["a[].b"], ["a"]],
-    ["one of its own, left out", {}, ["a"], ["a"]],
-    ["one that an item there lacks", { a: [{ b: 1 }, {}] }, ["a[].b"], ["a.b"]],
-    ["those of an answer that is no object", "text", ["a.b"], ["a"]],
-  ])("where it may be empty: %s", (_, answer, fields, expected) => {
-    expect(fieldsLacking(answer, fields, true)).toEqual(expected);
+  test.each<[string, unknown, string[], MayBeEmpty, string[]]>([
+    ["none of an answer that is null, when answer may be empty", null, ["a", "b.c"], { answer: true }, []],
+    ["all of an answer that is null, when only a part may be empty", null, ["a.b"], { omitted: ["a"] }, ["a"]],
+    ["none of an empty list that is marked", { a: [] }, ["a[].c"], { lists: ["a[]"] }, []],
+    ["a marked list that is null", { a: null }, ["a[].c"], { lists: ["a[]"] }, ["a"]],
+    ["a marked list that holds null", { a: [null] }, ["a[].c"], { lists: ["a[]"] }, ["a.c"]],
+    ["a marked list that holds null beside a real item", { a: [{ c: 1 }, null] }, ["a[].c"], { lists: ["a[]"] }, ["a.c"]],
+    ["none below a marked part left out", {}, ["a.b"], { omitted: ["a"] }, []],
+    ["a marked part that is null", { a: null }, ["a.b"], { omitted: ["a"] }, ["a.b"]],
+    ["an unmarked part left out below a marked one", { a: {} }, ["a.b.c"], { omitted: ["a"] }, ["a.b"]],
+    ["a list left out", {}, ["a[].b"], { lists: ["a[]"] }, ["a"]],
+    ["one of its own, left out", {}, ["a"], { omitted: ["a"] }, ["a"]],
+    ["one that an item there lacks", { a: [{ b: 1 }, {}] }, ["a[].b"], { lists: ["a[]"] }, ["a.b"]],
+    ["those of an answer that is no object", "text", ["a.b"], { omitted: ["a"] }, ["a"]],
+  ])("where it may be empty: %s", (_, answer, fields, mayBeEmpty, expected) => {
+    expect(fieldsLacking(answer, fields, mayBeEmpty)).toEqual(expected);
   });
 });

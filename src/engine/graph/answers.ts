@@ -29,6 +29,16 @@ const ACTOR = { kind: "program", source: "check" } as const;
 /** What the questions are asked of: a code-graph, and the sample repo with its graph, open to write. */
 export type Sample = CodeGraphModules & { db: Database; repoDir: string; stateDir: string };
 
+/** Which part of a question's answer may be empty when a code-graph supports more. */
+export type MayBeEmpty = {
+  /** The answer itself may be null (such as a language code-graph does not know). */
+  answer?: true;
+  /** Lists that may be empty: `"[]"` for an answer that is itself a list, or `"<path>[]"` for a field's list; null and null items are still refused. */
+  lists?: readonly string[];
+  /** Fields holding sub-fields that may be left out (`undefined`, never `null`), by path (such as `"unreadFile"` or `"tool"`). */
+  omitted?: readonly string[];
+};
+
 export type Question = {
   /** The function asked, or the tool GraphSession serves. */
   name: string;
@@ -38,11 +48,8 @@ export type Question = {
    * call with no target is, has no fields to lack. One that ends in `?` is there only on some items.
    */
   fields: readonly string[];
-  /**
-   * A copy that supports more may rightly have nothing to answer: an answer, or a part of it that holds
-   * fields, that is null, an empty list or, for a part that is no list, left out lacks no field.
-   */
-  mayBeEmpty?: true;
+  /** Which part of the answer may be empty when a copy supports more; null everywhere else is refused. */
+  mayBeEmpty?: MayBeEmpty;
 };
 
 /** The sample's function, as a concept's anchor is written. */
@@ -101,7 +108,7 @@ export const QUESTIONS: readonly Question[] = [
     fields: ["commit_sha", "extractor", "built_at", "built_with", "files", "symbols", "strategy", "strategy_note", "actionable_note"],
   },
   { name: "layerNotRead", ask: ({ cg, db }) => cg.layerNotRead(db, cg.BASE_LAYER), fields: ["statements"] },
-  { name: "notReadNote", ask: ({ cg, db }) => cg.notReadNote(db, cg.BASE_LAYER, UNREAD_FILE), fields: ["unreadFile.language"], mayBeEmpty: true },
+  { name: "notReadNote", ask: ({ cg, db }) => cg.notReadNote(db, cg.BASE_LAYER, UNREAD_FILE), fields: ["unreadFile.language"], mayBeEmpty: { omitted: ["unreadFile"] } },
   { name: "layerNoteParts", ask: ({ cg }) => cg.layerNoteParts(null), fields: ["[]"] },
   { name: "languageCounts", ask: ({ cg, db }) => cg.languageCounts(db, cg.BASE_LAYER), fields: ["[].language", "[].files"] },
 
@@ -166,11 +173,11 @@ export const QUESTIONS: readonly Question[] = [
     fields: ["[].path", "[].tests"],
   },
 
-  { name: "languageNamed", ask: ({ cg }) => cg.languageNamed("typescript"), fields: ["name", "tool.name", "tool.copy.what"], mayBeEmpty: true },
-  { name: "languageNamed", ask: (sample) => toolCopy(sample, "typescript", "library"), fields: ["library"], mayBeEmpty: true },
-  { name: "languageNamed", ask: (sample) => toolCopy(sample, "go", "program"), fields: ["program", "programInstalls"], mayBeEmpty: true },
-  { name: "toolRows", ask: (sample) => sample.cg.toolRows(["typescript"], nowhere(sample), sample.repoDir), fields: under("[]", ["language", "tool", "whose", "version", "path"]), mayBeEmpty: true },
-  { name: "missingTools", ask: (sample) => sample.cg.missingTools(["typescript"], nowhere(sample), sample.repoDir), fields: ["notes", ...under("offers[]", ["tool", "languages", "copy", "why"])], mayBeEmpty: true },
+  { name: "languageNamed", ask: ({ cg }) => cg.languageNamed("typescript"), fields: ["name", "tool.name", "tool.copy.what"], mayBeEmpty: { answer: true, omitted: ["tool"] } },
+  { name: "languageNamed", ask: (sample) => toolCopy(sample, "typescript", "library"), fields: ["library"], mayBeEmpty: { answer: true } },
+  { name: "languageNamed", ask: (sample) => toolCopy(sample, "go", "program"), fields: ["program", "programInstalls"], mayBeEmpty: { answer: true } },
+  { name: "toolRows", ask: (sample) => sample.cg.toolRows(["typescript"], nowhere(sample), sample.repoDir), fields: under("[]", ["language", "tool", "whose", "version", "path"]), mayBeEmpty: { lists: ["[]"] } },
+  { name: "missingTools", ask: (sample) => sample.cg.missingTools(["typescript"], nowhere(sample), sample.repoDir), fields: ["notes[]", ...under("offers[]", ["tool", "languages", "copy", "why"])], mayBeEmpty: { lists: ["offers[]"] } },
 
   {
     name: "listTools",
@@ -188,13 +195,14 @@ export const QUESTIONS: readonly Question[] = [
 
 /**
  * Those of `fields` that `answer` lacks: for one below a field that is itself missing, that field, once.
- * With `mayBeEmpty`, as Question says, what is empty lacks none.
+ * With `mayBeEmpty`, only the parts it names may be empty (see `MayBeEmpty`).
  */
-export function fieldsLacking(answer: unknown, fields: readonly string[], mayBeEmpty = false): string[] {
+export function fieldsLacking(answer: unknown, fields: readonly string[], mayBeEmpty: MayBeEmpty = {}): string[] {
+  if (mayBeEmpty.answer && answer === null) return [];
   return [...new Set(fields.flatMap((field) => lackingAt([answer], field, mayBeEmpty) ?? []))];
 }
 
-function lackingAt(answers: readonly unknown[], field: string, mayBeEmpty: boolean): string | null {
+function lackingAt(answers: readonly unknown[], field: string, mayBeEmpty: MayBeEmpty): string | null {
   const isOnSome = field.endsWith("?");
   let reached = answers;
   const walked: string[] = [];
@@ -204,17 +212,22 @@ function lackingAt(answers: readonly unknown[], field: string, mayBeEmpty: boole
     if (name !== "") {
       walked.push(name);
       const holders = reached.filter((each) => each !== null);
-      if (mayBeEmpty && holders.length === 0) return null;
       const holding = holders.filter((each) => typeof each === "object" && (each as Record<string, unknown>)[name] !== undefined);
       const holdsFields = index < steps.length - 1 && !step.endsWith("[]");
-      const mayBeLeftOut = mayBeEmpty && holdsFields && holders.every((each) => typeof each === "object");
-      if (!mayBeLeftOut && (holding.length === 0 || (!isOnSome && holding.length < holders.length))) return walked.join(".");
+      const fieldPath = walked.join(".");
+      const mayBeOmitted = holdsFields && (mayBeEmpty.omitted?.includes(fieldPath) ?? false) && holders.length > 0 && holders.every((each) => typeof each === "object");
+      if (mayBeOmitted) {
+        if (holding.length === 0) return null;
+      } else if (holding.length === 0 || (!isOnSome && holding.length < holders.length)) {
+        return fieldPath;
+      }
       reached = holding.map((each) => (each as Record<string, unknown>)[name]);
     }
     if (step.endsWith("[]")) {
-      if (mayBeEmpty) reached = reached.filter((each) => each !== null);
       if (!reached.every(Array.isArray)) return walked.join(".") || "a list";
       reached = reached.flat();
+      if (reached.length === 0 && (mayBeEmpty.lists?.includes(`${walked.join(".")}[]`) ?? false)) return null;
+      if (index < steps.length - 1 && reached.some((each) => each === null)) return [...walked, steps[index + 1]!.replace("[]", "")].join(".");
     }
   }
   return null;
