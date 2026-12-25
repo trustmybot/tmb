@@ -49,9 +49,9 @@ function header(topic: string, part: number, parts: number): string {
   return `${clip(topic, ASK_TOOL.headerLength - count.length)}${count}`;
 }
 
-/** The question as one text: what tmb does here, what it found, then the decision. */
+/** The question as one text: what tmb does here, what it found, then the decision. A split question says what it found in its first part alone, as each text is in the answer twice for every part. */
 function textOf(question: Question, part: number, parts: number): string {
-  const text = [question.leadIn, foundSentence(question), question.question].filter((piece) => piece !== "").join(" ");
+  const text = [question.leadIn, part === 1 ? foundSentence(question) : "", question.question].filter((piece) => piece !== "").join(" ");
   const typed = question.other === null ? "" : ` Pick Other to type ${question.other}.`;
   return parts === 1 ? `${text}${typed}` : `${text}${typed} (Part ${part} of ${parts}: the options do not fit one card.)`;
 }

@@ -65,7 +65,7 @@ export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type Proj
 export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./team/index.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
 export { checkLocalModel, type ExcludedLocalModel, findLocalModels, type FindLocalModelsOptions, type FoundLocalModel, type FoundLocalServer, isLoopbackServerUrl, LOCAL_DISCOVERY_TIMEOUT_MS, LOCAL_ROLE_TOOLS, LOCAL_SERVER_CANDIDATES, LOCAL_SERVER_TIMEOUT_MS, LOCAL_SESSION_VARIABLES, type LocalModelsFinder, localRoleInstruction, type LocalServerCandidate, localServerCandidates, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, withoutLocalSessionVariables } from "./team/index.ts";
-export { type CommandPair, type HostCommand, interactiveCommandOf, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, registerCommandPair, registerInteractiveCommand, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
+export { type CommandPair, type HostCommand, interactiveCommandOf, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, registerCommandPair, registerInteractiveCommand, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
 export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
 export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.ts";
@@ -112,7 +112,7 @@ export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/index.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/index.ts";
 export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins } from "./record/index.ts";
 export { detectChecks } from "./gates/index.ts";
-export { roleModelText, settingLines } from "./workspace/index.ts";
+export { parseRoleModel, roleModelText, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
 export { type HostModelRules, hostTakesServer, registerHostModels, registerHostName } from "./workspace/index.ts";
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
@@ -124,7 +124,7 @@ export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChang
 export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
-export { HOST_DEFAULT_MODEL, MAX_LOCAL_MODEL_OPTIONS, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
+export { HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";

@@ -280,14 +280,15 @@ function directLoopbackFetch(input: string, init: RequestInit = {}): Promise<Res
   });
 }
 
-type ModelCapabilities = "tools" | "no_tools" | "embedding" | "unknown";
+type ModelCapabilities = "tools" | "tools_no_completion" | "no_tools" | "embedding" | "unknown";
 
-/** Parses `/api/show`'s `capabilities` list: embedding (no completion), tools, no tools, or unknown. */
+/** Parses `/api/show`'s `capabilities` list: tools with or without completion, completion alone (no tools), neither (embedding), or unknown. */
 function capabilitiesOf(body: unknown): ModelCapabilities {
   if (typeof body !== "object" || body === null || !Array.isArray((body as { capabilities?: unknown }).capabilities)) return "unknown";
   const capabilities = (body as { capabilities: unknown[] }).capabilities;
-  if (!capabilities.includes("completion")) return "embedding";
-  return capabilities.includes("tools") ? "tools" : "no_tools";
+  const completes = capabilities.includes("completion");
+  if (capabilities.includes("tools")) return completes ? "tools" : "tools_no_completion";
+  return completes ? "no_tools" : "embedding";
 }
 
 /** Asks `POST /api/show` for `model`'s capabilities; returns `"aborted"` when `signal` fired. */
@@ -305,6 +306,19 @@ async function readModelCapabilities(fetcher: LocalServerFetch, base: string, mo
   } catch {
     return signal.aborted ? "aborted" : "unknown";
   }
+}
+
+/** The efforts models commonly take, to tell an effort written as a tag in the refusal of a model a server does not list. */
+const COMMON_EFFORTS: ReadonlySet<string> = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+/**
+ * How to write the effort that an unlisted model's name seems to end in, after its last colon: a
+ * common effort's word, or any word when the server lists the name before it. Empty for another name.
+ */
+function effortAdvice(model: string, listed: readonly string[], base: string): string {
+  const { name, word } = /^(?<name>.+):(?<word>[a-z][a-z-]*)$/i.exec(model)?.groups ?? {};
+  if (name === undefined || word === undefined || !(COMMON_EFFORTS.has(word.toLowerCase()) || matchesListedModel(listed, name))) return "";
+  return `; if ${word} is an effort, write it apart from the name: "${name}, ${word} effort at ${base}" as the role's model, or --model ${name} --effort ${word}`;
 }
 
 /**
@@ -334,7 +348,7 @@ export async function checkLocalModel(
 
   if (!matchesListedModel(listed, model)) {
     const available = listed.length === 0 ? "it lists no models" : `it lists ${listed.join(", ")}`;
-    return `local server ${base} does not list the model ${JSON.stringify(model)}; ${available}`;
+    return `local server ${base} does not list the model ${JSON.stringify(model)}; ${available}${effortAdvice(model, listed, base)}`;
   }
 
   const capabilities = await readModelCapabilities(fetcher, base, model, AbortSignal.timeout(timeoutMs));

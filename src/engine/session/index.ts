@@ -20,6 +20,6 @@ export { askedReads, type ListsGiven, listsGiven, type ListsRead, listsReads, re
 export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, backfillsSection, counted, declineBackfill, keepBackfill, keepBackfillAccount, keptBackfills, signedInLogins } from "./backfills.ts";
 export { newRemoteNames } from "./new-remote-names.ts";
 export { unreadTeamsFound, unreadTeamsNote } from "./unread-teams.ts";
-export { HOST_DEFAULT_MODEL, MAX_LOCAL_MODEL_OPTIONS } from "./onboard-model-questions.ts";
+export { HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS } from "./onboard-model-questions.ts";
 export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./onboard-questions.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates, skippedGatesEnded, type SkippedGateWindow } from "./skipped-gates.ts";

@@ -32,12 +32,39 @@ describe("a role's model as typed", () => {
     expect(parseRoleModel("gpt-oss:20b at https://127.0.0.1:11434/")).toEqual({ model: "gpt-oss:20b", server: "https://127.0.0.1:11434" });
   });
 
+  test("each pair with a server reads back as itself, whatever its name and effort", () => {
+    const server = "http://127.0.0.1:11434";
+    const efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "effort", "at", "Extra-High", "8"];
+    const heads = ["phi3", "custom", "hf.co/org/name-GGUF", "a b", "a, b", "x at http://127.0.0.1:1", "session", "effort"];
+    const tails = ["", ":", ":8b", ":latest", ...efforts.flatMap((word) => [`:${word}`, `:Q4_K_M:${word}`, `, ${word} effort`, `,${word} effort`]), ", effort", ", effort, effort"];
+    const names = heads.flatMap((head) => tails.map((tail) => `${head}${tail}`)).filter((name) => name !== "session");
+    const texts = new Set<string>();
+    for (const model of names) {
+      for (const pair of [{ model, server }, ...efforts.map((effort) => ({ model, effort, server }))]) {
+        const text = roleModelText(pair);
+        expect({ text, pair: parseRoleModel(text) }).toEqual({ text, pair });
+        texts.add(text);
+      }
+    }
+    expect(texts.size).toBe(names.length * (1 + efforts.length));
+  });
+
+  test("a colon starts no effort in a text that names a server, and still does in one that names none", () => {
+    const server = "http://127.0.0.1:11434";
+    expect(roleModelText({ model: "phi3:medium", effort: "high", server })).toBe(`phi3:medium, high effort at ${server}`);
+    expect(parseRoleModel(`phi3:medium at ${server}`)).toEqual({ model: "phi3:medium", server });
+    expect(parseRoleModel(` phi3:medium,high Effort at ${server}/ `)).toEqual({ model: "phi3:medium", effort: "high", server });
+    expect(parseRoleModel("phi3:medium")).toEqual({ model: "phi3", effort: "medium" });
+    expect(parseRoleModel("phi3, high effort")).toEqual({ model: "phi3, high effort" });
+  });
+
   test("refuses a server beside session or an invalid server address", () => {
     expect(() => parseRoleModel("session at http://127.0.0.1:11434")).toThrow(/takes no server/);
-    expect(() => parseRoleModel("session:high at http://127.0.0.1:11434")).toThrow(/takes no effort/);
+    expect(() => parseRoleModel("session, high effort at http://127.0.0.1:11434")).toThrow(/takes no server/);
     expect(() => parseRoleModel("gpt-oss:20b at http://user:pass@127.0.0.1:11434")).toThrow(/user or password/);
     expect(() => parseRoleModel("gpt-oss:20b at http://127.0.0.1:11434?x=1")).toThrow(/query or hash/);
     expect(() => parseRoleModel("gpt-oss:20b at http://")).toThrow(/http or https address/);
-    expect(() => parseRoleModel("gpt-oss:20b: at http://127.0.0.1:11434")).toThrow(/a model is given as/);
+    expect(() => parseRoleModel(", high effort at http://127.0.0.1:11434")).toThrow(/a model on a server is given as/);
+    expect(() => parseRoleModel("gpt-oss:20b:")).toThrow(/a model is given as/);
   });
 });

@@ -94,6 +94,14 @@ describe("laying a questionnaire out for AskUserQuestion", () => {
   });
 });
 
+test("a split question says what tmb found in its first part alone", () => {
+  const split: Questionnaire = { name: "test", questions: [question("five", { found: ["the branch main"], options: ["a", "b", "c", "d", "e"].map((value) => option(value)) })] };
+  const [first, second] = (askUserQuestion.layOut(split) as AskUserQuestionLayout).cards[0]!.questions;
+  expect(first!.question).toContain("tmb found: the branch main.");
+  expect(second!.question).toContain("Which five?");
+  expect(second!.question).not.toContain("the branch main");
+});
+
 describe("a label that is read back as its answer", () => {
   const LOCAL = "hf.co/an-owner/a-model-with-a-long-name-GGUF:Q4_K_M at http://127.0.0.1:11434";
   const asked = (more: Partial<Question>): Questionnaire => ({ name: "test", questions: [question("model", { other: "a model", ...more }), question("other")] });

@@ -2,7 +2,8 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
-import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { roleModelText } from "./role-model-text.ts";
 import { syncOf } from "./settings.ts";
 
 const LABELS: Record<SettingName, string> = {
@@ -28,12 +29,6 @@ const LABELS: Record<SettingName, string> = {
   dashboard: "dashboard",
   host_billing: "host billing",
 };
-
-/** A role's model as one text: the model, then a colon and the effort when one is named, then its local server when one is named. */
-export function roleModelText(pair: RoleModel): string {
-  const base = pair.effort === undefined ? pair.model : `${pair.model}:${pair.effort}`;
-  return pair.server === undefined ? base : `${base} at ${pair.server}`;
-}
 
 const FOLLOWS = "follows the remote";
 

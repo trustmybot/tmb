@@ -279,7 +279,7 @@ describe("validation", () => {
           worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" },
         },
       });
-      expect(roleModelText({ model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b:low at http://127.0.0.1:11434");
+      expect(roleModelText({ model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b, low effort at http://127.0.0.1:11434");
       expect(roleModelText({ model: "qwen3:8b", server: "http://127.0.0.1:11434" })).toBe("qwen3:8b at http://127.0.0.1:11434");
 
       expect(() => validateSetting("role_models", { "host-local": { worker: { model: "qwen3:8b", server: "ftp://127.0.0.1:11434" } } })).toThrow(/must be an http or https address/);

@@ -6,7 +6,7 @@ import { createServer as createTcpServer, type Socket } from "node:net";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { hostStartPlan, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { hostStartOf } from "../../../../src/engine/tools/handlers/start-on.ts";
-import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
+import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -102,6 +102,26 @@ describe("local models in onboardQuestionnaire", () => {
       expect(worker.found).toHaveLength(1);
       expect(worker.found[0]).toContain(`m-${MAX_LOCAL_MODEL_OPTIONS} at ${SERVER_A}`);
       expect(worker.found[0]).toContain(`m-${MAX_LOCAL_MODEL_OPTIONS + 2} at ${SERVER_A}`);
+    } finally {
+      registerHostModels("host-local", {});
+    }
+  });
+
+  test("names up to MAX_EXCLUDED_NAMED models left out, across servers, and counts the rest", () => {
+    registerHostModels("host-local", { takesServer: true });
+    try {
+      const foundWith = (count: number) => {
+        const excluded = Array.from({ length: count }, (_, i) => ({ model: `x-${i}`, reason: "cannot call tools" }));
+        const localModels: FoundLocalServer[] = [
+          { name: "Ollama", url: SERVER_A, models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: excluded.slice(0, 2) },
+          { name: "LM Studio", url: SERVER_B, models: [], excluded: excluded.slice(2) },
+        ];
+        return onboardQuestionnaire(project, readSettings(store), { host: "host-local", localModels }).questions.find((q) => q.id === "role_model:worker")!.found;
+      };
+      const named = Array.from({ length: MAX_EXCLUDED_NAMED }, (_, i) => `x-${i} (cannot call tools)`);
+      expect(foundWith(MAX_EXCLUDED_NAMED)).toEqual(named);
+      expect(foundWith(MAX_EXCLUDED_NAMED + 1)).toEqual([...named, "1 more local model left out"]);
+      expect(foundWith(MAX_EXCLUDED_NAMED + 95)).toEqual([...named, "95 more local models left out"]);
     } finally {
       registerHostModels("host-local", {});
     }

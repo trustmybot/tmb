@@ -5,8 +5,7 @@ import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
 import { NO_ACCOUNT } from "./onboard-mode-questions.ts";
 import { HOST_DEFAULT_MODEL } from "./onboard-model-questions.ts";
-import { parseRoleModel } from "../team/index.ts";
-import { type HostBilling, type HostBillings, keyShapeRefusal, type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
+import { type HostBilling, type HostBillings, keyShapeRefusal, type MentionsFrom, parseRoleModel, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
 /** Why an account answer is refused, before the question. */
 const NO_LOGIN = "what was given is not a GitHub login (letters, digits and hyphens, up to 39, not starting with a hyphen), nor several with commas, so it does not answer";

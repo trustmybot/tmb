@@ -52,6 +52,17 @@ describe("checkLocalModel", () => {
     expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: empty })).toContain("lists no models");
   });
 
+  test("says how an effort is written when an unlisted model's name ends in one", async () => {
+    const refusalOf = (model: string) => checkLocalModel(SERVER, model, { fetch: async () => jsonResponse({ data: [{ id: "qwen3:8b" }] }) });
+    for (const effort of ["high", "ultra"]) {
+      const refusal = await refusalOf(`qwen3:8b:${effort}`);
+      expect(refusal).toContain(`"qwen3:8b, ${effort} effort at ${SERVER}"`);
+      expect(refusal).toContain(`--model qwen3:8b --effort ${effort}`);
+    }
+    expect(await refusalOf("phi3:medium")).toContain(`"phi3, medium effort at ${SERVER}"`);
+    for (const model of ["llama3:latest", "phi3", "qwen3:8b:q4"]) expect(await refusalOf(model)).not.toContain("effort");
+  });
+
   test("matches a model with no :tag against <name>:latest, and requires exact tag when given", async () => {
     const fetcher: LocalServerFetch = async (url) => {
       if (url.endsWith("/v1/models")) return jsonResponse({ data: [{ id: "qwen3:latest" }] });
@@ -76,6 +87,9 @@ describe("checkLocalModel", () => {
     expect(seenBodies).toEqual([{ model: "qwen3:8b" }]);
 
     expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => jsonResponse({ capabilities: ["completion", "tools"] })) })).toBeNull();
+    // Setup leaves a model without completion out; a start takes the server's word that it calls tools.
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => jsonResponse({ capabilities: ["tools"] })) })).toBeNull();
+    expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => jsonResponse({ capabilities: ["embedding"] })) })).toMatch(/cannot call tools/i);
     expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => new Response(null, { status: 404 })) })).toBeNull();
     expect(await checkLocalModel(SERVER, "qwen3:8b", { fetch: withShow(async () => jsonResponse({ details: {} })) })).toBeNull();
     expect(
@@ -298,13 +312,14 @@ describe("findLocalModels", () => {
     const fetcher: LocalServerFetch = async (url, init) => {
       expect(init?.redirect).toBe("manual");
       if (url === "http://127.0.0.1:11434/v1/models") {
-        return jsonResponse({ data: [{ id: "qwen3:8b" }, { id: "gemma:2b" }, { id: "nomic-embed-text" }] });
+        return jsonResponse({ data: [{ id: "qwen3:8b" }, { id: "gemma:2b" }, { id: "nomic-embed-text" }, { id: "tools-only" }] });
       }
       if (url === "http://127.0.0.1:11434/api/show") {
         const { model } = JSON.parse(String(init?.body)) as { model: string };
         if (model === "qwen3:8b") return jsonResponse({ capabilities: ["completion", "tools"] });
         if (model === "gemma:2b") return jsonResponse({ capabilities: ["completion"] });
         if (model === "nomic-embed-text") return jsonResponse({ capabilities: ["embedding"] });
+        if (model === "tools-only") return jsonResponse({ capabilities: ["tools"] });
       }
       if (url === "http://127.0.0.1:1234/v1/models") {
         return jsonResponse({ data: [{ id: "mistral-7b" }] });

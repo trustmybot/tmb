@@ -18,6 +18,9 @@ export const MAX_LOCAL_MODEL_OPTIONS = 8;
 /** Maximum number of overflow local models listed by name in `found` before summarizing the rest. */
 const MAX_OVERFLOW_NAMED = 5;
 
+/** Maximum number of local models left out that `found` lists by name with the reason, before counting the rest. */
+export const MAX_EXCLUDED_NAMED = 5;
+
 type FlatLocalModel = {
   readonly pair: RoleModel;
   readonly toolsKnown: boolean;
@@ -53,13 +56,15 @@ function prepareLocalModels(servers: readonly FoundLocalServer[]): PreparedLocal
       : `On this machine, through ${entry.serverName}; tools not reported`,
   }));
 
-  const found: string[] = [];
-  for (const server of servers) {
-    for (const entry of server.excluded) {
+  const excluded = servers.flatMap((server) =>
+    server.excluded.map((entry) => {
       const name = (excludedCounts.get(entry.model) ?? 0) > 1 ? `${entry.model} on ${server.name}` : entry.model;
-      found.push(`${name} (${entry.reason})`);
-    }
-  }
+      return `${name} (${entry.reason})`;
+    }),
+  );
+  const found = excluded.slice(0, MAX_EXCLUDED_NAMED);
+  const unnamed = excluded.length - found.length;
+  if (unnamed > 0) found.push(`${unnamed} more local model${unnamed === 1 ? "" : "s"} left out`);
   if (overflow.length > 0) {
     const named = overflow.slice(0, MAX_OVERFLOW_NAMED).map((entry) => roleModelText(entry.pair)).join(", ");
     const rest = overflow.length > MAX_OVERFLOW_NAMED ? ` and ${overflow.length - MAX_OVERFLOW_NAMED} more` : "";
