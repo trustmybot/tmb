@@ -248,7 +248,7 @@ describe("feature_start still refuses", () => {
     const events = store.history(id).length;
     const error = refusal(() => featureStart(store, PLANNER, { name: FEATURE }, context()));
     expect(error.code).toBe("refused");
-    expect(error.message).toBe(`the feature branch ${FEATURE} was abandoned (not needed), and a dropped branch is not reopened; start the work on a new name`);
+    expect(error.message).toBe(`the feature branch ${FEATURE} was abandoned (not needed), and an abandoned branch is not reopened; start the work on a new name`);
     expect(store.getFeature(id)!.state).toBe("abandoned");
     expect(store.history(id)).toHaveLength(events);
   });
