@@ -1,6 +1,6 @@
-// The "Also asked as:" sentence at the end of a concept's text, split from what a person is shown.
+// The "Also asked as:" sentence at the end of a concept's or an area's text, put there and split from what a person is shown.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { splitAskedAs } from "../../../src/topic-search.ts";
+import { joinAskedAs, splitAskedAs } from "../../../src/topic-search.ts";
 
 setDefaultTimeout(30_000);
 
@@ -25,5 +25,14 @@ describe("the words a concept is also asked as", () => {
     ["is empty", ""],
   ])("a text that %s is shown whole", (_, body) => {
     expect(splitAskedAs(body)).toEqual({ shown: body, askedAs: "" });
+  });
+
+  test.each(["Reads the remote", "Reads the remote.", "Cart (and more?)", "Two. Sentences"])("put after %p are read back apart from it", (shown) => {
+    for (const askedAs of ["refresh, tickets", "refresh, why is it stale, and who asked?"]) expect(splitAskedAs(joinAskedAs(shown, askedAs)!)).toEqual({ shown, askedAs });
+    expect(joinAskedAs(shown, " ")).toBe(shown);
+  });
+
+  test("of more than one sentence cannot be put after a text", () => {
+    expect(joinAskedAs("Reads the remote", "stale? tickets")).toBeNull();
   });
 });

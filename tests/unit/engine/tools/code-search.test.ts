@@ -1,13 +1,13 @@
-// The search by topic: concepts and areas ranked together, then find's hits, over one repo's graph;
+// The search by topic: concepts and areas, each kind ranked by itself, then find's hits, over one repo's graph;
 // what an area narrows and what it says when nothing in it matches; and code_search, its tool.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
-import { type CodeSearchAnswer, type CodeSearchQuestion, HandlerError, searchCode, writeSetting } from "../../../../src/engine/index.ts";
+import { type CodeSearchQuestion, HandlerError, searchCode, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { featureStart, type GraphAnswer, graphAreaUpsert, graphConceptUpsert, runTool } from "../../../../src/engine/tools/handlers/index.ts";
+import { type CodeSearchToolAnswer, featureStart, type GraphAnswer, graphAreaUpsert, graphConceptUpsert, runTool } from "../../../../src/engine/tools/handlers/index.ts";
 import { listTools } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
@@ -31,7 +31,7 @@ let project: string;
 let store: Store;
 
 const context = () => ({ projectDir: project });
-const codeSearch = (input: Record<string, unknown>, actor: Actor = PLANNER) => runTool("code_search", store, actor, input, context()) as Promise<GraphAnswer<CodeSearchAnswer>>;
+const codeSearch = (input: Record<string, unknown>, actor: Actor = PLANNER) => runTool("code_search", store, actor, input, context()) as Promise<GraphAnswer<CodeSearchToolAnswer>>;
 const names = (found: { name: string }[] | undefined) => (found ?? []).map(({ name }) => name).sort();
 
 function withGraph<T>(use: (db: ReturnType<typeof openGraphDb>) => T): T {
@@ -63,12 +63,12 @@ beforeEach(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  const area = (name: string, purpose: string, include: string, parent?: string) => graphAreaUpsert(store, PLANNER, { name, purpose, include: [include], ...(parent === undefined ? {} : { parent }) }, context());
+  const area = (name: string, purpose: string, include: string, more: object = {}) => graphAreaUpsert(store, PLANNER, { name, purpose, include: [include], ...more }, context());
   await area("shop", "The cart and what it costs.", "src/shop/**");
-  await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", "shop");
+  await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", { parent: "shop", asked_as: "bargain, tariff" });
   await area("mail", "Messages to customers.", "src/mail/**");
-  const concept = (name: string, kind: string, body: string, anchors: string[]) => graphConceptUpsert(store, PLANNER, { name, kind, body, anchors }, context());
-  await concept("Loyalty rule", "rule", "A discount never makes a total negative. Also asked as: why is my coupon refused?", ["src/shop/pricing/discount.ts#applyDiscount"]);
+  const concept = (name: string, kind: string, body: string, anchors: string[], more: object = {}) => graphConceptUpsert(store, PLANNER, { name, kind, body, anchors, ...more }, context());
+  await concept("Loyalty rule", "rule", "A discount never makes a total negative.", ["src/shop/pricing/discount.ts#applyDiscount"], { asked_as: "voucher", questions: ["Why is my coupon refused?"] });
   await concept("Checkout", "flow", "The cart is summed, then a receipt goes out by mail.", ["src/shop/cart.ts#cartTotal", "src/mail/send.ts"]);
 });
 
@@ -95,29 +95,37 @@ describe("a search by topic", () => {
     expect(search({ words: "discount", limit: 1 }).code).toEqual((await graphFind(store, PLANNER, { query: "discount", k: 1 }, context())).hits);
   });
 
-  test("concepts and areas are ranked as one list: whichever is named by the word leads", () => {
+  test("concepts come first, unless only an area is named exactly as the query", async () => {
+    const kinds = (words: string) => search({ words }).topics?.map(({ kind, name }) => [kind, name]);
+    expect(kinds("customers mail")).toEqual([["concept", "Checkout"], ["area", "mail"]]);
+    expect(kinds(" MAIL ")).toEqual([["area", "mail"], ["concept", "Checkout"]]);
     expect(search({ words: "mail" }).topics?.[0]).toEqual({ kind: "area", name: "mail", purpose: "Messages to customers." });
-    expect(names(search({ words: "mail" }).topics)).toEqual(["Checkout", "mail"]);
-    expect(search({ words: "loyalty discounts" }).topics?.[0]?.name).toBe("Loyalty rule");
+    await graphConceptUpsert(store, PLANNER, { name: "Mail", kind: "rule", body: "One receipt each.", anchors: ["src/mail/send.ts"] }, context());
+    expect(kinds("mail")).toEqual([["concept", "Mail"], ["concept", "Checkout"], ["area", "mail"]]);
   });
 
-  test("a word's rarity is counted over both kinds, so a rare word outweighs one that many entries of the other kind hold", async () => {
-    for (const name of ["ledger north", "ledger south", "ledger east", "ledger west"]) await graphAreaUpsert(store, PLANNER, { name, purpose: "Accounts.", include: ["src/mail/**"] }, context());
-    await graphConceptUpsert(store, PLANNER, { name: "Ferret", kind: "rule", body: "One of a kind.", anchors: ["src/mail/send.ts"] }, context());
-    expect(search({ words: "ledger ferret" }).topics?.[0]?.name).toBe("Ferret");
+  test("each kind is ranked by itself, so what one kind holds changes nothing in the other", async () => {
+    const both = search({ words: "discounts mail" }).topics!;
+    for (const type of ["concept", "area"] as const) expect(both.filter(({ kind }) => kind === type)).toEqual(search({ words: "discounts mail", types: [type] }).topics!);
+  });
+
+  test("an area is found by its search words, which its purpose leaves out", () => {
+    expect(search({ words: "tariff" }).topics).toEqual([{ kind: "area", name: "pricing", purpose: "Discounts and taxes." }]);
   });
 
   test("a concept is found by its everyday words, which its text leaves out", () => {
     expect(search({ words: "coupon" }).topics).toMatchObject([{ name: "Loyalty rule", text: "A discount never makes a total negative." }]);
   });
 
-  test("at most three topics come unless a limit is given, and each kind asked for alone has the limit to itself", async () => {
+  test("at most three of each kind come unless a limit is given", async () => {
     for (const n of [1, 2, 3, 4]) {
       await graphAreaUpsert(store, PLANNER, { name: `parcel ${n}`, purpose: "Parcels.", include: ["src/mail/**"] }, context());
       await graphConceptUpsert(store, PLANNER, { name: `Parcel rule ${n}`, kind: "rule", body: "Parcels.", anchors: ["src/mail/send.ts"] }, context());
     }
-    expect(search({ words: "parcel" }).topics).toHaveLength(3);
-    expect(search({ words: "parcel", limit: 5 }).topics).toHaveLength(5);
+    const kinds = (limit?: number) => search({ words: "parcel", limit }).topics?.map(({ kind }) => kind);
+    expect(kinds()).toEqual([...Array(3).fill("concept"), ...Array(3).fill("area")]);
+    expect(kinds(1)).toEqual(["concept", "area"]);
+    expect(kinds(4)).toHaveLength(8);
     for (const type of ["concept", "area"] as const) expect(search({ words: "parcel", types: [type], limit: 4 }).topics?.map(({ kind }) => kind)).toEqual(Array(4).fill(type));
   });
 
@@ -127,14 +135,14 @@ describe("a search by topic", () => {
     expect(names(search({ words: "mail", types: ["concept"] }).topics)).toEqual(["Checkout"]);
   });
 
-  test("one kind asked for is ranked alone: an area is found by another form of its name although a concept holds the word", async () => {
+  test("an area is found by another form of its name although a concept holds the word, asked for alone or not", async () => {
     await graphAreaUpsert(store, PLANNER, { name: "syncer", purpose: "Keeps the copies equal.", include: ["src/mail/**"] }, context());
     await graphConceptUpsert(store, PLANNER, { name: "Remote sync", kind: "flow", body: "Receipts are copied.", anchors: ["src/mail/send.ts"] }, context());
     const syncer = { kind: "area", name: "syncer", purpose: "Keeps the copies equal." } as const;
     expect(search({ words: "sync", types: ["area"] })).toEqual({ topics: [syncer] });
     expect(search({ words: "sync", types: ["area"], area: "syncer" })).toEqual({ topics: [syncer] });
     expect(search({ words: "sync", types: ["area"], area: "pricing" }).outside).toEqual([{ kind: "area", name: "syncer" }]);
-    expect(names(search({ words: "sync" }).topics)).toEqual(["Remote sync"]);
+    expect(names(search({ words: "sync" }).topics)).toEqual(["Remote sync", "syncer"]);
   });
 
   test("words that match nothing, or are only punctuation, give two empty lists", () => {
@@ -176,10 +184,12 @@ describe("a search in an area", () => {
     expect(search({ words: "discount", area: "shop" })).not.toHaveProperty("outside");
   });
 
-  test("names at most three from outside, only of the types asked for", async () => {
-    for (const n of [1, 2, 3, 4]) await graphAreaUpsert(store, PLANNER, { name: `parcel ${n}`, purpose: "Parcels.", include: ["src/mail/**"] }, context());
-    expect(search({ words: "parcel", area: "pricing", limit: 10 }).outside).toHaveLength(3);
+  test("names at most three of each kind from outside, only of the types asked for", async () => {
     expect(search({ words: "mail", area: "pricing", types: ["concept"] }).outside).toEqual([{ kind: "concept", name: "Checkout" }]);
+    for (const n of [1, 2, 3, 4]) await graphAreaUpsert(store, PLANNER, { name: `parcel ${n}`, purpose: "Parcels.", include: ["src/mail/**"] }, context());
+    await graphConceptUpsert(store, PLANNER, { name: "Parcel rule", kind: "rule", body: "Parcels.", anchors: ["src/mail/send.ts"] }, context());
+    expect(search({ words: "parcel", area: "pricing", limit: 10 }).outside?.map(({ kind }) => kind)).toEqual(["concept", "area", "area", "area"]);
+    expect(search({ words: "mail", area: "pricing" }).outside?.[0]).toEqual({ kind: "area", name: "mail" });
   });
 
   test("with no code inside either, says to search again without the area", () => {
@@ -207,6 +217,35 @@ describe("code_search", () => {
     expect(answer).toEqual(search({ words: "discount", area: "shop", limit: 2 }));
     expect(freshness).toMatchObject({ baseBranch: "main", commit: git(project, "rev-parse", "main") });
     expect(untrusted).toBe(UNTRUSTED_NOTE);
+  });
+
+  describe("with many concepts and areas about the topic", () => {
+    beforeEach(async () => {
+      for (let n = 1; n <= 11; n++) {
+        await graphAreaUpsert(store, PLANNER, { name: `parcel ${n}`, purpose: "Parcels.", include: ["src/mail/**"] }, context());
+        await graphConceptUpsert(store, PLANNER, { name: `Parcel rule ${n}`, kind: "rule", body: "Parcels.", anchors: ["src/mail/send.ts#sendReceipt", "src/shop/cart.ts"] }, context());
+      }
+    });
+
+    test("answers ten of each, the first three whole and the others by name in also, in the order they rank", async () => {
+      const { topics, also } = await codeSearch({ query: "parcel" });
+      const ranked = search({ words: "parcel", limit: 10 }).topics!;
+      const ofKind = (kind: string) => ranked.filter((topic) => topic.kind === kind);
+      expect(topics).toEqual([...ofKind("concept").slice(0, 3), ...ofKind("area").slice(0, 3)]);
+      expect(also).toEqual([
+        ...ofKind("concept").slice(3).map(({ name }) => ({ kind: "concept" as const, name, path: "src/mail/send.ts" })),
+        ...ofKind("area").slice(3).map(({ name }) => ({ kind: "area" as const, name })),
+      ]);
+      expect(also).toHaveLength(14);
+    });
+
+    test("a limit given is still the most of each kind", async () => {
+      expect((await codeSearch({ query: "parcel", limit: 4 })).also).toHaveLength(2);
+      const few = await codeSearch({ query: "parcel", limit: 2 });
+      expect(few.topics).toHaveLength(4);
+      expect(few).not.toHaveProperty("also");
+      expect((await codeSearch({ query: "parcel", limit: 11, types: ["area"] })).also).toHaveLength(8);
+    });
   });
 
   test("reads a feature branch's code when one is named", async () => {
