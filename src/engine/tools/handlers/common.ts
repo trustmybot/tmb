@@ -98,23 +98,29 @@ export type RemoteIssueBase = {
 /**
  * Which remote issue a write is for: the remote repository as host/owner/name, the issue's address
  * there, and the `updated_at` the remote showed at the last sync (null when the record holds none).
- * With `base` the writer compares each edited field with the remote. Without it, as for tmb's own moves, it compares
- * `remoteUpdatedAt` alone.
  */
-export type RemoteIssueTarget = {
-  remote: string;
-  url: string;
-  remoteUpdatedAt: string | null;
-  base?: RemoteIssueBase;
+type RemoteIssueAddress = { remote: string; url: string; remoteUpdatedAt: string | null };
+
+/**
+ * The target of the Human's edit, sent at once or by a sync: the writer compares each edited field with the remote by it. Only
+ * `targetOfEdit` (pending-changes.ts) builds one, and every key is required, so none can be left out unsaid.
+ */
+export type HumanEditTarget = RemoteIssueAddress & {
+  base: RemoteIssueBase;
   /** The project's account's logins in lower case: only its own post has an attribution line, which is no part of a body compared. */
-  logins?: ReadonlySet<string> | null;
+  logins: ReadonlySet<string> | null;
   /** By field, the token of the remote's value the person was shown and chose to replace: that value alone is replaced, whatever `base` holds. */
-  shown?: Readonly<Record<string, unknown>>;
+  shown: Readonly<Record<string, unknown>> | undefined;
   /** By field of a conflict the person did not answer, the token of the value they were last shown: `base` counts only while the remote holds that value too. */
-  lastShown?: Readonly<Record<string, string>>;
-  /** By field, the remote's update time of the issue right before an earlier send of this change that may have reached it unheard. */
-  sentAfter?: Readonly<Record<string, string>>;
+  lastShown: Readonly<Record<string, string>> | undefined;
+  /** By field, the remote's update time of the issue right before the earliest send of a change of it that may have reached it unheard. */
+  sentAfter: Readonly<Record<string, string>> | undefined;
 };
+
+/** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
+export type OwnMoveTarget = RemoteIssueAddress & { [key in Exclude<keyof HumanEditTarget, keyof RemoteIssueAddress>]?: undefined };
+
+export type RemoteIssueTarget = HumanEditTarget | OwnMoveTarget;
 
 /**
  * An edited field whose value on the remote is neither the record's nor the one asked for. `theirs` is that value, a milestone by its

@@ -16,6 +16,7 @@ const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const ASKED = "2026-12-24T10:00:00.000Z";
 const URL = `https://${REMOTE}/issues/1`;
 const CONFLICT_QUESTION = "Keep mine (m), keep GitHub's (g), or decide later (l)? [m/g/L] ";
+const TAKE_BACK_IN_DOUBT_QUESTION = "Take back your change, though GitHub may already hold it? [y/N] ";
 const TAKE_BACK_QUESTION = "Take back your change, so GitHub's value stays? [y/N] ";
 
 /** Runs the command; `typed` are the lines a person types on a terminal, each once its question is shown, and null is no terminal. */
@@ -29,7 +30,7 @@ async function pending(typed: (string | (() => string))[] | null, remoteIssues: 
   stdout.on("data", (chunk: Buffer) => {
     const text = chunk.toString();
     out += text;
-    const question = [CONFLICT_QUESTION, TAKE_BACK_QUESTION].find((each) => text.includes(each));
+    const question = [CONFLICT_QUESTION, TAKE_BACK_QUESTION, TAKE_BACK_IN_DOUBT_QUESTION].find((each) => text.includes(each));
     if (question === undefined) return;
     questions.push(question);
     const next = left.shift();
@@ -181,6 +182,27 @@ describe("on a terminal", () => {
     expect(down.code).toBe(0);
     expect(down.out).toContain("Your change to its title is kept and waits for GitHub: GitHub could not be reached.");
     expect(rows()).toEqual([["title", "Mine", "waiting"]]);
+  });
+
+  test("keeping one's own hands GitHub's writer the send in doubt, so it is judged as any other", async () => {
+    const id = keep({ field: "title", value: "Mine", why: "GitHub does not show this issue to your account" });
+    withStore((store) => store.pendingChanges.update(SYNCER, id, { sentAfter: "2026-12-24T09:00:00Z" }));
+    const inDoubt: RemoteIssueTarget["sentAfter"][] = [];
+    const { writer } = github({ ok: false, why: "not shown", conflicts: [conflict("title", "Old", "t2")] });
+    const { out } = await pending(["m", "l"], (target, ...rest) => (inDoubt.push(target.sentAfter), writer(target, ...rest)));
+    expect(inDoubt).toEqual([{ title: "2026-12-24T09:00:00Z" }]);
+    expect(out).toContain("GitHub's value is not the one shown here, so nothing was sent.");
+    expect(rows()).toEqual([["title", "Mine", "conflict"]]);
+  });
+
+  test("taking back a change whose send is in doubt says that GitHub may already hold it, not that its value stays", async () => {
+    const id = keep({ field: "title", value: "Mine", why: "the answer was lost" }, "waiting");
+    withStore((store) => store.pendingChanges.update(SYNCER, id, { sentAfter: "2026-12-24T09:00:00Z" }));
+    const { out, questions } = await pending(["y"]);
+    expect(questions).toEqual([TAKE_BACK_IN_DOUBT_QUESTION]);
+    expect(out).toContain("Your earlier change to its title is dropped, as you asked. GitHub may already hold it, as the answer to a send of it never came: the next sync shows what GitHub holds.");
+    expect(out).not.toContain("GitHub's value stays");
+    expect(rows()).toEqual([["title", "Mine", "discarded"]]);
   });
 
   test("a change edited elsewhere while the question stood is shown again, never overwritten", async () => {

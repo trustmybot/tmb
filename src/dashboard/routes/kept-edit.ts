@@ -7,12 +7,11 @@ export function madeOrKept(input: Json, result: IssueUpdateResult): IssueUpdateR
   const pending = (result.pending ?? []).filter(({ field }) => input[field] !== undefined);
   if (pending.length === 0) return result;
   const why = [...new Set(pending.flatMap((change) => change.why ?? []))];
-  const dropped = Array.isArray(input.take_remote) ? input.take_remote : [];
   const message = [
     `Your change to the issue's ${pending.map(({ field }) => field).join(", ")} is kept, but not made: ${why.join("; ") || "GitHub did not take it"}.`,
     "The issue shows GitHub's value until GitHub takes yours.",
     ...(result.changed.length === 0 ? [] : [`Its ${result.changed.join(", ")} did change.`]),
-    ...(dropped.length === 0 ? [] : [`Your earlier change to its ${dropped.join(", ")} is dropped.`]),
+    ...(result.dropped === undefined ? [] : [result.dropped]),
     `\`${runningName()} sync pending\` lists what waits, and takes it back.`,
   ];
   throw new HttpError(409, "refused", message.join(" "), { pending });

@@ -259,13 +259,36 @@ test("the page answers a conflict by keeping GitHub's value, with nothing sent",
   expect(held().issue.title).toBe("Theirs");
 });
 
+test("an edit repeated on the page after a lost answer is not sent over a change GitHub got since, and one taken back says GitHub may hold it", async () => {
+  const remote = github();
+  let isLost = true;
+  // GitHub takes the write, and its answer never comes.
+  const losing: RemoteIssueWriter = async (target, edit, beforeSend) => {
+    const after = remote.issue().updated_at as string;
+    const answer = await remote.writer(target, edit, beforeSend);
+    return isLost ? { ok: false, why: "gh failed: the connection died", temporary: true, unheard: { fields: ["title"], after } } : answer;
+  };
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: losing });
+  expect((await save("edit", { title: "Mine" })).body.pending).toMatchObject([{ state: "waiting", inDoubt: true }]);
+  isLost = false;
+  remote.change({ title: "Mirrored" }, "RenamedTitleEvent");
+  for (const title of ["Mine", "Mine too"]) {
+    const { status, body } = await save("edit", { title });
+    expect({ status, conflicts: body.conflicts }).toMatchObject({ status: 409, conflicts: [{ field: "title", mine: title, theirs: "Mirrored", changedBy: "ann" }] });
+    expect(remote.sent).toEqual([{ title: "Mine" }]);
+    // The second value is asked for while the first send is in doubt again.
+    onRecord((store) => store.pendingChanges.update(SYNCER, store.pendingChanges.live(issueId)[0]!.id, { state: "waiting", theirs: null, sentAfter: "2026-11-26T00:00:00Z" }));
+  }
+  expect(await save("edit", { take_remote: ["title"] })).toMatchObject({ status: 200, body: { dropped: expect.stringContaining("GitHub may already hold it") } });
+});
+
 test("a close and a reopen kept while GitHub is out of reach answer 409 too, and one that also wrote links or dropped a change says both", async () => {
   dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: async () => ({ ok: false, why: "GitHub could not be reached", temporary: true }) });
   expect(await save("close", {})).toMatchObject({ status: 409, body: { message: expect.stringContaining("Your change to the issue's state is kept, but not made"), pending: [{ field: "state", value: "closed" }] } });
   const parent = onRecord((store) => store.createIssue({ kind: "human" }, { title: "Parent" }));
   const both = await save("edit", { title: "Mine", link: [{ kind: "parent", target: parent }], take_remote: ["state"] });
   expect(both.status).toBe(409);
-  expect(both.body.message).toContain("Its links did change. Your earlier change to its state is dropped.");
+  expect(both.body.message).toContain("Its links did change. Your earlier change to its state is dropped, as you asked.");
   expect(both.body.pending).toMatchObject([{ field: "title" }]);
   expect(held().issue.links).toHaveLength(1);
 

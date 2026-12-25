@@ -3,7 +3,7 @@
 export { inputFieldsOf, isOperationName, isToolName, type Operation, type OperationName, OPERATIONS, possiblePermissionsOf, repeatsOutsideOf, runTool, type ToolAnnotations, toolCatalog, toolsOutOfReach } from "./operation-table.ts";
 export { CODE_GRAPH_TITLES, type CodeGraphListing, codeGraphTools, EXCLUDED_CODE_GRAPH_TOOLS, NO_GRAPH_LISTING, isServedCodeGraphTool, projectListing, servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "./code-graph-passthrough.ts";
 export { adoptWorktree } from "./adopt.ts";
-export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, namesKey, type BeforeSend, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type UnheardSend } from "./common.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type UnheardSend } from "./common.ts";
 export { type SpawnNameKind, type SpawnNamer } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export * from "./skill-eval.ts";

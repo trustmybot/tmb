@@ -80,9 +80,9 @@ class Answers {
     return items.find((item) => item.changes.some(({ id }) => ids.has(id)));
   }
 
-  private async choose({ issue, state }: PendingItem): Promise<Choice> {
+  private async choose({ issue, state, changes }: PendingItem): Promise<Choice> {
     if (state === "waiting" || issue.gone) {
-      const answer = await this.ask("Take back your change, so GitHub's value stays? [y/N] ");
+      const answer = await this.ask(changes.some(({ inDoubt }) => inDoubt) ? "Take back your change, though GitHub may already hold it? [y/N] " : "Take back your change, so GitHub's value stays? [y/N] ");
       return answer === null ? null : /^\s*y(es)?\s*$/i.test(answer) ? "drop" : "later";
     }
     for (;;) {
@@ -103,7 +103,8 @@ class Answers {
     const input = choice === "mine" ? { id: item.issue.id, ...mine, ...(Object.keys(tokens).length === 0 ? {} : { replace_remote: tokens }) } : { id: item.issue.id, take_remote: fields };
     try {
       const result = (await runTool("issue_update", store, HUMAN, input, { projectDir, remoteIssues })) as IssueUpdateResult;
-      output.out(choice === "mine" ? sentText(fields, result) : `Your change to its ${fields.join(", ")} is dropped, and GitHub's value stays.`);
+      const inDoubt = item.changes.some((change) => change.inDoubt);
+      output.out(choice === "mine" ? sentText(fields, result) : inDoubt ? result.dropped! : `Your change to its ${fields.join(", ")} is dropped, and GitHub's value stays.`);
       return true;
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;

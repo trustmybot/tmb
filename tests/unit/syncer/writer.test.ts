@@ -2,7 +2,7 @@
 // answers in the shape `gh api --include` prints: no network, no `gh`, nothing written to any real repository.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, type Ask, type Change, type Send, writeIssue } from "../../../src/syncer/index.ts";
-import type { RemoteIssueConflict, RemoteIssueEdit, RemoteIssueTarget } from "../../../src/engine/index.ts";
+import type { HumanEditTarget, RemoteIssueConflict, RemoteIssueEdit } from "../../../src/engine/index.ts";
 import { ghArgs, ghSendArgs, readGhOutput } from "../../../src/syncer/transport.ts";
 
 setDefaultTimeout(30_000);
@@ -67,7 +67,7 @@ function takingRemote(): { send: Send; ask: Ask; sent: Change[]; asked: string[]
 const NOW = new Date("2026-11-28T00:00:00Z");
 /** What the record holds of the issue as `rawIssue` gives it, read at the last sync. */
 const BASE = { title: "Mirror the remote", body: "bring it in", state: "open", status: null, milestone: "M1", type: null, labels: [], assignees: [] };
-const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE };
+const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined, lastShown: undefined, sentAfter: undefined };
 
 describe("a change written to the remote", () => {
   test("a close and a reopen send exactly the state, to the issue's own address", async () => {
@@ -278,7 +278,7 @@ describe("each edited field compared with GitHub", () => {
   type Event = [type: string, at: string, login: string | null];
 
   /** Writes `edit` over a GitHub that holds `now` since the last sync; answers what was sent and asked too. */
-  async function write(now: Record<string, unknown>, edit: RemoteIssueEdit, over: Partial<RemoteIssueTarget> = {}, timeline: Event[] | Answer = []) {
+  async function write(now: Record<string, unknown>, edit: RemoteIssueEdit, over: Partial<HumanEditTarget> = {}, timeline: Event[] | Answer = []) {
     const sent: Record<string, unknown>[] = [];
     let timelineReads = 0;
     const issue = rawIssue({ updated_at: LATER, ...now });
@@ -546,7 +546,7 @@ describe("the priority, GitHub's issue field Priority", () => {
       if (change.method === "DELETE") issue = { ...issue, issue_field_values: [EFFORT] };
       return change.method === "POST" ? printed(200, issue.issue_field_values) : change.method === "DELETE" ? readGhOutput("HTTP/2.0 204 No Content\r\n\r\n", "") : printed(200, issue);
     };
-    const write = (edit: RemoteIssueEdit, target: Partial<RemoteIssueTarget> = {}) => writeIssue({ ask, send, target: { ...TARGET, base: base(held?.toLowerCase() ?? null), ...target }, edit, now: NOW });
+    const write = (edit: RemoteIssueEdit, target: Partial<HumanEditTarget> = {}) => writeIssue({ ask, send, target: { ...TARGET, base: base(held?.toLowerCase() ?? null), ...target }, edit, now: NOW });
     return { write, requests, sent, holds: (values: unknown[]) => (issue = { ...issue, issue_field_values: values }) };
   }
 

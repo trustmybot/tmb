@@ -44,7 +44,8 @@ const syncer = { kind: "tmb", source: "syncer" } as const;
 /**
  * Brings each conflict that waits for the Human up to what a sync just read: `theirs` and its token become the remote's value now, and
  * `shownToken` keeps the one the Human was shown before, so an edit with no answer never counts as made over the newer one. `before` is
- * the row as it was until this read.
+ * the row as it was until this read. A send in doubt from before what was read is so no more: the value an answer replaces is one GitHub
+ * held after it.
  */
 export function followConflicts(store: Store, row: MirroredRow, before: MirroredRow, held: RemoteIssue, logins: ReadonlySet<string> | null, timeline: readonly TimelineItem[] | undefined): void {
   for (const change of store.pendingChanges.live(row.id)) {
@@ -65,6 +66,7 @@ export function followConflicts(store: Store, row: MirroredRow, before: Mirrored
       theirs: { value: field === "milestone" ? milestoneTitle(store, held.milestoneRemoteId) : stored, changedAt: made === null ? held.remoteUpdatedAt : changeTime(made, held.remoteUpdatedAt), changedBy: made?.account ?? null, token },
       // Empty where nothing was shown, which is the token of no value.
       shownToken: change.shownToken ?? known ?? "",
+      ...(change.sentAfter !== null && change.sendingUntil === null && Date.parse(held.remoteUpdatedAt) > Date.parse(change.sentAfter) ? { sentAfter: null } : {}),
     });
   }
 }

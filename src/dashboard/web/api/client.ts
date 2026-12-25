@@ -115,6 +115,8 @@ export interface PendingChange {
   theirsChangedBy?: string | null;
   /** Replaces GitHub's value when sent back as `replace_remote`. */
   token?: string;
+  /** The answer to a send of it never came, so GitHub may already hold it. */
+  inDoubt?: true;
 }
 
 /** The top-level parent issue: why the issues below it are done. */

@@ -23,6 +23,8 @@ export type ShownPendingChange = {
   theirsChangedAt?: string;
   theirsChangedBy?: string | null;
   token?: string;
+  /** The answer to a send of it never came, so the remote may already hold it. */
+  inDoubt?: true;
 };
 
 /** The refusal of a change in conflict with the remote; `conflicts` is what its message says, as data for a page, and `pending` the change as it is kept. */
