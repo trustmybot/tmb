@@ -29,7 +29,7 @@ export { sendPendingChanges } from "../../src/engine/index.ts";
 /** tmb's own move of an issue's status, as when a task starts, for a test of what it does to a waiting change. */
 export { moveIssues } from "../../src/engine/index.ts";
 /** tmb's own close of an issue whose work is done, as when its pull request merges, for a test of what holds it back. */
-export { closeIssuesIfDone } from "../../src/engine/index.ts";
+export { closeIssuesIfDone, issuesNoLongerKeptOpen } from "../../src/engine/index.ts";
 /** Takes a setting out, for a test of what holds without it. */
 export { syncOf, unsetSetting } from "../../src/engine/index.ts";
 /** The command a host runs a role with, for a test of a start on a stand-in host. */

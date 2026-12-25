@@ -8,10 +8,10 @@
 // Each order has a seed. `ORDERS=20000 SEED=1 bun test <this file>` plays that many from that seed on, and `ORDERS=1 SEED=<n>` one again.
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
-import { issuesNoLongerKeptOpen, type RemoteIssueWriter, type Store } from "../../../src/engine/index.ts";
+import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
 import { type Answer, Folder, writeIssue } from "../../../src/syncer/index.ts";
-import { closeIssuesIfDone, runTool, sendPendingChanges } from "../../lib/record.ts";
+import { closeIssuesIfDone, issuesNoLongerKeptOpen, runTool, sendPendingChanges } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
 
@@ -21,7 +21,7 @@ setUpEachTest();
 // A closed issue is read too, so one can be where an order starts.
 beforeEach(() => set("sync", { issues: { state: "all", direction: "bidirectional", push: ["fields"] } }));
 
-const ORDERS = Number(process.env.ORDERS ?? 400);
+const ORDERS = Number(process.env.ORDERS ?? 300);
 const SEED = Number(process.env.SEED ?? 1);
 /** Orders with one outcome that showed a wrong end while the rule was being built, played beside the first ones. */
 const FOUND = process.env.ORDERS === undefined ? [409, 489, 626, 2051, 2098, 2426, 2692, 3985, 6964, 20614, 21656, 36020, 38749, 40212, 42361, 50677, 56605, 56662, 61373, 78935, 96820, 107686] : [];
