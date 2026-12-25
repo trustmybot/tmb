@@ -1,9 +1,60 @@
-// Checks a local model server before a host process starts: that the server answers with a model
-// list holding the requested model, and (when the server reports capabilities, as Ollama does) that
-// the model can call tools (trustmybot/tmb#1089).
+// Checks a local model server before a host process starts, and finds local model servers on this
+// machine at setup: each server is asked for GET /v1/models and, for each model listed,
+// POST /api/show (trustmybot/tmb#1089).
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import type { HostRoleModels } from "../workspace/index.ts";
 
 /** How long each request to the local server waits before timing out. */
 export const LOCAL_SERVER_TIMEOUT_MS = 3_000;
+
+/** One time limit for searching every candidate local server together, in milliseconds. */
+export const LOCAL_DISCOVERY_TIMEOUT_MS = 1_000;
+
+/** One local model server candidate: its display name and base address. */
+export type LocalServerCandidate = { readonly name: string; readonly url: string };
+
+/** The well-known local model servers asked on this machine, in order. */
+export const LOCAL_SERVER_CANDIDATES: readonly LocalServerCandidate[] = [
+  { name: "Ollama", url: "http://127.0.0.1:11434" },
+  { name: "LM Studio", url: "http://127.0.0.1:1234" },
+  { name: "llama.cpp", url: "http://127.0.0.1:8080" },
+];
+
+/** Loopback hostnames on this machine: no other address is ever asked during discovery. */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/** Concurrent POST /api/show probes per server during discovery. */
+const SHOW_CONCURRENCY = 8;
+
+/** A usable model found on a local server: its name and whether the server reported tool support. */
+export type FoundLocalModel = { readonly model: string; readonly toolsKnown: boolean };
+
+/** A chat model left out of local discovery, with the reason it cannot be offered. */
+export type ExcludedLocalModel = { readonly model: string; readonly reason: string };
+
+/** The models found on one local server: those a role can use, and those left out with the reason. */
+export type FoundLocalServer = {
+  readonly name: string;
+  readonly url: string;
+  readonly models: readonly FoundLocalModel[];
+  readonly excluded: readonly ExcludedLocalModel[];
+};
+
+/** Options for `findLocalModels`. */
+export type FindLocalModelsOptions = {
+  /** Existing `role_models` whose loopback servers are also asked. */
+  readonly roleModels?: HostRoleModels | null;
+  /** Replaces `LOCAL_SERVER_CANDIDATES`; non-loopback entries are still ignored. */
+  readonly candidates?: readonly LocalServerCandidate[];
+  /** Replaces the direct loopback HTTP fetcher; injected in tests. */
+  readonly fetch?: LocalServerFetch;
+  /** Replaces `LOCAL_DISCOVERY_TIMEOUT_MS`; injected in tests. */
+  readonly timeoutMs?: number;
+};
+
+/** Finds the local models available on this machine, given any servers `role_models` already names. */
+export type LocalModelsFinder = (roleModels: HostRoleModels | null) => Promise<FoundLocalServer[]>;
 
 /**
  * The tmb tools each shipped role needs when running on a local model: a long tool list slows
@@ -119,6 +170,133 @@ function matchesListedModel(listed: readonly string[], model: string): boolean {
   return !model.includes(":") && listed.includes(`${model}:latest`);
 }
 
+/** Whether `raw` is a clean http(s) base address on this machine (`localhost`, `127.0.0.1`, `[::1]`). */
+export function isLoopbackServerUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (parsed.username !== "" || parsed.password !== "" || parsed.search !== "" || parsed.hash !== "") return false;
+    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The candidate local servers to ask: the named defaults plus any loopback server already named in
+ * `roleModels`, deduplicated by base address with trailing slashes removed. Non-loopback addresses
+ * are never included.
+ */
+export function localServerCandidates(roleModels?: HostRoleModels | null, base: readonly LocalServerCandidate[] = LOCAL_SERVER_CANDIDATES): LocalServerCandidate[] {
+  const seen = new Set<string>();
+  const list: LocalServerCandidate[] = [];
+  const add = (name: string, rawUrl: string) => {
+    if (!isLoopbackServerUrl(rawUrl)) return;
+    const url = rawUrl.replace(/\/+$/, "");
+    if (seen.has(url)) return;
+    seen.add(url);
+    list.push({ name, url });
+  };
+  for (const candidate of base) add(candidate.name, candidate.url);
+  if (roleModels !== null && roleModels !== undefined) {
+    for (const hostRoles of Object.values(roleModels)) {
+      for (const pair of Object.values(hostRoles)) {
+        if (pair.server !== undefined && isLoopbackServerUrl(pair.server)) {
+          add(new URL(pair.server).host, pair.server);
+        }
+      }
+    }
+  }
+  return list;
+}
+
+/**
+ * Direct HTTP(S) request through `node:http` / `node:https` with `agent: false`: never follows
+ * redirects, sends no proxy or credential headers, and ignores `HTTP_PROXY` / `HTTPS_PROXY`
+ * environment variables (unlike Bun's `fetch`, which routes through a proxy when set).
+ */
+function directLoopbackFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(input);
+    const send = parsed.protocol === "https:" ? httpsRequest : httpRequest;
+    const headers: Record<string, string> = {};
+    if (init.headers !== undefined) {
+      for (const [key, value] of new Headers(init.headers).entries()) {
+        if (key.toLowerCase() === "content-type") headers[key] = value;
+      }
+    }
+    const req = send(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname.replace(/^\[|\]$/g, ""),
+        port: parsed.port || (parsed.protocol === "https:" ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method: init.method ?? "GET",
+        headers,
+        agent: false,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("error", reject);
+        res.on("end", () => {
+          const responseHeaders = new Headers();
+          for (const [key, value] of Object.entries(res.headers)) {
+            if (typeof value === "string") responseHeaders.set(key, value);
+            else if (Array.isArray(value)) responseHeaders.set(key, value.join(", "));
+          }
+          resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 0, headers: responseHeaders }));
+        });
+      },
+    );
+    const onAbort = () => {
+      req.destroy(new Error("aborted"));
+      reject(new Error("aborted"));
+    };
+    if (init.signal?.aborted) {
+      onAbort();
+      return;
+    }
+    init.signal?.addEventListener("abort", onAbort, { once: true });
+    req.on("error", (error) => {
+      init.signal?.removeEventListener("abort", onAbort);
+      reject(error);
+    });
+    req.on("close", () => {
+      init.signal?.removeEventListener("abort", onAbort);
+    });
+    if (typeof init.body === "string") req.write(init.body);
+    req.end();
+  });
+}
+
+type ModelCapabilities = "tools" | "no_tools" | "embedding" | "unknown";
+
+/** Parses `/api/show`'s `capabilities` list: embedding (no completion), tools, no tools, or unknown. */
+function capabilitiesOf(body: unknown): ModelCapabilities {
+  if (typeof body !== "object" || body === null || !Array.isArray((body as { capabilities?: unknown }).capabilities)) return "unknown";
+  const capabilities = (body as { capabilities: unknown[] }).capabilities;
+  if (!capabilities.includes("completion")) return "embedding";
+  return capabilities.includes("tools") ? "tools" : "no_tools";
+}
+
+/** Asks `POST /api/show` for `model`'s capabilities; returns `"aborted"` when `signal` fired. */
+async function readModelCapabilities(fetcher: LocalServerFetch, base: string, model: string, signal: AbortSignal): Promise<ModelCapabilities | "aborted"> {
+  try {
+    const show = await fetcher(`${base}/api/show`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model }),
+      redirect: "manual",
+      signal,
+    });
+    if (show.status !== 200) return "unknown";
+    return capabilitiesOf(await show.json());
+  } catch {
+    return signal.aborted ? "aborted" : "unknown";
+  }
+}
+
 /**
  * Checks that `server` answers `GET /v1/models` with a list holding `model`, and that
  * `POST /api/show` does not report `capabilities` without `tools`.
@@ -149,21 +327,88 @@ export async function checkLocalModel(
     return `local server ${base} does not list the model ${JSON.stringify(model)}; ${available}`;
   }
 
-  try {
-    const show = await fetcher(`${base}/api/show`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ model }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (show.status === 200) {
-      const body = (await show.json()) as { capabilities?: unknown } | null;
-      if (typeof body === "object" && body !== null && Array.isArray(body.capabilities) && !body.capabilities.includes("tools")) {
-        return `the model ${JSON.stringify(model)} on ${base} cannot call tools`;
-      }
-    }
-  } catch {
-    // Servers other than Ollama do not serve /api/show; any other answer passes.
+  const capabilities = await readModelCapabilities(fetcher, base, model, AbortSignal.timeout(timeoutMs));
+  if (capabilities === "no_tools" || capabilities === "embedding") {
+    return `the model ${JSON.stringify(model)} on ${base} cannot call tools`;
   }
   return null;
+}
+
+/** Probes one loopback candidate server under the shared `signal` and `late` deadline. */
+async function probeServer(
+  candidate: LocalServerCandidate,
+  fetcher: LocalServerFetch,
+  signal: AbortSignal,
+  late: Promise<"timed_out">,
+): Promise<FoundLocalServer | null> {
+  let ids: string[];
+  try {
+    const response = await Promise.race([
+      fetcher(`${candidate.url}/v1/models`, { method: "GET", redirect: "manual", signal }),
+      late,
+    ]);
+    if (response === "timed_out" || !response.ok) return null;
+    const body = await Promise.race([response.json(), late]);
+    if (body === "timed_out") return null;
+    const parsed = modelIdsOf(body);
+    if (parsed === null || parsed.length === 0) return null;
+    ids = parsed;
+  } catch {
+    return null;
+  }
+
+  const results: (ModelCapabilities | "aborted" | undefined)[] = new Array(ids.length);
+  let next = 0;
+  const workerCount = Math.min(SHOW_CONCURRENCY, ids.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (!signal.aborted) {
+        const index = next++;
+        if (index >= ids.length) return;
+        const cap = await Promise.race([
+          readModelCapabilities(fetcher, candidate.url, ids[index]!, signal),
+          late,
+        ]);
+        if (cap === "timed_out" || cap === "aborted") return;
+        results[index] = cap;
+      }
+    }),
+  );
+
+  const models: FoundLocalModel[] = [];
+  const excluded: ExcludedLocalModel[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    const cap = results[i];
+    if (cap === "tools") models.push({ model: ids[i]!, toolsKnown: true });
+    else if (cap === "unknown") models.push({ model: ids[i]!, toolsKnown: false });
+    else if (cap === "no_tools") excluded.push({ model: ids[i]!, reason: "cannot call tools" });
+  }
+  if (models.length === 0 && excluded.length === 0) return null;
+  return { name: candidate.name, url: candidate.url, models, excluded };
+}
+
+/**
+ * Finds local models on this machine across all candidate servers in parallel under one time limit.
+ * Never contacts non-loopback addresses, sends no credentials, follows no redirects, and bypasses
+ * proxy environment variables. Closed, slow or non-conforming servers are skipped silently.
+ */
+export async function findLocalModels(options: FindLocalModelsOptions = {}): Promise<FoundLocalServer[]> {
+  const candidates = localServerCandidates(options.roleModels, options.candidates ?? LOCAL_SERVER_CANDIDATES);
+  if (candidates.length === 0) return [];
+  const fetcher = options.fetch ?? directLoopbackFetch;
+  const timeoutMs = options.timeoutMs ?? LOCAL_DISCOVERY_TIMEOUT_MS;
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"timed_out">((resolve) => {
+    timer = setTimeout(() => {
+      stop.abort();
+      resolve("timed_out");
+    }, timeoutMs);
+  });
+  try {
+    const probed = await Promise.all(candidates.map((candidate) => probeServer(candidate, fetcher, stop.signal, late)));
+    return probed.filter((server): server is FoundLocalServer => server !== null);
+  } finally {
+    clearTimeout(timer);
+  }
 }

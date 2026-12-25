@@ -5,7 +5,7 @@ import { FALLBACK_BASE_BRANCH } from "../workspace/index.ts";
 import { foreignHooks } from "../gates/index.ts";
 import { type Question, type Questionnaire } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
-import type { ModelAdvice } from "../team/index.ts";
+import type { FoundLocalServer, ModelAdvice } from "../team/index.ts";
 import type { FromRemote, IssueFields, IssueTypes, LabelList, RepoPolicies, Settings } from "../workspace/index.ts";
 import { ONBOARD, type OnboardKind, onboardQuestionId } from "./onboard-question-ids.ts";
 import { listsQuestion, type ListsRead } from "./onboard-lists.ts";
@@ -26,6 +26,8 @@ export type OnboardInputs = {
   accountBelongs?: boolean | null;
   /** The logins `gh` is signed in as, for the account to be proposed from; without them it is not asked. */
   logins?: readonly string[];
+  /** Local model servers found on this machine, offered for each subagent role on hosts that take a local server. */
+  localModels?: readonly FoundLocalServer[];
 };
 
 /**
@@ -53,7 +55,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
   const lists = listsQuestion(inputs.lists ?? []);
   const mentions = mentionsQuestion(settings.sync, inputs.accountBelongs ?? null);
   const account = settings.account === null ? accountQuestion(inputs.logins ?? []) : null;
-  questions.push(...(account === null ? [] : [account]), issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)), ...hostBillingQuestions(settings));
+  questions.push(...(account === null ? [] : [account]), issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null), { host: inputs.host, localModels: inputs.localModels }), ...hostBillingQuestions(settings));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };

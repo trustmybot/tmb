@@ -64,7 +64,7 @@ export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRole
 export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, removeProjectSkill, shownSource } from "./team/index.ts";
 export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./team/index.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
-export { checkLocalModel, LOCAL_ROLE_TOOLS, LOCAL_SESSION_VARIABLES, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, withoutLocalSessionVariables } from "./team/index.ts";
+export { checkLocalModel, type ExcludedLocalModel, findLocalModels, type FindLocalModelsOptions, type FoundLocalModel, type FoundLocalServer, isLoopbackServerUrl, LOCAL_DISCOVERY_TIMEOUT_MS, LOCAL_ROLE_TOOLS, LOCAL_SERVER_CANDIDATES, LOCAL_SERVER_TIMEOUT_MS, LOCAL_SESSION_VARIABLES, type LocalModelsFinder, localRoleInstruction, type LocalServerCandidate, localServerCandidates, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, withoutLocalSessionVariables } from "./team/index.ts";
 export { type CommandPair, type HostCommand, interactiveCommandOf, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, registerCommandPair, registerInteractiveCommand, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
 export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
@@ -124,7 +124,7 @@ export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChang
 export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
-export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
+export { HOST_DEFAULT_MODEL, MAX_LOCAL_MODEL_OPTIONS, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";

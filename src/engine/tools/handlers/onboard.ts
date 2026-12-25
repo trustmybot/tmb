@@ -26,11 +26,12 @@ import {
   sessionQuestions,
   signedInLogins,
 } from "../../session/index.ts";
-import { mergedRoleModels, sameRoleModel } from "../../team/index.ts";
+import { type FoundLocalServer, mergedRoleModels, sameRoleModel } from "../../team/index.ts";
 import {
   ACCOUNT_PATTERN,
   changedSync,
   type HostRoleModels,
+  hostTakesServer,
   keepRemoteLists,
   KEY_BELONGS,
   keyShapeRefusal,
@@ -85,14 +86,37 @@ function proposedLogins(store: Store, projectDir: string, settings: Settings): s
   return [...new Set(known)].filter((login) => login !== undefined).filter((login) => new RegExp(ACCOUNT_PATTERN).test(login));
 }
 
-/** The Human's questions as `settings` holds them, with the host's advice on models and the lists kept for the repos with none. */
-function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext): Questionnaire {
+/**
+ * The local servers the last `settings_questions` offered on each `(store, host)`, so
+ * `settings_answer` reads back the same options and card layout even when a server has stopped
+ * or its model list has changed since the questions were asked.
+ */
+const lastLocalModels = new WeakMap<Store, Map<string, readonly FoundLocalServer[]>>();
+
+function rememberLocalModels(store: Store, host: string | undefined, found: readonly FoundLocalServer[]): void {
+  if (host === undefined) return;
+  let byHost = lastLocalModels.get(store);
+  if (byHost === undefined) {
+    byHost = new Map();
+    lastLocalModels.set(store, byHost);
+  }
+  byHost.set(host, found);
+}
+
+function rememberedLocalModels(store: Store, host: string | undefined): readonly FoundLocalServer[] {
+  if (host === undefined) return [];
+  return lastLocalModels.get(store)?.get(host) ?? [];
+}
+
+/** The Human's questions as `settings` holds them, with the host's advice on models, local models found and the lists kept for the repos with none. */
+function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext, localModels: readonly FoundLocalServer[] = []): Questionnaire {
   return onboardQuestionnaire(context.projectDir, settings, {
     models: context.modelAdvice,
     host: context.host,
     lists: listsReads(store, context.projectDir, settings),
     accountBelongs: accountBelongs(store, context.projectDir, settings),
     logins: proposedLogins(store, context.projectDir, settings),
+    localModels,
   });
 }
 
@@ -179,11 +203,16 @@ function noQuestionText(empty: readonly ProjectSetting[], lists: boolean): strin
 export async function onboardQuestions(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<OnboardQuestionsResult> {
   validateInput("settings_questions", onboardQuestionsSchema, input);
   const settings = readSettings(store);
-  // With no one to ask, nothing is read from the remote and no list is offered.
+  // With no one to ask, nothing is read from the remote or local model servers and no list is offered.
   const attended = context.unattended !== true;
-  const unread = attended && context.remoteLists !== undefined ? await readLists(store, actor, settings, context, context.remoteLists) : [];
+  const takesServer = context.host !== undefined && hostTakesServer(context.host);
+  const [unread, localModels] = await Promise.all([
+    attended && context.remoteLists !== undefined ? readLists(store, actor, settings, context, context.remoteLists) : Promise.resolve([]),
+    attended && takesServer && context.localModels !== undefined ? context.localModels(settings.role_models) : Promise.resolve([]),
+  ]);
+  if (attended && takesServer) rememberLocalModels(store, context.host, localModels);
   const reads = attended ? listsReads(store, context.projectDir, settings) : [];
-  const whole = wholeQuestionnaire(store, settings, context);
+  const whole = wholeQuestionnaire(store, settings, context, localModels);
   const session = sessionQuestions(whole);
   const empty = emptySettings(settings);
   const lists = recommendedLists(settings, reads);
@@ -292,7 +321,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     );
   }
   const settings = readSettings(store);
-  const questionnaire = sessionQuestions(wholeQuestionnaire(store, settings, context));
+  const questionnaire = sessionQuestions(wholeQuestionnaire(store, settings, context, rememberedLocalModels(store, context.host)));
   const reads = listsReads(store, context.projectDir, settings);
   const byId = new Map<string, Question>(questionnaire.questions.map((question) => [question.id, question]));
   const checked: Answers = {};
@@ -337,6 +366,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
       if (Object.keys(answers.host_billing).length > 0) writeSetting(store, actor, "host_billing", { ...readSettings(store).host_billing, ...answers.host_billing });
       const listsChanged = answers.lists === undefined ? false : writeLists(store, actor, listsGiven(settings, reads, answers.lists));
       const roleChanged = (role: string) => {
+        if (!(role in answers.role_models)) return false;
         const was = before?.[host]?.[role];
         const now = after?.[host]?.[role];
         return before === null || (was === undefined ? now !== undefined : now === undefined || !sameRoleModel(was, now));

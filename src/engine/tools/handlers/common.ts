@@ -4,7 +4,7 @@ import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
-import type { LocalSession, ModelAdvice } from "../../team/index.ts";
+import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
 import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -41,6 +41,8 @@ export type OperationContext = {
   remoteLists?: RemoteListsReader;
   /** The most one settings_questions waits for those reads; LISTS_READ_TIMEOUT_MS unless a test shortens it. */
   remoteListsTimeoutMs?: number;
+  /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
+  localModels?: LocalModelsFinder;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   host?: string;

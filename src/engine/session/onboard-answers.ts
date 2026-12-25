@@ -4,6 +4,7 @@ import { type Answer, AnswerError, type Answers, checkAnswer, type Question, ref
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
 import { NO_ACCOUNT } from "./onboard-mode-questions.ts";
+import { HOST_DEFAULT_MODEL } from "./onboard-model-questions.ts";
 import { parseRoleModel } from "../team/index.ts";
 import { type HostBilling, type HostBillings, keyShapeRefusal, type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
@@ -28,7 +29,7 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
-    if (kind === "role_model") return roleModelText(parseRoleModel(answer as string));
+    if (kind === "role_model") return answer === HOST_DEFAULT_MODEL ? HOST_DEFAULT_MODEL : roleModelText(parseRoleModel(answer as string));
   } catch (error) {
     if (error instanceof SettingError) throw kind === "account" ? refusedAnswer(question, NO_LOGIN) : refusedAnswer(question);
     throw error;
@@ -71,7 +72,7 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
       continue;
     }
     if (kind === "role_model") {
-      if (about !== null) sorted.role_models[about] = parseRoleModel(answer as string);
+      if (about !== null && answer !== HOST_DEFAULT_MODEL) sorted.role_models[about] = parseRoleModel(answer as string);
       continue;
     }
     if (kind === "host_billing") {
