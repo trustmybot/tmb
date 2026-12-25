@@ -1,0 +1,107 @@
+// What the conflict dialog asks and what each answer sends. A change goes out only for a field the person chose to keep, with the
+// token the server gave for the value on GitHub they were shown, or for one that waited beside it and whose value in the record is still the one it was made over.
+import { conflictsIn, type FieldConflict, type IssueWrite, keptIn, type PendingChange, type PendingValue, type Row } from '../../api/index.ts';
+
+/** One field in conflict, as the dialog shows it. */
+export interface Question extends FieldConflict {
+  /** The kept change it asks about; left out when the refusal named none. */
+  changeId?: string;
+  /** What the record held when the edit was made; left out when it had never read it. */
+  base?: PendingValue;
+  /** The person chose their own value, which GitHub does not have yet. */
+  keepsMine: boolean;
+  /** GitHub's value is another one than the person was asked about before. */
+  asksAgain: boolean;
+  /** A newer edit of the person's own, such as one from another tab, took the place of the one they were asked about before. */
+  mineChanged: boolean;
+}
+
+/** What the dialog opens on: the fields in conflict, and those of the same edit that wait beside them. */
+export interface Asked {
+  questions: Question[];
+  beside: string[];
+}
+
+function questionsIn(error: unknown): Question[] {
+  const kept = keptIn(error);
+  return conflictsIn(error).map((conflict) => {
+    const change = kept.find(({ field }) => field === conflict.field);
+    return { ...conflict, changeId: change?.id, base: change?.base, keepsMine: false, asksAgain: false, mineChanged: false };
+  });
+}
+
+/** The fields a refused edit left waiting that nobody has to be asked about. */
+const besideIn = (error: unknown, questions: readonly Question[]) => keptIn(error).map(({ field }) => field).filter((field) => !questions.some((question) => question.field === field));
+
+/** What a refused edit asks the person; null when it is no conflict. */
+export function askedBy(error: unknown): Asked | null {
+  const questions = questionsIn(error);
+  return questions.length === 0 ? null : { questions, beside: besideIn(error, questions) };
+}
+
+/** What a waiting conflict asks; null when there is no value of GitHub's to choose, as when GitHub refused the change for good. */
+export function askedOf({ id, field, value, base, theirs, theirsChangedAt, theirsChangedBy, token }: PendingChange): Asked | null {
+  if (token === undefined || theirs === undefined) return null;
+  return { questions: [{ changeId: id, field, mine: value, theirs, base, changedAt: theirsChangedAt, changedBy: theirsChangedBy, token, keepsMine: false, asksAgain: false, mineChanged: false }], beside: [] };
+}
+
+/** A value as the edit route takes it: a state with its status as its own fields, and none as an empty text. */
+const asInput = (field: string, value: PendingValue): Row => (field === 'state' ? { ...(value as Row) } : { [field]: value ?? '' });
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
+
+/**
+ * The questions about the changes that wait now. One whose change a newer edit replaced asks about that edit instead, or nothing when it
+ * leaves nothing to choose, and one whose change no longer waits was settled elsewhere. A read as old as the questions, `isNewer` false, or
+ * one that still holds an older change, ends none.
+ */
+export function askedNow(questions: readonly Question[], pending: readonly PendingChange[], isNewer: boolean): Question[] {
+  return questions.flatMap((question) => {
+    const now = pending.find(({ field }) => field === question.field);
+    if (now === undefined) return isNewer ? [] : [question];
+    if (question.changeId === undefined || now.id <= question.changeId) return [question];
+    return (askedOf(now)?.questions ?? []).map((newer) => {
+      const [mineChanged, asksAgain] = [!sameValue(newer.mine, question.mine), newer.token !== question.token];
+      return mineChanged || asksAgain ? { ...newer, mineChanged, asksAgain } : { ...question, changeId: now.id };
+    });
+  });
+}
+
+/** The changes that waited beside the conflict and may go out with it: a value somebody changed since is not replaced unasked. */
+const stillBeside = (beside: readonly string[], issue: Row, pending: readonly PendingChange[]) =>
+  pending.filter(({ field, state, value, base }) => beside.includes(field) && state === 'waiting' && value !== undefined && base !== undefined && field !== 'state' && sameValue(base, issue[field]));
+
+export interface Answer extends Required<IssueWrite> {
+  /** The questions as they stand once the answer is refused for a conflict: with this choice kept. */
+  chosen: Question[];
+  /** The questions still open once the server took or kept the answer. */
+  left: Question[];
+}
+
+/** What choosing one side for `fields` sends: their own values with every one chosen before, or `take_remote` for GitHub's. */
+export function answer({ questions, beside }: Asked, fields: readonly string[], side: 'mine' | 'theirs', issue: Row, pending: readonly PendingChange[]): Answer {
+  const isAnswered = ({ field }: Question) => fields.includes(field);
+  const chosen = side === 'mine' ? questions.map((question) => (isAnswered(question) ? { ...question, keepsMine: true, asksAgain: false, mineChanged: false } : question)) : questions.filter((question) => !isAnswered(question));
+  const mine = chosen.filter(({ keepsMine }) => keepsMine);
+  const besideMine = mine.length > 0 ? stillBeside(beside, issue, pending) : [];
+  const change: Row = {};
+  if (mine.length > 0) {
+    for (const { field, value } of besideMine) Object.assign(change, asInput(field, value));
+    for (const { field, mine: value } of mine) Object.assign(change, asInput(field, value));
+    change['replace_remote'] = Object.fromEntries(mine.map(({ field, token }) => [field, token]));
+  }
+  if (side === 'theirs') change['take_remote'] = [...fields];
+  const asked = [...mine, ...(side === 'theirs' ? questions.filter(isAnswered) : [])];
+  const answers = [...asked.flatMap(({ changeId, field }) => (changeId === undefined ? [] : [{ id: changeId, field }])), ...besideMine];
+  return { over: issue, change, answers, chosen, left: chosen.filter(({ keepsMine }) => !keepsMine) };
+}
+
+/** What to ask after an answer met another conflict: the choices GitHub's value still allows stay, and each other field is asked again with the value it holds now. */
+export function askAgain(chosen: readonly Question[], beside: readonly string[], error: unknown): Asked {
+  const now = questionsIn(error).map((question) => ({ ...question, asksAgain: true }));
+  // The refused answer was kept too, so a choice that stays is about that change from here on.
+  const kept = keptIn(error);
+  const before = chosen.map((question) => now.find(({ field }) => field === question.field) ?? { ...question, changeId: kept.find(({ field }) => field === question.field)?.id ?? question.changeId });
+  const questions = [...before, ...now.filter(({ field }) => !chosen.some((question) => question.field === field))];
+  return { questions, beside: [...new Set([...beside, ...besideIn(error, questions)])].filter((field) => !questions.some((question) => question.field === field)) };
+}

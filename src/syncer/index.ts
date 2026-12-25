@@ -11,6 +11,7 @@ export { keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW } from "../engine/in
 export { remoteName } from "./github.ts";
 export { askThroughGh, sendThroughGh } from "./transport.ts";
 export { remoteIssueWriter, writeIssue } from "./writer.ts";
+export { REVIEWED_ROW } from "./late.ts";
 export { lacksProjectScope, PROJECT_SCOPE_ROW } from "./project-scope.ts";
 export { PULL_REQUEST_LINKS_ROW } from "./pull-request-links.ts";
 export { BACKFILL_KINDS, type BackfillOptions, type BackfillOutcome, type LinkCount, CHANGE_ACCOUNTS_ROW, declineBackfill, GITHUB_FIELDS_ROW, listBackfills, runBackfill } from "./backfill.ts";

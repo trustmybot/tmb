@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
-import { keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
+import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, type IssueFieldName, issueWrites, valuesOf, valuesToSend } from './issueWrites.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -133,6 +134,16 @@ export interface PendingChange {
   token?: string;
   /** The answer to a send of it never came, so GitHub may already hold it. */
   inDoubt?: true;
+}
+
+/** One field of a refused edit that would replace a value on GitHub the person was not shown; `token` replaces `theirs` when sent back as `replace_remote`. */
+export interface FieldConflict {
+  field: string;
+  mine: PendingValue;
+  theirs: PendingValue;
+  changedAt?: string;
+  changedBy?: string | null;
+  token: string;
 }
 
 /** The top-level parent issue: why the issues below it are done. */
@@ -1386,6 +1397,17 @@ async function postWith(used: string, path: string, body: Row): Promise<Row> {
 /** Whether a change was refused because what it changes moved on since the page read it. */
 export const isStale = (error: unknown) => error instanceof ApiError && error.body['error'] === 'stale';
 
+const listIn = <T>(error: unknown, key: string): T[] => (error instanceof ApiError && Array.isArray(error.body[key]) ? (error.body[key] as T[]) : []);
+
+/** Whether an answer was not sent because the kept change it answers is no longer the one shown. */
+export const isEditChanged = (error: unknown) => error instanceof ApiError && error.body['error'] === 'edit_changed';
+
+/** The fields of a refused edit whose value on GitHub the person has to be asked about; none for any other error. */
+export const conflictsIn = (error: unknown) => listIn<FieldConflict>(error, 'conflicts');
+
+/** The changes a refused edit left waiting for GitHub or for the person; none when it was not kept. */
+export const keptIn = (error: unknown) => listIn<PendingChange>(error, 'pending');
+
 const tokenRefused = (error: unknown) => error instanceof ApiError && error.status === 403 && error.body['error'] === 'forbidden';
 
 /** Sends a change. The server makes a new token at each start, so a refused token is read again and the change sent once more. */
@@ -1452,12 +1474,100 @@ export function useIssueCreate() {
 
 export type IssueAction = 'edit' | 'comment' | 'close' | 'reopen';
 
-export function useIssueWrite(id: string, action: IssueAction) {
+const issueRead = (id: string) => `issues/${id}`;
+
+/** The issue as its page last read it; undefined when it never did. */
+const issueLastRead = (client: QueryClient, id: string): Row | undefined => client.getQueryData<IssueDetail>([issueRead(id)])?.issue;
+
+/** One change of an issue as its page asks for it. */
+export interface IssueWrite {
+  /** The issue as the person was shown it when they made the change; left out for a comment, which replaces nothing. */
+  over?: Row;
+  /** What the route takes, without the issue's `updated_at`. */
+  change: Row;
+  /** The kept changes this one answers or replaces, as the person was shown them. */
+  answers?: readonly Pick<PendingChange, 'id' | 'field'>[];
+}
+
+/** Fields as a message names them: an issue's state goes under the sidebar's word for it and its status. */
+const fieldWords = (fields: readonly string[]) => fields.map((field) => (field === 'state' ? 'status' : field)).join(', ');
+
+/** Refuses an answer to a kept change that is no longer the one the person was shown, by a read made right before the answer is sent. */
+async function refuseUnseenEdits(client: QueryClient, id: string, answers: NonNullable<IssueWrite['answers']>): Promise<void> {
+  if (answers.length === 0) return;
+  const detail = await getJson<IssueDetail>(issueRead(id));
+  client.setQueryData([issueRead(id)], detail);
+  const gone = answers.filter((shown) => !detail.pending.some((change) => change.id === shown.id));
+  if (gone.length > 0) throw new ApiError(409, { error: 'edit_changed', message: `Your edit changed elsewhere (${fieldWords(gone.map(({ field }) => field))}), so nothing was sent. This page now shows what waits.` });
+}
+
+/**
+ * Sends one change of an issue, unless what it replaces is no longer what the person was shown: a value of the issue, or a kept change.
+ * A value on GitHub they chose to replace goes by its token, which the server checks. Ends once the record is read again.
+ */
+async function sendIssueChange(client: QueryClient, id: string, action: IssueAction, { over, change, answers = [] }: IssueWrite): Promise<Row> {
+  const writes = issueWrites(id);
+  const path = `${issueRead(id)}/${action}`;
+  try {
+    if (over === undefined) return await postJson(path, change);
+    await refuseUnseenEdits(client, id, answers);
+    const sets = action === 'edit' ? change : { state: action };
+    const answered = Object.keys((change['replace_remote'] as Row | undefined) ?? {});
+    const replaced = fieldsSetBy(sets).filter((field) => !answered.includes(field));
+    const read = replaced.length > 0 || answers.length > 0 ? issueLastRead(client, id) : undefined;
+    const now = read ?? { ...over, updated_at: writes.current(String(over['updated_at'])) };
+    const changed = writes.changedElsewhere(replaced, over, now);
+    if (changed.length > 0) throw new ApiError(409, { error: 'stale', message: `Changed elsewhere since you were shown it (${fieldWords(changed)}), so nothing was sent.` });
+    const answer = await postJson(path, { updated_at: now['updated_at'], ...change });
+    if (answer['issue']) writes.landed(now, sets, answer['issue'] as Row);
+    return answer;
+  } finally {
+    // Once the person left the issue's page nothing shows its read, and a choice still waiting is made over it.
+    await Promise.all([refetchRecordReads(client), client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' })]);
+  }
+}
+
+/** Changes an issue, once the writes of its page asked for before have ended. `onRefused` is told of each refused change once the page has read the record again, also when a later change was sent meanwhile. */
+export function useIssueWrite(id: string, action: IssueAction, onRefused?: (error: Error) => void) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: Row) => postJson(`issues/${id}/${action}`, body),
-    onSettled: () => refetchRecordReads(client),
+    mutationFn: (write: IssueWrite) => issueWrites(id).run(() => sendIssueChange(client, id, action, write)),
+    onError: (error) => onRefused?.(error),
   });
+}
+
+/** Those of `fields` that changed elsewhere than on this page since the issue was read as `shown`. */
+export const changedElsewhere = (fields: readonly IssueFieldName[], shown: Row, issue: Row): IssueFieldName[] => issueWrites(String(issue['id'])).changedElsewhere(fields, shown, issue);
+
+export interface IssueChoices {
+  of: (field: ChoiceFieldName) => FieldChoice;
+  /** Takes the values chosen for a field; `isList` for one that holds several. */
+  choose: (field: ChoiceFieldName, values: string[], isList: boolean) => void;
+}
+
+/** The choices made in an issue's sidebar: each is taken at once and saved in its turn, over the issue as last read. `onRefused` is as for `useIssueWrite`. */
+export function useIssueChoices(issue: Row, onRefused?: (error: Error) => void): IssueChoices {
+  const client = useQueryClient();
+  const id = String(issue['id']);
+  const writes = issueWrites(id);
+  // The query client tells the page of a new read a moment after it holds it: a choice's end told before that would show the old value again.
+  const subscribe = useCallback((listener: () => void) => writes.subscribe(notifyManager.batchCalls(listener)), [writes]);
+  useSyncExternalStore(subscribe, writes.snapshot, writes.snapshot);
+  useEffect(() => () => writes.forgetOutcomes(), [writes]);
+
+  const send = async (field: ChoiceFieldName, choice: Choice) => {
+    const values = valuesToSend(choice, field, valuesOf(issueLastRead(client, id) ?? issue, field));
+    try {
+      await sendIssueChange(client, id, 'edit', { over: choice.over, change: { [field]: choice.isList ? values : (values[0] ?? '') } });
+    } catch (error) {
+      onRefused?.(error as Error);
+      throw error;
+    }
+  };
+  return {
+    of: (field) => writes.choice(field),
+    choose: (field, values, isList) => writes.choose(field, { values, over: issue, isList, send: (choice) => send(field, choice) }),
+  };
 }
 
 /** Records a new milestone as the Human; a refusal comes back as the mutation's error. */
@@ -1493,13 +1603,12 @@ export interface IssueLinkChange {
   stage?: string;
 }
 
-/** Adds or removes a link on `holder`, the issue at the link's own end, as the page read it. */
-export function useIssueLinkWrite() {
+/** Adds or removes a link on `holder`, the issue at the link's own end, as the page read it, in the line of the page of issue `id`. */
+export function useIssueLinkWrite(id: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ holder, ...change }: { holder: Row | LinkedIssue; link: IssueLinkChange[] } | { holder: Row | LinkedIssue; unlink: IssueLinkChange[] }) =>
-      postJson(`issues/${String(holder.id)}/edit`, { updated_at: holder.updated_at, ...change }),
-    onSettled: () => refetchRecordReads(client),
+      issueWrites(id).run(() => sendIssueChange(client, String(holder.id), 'edit', { over: { ...holder }, change })),
   });
 }
 

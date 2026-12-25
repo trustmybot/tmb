@@ -26,14 +26,12 @@ export interface ChoiceMenuProps {
   chosen: readonly string[];
   /** Several values can be chosen, and the menu stays open. */
   multi?: boolean;
-  /** A choice is being saved, so none can be made until it is. */
-  busy?: boolean;
   /** Open from the start, as when the menu appears because the person asked to edit. */
   defaultOpen?: boolean;
   onChange: (values: string[]) => void;
 }
 
-export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false, busy = false, defaultOpen = false, onChange }: ChoiceMenuProps) {
+export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false, defaultOpen = false, onChange }: ChoiceMenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -77,7 +75,6 @@ export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false
     }
   };
   const pick = (value: string | null) => () => {
-    if (busy) return;
     if (multi && value !== null) {
       onChange(chosen.includes(value) ? chosen.filter((v) => v !== value) : [...chosen, value]);
       return;
@@ -117,7 +114,7 @@ export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false
       >
         {entries.length === 0 && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
         {entries.map((e) => (
-          <button key={e.key} type="button" role={role} aria-checked={e.checked} aria-disabled={busy || undefined} tabIndex={-1} className={`${ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+          <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
             <CheckIcon size={14} aria-hidden="true" className={`mt-0.5 shrink-0 ${e.checked ? '' : 'invisible'}`} />
             <span className="min-w-0 flex-1 break-words">
               {e.look ?? e.name}

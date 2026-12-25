@@ -167,8 +167,9 @@ describe("the engine's tools with the syncer", () => {
     const pull = (number: number, over: Record<string, unknown> = {}) => ({ ...rawIssue({ node_id: `P${number}`, number, html_url: `${URL}/pull/${number}`, assignees: [{ login: "zax" }], body: `cc ${CORE}` }), merged_at: null, requested_teams: [{ slug: "core" }], requested_reviewers: [], head: { sha: "abc1234", ref: `feat/${number}` }, base: { sha: "def5678", ref: "dev" }, ...over });
     let comments = [comment(1, `old words, ${CORE}`), comment(2, "words")];
     let pulls = [pull(2)];
+    let slugs: string[] = [];
     const ask: Ask = async ({ path, graphql }) =>
-      graphql?.query.includes("teams(") === true ? json({ data: { organization: { login0: { nodes: [{ slug: "core" }] } } } })
+      graphql?.query.includes("teams(") === true ? json({ data: { organization: { login0: { nodes: slugs.map((slug) => ({ slug })) } } } })
       : graphql !== undefined ? json({ data: { nodes: ((graphql.variables.ids ?? []) as string[]).map((id) => ({ id, state: "OPEN", timelineItems: { nodes: [] } })) } })
       : /\/issues\/comments/.test(path) ? json(comments)
       : path.includes("/issues?") ? json([rawIssue({ assignees: [{ login: "zax" }] })])
@@ -181,6 +182,10 @@ describe("the engine's tools with the syncer", () => {
     await poll();
     news();
     expect([teams("pull_request", "P2"), teams("comment", "C1")]).toEqual([null, null]);
+    store.mirror.putSyncRow({ ...store.mirror.syncRows().find((row) => row.list === "teams")!, resume: null });
+    slugs = ["core"];
+    // The first reads the teams, and the next reads whole with them.
+    await poll();
     await poll();
     expect([teams("pull_request", "P2"), teams("comment", "C1")]).toEqual(['["core"]', '["core"]']);
     expect(news()).toEqual([]);
