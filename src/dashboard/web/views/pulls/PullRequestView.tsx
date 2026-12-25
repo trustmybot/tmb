@@ -1,8 +1,38 @@
-import { ChevronRightIcon, GitBranchIcon, IssueClosedIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
-import { useId, useState } from 'react';
-import { type PullRequestDetail, type PullRequestTask, type Row, type TitledState, useApi } from '../../api/index.ts';
-import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, exactCount, hrefFor, listValues, Loading, MayComeFrom, MarkerTile, MUTED_DASH, pullRequestStatus, RailEntry, RemoteLink, Sha, shaCell, statusLook, TaskRow, time, TITLE_LINE } from '../../shared/index.ts';
-import { Button, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
+import { GitBranchIcon, IssueClosedIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
+import { type IssueTaskShare, type PullRequestDetail, type PullRequestTask, type Row, type TitledState, useApi } from '../../api/index.ts';
+import {
+  Badge,
+  capitalized,
+  type Column,
+  DataTable,
+  endingStatus,
+  ENTITY_LINK,
+  ENTRY_INSET,
+  EntryKind,
+  EntryTitleLink,
+  exactCount,
+  FoldEntry,
+  GroupTasks,
+  hrefFor,
+  joinedFacts,
+  listValues,
+  Loading,
+  MayComeFrom,
+  MarkerTile,
+  MUTED_DASH,
+  pullRequestStatus,
+  RailEntry,
+  RemoteLink,
+  Sha,
+  shaCell,
+  shareLine,
+  statesSummary,
+  taskCount,
+  tasksSummary,
+  TaskTimeline,
+  time,
+} from '../../shared/index.ts';
+import { DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
@@ -26,15 +56,11 @@ const FAILED_CHECK_COLUMNS: Column[] = [
   { key: 'ended_at', header: 'Time', title: 'When it failed', cell: time('ended_at') },
 ];
 
-/** The task states that still need someone, which a long group never hides. */
-const NEEDS_ATTENTION: ReadonlySet<string> = new Set(['in_progress', 'in_review', 'failed']);
-const ABANDONED = 'abandoned';
 const CLOSED = 'closed';
-/** A group shows this many of its settled tasks, the newest; the earlier ones wait behind "Show all". */
-const SETTLED_SHOWN = 10;
 /** A pull request of one issue and this many tasks or fewer lists them as recorded, with nothing folded. */
 const UNGROUPED_UP_TO = 5;
 const OTHER_TASKS = 'Other tasks';
+const SECTION_FACT = 'text-xs text-fg-muted';
 
 type Closed = PullRequestDetail['issues'][number];
 /** An issue the pull request serves with the tasks that serve it; `closed` is set when the pull request closes it. */
@@ -55,57 +81,15 @@ export function issueGroups(issues: readonly Closed[], tasks: readonly PullReque
   return [...groups.values()].sort((a, b) => Number(a.key === OTHER_TASKS) - Number(b.key === OTHER_TASKS));
 }
 
-/** Tasks as a timeline of their own, in the order given: each an entry joined to the next by the rail. */
-const TaskTimeline = ({ tasks }: { tasks: readonly PullRequestTask[] }) => (
-  <ol data-task-timeline>
-    {tasks.map((task, i) => (
-      <TaskRow key={task.id} task={task} rail={i < tasks.length - 1} />
-    ))}
-  </ol>
-);
-
-/** A group's tasks, oldest first as the read gives them: those that need attention and the newest few settled ones, then the abandoned ones folded. */
-function GroupTasks({ tasks }: { tasks: readonly PullRequestTask[] }) {
-  const [showsAll, setShowsAll] = useState(false);
-  const abandoned = tasks.filter((task) => task.state === ABANDONED);
-  const settled = tasks.filter((task) => !NEEDS_ATTENTION.has(task.state) && task.state !== ABANDONED);
-  const hidden = new Set(showsAll ? [] : settled.slice(0, -SETTLED_SHOWN));
-  return (
-    <div className="space-y-2">
-      {hidden.size > 0 ? <Button size="small" onClick={() => setShowsAll(true)}>{`Show all ${exactCount(settled.length)}`}</Button> : null}
-      <TaskTimeline tasks={tasks.filter((task) => task.state !== ABANDONED && !hidden.has(task))} />
-      {abandoned.length > 0 ? (
-        <Disclosure summary={`Abandoned (${exactCount(abandoned.length)})`}>
-          <TaskTimeline tasks={abandoned} />
-        </Disclosure>
-      ) : null}
-    </div>
-  );
-}
-
-/** How many tasks a group has, then how many stand in each state, a state of none left out: "4 tasks · 3 done, 1 in progress". */
-export function tasksSummary(tasks: readonly PullRequestTask[]): string {
-  if (tasks.length === 0) return 'No tasks';
-  const inState = new Map<string, number>();
-  for (const { state } of tasks) inState.set(state, (inState.get(state) ?? 0) + 1);
-  const counts = [...inState].sort(([, a], [, b]) => b - a).map(([state, count]) => `${exactCount(count)} ${statusLook(state).word}`);
-  return `${exactCount(tasks.length)} ${tasks.length === 1 ? 'task' : 'tasks'} · ${counts.join(', ')}`;
-}
-
-const ENTRY_INSET = 'px-4 py-2';
-const GROUP_FACT = 'text-xs font-normal text-fg-muted';
-
 function GroupName({ group }: { group: IssueGroup }) {
   const { issue, closed } = group;
   if (issue === null && closed === null) return <span className="font-semibold">{OTHER_TASKS}</span>;
   return (
     <>
-      <span data-entry-kind className={`shrink-0 font-semibold ${GROUP_FACT}`}>Issue</span>
+      <EntryKind cited>Issue</EntryKind>
       {issue !== null ? (
         <>
-          <a href={hrefFor('issue', issue.id)} title={issue.title} className={`${ENTITY_LINK} min-w-0 truncate font-semibold`} onClick={(e) => e.stopPropagation()}>
-            {issue.title}
-          </a>
+          <EntryTitleLink href={hrefFor('issue', issue.id)}>{issue.title}</EntryTitleLink>
           <Badge value={issue.state} />
         </>
       ) : (
@@ -117,48 +101,53 @@ function GroupName({ group }: { group: IssueGroup }) {
 
 const groupIcon = ({ issue, closed }: IssueGroup) => (issue === null && closed === null ? TasklistIcon : issue?.state === CLOSED ? IssueClosedIcon : IssueOpenedIcon);
 
-/** One issue as an entry of the timeline: its icon on the rail, a header that names it and unfolds it, and beneath, its tasks as a timeline of their own. It starts folded; a group of no task has neither fold control nor body. */
-function IssueEntry({ group, rail, listsAsRecorded }: { group: IssueGroup; rail: boolean; listsAsRecorded: boolean }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const bodyId = useId();
-  const { issue, closed, tasks } = group;
-  const folds = tasks.length > 0;
+/** What a folded entry says of its group: how the pull request cites the issue, how many of the issue's tasks ship here, then the tasks here by state. */
+export function groupFacts({ issue, closed, tasks }: IssueGroup, share: IssueTaskShare | undefined): string {
+  if (issue === null && closed === null) return tasksSummary(tasks);
+  const citation = closed === null ? 'referenced' : 'this pull request closes it';
+  return share === undefined ? joinedFacts([citation, tasksSummary(tasks)]) : joinedFacts([citation, shareLine(share.here, share.total, 'here'), statesSummary(tasks)]);
+}
+
+/** Where the issue's tasks that do not ship here are: one line for each other pull request, then those in none. */
+function ShipsElsewhere({ share: { elsewhere, in_no_pull_request: unbound } }: { share: IssueTaskShare }) {
+  if (elsewhere.length === 0 && unbound === 0) return null;
   return (
-    <RailEntry data-issue-group marker={<MarkerTile icon={groupIcon(group)} />} rail={rail}>
-      <div className="tmb-card">
-        <div
-          data-group-header
-          className={`flex min-w-0 items-center gap-2 rounded-card text-sm ${ENTRY_INSET} ${folds ? `cursor-pointer hover:bg-(--tmb-surface-hover) ${isOpen ? 'rounded-b-none' : ''}` : ''}`}
-          onClick={folds ? () => setIsOpen(!isOpen) : undefined}
-        >
-          {folds ? (
-            <button type="button" aria-expanded={isOpen} aria-controls={bodyId} aria-label={`Tasks of ${issue?.title ?? OTHER_TASKS}`} className="grid size-6 shrink-0 place-items-center rounded-control text-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)">
-              <ChevronRightIcon size={16} aria-hidden="true" className={`transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-90' : ''}`} />
-            </button>
-          ) : null}
-          <h4 className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-fg">
-            <span data-title-line className={TITLE_LINE}>
-              <GroupName group={group} />
-            </span>
-            <span className={GROUP_FACT}>{[closed === null ? null : 'this pull request closes it', tasksSummary(tasks)].filter((fact) => fact !== null).join(' · ')}</span>
-          </h4>
-        </div>
-        {folds ? (
-          <div id={bodyId} hidden={!isOpen} className="border-t border-(--tmb-line) px-4 py-3">
-            {listsAsRecorded ? <TaskTimeline tasks={tasks} /> : <GroupTasks tasks={tasks} />}
-          </div>
-        ) : null}
-      </div>
-    </RailEntry>
+    <ul data-ships-elsewhere className={`mt-3 space-y-1 ${SECTION_FACT}`}>
+      {elsewhere.map((other) => (
+        <li key={other.id} className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span>{`${taskCount(other.tasks)} ${other.tasks === 1 ? 'ships' : 'ship'} in`}</span>
+          <a href={hrefFor('pull_request', other.id)} className={`${ENTITY_LINK} min-w-0 break-words`}>
+            {pullRequestTitle({ title: other.title, url: other.url })}
+          </a>
+          <Badge value={pullRequestStatus(other)} />
+        </li>
+      ))}
+      {unbound > 0 ? <li>{`${taskCount(unbound)} ${unbound === 1 ? 'is' : 'are'} in no pull request yet`}</li> : null}
+    </ul>
   );
 }
 
-/** The work a pull request belongs to, as a timeline: its feature branch, then each issue it serves as an entry that unfolds to its tasks. */
-function IssuesAndTasks({ pull, issues, tasks }: { pull: Row; issues: PullRequestDetail['issues']; tasks: PullRequestTask[] }) {
+/** One issue the pull request cites, as an entry of the timeline: its state's icon on the rail, a header that names it, and beneath, its tasks that ship here as a timeline of their own. */
+function IssueEntry({ group, share, rail, listsAsRecorded }: { group: IssueGroup; share: IssueTaskShare | undefined; rail: boolean; listsAsRecorded: boolean }) {
+  const { issue, tasks } = group;
+  return (
+    <FoldEntry data-issue-group marker={<MarkerTile icon={groupIcon(group)} />} rail={rail} label={`Tasks of ${issue?.title ?? OTHER_TASKS}`} heading={<GroupName group={group} />} facts={groupFacts(group, share)}>
+      {tasks.length > 0 ? (
+        <>
+          {listsAsRecorded ? <TaskTimeline tasks={tasks} /> : <GroupTasks tasks={tasks} />}
+          {share ? <ShipsElsewhere share={share} /> : null}
+        </>
+      ) : null}
+    </FoldEntry>
+  );
+}
+
+/** The work a pull request belongs to, as a timeline: its feature branch, then each issue it cites as an entry that unfolds to the tasks the two share. */
+function LinkedIssues({ pull, issues, tasks, shares }: { pull: Row; issues: PullRequestDetail['issues']; tasks: PullRequestTask[]; shares: readonly IssueTaskShare[] }) {
   const groups = issueGroups(issues, tasks);
   const isUngrouped = groups.length <= 1 && tasks.length <= UNGROUPED_UP_TO;
   return (
-    <Section title="Issues and Tasks">
+    <Section title="Linked issues">
       {!pull['task_id'] && !pull['feature_id'] ? <Muted>{NOTHING_LINKED}</Muted> : null}
       {pull['feature_id'] && tasks.length === 0 ? <Muted>This feature branch has no task.</Muted> : null}
       {pull['closes'] === null ? <Muted>The issues it closes have not been read yet.</Muted> : issues.length === 0 ? <Muted>It closes no issue.</Muted> : null}
@@ -173,7 +162,7 @@ function IssuesAndTasks({ pull, issues, tasks }: { pull: Row; issues: PullReques
           </RailEntry>
         ) : null}
         {groups.map((group, i) => (
-          <IssueEntry key={group.key} group={group} rail={i < groups.length - 1} listsAsRecorded={isUngrouped} />
+          <IssueEntry key={group.key} group={group} share={shares.find((share) => share.issue.id === group.issue?.id)} rail={i < groups.length - 1} listsAsRecorded={isUngrouped} />
         ))}
       </ol>
     </Section>
@@ -222,7 +211,7 @@ function sizeText({ additions, deletions, changed_files: files }: Row): string |
 }
 
 export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
-  const { pull_request: pull, failed_checks: failed, issues, tasks } = detail;
+  const { pull_request: pull, failed_checks: failed, issues, tasks, issue_tasks: shares } = detail;
   const url = String(pull['url']);
   const size = sizeText(pull);
   const commitCount = pull['commit_count'];
@@ -259,7 +248,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
           <Section title="Failed Checks">
             {failed.length > 0 ? <DataTable rows={failed as unknown as Row[]} columns={FAILED_CHECK_COLUMNS} filter={false} compact /> : <Muted>No failed check is recorded.</Muted>}
           </Section>
-          <IssuesAndTasks pull={pull} issues={issues} tasks={tasks} />
+          <LinkedIssues pull={pull} issues={issues} tasks={tasks} shares={shares} />
         </div>
       </div>
     </div>

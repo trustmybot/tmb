@@ -1,0 +1,57 @@
+import { GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, GitPullRequestIcon, type Icon, TasklistIcon } from '@primer/octicons-react';
+import type { TaskGroup } from '../../api/index.ts';
+import { Badge, countedTasks, EntryKind, EntryTitleLink, FoldEntry, GroupTasks, hrefFor, joinedFacts, MarkerTile, pullRequestStatus, shareLine, statesSummary, tasksSummary } from '../../shared/index.ts';
+import { Section } from '../tasks/index.ts';
+import { remoteName } from './remote.tsx';
+
+const UNBOUND = 'Not in a pull request yet';
+/** The rail's icon for each status a pull request is shown under: always a pull request's own, so the rail tells it from an issue. */
+const PULL_REQUEST_MARKER: Readonly<Record<string, Icon>> = { draft: GitPullRequestDraftIcon, merged: GitMergeIcon, pr_closed: GitPullRequestClosedIcon };
+
+/** One pull request the issue cites, or the tasks bound to none, as an entry of the timeline that unfolds to its tasks of this issue. */
+function PullRequestEntry({ group: { pull_request: pullRequest, tasks }, total, rail }: { group: TaskGroup; total: number; rail: boolean }) {
+  if (pullRequest === null) {
+    return (
+      <FoldEntry data-pull-request-group="" marker={<MarkerTile icon={TasklistIcon} />} rail={rail} label="Tasks in no pull request" heading={<span className="font-semibold">{UNBOUND}</span>} facts={tasksSummary(tasks)}>
+        <GroupTasks tasks={tasks} />
+      </FoldEntry>
+    );
+  }
+  const status = pullRequestStatus(pullRequest);
+  const title = pullRequest.title ?? remoteName(pullRequest.url);
+  return (
+    <FoldEntry
+      data-pull-request-group={pullRequest.id}
+      marker={<MarkerTile icon={PULL_REQUEST_MARKER[status] ?? GitPullRequestIcon} />}
+      rail={rail}
+      label={`Tasks of ${title}`}
+      heading={
+        <>
+          <EntryKind cited>Pull request</EntryKind>
+          <EntryTitleLink href={hrefFor('pull_request', pullRequest.id)}>{title}</EntryTitleLink>
+          <Badge value={status} />
+        </>
+      }
+      facts={joinedFacts([shareLine(countedTasks(tasks).length, total, 'in it'), statesSummary(tasks)])}
+    >
+      <GroupTasks tasks={tasks} />
+    </FoldEntry>
+  );
+}
+
+/** The pull requests an issue cites, as a timeline, oldest first: each unfolds to the tasks the two share, and a last entry holds the tasks in none. An issue of no task has no such section. */
+export function LinkedPullRequests({ groups }: { groups: readonly TaskGroup[] }) {
+  if (groups.length === 0) return null;
+  const total = groups.reduce((sum, { tasks }) => sum + countedTasks(tasks).length, 0);
+  return (
+    <div className="pb-4 sm:pl-14">
+      <Section title="Linked pull requests">
+        <ol>
+          {groups.map((group, i) => (
+            <PullRequestEntry key={group.pull_request?.id ?? UNBOUND} group={group} total={total} rail={i < groups.length - 1} />
+          ))}
+        </ol>
+      </Section>
+    </div>
+  );
+}

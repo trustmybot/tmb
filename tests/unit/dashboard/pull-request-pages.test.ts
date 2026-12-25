@@ -16,12 +16,12 @@ setDefaultTimeout(30_000);
 
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
 const { PULL_REQUEST_COLUMNS, PULL_REQUEST_FILTERS, matchesPullRequest } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
-const { issueGroups, PullRequestPage, tasksSummary } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
+const { issueGroups, PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
 const { TimelineSection } = await import(path.join(VIEWS, "tasks", "TimelineSection.tsx"));
 const { Markdown } = await import(path.join(VIEWS, "..", "ui", "index.ts"));
 const { TaskSidebar } = await import(path.join(VIEWS, "tasks", "TaskSidebar.tsx"));
 const { TASK_COLUMNS } = await import(path.join(VIEWS, "tasks", "TasksView.tsx"));
-const { applyFilters, MayComeFrom } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
+const { applyFilters, MayComeFrom, shareLine, tasksSummary } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -263,7 +263,9 @@ describe("a pull request's issues and tasks", () => {
   const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
   /** A running state's word, which the badge also draws letter by letter to shimmer. */
   const IN_PROGRESS = ["in progress", ..."in progress"].join("|");
-  const groupsOf = (markup: string) => markup.split(/<li class="flex gap-3" data-issue-group[^>]*>/).slice(1).map((group) => textOf(group.slice(0, group.indexOf("</h4>")), "|").replaceAll(/\|+/g, "|"));
+  /** Rendered text with the apostrophe React writes as an entity. */
+  const shown = (html: string, separator = "") => textOf(html, separator).replaceAll("&#x27;", "'");
+  const groupsOf = (markup: string) => markup.split(/<li class="flex gap-3" data-issue-group[^>]*>/).slice(1).map((group) => shown(group.slice(0, group.indexOf("</h4>")), "|").replaceAll(/\|+/g, "|"));
   const entriesOf = (markup: string) => markup.split(/(?=<li class="flex gap-3" data-issue-group[^>]*>)/).slice(1);
   const rowsOf = (markup: string) => [...markup.matchAll(/<li class="flex gap-3" data-task-row="([^"]*)">.*?<summary[^>]*>(.*?)<\/summary>/gs)].map(([, state, summary]) => ({ state, text: textOf(summary!, "|").replaceAll(/\|+/g, "|") }));
   const branchOf = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "dev", baseCommit: "base", repo: "tools" });
@@ -273,7 +275,7 @@ describe("a pull request's issues and tasks", () => {
     const second = store.mirror.createMirrored(SYNCER, "issue", { title: "A second goal", body: "", repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: "I6", remote_url: `https://${REMOTE}/issues/6` });
     taskOn(ids.feature, "For the second goal", "in_progress", second);
     const markup = page(pullRequest(43, { feature_id: ids.feature, link_source: "tmb", closes: JSON.stringify([5, 99]), closes_read: 1 }));
-    expect(groupsOf(markup)).toEqual(["|Issue|The goal|open|this pull request closes it · 2 tasks · 2 in progress|", "|Issue|#99, not in this record|this pull request closes it · No tasks|", "|Issue|A second goal|open|1 task · 1 in progress|"]);
+    expect(groupsOf(markup)).toEqual(["|Issue|The goal|open|this pull request closes it · 2 of this issue's 3 tasks ship here · 2 in progress|", "|Issue|#99, not in this record|this pull request closes it · No tasks|", "|Issue|A second goal|open|referenced · This issue's only task ships here · 1 in progress|"]);
     const [goal, , other] = markup.split("data-issue-group").slice(1);
     expect(goal).toContain(`href="#/issues/${ids.issue}"`);
     expect(goal).toContain("octicon-issue-opened");
@@ -289,7 +291,7 @@ describe("a pull request's issues and tasks", () => {
     const [entry] = entriesOf(markup);
     const header = entry!.slice(0, entry!.indexOf("</h4>"));
     expect(header).toMatch(/^<li class="flex gap-3" data-issue-group="true"><div class="flex w-10 shrink-0 flex-col items-center"><span class="[^"]*"><svg[^>]*octicon-issue-closed/);
-    expect(header).toMatch(/<span data-entry-kind="true"[^>]*>Issue<\/span><a href="#\/issues\//);
+    expect(header).toMatch(/<span data-entry-kind="true" data-cited="true"[^>]*><svg[^>]*octicon-link[^>]*>.*?<\/svg>Issue<\/span><a href="#\/issues\//);
     expect(header).not.toContain("data-task-row");
     const body = entry!.slice(entry!.indexOf("</h4>"));
     expect(body).toContain('<ol data-task-timeline="true"><li class="flex gap-3" data-task-row="in_progress">');
@@ -318,6 +320,55 @@ describe("a pull request's issues and tasks", () => {
     expect(tasksSummary(inState("done"))).toBe("1 task · 1 done");
     expect(tasksSummary(inState("done", "done", "done"))).toBe("3 tasks · 3 done");
     expect(tasksSummary(inState("in_progress", "done", "done", "done"))).toBe("4 tasks · 3 done, 1 in progress");
+  });
+
+  test("the share line counts the issue's tasks that ship in the pull request against all of them, and says all, none and the only one in words", () => {
+    expect(shareLine(3, 5, "here")).toBe("3 of this issue's 5 tasks ship here");
+    expect(shareLine(1, 5, "here")).toBe("1 of this issue's 5 tasks ships here");
+    expect(shareLine(4, 4, "here")).toBe("All 4 of this issue's tasks ship here");
+    expect(shareLine(1, 1, "in it")).toBe("This issue's only task ships in it");
+    expect(shareLine(0, 5, "here")).toBe("None of this issue's tasks ship here");
+    expect(shareLine(1200, 2400, "in it")).toBe("1,200 of this issue's 2,400 tasks ship in it");
+  });
+
+  test("the section is Linked issues, and each issue reads as a reference: a link icon, how the pull request cites it, its share of the issue's tasks, then the tasks here by state", () => {
+    const detail = queries.pullRequestDetail(ids.branch)!;
+    const share = { issue: { id: ids.issue, title: "The goal", state: "open" }, here: 2, total: 5, elsewhere: [], in_no_pull_request: 0 };
+    const markup = renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...detail, issue_tasks: [share] } }));
+    expect(markup).toContain(">Linked issues</h3>");
+    expect(markup).not.toContain("Issues and Tasks");
+    expect(groupsOf(markup)).toEqual(["|Issue|The goal|open|referenced · 2 of this issue's 5 tasks ship here · 2 in progress|"]);
+    expect(groupsOf(renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...detail, issue_tasks: [{ ...share, total: 2 }] } })))).toEqual(["|Issue|The goal|open|referenced · All 2 of this issue's tasks ship here · 2 in progress|"]);
+    const [entry] = entriesOf(markup);
+    expect(entry!.slice(0, entry!.indexOf("</h4>"))).toMatch(/<span data-entry-kind="true" data-cited="true"[^>]*><svg[^>]*octicon-link/);
+    for (const id of [ids.task, ids.branch, ids.issueOnly, ids.nothing, ids.unread]) expect(shown(page(id))).not.toMatch(/contain/i);
+  });
+
+  test("an issue it closes with none of its tasks here says so and has no fold", () => {
+    const markup = page(ids.issueOnly);
+    expect(groupsOf(markup)).toEqual(["|Issue|The goal|open|this pull request closes it · None of this issue's tasks ship here|"]);
+    for (const gone of ["<button", "aria-expanded", "data-task-row", "octicon-chevron-right", "data-ships-elsewhere"]) expect(entriesOf(markup)[0]).not.toContain(gone);
+  });
+
+  test("unfolded, an issue lists its tasks here oldest first, then names each other pull request that ships the rest, by title or by number with its state in words, and the tasks in none", () => {
+    const detail = queries.pullRequestDetail(ids.branch)!;
+    const other = { number: 22, state: "merged", draft: false, merged: true, opened_at: "2026-12-20T10:00:00Z", merged_at: "2026-12-21T10:00:00Z" };
+    const elsewhere = [
+      { ...other, id: "p22", title: "Round 22", url: `https://${REMOTE}/pull/22`, tasks: 2 },
+      { ...other, id: "p23", number: 23, title: null, state: "open", draft: true, merged: false, merged_at: null, url: `https://${REMOTE}/pull/23`, tasks: 1 },
+    ];
+    const share = { issue: { id: ids.issue, title: "The goal", state: "open" }, here: 2, total: 6, elsewhere, in_no_pull_request: 1 };
+    const markup = renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...detail, issue_tasks: [share] } }));
+    const [entry] = entriesOf(markup);
+    expect(rowsOf(entry!).map(({ text }) => text.split("|")[2])).toEqual(detail.tasks.map((task: { title: string }) => task.title));
+    const lines = /<ul data-ships-elsewhere="true"[^>]*>(.*?)<\/ul>/s.exec(entry!)![1]!;
+    expect(entry!.indexOf("data-ships-elsewhere")).toBeGreaterThan(entry!.lastIndexOf("data-task-row"));
+    expect(lines.split("</li>").slice(0, -1).map((line) => shown(line, "|").replaceAll(/\|+/g, "|"))).toEqual(["|2 tasks ship in|Round 22|merged|", "|1 task ships in|o/r#23|draft|", "|1 task is in no pull request yet"]);
+    expect(lines).toContain('<a href="#/pulls/p22"');
+    expect(lines).toContain("octicon-git-merge");
+    const plural = renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...detail, issue_tasks: [{ ...share, elsewhere: [], in_no_pull_request: 3 }] } }));
+    expect(shown(/<ul data-ships-elsewhere="true"[^>]*>(.*?)<\/ul>/s.exec(plural)![1]!)).toBe("3 tasks are in no pull request yet");
+    expect(renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...detail, issue_tasks: [{ ...share, elsewhere: [], in_no_pull_request: 0 }] } }))).not.toContain("data-ships-elsewhere");
   });
 
   test("folding is per issue and only by its header: a press on the issue's title link leaves it folded, the button unfolds it, the header folds it again", async () => {
@@ -370,13 +421,13 @@ describe("a pull request's issues and tasks", () => {
   test("an issue entry's header keeps the word Issue, the title and the state on one line that takes half the header and grows; the summary follows it or wraps under it", () => {
     const [entry] = entriesOf(page(ids.branch));
     const header = entry!.slice(entry!.indexOf("<h4"), entry!.indexOf("</h4>"));
-    const [, heading, titleLine] = /^<h4 class="([^"]*)"><span data-title-line="true" class="([^"]*)"><span data-entry-kind="true"[^>]*>Issue<\/span><a href="#\/issues\//.exec(header)!;
+    const [, heading, titleLine] = /^<h4 class="([^"]*)"><span data-title-line="true" class="([^"]*)"><span data-entry-kind="true"[^>]*><svg.*?<\/svg>Issue<\/span><a href="#\/issues\//.exec(header)!;
     expect(heading!.split(" ")).toContain("flex-wrap");
     expect(titleLine!.split(" ")).toEqual(expect.arrayContaining(["flex", "min-w-0", "grow", "basis-1/2"]));
     expect(titleLine!.split(" ")).not.toContain("flex-wrap");
     const inTitleLine = header.slice(0, header.lastIndexOf("</span><span"));
     for (const part of [">Issue</span>", ">The goal</a>", "data-status-tone"]) expect(inTitleLine).toContain(part);
-    expect(header.slice(header.lastIndexOf("</span><span"))).toContain("2 tasks");
+    expect(shown(header.slice(header.lastIndexOf("</span><span")))).toContain("of this issue's 3 tasks ship here");
   });
 
   test("tasks of no issue come in a last group, Other tasks", () => {
@@ -385,7 +436,7 @@ describe("a pull request's issues and tasks", () => {
     const groups = issueGroups(detail.issues, [{ ...first!, issue: null }, second!]);
     expect(groups.map((group: { key: string; tasks: unknown[] }) => [group.key, group.tasks.length])).toEqual([[ids.issue, 1], ["Other tasks", 1]]);
     const markup = renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...detail, tasks: [{ ...first!, issue: null }, second!] } }));
-    expect(groupsOf(markup)).toEqual(["|Issue|The goal|open|1 task · 1 in progress|", "|Other tasks|1 task · 1 in progress|"]);
+    expect(groupsOf(markup)).toEqual(["|Issue|The goal|open|referenced · 2 of this issue's 3 tasks ship here · 1 in progress|", "|Other tasks|1 task · 1 in progress|"]);
   });
 
   test("its read answers each task with what the Tasks page lists of it, its issue and its newest worker run", () => {

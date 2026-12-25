@@ -30,6 +30,7 @@ async function main(): Promise<void> {
     pull_request: { id: "p1", url: "https://github.com/o/r/pull/1", state: "open", feature_id: "f1", feature_name: "feat/charts", closes: "[]", opened_at: "2026-12-20T10:00:00Z", updated_at: "2026-12-20T10:00:00Z" },
     failed_checks: [],
     issues: [],
+    issue_tasks: [],
     tasks: [task("t1", goal), task("t2", goal), task("t3", second)],
   };
   const root = dom.document.createElement("div");

@@ -3,6 +3,8 @@ export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords,
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
 export { EntryRow, hostAndModel, MARKER, MarkerTile, RailEntry, TITLE_LINE } from './EntryRow.tsx';
+export { ENTRY_INSET, EntryKind, EntryTitleLink, FoldEntry } from './FoldEntry.tsx';
+export { countedTasks, GroupTasks, joinedFacts, shareLine, statesSummary, taskCount, tasksSummary, TaskTimeline } from './TaskTimeline.tsx';
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
 export { SmallTaskRow, TaskRow } from './TaskRow.tsx';
 export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';
