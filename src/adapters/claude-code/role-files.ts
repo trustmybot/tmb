@@ -1,6 +1,6 @@
 // Claude Code reads subagent definitions from the project's .claude/agents/<name>.md. tmb
 // writes one file per subagent role, marks it as its own, and never touches an agent file
-// it did not write, nor one of its own the Human edited since.
+// it did not write, nor one of its own the user edited since.
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, localRoleInstruction, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";

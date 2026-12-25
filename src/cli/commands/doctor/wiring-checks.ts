@@ -1,5 +1,5 @@
 // The project's wiring checks: the host files and git's push gate, and the program the project
-// is tied to, which its wiring names (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
+// is tied to, which its wiring names (trustmybot/tmb#160). Each reads only; a fix runs only after the user's yes.
 import path from "node:path";
 import { lateFront, OLDER_FRONT_STAYS, sessionEntries, wiredProgram } from "../../updates/index.ts";
 import { type HostAdapter, isKeptGap } from "../../../adapters/index.ts";
@@ -48,7 +48,7 @@ export function unnamedFix(env: DoctorEnv): Finding["fix"] {
   return { say: unnamedReposFix(env.program.name) };
 }
 
-/** What settles a host's gaps: init mends them, but it leaves alone each file that is not tmb's or was edited, which only the Human can settle. */
+/** What settles a host's gaps: init mends them, but it leaves alone each file that is not tmb's or was edited, which only the user can settle. */
 function hostFilesFix(init: string, gaps: readonly string[]): string {
   const kept = gaps.filter(isKeptGap).length;
   if (kept === 0) return `\`${init}\``;
@@ -81,7 +81,7 @@ export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { sto
     );
   }
   findings.push(...otherProgramFindings(env, projectDir, settings));
-  // A hook that is another tool's takes tmb's one line, with the Human's yes; any other gap is init's to mend (trustmybot/tmb#184).
+  // A hook that is another tool's takes tmb's one line, with the user's yes; any other gap is init's to mend (trustmybot/tmb#184).
   const foreign = foreignHooks(projectDir, settings.repos);
   const gate = pushGateGaps(projectDir, settings.repos, command).filter((gap) => !foreign.some((hook) => gap.startsWith(`${FOREIGN_GAP} ${hook.file} `)));
   if (foreign.length > 0) {

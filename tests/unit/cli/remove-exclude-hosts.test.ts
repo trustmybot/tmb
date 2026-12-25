@@ -1,4 +1,4 @@
-// The Human's own `.git/info/exclude` lines that read the same as tmb's stay through remove and purge, for
+// The user's own `.git/info/exclude` lines that read the same as tmb's stay through remove and purge, for
 // each host, and the lines tmb added go. A switch of tmb_files to shared is the adapters' own test.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -37,10 +37,10 @@ const HOSTS: [RealHostId, string[]][] = [
   ["antigravity", ["/.agents/mcp_config.json", "/.agents/agents/worker.md"]],
 ];
 
-describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the Human's that read like tmb's", (host, mine) => {
+describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the user's that read like tmb's", (host, mine) => {
   const user = `# mine\n${mine.join("\n")}\n`;
 
-  test("remove keeps the Human's lines and takes tmb's out", async () => {
+  test("remove keeps the user's lines and takes tmb's out", async () => {
     writeFileSync(excludeFile(), user);
     setUpRealHost(host, project, BINARY);
 
@@ -49,7 +49,7 @@ describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the 
     expect(excludeText().startsWith(user)).toBe(true);
   });
 
-  test("purge leaves the file as the Human had it", async () => {
+  test("purge leaves the file as the user had it", async () => {
     writeFileSync(excludeFile(), user);
     setUpRealHost(host, project, BINARY);
     expect(await new PurgeCommand(runtime()).run([path.basename(project)])).toBe(0);

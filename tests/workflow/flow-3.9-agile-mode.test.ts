@@ -1,8 +1,8 @@
 // Flow 3.9, Agile mode (docs/flows/FLOWS.md): this file is its scenario test.
 // Workflow simulation: the review of a whole feature branch, scripted as the calls a planner, a
-// reviewer and the Human make, with no model. The reviewer fails the branch, the planner reworks
+// reviewer and the user make, with no model. The reviewer fails the branch, the planner reworks
 // it in a task, the reviewer passes the new tip, and the pull request opens; on a second branch
-// the Human waives the review instead. A fake `gh` on PATH stands in for GitHub.
+// the user waives the review instead. A fake `gh` on PATH stands in for GitHub.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -85,17 +85,17 @@ describe("the review of a feature branch", () => {
       git(project, "push", "-q", "origin", "feat/greet");
       expect(git(project, "ls-remote", "origin", "refs/heads/feat/greet")).toStartWith(reworkTip);
 
-      // 6. A second branch: the Human waives its review, and the worker cannot.
+      // 6. A second branch: the user waives its review, and the worker cannot.
       await callJson(client, "feature_start", { name: "feat/wave" });
       const wave = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/wave", intent: "Add a wave", files: ["src"], criteria: ["SC1: it works"] });
       const waveTip = commitFile(wave.worktree, "src/wave.ts", "export const wave = () => 'o/';\n", "add wave");
       await callJson(client, "task_close", { ...closing(wave), role: "worker" });
       expect(await callRefused(client, "feature_waive", { feature: "feat/wave", reason: "tiny", role: "worker" })).toContain("the worker may not waive a feature branch's review (feature.waive)");
-      expect(human(["feature", "waive", "feat/wave", "--reason", "A one-line change the Human read"], project)).toContain(`at ${waveTip}`);
+      expect(human(["feature", "waive", "feat/wave", "--reason", "A one-line change the user read"], project)).toContain(`at ${waveTip}`);
       expect(await callJson(client, "feature_brief", { feature: "feat/wave" })).toMatchObject({
         covered: true,
         coveredBy: "waiver",
-        waivers: [{ commit: waveTip, reason: "A one-line change the Human read" }],
+        waivers: [{ commit: waveTip, reason: "A one-line change the user read" }],
       });
     } finally {
       await client.close();

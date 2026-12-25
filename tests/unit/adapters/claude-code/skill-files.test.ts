@@ -43,7 +43,7 @@ describe("skill files", () => {
   });
 
   test("never overwrite or remove a skill file tmb did not write", () => {
-    const human = "---\nname: tmb-fixture\ndescription: mine\n---\n\nThe Human's own skill.\n";
+    const human = "---\nname: tmb-fixture\ndescription: mine\n---\n\nThe user's own skill.\n";
     const file = writeHumanSkill("tmb-fixture", human);
     expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: ["tmb-fixture"], edited: [], removed: [], editedGone: [] });
     expect(skillFiles.remove(project)).toEqual([]);
@@ -63,7 +63,7 @@ describe("skill files", () => {
     expect(kept([FIXTURE])).toEqual([{ file: shownFile, shipped: true }]);
   });
 
-  test("a skill this version no longer has loses its file of tmb's, and a skill of the Human's stays", () => {
+  test("a skill this version no longer has loses its file of tmb's, and a skill of the user's stays", () => {
     const human = writeHumanSkill("helper", "---\nname: helper\ndescription: mine\n---\n\nHelp.\n");
     skillFiles.write(project, [FIXTURE, OTHER]);
 
@@ -164,7 +164,7 @@ describe("skill files", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  test("the Human's file and folder in tmb's skill folder survive a refresh by a newer build, doctor, and remove", () => {
+  test("the user's file and folder in tmb's skill folder survive a refresh by a newer build, doctor, and remove", () => {
     const dir = path.dirname(skillFiles.filePath(project, "tmb-fixture"));
     skillFiles.write(project, [withReferences({ "table.md": "| a |\n", "old/gone.md": "Gone.\n" })]);
     writeFileSync(path.join(dir, "mine.md"), "Mine.\n");
@@ -172,7 +172,7 @@ describe("skill files", () => {
     writeFileSync(path.join(dir, "notes", "todo.md"), "Todo.\n");
     writeFileSync(path.join(dir, "old", "kept.md"), "Kept.\n");
 
-    // The newer build no longer ships old/gone.md: tmb's copy goes, the Human's files beside it stay.
+    // The newer build no longer ships old/gone.md: tmb's copy goes, the user's files beside it stay.
     const newer = withReferences({ "table.md": "| b |\n" });
     expect(skillFiles.write(project, [newer]).written).toEqual(["tmb-fixture"]);
     expect(existsSync(path.join(dir, "old", "gone.md"))).toBe(false);
@@ -182,12 +182,12 @@ describe("skill files", () => {
     expect(existsSync(path.join(dir, "notes", "empty"))).toBe(true);
     expect(skillFiles.gaps(project, [newer])).toEqual([]);
 
-    // Remove takes tmb's SKILL.md and table.md and leaves the folder, for the Human's files are in it.
+    // Remove takes tmb's SKILL.md and table.md and leaves the folder, for the user's files are in it.
     expect(skillFiles.remove(project)).toEqual([skillFiles.filePath(project, "tmb-fixture")]);
     expect(readdirSync(dir, { recursive: true }).map(String).sort()).toEqual(["mine.md", "notes", path.join("notes", "empty"), path.join("notes", "todo.md"), "old", path.join("old", "kept.md")].sort());
   });
 
-  test("a file of the Human's where a newer build ships a reference file is left alone, and doctor says so", () => {
+  test("a file of the user's where a newer build ships a reference file is left alone, and doctor says so", () => {
     const dir = path.dirname(skillFiles.filePath(project, "tmb-fixture"));
     skillFiles.write(project, [withReferences({ "table.md": "| a |\n" })]);
     writeFileSync(path.join(dir, "extra.md"), "Mine.\n");
@@ -306,7 +306,7 @@ describe("skill files", () => {
     }
   });
 
-  test("a SKILL.md tmb wrote and the Human edited is kept with its reference files as they are, and setUp says how to take tmb's back", () => {
+  test("a SKILL.md tmb wrote and the user edited is kept with its reference files as they are, and setUp says how to take tmb's back", () => {
     const dir = path.dirname(skillFiles.filePath(project, "tmb-fixture"));
     skillFiles.write(project, [withReferences({ "table.md": "| a |\n", "old.md": "Old.\n" })]);
     const main = skillFiles.filePath(project, "tmb-fixture");

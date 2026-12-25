@@ -115,7 +115,7 @@ async function poll(held: World, lists?: ("comments" | "review_comments")[]) {
   return { outcome: outcome!, paths: asked.filter((request) => request.path !== "graphql").map((request) => request.path), asked };
 }
 
-/** Changes the sync setting a minute after the last poll, as the Human does. */
+/** Changes the sync setting a minute after the last poll, as the user does. */
 function sync(value: SyncSettings): void {
   tick(60_000);
   set("sync", value);
@@ -834,7 +834,7 @@ describe("two repos of one workspace, each by its own settings", () => {
       const FIELDS: SyncSettings = { issues: { direction: "bidirectional", push: ["fields"] } };
       const PULL: SyncSettings = { issues: { direction: "pull" } };
       const pointAt = (name: string, address: string) => spawnSync("git", ["-C", join(dir, name), "remote", "set-url", "origin", address]);
-      /** The Human's change to the assignees of issue 1: what was sent, and the refusal when there is one. */
+      /** The user's change to the assignees of issue 1: what was sent, and the refusal when there is one. */
       async function assign() {
         const sent: unknown[] = [];
         const { id } = heldIssue(1) as { id: string };

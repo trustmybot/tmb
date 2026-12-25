@@ -32,7 +32,7 @@ export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 /**
  * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
  * found in the project. Facts only; what the planner does with them is the onboarding skill's. When
- * all are set, only the lines of the questions the Human has not answered, else empty.
+ * all are set, only the lines of the questions the user has not answered, else empty.
  */
 function emptySettingsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
@@ -52,12 +52,12 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   ];
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
   facts.push(...sync, ...lists, ...billing);
-  facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
+  facts.push("The planner changes the settings when the user asks, or the user edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
 
 /**
- * Issue sync is the Human's own question with no default of theirs, so it stays named at each
+ * Issue sync is the user's own question with no default of theirs, so it stays named at each
  * session start until they answer, even once the other settings are set (finding 26). A fact
  * only, as the rest of the section: acting on it is the onboarding skill's.
  */
@@ -71,7 +71,7 @@ const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participati
 /** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
 const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
 
-/** How a host is billed is the Human's answer alone, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
+/** How a host is billed is the user's answer alone, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
 function billingUnansweredLines(settings: Settings): string[] {
   const hosts = hostsWithNoBilling(settings).map(hostNameOf);
   return hosts.length === 0 ? [] : [`How ${hosts.join(", ")} ${hosts.length === 1 ? "is" : "are"} billed is not answered yet; until it is, new runs there say unknown.`];
@@ -81,7 +81,7 @@ function billingUnansweredLines(settings: Settings): string[] {
 function incompleteGraphSection(projectDir: string, store: Store): string {
   const lines = projectGapLines(projectDir, store);
   if (lines.length === 0) return "";
-  return `${INCOMPLETE_GRAPH_HEADING}\n\nTell the Human this in your first answer.\n\n${lines.map((line) => `- ${oneLineText(line)}`).join("\n")}`;
+  return `${INCOMPLETE_GRAPH_HEADING}\n\nTell the user this in your first answer.\n\n${lines.map((line) => `- ${oneLineText(line)}`).join("\n")}`;
 }
 
 function oneLine(error: unknown): string {
@@ -177,7 +177,7 @@ function attributionSection(store: Store, projectDir: string, { hostFamily, mode
   if (hostFamily === undefined || !by.has(true)) return "";
   const without = by.has(false) ? `; one posted to ${by.get(false)!.join(" or ")} ends with none` : "";
   const { human, planner } = attributionLines(model, hostFamily);
-  return `${ATTRIBUTION_HEADING}\n\nA body posted to the remote ends with one of these as its last line${without}.\n\nThe Human agreed the text or asked for it to be posted:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
+  return `${ATTRIBUTION_HEADING}\n\nA body posted to the remote ends with one of these as its last line${without}.\n\nThe user agreed the text or asked for it to be posted:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
 }
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
@@ -406,7 +406,7 @@ class SessionStart {
     const { unattended, feedback } = this.options;
     const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes(), texts);
     const findings = [this.hostFilesSection(), this.doctorSection()];
-    // Only the planner's attended session tells the Human about the feedback program, once per program on this machine.
+    // Only the planner's attended session tells the user about the feedback program, once per program on this machine.
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     // The style is kept in the program's state folder, which the feedback environment names.
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
@@ -474,7 +474,7 @@ class SessionStart {
       const told = outside === "" ? "" : `\n\n${outside}`;
       // First, as it refuses the work the rest of the state lists (trustmybot/tmb#64).
       const frozen = frozenLine(opened.store);
-      // Near the top too: the planner is to tell the Human before it works from the graph.
+      // Near the top too: the planner is to tell the user before it works from the graph.
       const gaps = incompleteGraphSection(projectDir, opened.store);
       // Near the top, so a cut at the budget never reaches the lines the planner's role refers to.
       const attribution = attributionSection(opened.store, projectDir, texts);

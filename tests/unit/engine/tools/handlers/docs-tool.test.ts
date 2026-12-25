@@ -48,7 +48,7 @@ describe("doc", () => {
     expect(list(PLANNER, { state: "all" }).map((doc) => doc.id)).toEqual([kept.id, gone.id]);
   });
 
-  test("the Human may write a doc too", () => {
+  test("the user may write a doc too", () => {
     const doc = call(HUMAN, { action: "add", ...DESIGN }) as Doc;
     expect(doc.state).toBe("current");
   });
@@ -65,7 +65,7 @@ describe("doc", () => {
     expect(list().length).toBe(1);
   });
 
-  test("the tool stays in every shipped role's listing; the write action is the planner's and the Human's", () => {
+  test("the tool stays in every shipped role's listing; the write action is the planner's and the user's", () => {
     for (const role of ["planner", "worker", "reviewer"]) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("doc");
     expect(defaultPermissions("planner").has("doc.manage")).toBe(true);
     expect(defaultPermissions("human").has("doc.manage")).toBe(true);

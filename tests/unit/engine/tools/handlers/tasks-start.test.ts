@@ -134,7 +134,7 @@ describe("task_start", () => {
     expect(store.history(started.id)[0]!.actor).toEqual(PLANNER);
   });
 
-  test("lets the Human start a task and normalizes the files", () => {
+  test("lets the user start a task and normalizes the files", () => {
     const started = taskStart(store, HUMAN, spec({ files: ["./src//a/", "src\\b", "src/a"] }), context());
     expect(started.brief.spec.files).toEqual(["src/a", "src/b"]);
   });
@@ -301,7 +301,7 @@ describe("task_start", () => {
     const error = await asyncRefusal(async () => OPERATIONS.task_start.run(store, PLANNER, spec(), context()));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("task_start is refused and nothing was done");
-    expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain(`the user froze it at ${at} (${freezeId}), because: the release is out`);
     expect(error.message).toContain("`tmb unfreeze`");
     expectNothingWritten();
 
@@ -333,7 +333,7 @@ describe("spec paths and the start line", () => {
 
 describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
   {
-    test(`refuses before recording anything, naming the repo, the missing first commit and that the Human makes it`, () => {
+    test(`refuses before recording anything, naming the repo, the missing first commit and that the user makes it`, () => {
       const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-commit-")));
       try {
         git(dir, "init", "-q", "-b", "main");
@@ -347,7 +347,7 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
           expect(error.code).toBe("refused");
           expect(error.message).toContain(`the repo at ${dir} has no commit yet`);
           expect(error.message).toContain("no first commit to cut branches from");
-          expect(error.message).toContain('The Human makes one, for example `git commit --allow-empty -m "first commit"`');
+          expect(error.message).toContain('The user makes one, for example `git commit --allow-empty -m "first commit"`');
           expect(error.message).toContain("tmb commits nothing itself");
           expect(opened.store.listTasks()).toEqual([]);
           expect(git(dir, "for-each-ref", "refs/heads")).toBe("");

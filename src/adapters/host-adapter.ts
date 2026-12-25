@@ -5,7 +5,7 @@ import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
 
-/** A file of tmb's the Human edited since tmb wrote it: its path from the project folder, and whether this version still ships it. */
+/** A file of tmb's the user edited since tmb wrote it: its path from the project folder, and whether this version still ships it. */
 export type HostFileConflict = { readonly file: string; readonly shipped: boolean; readonly host?: string };
 
 /** What the host can do, so the engine can fall back or refuse where it cannot. */
@@ -50,7 +50,7 @@ export type HookRun = {
   start?: RoleStart;
   /** No one can answer in the run. */
   unattended: boolean;
-  /** The feedback program's environment, so a first session can tell the Human about it once. */
+  /** The feedback program's environment, so a first session can tell the user about it once. */
   feedback?: FeedbackEnv;
   /**
    * At a session start: brings the project's host files to the running tmb when another version of
@@ -65,12 +65,12 @@ export type HookRun = {
   doctor?: (projectDir: string, startingSession: string | null) => string | null;
   /** At a session start: when an agent of any host last did something, for judging the runs that may have stalled. */
   activity?: ActivityProbe;
-  /** At a main agent's prompt: the line that has the planner tell the Human about a newer tmb build, or null. The engine asks for it only for the planner's session, since it is said once. Never throws. */
+  /** At a main agent's prompt: the line that has the planner tell the user about a newer tmb build, or null. The engine asks for it only for the planner's session, since it is said once. Never throws. */
   updateNotice?: () => string | null;
 };
 
 /**
- * "Ask the Human": the host's own question UI. It lays a whole questionnaire out as the UI takes
+ * "Ask the user": the host's own question UI. It lays a whole questionnaire out as the UI takes
  * it, reads the UI's answers back, and tells whether this tmb runs inside one of the host's sessions.
  */
 export type AskHuman = QuestionUi & {
@@ -113,7 +113,7 @@ export interface HostAdapter {
   readonly id: string;
   /** The host's display name. */
   readonly name: string;
-  /** The program the Human runs to start the host in a project, such as `claude`. */
+  /** The program the user runs to start the host in a project, such as `claude`. */
   readonly command: string;
   readonly limits: HostLimits;
   /** How long a session-start text may be; absent when the host states no cap. */
@@ -150,7 +150,7 @@ export interface HostAdapter {
    */
   gitTargets?(projectDir: string): HostGitTargets;
   /**
-   * The files of tmb's the Human edited since tmb wrote them, which `setup` keeps as theirs, for the
+   * The files of tmb's the user edited since tmb wrote them, which `setup` keeps as theirs, for the
    * caller's conflict log; none when there are none. Absent when the host writes no file it keeps. Reads only.
    */
   conflicts?(projectDir: string): HostFileConflict[];
@@ -234,13 +234,13 @@ export interface HostAdapter {
   /** Takes that wiring out whichever projects use it; returns what changed, one line each. */
   removeMachineWiring?(): string[];
   /**
-   * What the Human must still do in the host before it runs tmb in the project, such as trust
+   * What the user must still do in the host before it runs tmb in the project, such as trust
    * the project or tmb's hooks, one step each; none when nothing is left. tmb never does these itself.
    */
   pendingSteps?(projectDir: string): string[];
   /**
    * Makes the host link the project's shared folders, paths inside the repo, from the main folder
-   * into every worktree it makes, keeping the Human's own entries; an empty list takes tmb's away.
+   * into every worktree it makes, keeping the user's own entries; an empty list takes tmb's away.
    * `remove` takes them away too. Returns what changed, one line each.
    */
   shareFolders?(projectDir: string, folders: readonly string[]): string[];
@@ -262,7 +262,7 @@ export interface HostAdapter {
   sharedHookStaysSilent?(stdinText: string): boolean;
   /** What a hook of any event prints, with exit code 0, when it has nothing to say. Absent when the host reads empty output as that. */
   readonly nothingToSay?: string;
-  /** What the Human does in this host to restart the host, which starts tmb's tool server on the installed build, in the host's own words. */
+  /** What the user does in this host to restart the host, which starts tmb's tool server on the installed build, in the host's own words. */
   readonly restartHost: string;
   /** What loads a tool server's new tool definitions into the work of a running session, in the host's own words: the subject of "loads the full new definitions", at a sentence's start. */
   readonly reloadTools: string;
@@ -272,7 +272,7 @@ export interface HostAdapter {
   sessionId?(stdinText: string): string | null;
   /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
   readonly sessionListener?: SessionListenerHooks;
-  /** The title the Human gave the session, from a session start's input, when the host passes it; null otherwise. Never throws. */
+  /** The title the user gave the session, from a session start's input, when the host passes it; null otherwise. Never throws. */
   sessionTitle?(stdinText: string): string | null;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;

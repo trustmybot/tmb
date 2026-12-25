@@ -1,11 +1,11 @@
 // The session start's one line while the project is frozen (trustmybot/tmb#64): the planner learns
-// at once that starts and closes are refused, and that only the Human lifts it.
+// at once that starts and closes are refused, and that only the user lifts it.
 import { runningName } from "../platform/index.ts";
 import type { Actor, Store } from "../record/index.ts";
 import { oneLineText } from "./project-map.ts";
 
 function who(actor: Actor): string {
-  if (actor.kind === "human") return "the Human";
+  if (actor.kind === "human") return "the user";
   return actor.kind === "tmb" ? `tmb (${actor.source})` : `${actor.role} on ${actor.host}`;
 }
 
@@ -15,6 +15,6 @@ export function frozenLine(store: Store): string {
   if (freeze === null) return "";
   return (
     `The project is frozen: ${who(freeze.createdBy)} froze it at ${freeze.createdAt}, because: ${oneLineText(freeze.reason)}. ` +
-    `Starting a task and closing one are refused until the Human lifts the freeze with \`${runningName()} unfreeze\`.`
+    `Starting a task and closing one are refused until the user lifts the freeze with \`${runningName()} unfreeze\`.`
   );
 }

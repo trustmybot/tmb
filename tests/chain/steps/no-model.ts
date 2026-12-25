@@ -1,4 +1,4 @@
-// Steps 9, 15 and 16: what the Human does by hand between sessions. None uses the model, so they
+// Steps 9, 15 and 16: what the user does by hand between sessions. None uses the model, so they
 // run on every rc or stable tag with steps 0 to 4.
 import { Database } from "bun:sqlite";
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -43,7 +43,7 @@ export const handPush: Step = {
         checks.ok(`${repo}: a hand push of an unreviewed commit onto ${BASE}, typed in ${where}, is refused and names the commit (trustmybot/tmb#178)`, push.status !== 0 && /tmb refused the push/.test(push.output) && push.output.includes(commit), push.output);
       }
       checks.ok(`${repo}: origin's ${BASE} did not move`, remoteBase(world, repo) === before);
-      // The Human puts the repo back as it was.
+      // The user puts the repo back as it was.
       world.git(dir, "reset", "-q", "--hard", before);
     }
     checks.ok("the record holds each refusal (trustmybot/tmb#201)", refusedPushes(world) - refusedBefore === 4, `${refusedPushes(world) - refusedBefore} refusals recorded`);

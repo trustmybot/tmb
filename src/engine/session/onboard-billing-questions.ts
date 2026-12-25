@@ -1,4 +1,4 @@
-// Onboard's questions on how each host set up in the project is billed (trustmybot/tmb#838): the Human's answer
+// Onboard's questions on how each host set up in the project is billed (trustmybot/tmb#838): the user's answer
 // alone, as tmb looks at no login, key or environment to find out.
 import type { Question } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
@@ -11,7 +11,7 @@ const DETAILS: Record<HostBilling, string> = {
   unknown: "Its runs say unknown, and tmb does not ask again",
 };
 
-/** One question for each host with no answer yet, Not sure being one; it has no recommended option, as only the Human knows. */
+/** One question for each host with no answer yet, Not sure being one; it has no recommended option, as only the user knows. */
 export function hostBillingQuestions(settings: Settings): Question[] {
   return hostsWithNoBilling(settings).map((host) => ({
     id: onboardQuestionId("host_billing", host),

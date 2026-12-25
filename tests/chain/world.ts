@@ -65,7 +65,7 @@ export class World {
     // GitHub's stand-in: a fake gh, with its pull requests kept beside the bare remotes.
     new Github(this).install();
     const gitconfig = path.join(this.home, ".gitconfig");
-    if (!existsSync(gitconfig)) writeFileSync(gitconfig, "[user]\n\tname = Demo Human\n\temail = human@example.com\n[init]\n\tdefaultBranch = main\n");
+    if (!existsSync(gitconfig)) writeFileSync(gitconfig, "[user]\n\tname = Demo user\n\temail = human@example.com\n[init]\n\tdefaultBranch = main\n");
   }
 
   /** The repo's folder in the project. */
@@ -124,7 +124,7 @@ export class World {
     return { status: result.status ?? -1, stdout, stderr, output: stdout + stderr };
   }
 
-  /** Runs the installed tmb, as a command the Human types with no terminal. */
+  /** Runs the installed tmb, as a command the user types with no terminal. */
   tmb(args: string[], options: { cwd?: string; env?: Record<string, string | undefined>; input?: string } = {}): Result {
     return this.run(PROGRAM, args, options);
   }
@@ -139,7 +139,7 @@ export class World {
     }
   }
 
-  /** Runs a step only the Human may take, on a terminal, typing each answer (yes by default). */
+  /** Runs a step only the user may take, on a terminal, typing each answer (yes by default). */
   human(args: string[], options: { cwd?: string; answers?: string[] } = {}): HumanRun {
     const result = asHuman(PROGRAM, args, { cwd: options.cwd ?? this.project, env: this.env(), answers: options.answers });
     this.printed.push({ run: `${PROGRAM} ${args.join(" ")}`, text: result.output });

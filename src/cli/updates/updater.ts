@@ -223,7 +223,7 @@ export class Updater {
     }
   }
 
-  /** Whether the Human was not told yet that the build of `version` is kept; marks it told. */
+  /** Whether the user was not told yet that the build of `version` is kept; marks it told. */
   firstNoticeOf(version: string): boolean {
     return (
       this.withLock(() => {

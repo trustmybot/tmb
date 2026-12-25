@@ -1,4 +1,4 @@
-// What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
+// What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The user's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
 import { type Actor, attributionColumns, attributionOf, type FieldValue, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, writeAttribution } from "../../record/index.ts";
@@ -63,7 +63,7 @@ function isSameStored(one: FieldValue, other: FieldValue): boolean {
 /**
  * A value tmb itself wrote is not somebody else's change. Once a write of tmb's landed, whoever asked for it, each waiting change of a field
  * it set, on its way or not, takes the value now held as the one it replaces, where the value it was to replace until then is the one the write replaced; else
- * somebody changed the field in between, and the change is judged against its own base as ever. A change in conflict stays the Human's to
+ * somebody changed the field in between, and the change is judged against its own base as ever. A change in conflict stays the user's to
  * answer.
  */
 export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote = [] }: TakenAnswer): void {
@@ -71,7 +71,7 @@ export function followOwnWrite(store: Store, actor: Actor, issueId: string, { is
     const written = wrote.find((each) => each.field === field);
     if (written === undefined || state === "conflict") continue;
     const { before, after } = written;
-    // With a token the change waits to replace the value the Human answered, not its base.
+    // With a token the change waits to replace the value the user answered, not its base.
     if (theirs !== null && theirs.token !== null) {
       if (theirs.token === before.token) store.pendingChanges.update(actor, id, { base: after.value, theirs: { value: after.value, changedAt: issue.remoteUpdatedAt, changedBy: null, token: after.token } });
     } else if (base !== undefined && isSameStored(base, before.value)) store.pendingChanges.update(actor, id, { base: after.value });
@@ -83,7 +83,7 @@ export const hasMoved = ({ before, after }: WrittenValue): boolean => !isSameSto
 
 /**
  * Whether the remote took a part of `edit`, a value it now holds otherwise: this write changed what it holds, or it holds a part of it,
- * from before the write or not, that the `older` change would undo. So an older change is never sent over what the Human asked for later,
+ * from before the write or not, that the `older` change would undo. So an older change is never sent over what the user asked for later,
  * while one the remote took nothing of leaves it. A list's parts are its names, a state with its status has those two, and any other value
  * has none.
  */
@@ -117,7 +117,7 @@ export type NotTaken = { field: RemoteIssueField; names: readonly string[] | nul
 
 /** The most characters of a text a conflict's refusal repeats; a longer one, or one of several lines, is cut to its first line. */
 const SHOWN_TEXT_MAX = 100;
-/** A text as a conflict's refusal shows it to the Human: a long one, or one of several lines, by its first line and length. */
+/** A text as a conflict's refusal shows it to the user: a long one, or one of several lines, by its first line and length. */
 export function shownText(text: string): string {
   const [first = ""] = text.split(/\r?\n/);
   return first === text && text.length <= SHOWN_TEXT_MAX ? JSON.stringify(text) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${text.length} characters)`;

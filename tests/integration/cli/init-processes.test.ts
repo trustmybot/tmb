@@ -1,6 +1,6 @@
-// `tmb init` and `tmb remove` as separate processes, the way the Human runs them: init writes the
+// `tmb init` and `tmb remove` as separate processes, the way the user runs them: init writes the
 // roles' agent files and takes only the host and its role, and remove takes back what init added.
-// The settings are the planner's onboarding (settings_answer, settings_set) or the Human's own edit
+// The settings are the planner's onboarding (settings_answer, settings_set) or the user's own edit
 // of .tmb/config.toml. Init's ideal case is flow 1.1's test and the first session's is flow 2.1's
 // (tests/workflow).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -85,7 +85,7 @@ describe("tmb remove", () => {
     expect(snapshot(project)).not.toEqual(before);
     human(["remove", path.basename(project)], project);
     const after = snapshot(project);
-    // The record is the Human's data; init and remove never edit .gitignore.
+    // The record is the user's data; init and remove never edit .gitignore.
     for (const kept of Object.keys(after).filter((file) => file.startsWith(".tmb"))) delete after[kept];
     // The code-graph command shares the graph file, so remove keeps it and its folder.
     expect(existsSync(graphDbPath(project))).toBe(true);

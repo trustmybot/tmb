@@ -297,7 +297,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     searchable: false,
     mirroredLists: { role: ACCOUNT_ROLES },
   },
-  // One field of a mirrored issue the Human changed and the remote did not take yet. A newer edit of the field replaces its value and
+  // One field of a mirrored issue the user changed and the remote did not take yet. A newer edit of the field replaces its value and
   // base while it is live; once settled it stays as it was.
   pending_change: {
     table: "pending_changes",

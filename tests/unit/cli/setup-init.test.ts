@@ -262,7 +262,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
   const IDENTITY = { GIT_AUTHOR_NAME: TEST_AUTHOR.name, GIT_AUTHOR_EMAIL: TEST_AUTHOR.email, GIT_COMMITTER_NAME: TEST_AUTHOR.name, GIT_COMMITTER_EMAIL: TEST_AUTHOR.email };
   const head = (dir: string) => spawnSync("git", ["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: dir, encoding: "utf8" }).stdout.trim();
   const noCommitLine = (which: string) =>
-    `${which} has no commit yet, so work starts after its first commit, which the Human makes, for example \`git commit --allow-empty -m "first commit"\`, or a commit of the files there.`;
+    `${which} has no commit yet, so work starts after its first commit, which the user makes, for example \`git commit --allow-empty -m "first commit"\`, or a commit of the files there.`;
 
   /** Runs init with these variables set in git's environment, and puts the old ones back after. */
   async function initWith(env: Record<string, string | undefined>): Promise<void> {
@@ -281,7 +281,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
     }
   }
 
-  test("in an empty folder in no repo, runs git init and makes an empty first commit as the Human, so HEAD names a commit", async () => {
+  test("in an empty folder in no repo, runs git init and makes an empty first commit as the user, so HEAD names a commit", async () => {
     await initWith(IDENTITY);
     expect(head(project)).toMatch(/^[0-9a-f]{40}$/);
     expect(git(project, "log", "--format=%an <%ae>|%s")).toBe(`${TEST_AUTHOR.name} <${TEST_AUTHOR.email}>|first commit`);
@@ -290,7 +290,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
     expect(output.join("\n")).not.toContain("has no commit yet");
   });
 
-  test("in a folder with files in no repo, runs git init, makes no commit, and says the Human makes the first", async () => {
+  test("in a folder with files in no repo, runs git init, makes no commit, and says the user makes the first", async () => {
     writeFileSync(path.join(project, "notes.md"), "# notes\n");
     await initWith(IDENTITY);
     expect(existsSync(path.join(project, ".git"))).toBe(true);
@@ -299,7 +299,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
     expect(output).toContain(noCommitLine("This project's repo"));
   });
 
-  test("in a repo the Human made with no commit, makes none and says the Human makes the first", async () => {
+  test("in a repo the user made with no commit, makes none and says the user makes the first", async () => {
     git(project, "init", "--quiet");
     await initWith(IDENTITY);
     expect(head(project)).toBe("");
@@ -324,7 +324,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
     expect(output.some((said) => said.startsWith("Indexed the code graph of done"))).toBe(true);
   });
 
-  test("when the empty first commit fails for want of a git identity, init finishes, says why, and says the Human makes the first commit", async () => {
+  test("when the empty first commit fails for want of a git identity, init finishes, says why, and says the user makes the first commit", async () => {
     const home = mkdtempSync(path.join(tmpdir(), "tmb-no-identity-"));
     try {
       await initWith({
@@ -349,7 +349,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
     const failed = output.find((said) => said.startsWith("This folder was empty, so tmb ran git init in it"));
     expect(failed).toContain("The empty first commit failed (");
     expect(failed).toContain("user.email");
-    expect(failed).toEndWith("so the Human makes the first commit.");
+    expect(failed).toEndWith("so the user makes the first commit.");
     expect(output).toContain(noCommitLine("This project's repo"));
     expect(output.at(-1)).toContain("The settings are still empty:");
   });

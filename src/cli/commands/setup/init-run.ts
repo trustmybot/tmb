@@ -1,9 +1,9 @@
 // `tmb init`: picks the host, has its adapter wire tmb into the project, adds git's push hook and
 // indexes the code graph. It asks nothing and never waits for input, on a terminal or not
 // (trustmybot/tmb#162, trustmybot/tmb#414): it leaves the settings empty for the planner to fill at the first session start, and names the
-// languages whose tool is missing. A file of tmb's the Human edited is kept as theirs and named in the
+// languages whose tool is missing. A file of tmb's the user edited is kept as theirs and named in the
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
-// (trustmybot/tmb#461): the planner reads it and asks the Human.
+// (trustmybot/tmb#461): the planner reads it and asks the user.
 import { readdirSync } from "node:fs";
 import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, readConflictLog, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
 import {
@@ -63,11 +63,11 @@ type Initialised = {
   readonly recorded: number;
   /** Said first and last when the host is not supported in this release. */
   readonly warning: string | null;
-  /** The files of tmb's the Human edited, kept as theirs and named in the conflict log. */
+  /** The files of tmb's the user edited, kept as theirs and named in the conflict log. */
   readonly conflicts: readonly HostFileConflict[];
 };
 
-/** How init ended, for its exit status: it fails while a file of tmb's the Human edited is in the way. */
+/** How init ended, for its exit status: it fails while a file of tmb's the user edited is in the way. */
 export type InitOutcome = { readonly conflicts: readonly HostFileConflict[] };
 
 /** What init says in a linked worktree that already uses a project: nothing to set up. */
@@ -94,7 +94,7 @@ export class InitRun extends SetupRun {
     this.nameMissingTools();
     for (const { adapter, role } of init.hosts) this.sayReady(adapter, role);
     const mainRole = init.mainRole;
-    // tmb has no settings command: the Human asks the planner, or edits the config file.
+    // tmb has no settings command: the user asks the planner, or edits the config file.
     const config = this.code(CONFIG_FILE);
     const settings = this.storedSettings() ?? NO_SETTINGS;
     const empty = emptySettings(settings).map((name) => name.replace("_", " "));
@@ -112,15 +112,15 @@ export class InitRun extends SetupRun {
     return { conflicts: init.conflicts };
   }
 
-  /** init's last line while files of tmb's the Human edited are in the way: where the log is, and who settles it. */
+  /** init's last line while files of tmb's the user edited are in the way: where the log is, and who settles it. */
   private conflictsLine(count: number): string {
     const files = count === 1 ? "1 file of tmb's you edited is" : `${count} files of tmb's you edited are`;
-    return `${files} kept as yours, so ${runningName()} init ends with exit status 1: ${CONFLICT_LOG_SHOWN} names each and how to settle it. The planner reads it at its session start and asks the Human.`;
+    return `${files} kept as yours, so ${runningName()} init ends with exit status 1: ${CONFLICT_LOG_SHOWN} names each and how to settle it. The planner reads it at its session start and asks the user.`;
   }
 
   /**
    * Wires one host into the project in its role. Asks nothing and sets none of the project's
-   * settings: those are the planner's at the first session start, or the Human's in the config file.
+   * settings: those are the planner's at the first session start, or the user's in the config file.
    */
   private async wire(): Promise<Initialised> {
     const { projectDir, options, out } = this;
@@ -207,7 +207,7 @@ export class InitRun extends SetupRun {
     for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line);
     const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
     const mainRole = (mainHost === null ? undefined : hostRoles[mainHost]) ?? DEFAULT_HOST_ROLE;
-    // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).
+    // A repo with no commit has no graph to build yet: init names it, and the user makes its first commit (trustmybot/tmb#464).
     if (repos !== null) {
       for (const name of workingRepos(repos)) {
         const repo = this.repoOfPolicy(name, repos[name]!);
@@ -416,7 +416,7 @@ export class InitRun extends SetupRun {
 
   /**
    * Gives each task made before the project became a workspace the repo the evidence names, and says
-   * each; its runs and checks follow it. A task the evidence leaves open is named for the Human (trustmybot/tmb#257).
+   * each; its runs and checks follow it. A task the evidence leaves open is named for the user (trustmybot/tmb#257).
    */
   private giveOldTasksRepos(repos: RepoPolicies): void {
     const { projectDir, out } = this;
@@ -439,8 +439,8 @@ export class InitRun extends SetupRun {
    * Makes a folder that holds no repo into one, so the project is a single repo. Only called when the
    * folder is in no git work tree, holds no repo below it and the record registers none: init never
    * runs git init over repos it found. A folder that held nothing at all also gets an empty first
-   * commit, under the Human's own git identity, so work can start (trustmybot/tmb#464); one with files
-   * gets none, as the files are the Human's to commit.
+   * commit, under the user's own git identity, so work can start (trustmybot/tmb#464); one with files
+   * gets none, as the files are the user's to commit.
    */
   private initGit(): void {
     const empty = readdirSync(this.projectDir).length === 0;
@@ -459,12 +459,12 @@ export class InitRun extends SetupRun {
       this.out("This folder was empty, so tmb ran git init and made an empty first commit in it: it is a project of one repo.");
       return;
     }
-    // The commit is a convenience: without it init goes on, and its line below says the Human makes the first commit.
-    this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${withoutKeys(gitFailure(commit))}), so the Human makes the first commit.`);
+    // The commit is a convenience: without it init goes on, and its line below says the user makes the first commit.
+    this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${withoutKeys(gitFailure(commit))}), so the user makes the first commit.`);
   }
 
   /**
-   * The steps the Human must take before the host runs tmb, then what to do next: start the host
+   * The steps the user must take before the host runs tmb, then what to do next: start the host
    * here and, for the planner, greet bro.
    */
   private sayReady(adapter: HostAdapter, role: HostRole): void {

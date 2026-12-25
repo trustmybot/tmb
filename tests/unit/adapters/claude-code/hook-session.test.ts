@@ -120,12 +120,12 @@ describe("hook user-prompt-submit", () => {
     expect(prompt()).toBe("");
   });
 
-  test("adds the Human's changes after the prompt once, in Claude Code's form", () => {
+  test("adds the user's changes after the prompt once, in Claude Code's form", () => {
     const id = closeAsHuman("Add a dark mode toggle");
     const output = JSON.parse(prompt());
     expect(output.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
     expect(output.hookSpecificOutput.additionalContext).toStartWith(OUTSIDE_CHANGES_HEADING);
-    expect(output.hookSpecificOutput.additionalContext).toContain(`${id} "Add a dark mode toggle": closed, by the Human`);
+    expect(output.hookSpecificOutput.additionalContext).toContain(`${id} "Add a dark mode toggle": closed, by the user`);
     expect(prompt()).toBe("");
   });
 

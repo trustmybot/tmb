@@ -121,13 +121,13 @@ export class AntigravityAdapter implements HostAdapter {
 
   /**
    * What tmb keeps out of git: the config and hooks files when tmb made them, always; each agent file
-   * and skill folder of tmb's, unless tmb_files is shared; never the .agents folder, where the Human keeps their own files.
+   * and skill folder of tmb's, unless tmb_files is shared; never the .agents folder, where the user keeps their own files.
    */
   gitTargets(projectDir: string): HostGitTargets {
     const { roleFiles, skillFiles } = this.parts;
     const made = readCreated(projectDir);
     const machine: string[] = [];
-    // A config or hooks file tmb made holds only a machine-specific path; one the Human made stays theirs.
+    // A config or hooks file tmb made holds only a machine-specific path; one the user made stays theirs.
     if (made.config) machine.push(path.join(projectDir, FILES.config));
     if (made.hooks) machine.push(path.join(projectDir, FILES.hooks));
     // A skill's folder, reference files and all, is tmb's while its SKILL.md is.
@@ -140,7 +140,7 @@ export class AntigravityAdapter implements HostAdapter {
     return [...this.parts.roleFiles.setUp(projectDir, roles), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir))];
   }
 
-  /** The agent and skill files of tmb's the Human edited since tmb wrote them, kept as theirs. */
+  /** The agent and skill files of tmb's the user edited since tmb wrote them, kept as theirs. */
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
@@ -182,7 +182,7 @@ export class AntigravityAdapter implements HostAdapter {
     return lines;
   }
 
-  /** agy reads permissions only from the user's settings or a run's `--settings`, so the Human allows tmb's tools there; tmb never writes them. */
+  /** agy reads permissions only from its user settings or a run's `--settings`, so the user allows tmb's tools there; tmb never writes them. */
   pendingSteps(_projectDir: string): string[] {
     return [
       `Allow tmb's tools in agy: add the rule \`${ALLOW_RULE}\` under \`${ALLOW_KEY_PATH}\` in ${USER_SETTINGS}, or in the settings a run passes with \`--settings\`, as the runs tmb starts do. ` +

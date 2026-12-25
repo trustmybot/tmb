@@ -9,7 +9,7 @@ export { HandlerError, type HandlerErrorCode } from "../platform/index.ts";
  */
 export type FieldConflict = { field: string; mine: FieldValue; theirs: FieldValue; changedAt: string; changedBy: string | null; token: string };
 
-/** A change that waits for the remote or for the Human, as an answer gives it: a milestone by its title, a state with its status under the field `state`, and `token` to replace `theirs` with. */
+/** A change that waits for the remote or for the user, as an answer gives it: a milestone by its title, a state with its status under the field `state`, and `token` to replace `theirs` with. */
 export type ShownPendingChange = {
   id: string;
   field: string;

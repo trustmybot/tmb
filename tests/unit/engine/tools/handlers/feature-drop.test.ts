@@ -1,4 +1,4 @@
-// Dropping a feature branch (trustmybot/tmb#214): the planner or the Human ends an open, closed or
+// Dropping a feature branch (trustmybot/tmb#214): the planner or the user ends an open, closed or
 // ready feature branch without a merge tmb saw, with the reason. One whose pull request is open is
 // refused, and so is one with a task still open. The branch is kept. Runs against a real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -74,14 +74,14 @@ describe("feature_abandon", () => {
     expect(featureList(store, HUMAN, {}, context()).find((f) => f.name === FEATURE)).toMatchObject({ state: "abandoned", abandonReason: "nobody will merge it" });
   });
 
-  test("the Human may drop one; a worker and the reviewer are refused; a reason is required", () => {
+  test("the user may drop one; a worker and the reviewer are refused; a reason is required", () => {
     expect(refusal(() => OPERATIONS.feature_abandon.run(store, WORKER, { feature: FEATURE, reason: "x" }, context())).message).toContain("the worker may not abandon a feature branch (feature.abandon)");
     expect(refusal(() => OPERATIONS.feature_abandon.run(store, REVIEWER, { feature: FEATURE, reason: "x" }, context())).code).toBe("refused");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE }, context())).code).toBe("invalid_input");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "  " }, context())).code).toBe("invalid_input");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: "feat/none", reason: "x" }, context())).code).toBe("not_found");
     expect(store.getFeature(featureId)!.state).toBe("open");
-    expect(featureDrop(store, HUMAN, { feature: FEATURE, reason: "the Human squashed it" }, context()).feature.state).toBe("abandoned");
+    expect(featureDrop(store, HUMAN, { feature: FEATURE, reason: "the user squashed it" }, context()).feature.state).toBe("abandoned");
   });
 
   test("an open pull request is refused, a closed or approved branch is abandoned, and a merged or abandoned one is refused", () => {

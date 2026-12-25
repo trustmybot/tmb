@@ -1,6 +1,6 @@
 // The order in which to integrate the open feature branches (IP-14, IP-15), derived on each read and
 // never stored: per repo and base branch, a topological order of their dependencies, each branch with
-// whether the record's evidence clears it for the Human's merge decision and why not. Order and clearance
+// whether the record's evidence clears it for the user's merge decision and why not. Order and clearance
 // are separate: a branch keeps its place whatever its reasons. It reads only: nothing is queued, merged
 // or written, and no remote check or branch protection is read.
 import { type FeatureDependency, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
@@ -125,7 +125,7 @@ function orderComponents(components: Feature[][], dependencies: Map<string, Feat
   return ordered;
 }
 
-/** Why the record does not let the branch's tip through: a pass or a Human waiver on that exact commit is needed. */
+/** Why the record does not let the branch's tip through: a pass or a user waiver on that exact commit is needed. */
 function coverageReasons(store: Store, feature: Feature, tip: string | null, baseHeldBy: BaseHeldBy | undefined): string[] {
   if (tip === null) return ["its tip cannot be read"];
   const base = baseReason(store, feature, tip, baseHeldBy?.(feature, tip));

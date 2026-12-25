@@ -1,6 +1,6 @@
 // The checks of the work the record holds: the settings, unfinished work, done and
 // abandoned tasks' checkouts, the code graph and the remote's sync (trustmybot/tmb#160). Each reads only; a fix
-// runs only after the Human's yes.
+// runs only after the user's yes.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -28,7 +28,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, 
     findings.push(finding("settings", {
       status: "warn",
       summary: `the labels ${repo === null ? "" : `of the repo ${repo} `}in the config file fail the rules, so tmb uses its default list: ${problem}`,
-      fix: { say: `fix ${repo === null ? "labels" : `repos.${JSON.stringify(repo)}.labels`} in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
+      fix: { say: `fix ${repo === null ? "labels" : `repos.${JSON.stringify(repo)}.labels`} in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the user to` },
     }));
   }
   for (const { repo, unread } of unreadLists(store, settings)) {

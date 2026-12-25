@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { openProjectStore, projectDbPath } from "../../engine/index.ts";
 
-/** The file's path as the Human sees it from the project. */
+/** The file's path as the user sees it from the project. */
 export function shown(projectDir: string, file: string): string {
   return path.relative(projectDir, file) || file;
 }
@@ -23,7 +23,7 @@ export function setUpRecord(projectDir: string): string[] {
   return [existed ? `${dbFile} already holds the record; kept it.` : `Created the record at ${dbFile}.`];
 }
 
-/** The record's line after remove: it is the Human's data, so it stays. */
+/** The record's line after remove: it is the user's data, so it stays. */
 export function keptRecordLine(projectDir: string): string[] {
   const dbFile = projectDbPath(projectDir);
   return existsSync(dbFile) ? [`Kept the record at ${shown(projectDir, dbFile)}: it is your data; delete it yourself if you no longer want it.`] : [];

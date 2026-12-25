@@ -104,7 +104,7 @@ export class PurgeCommand extends ParsedCommand<string> {
     }
     const record = path.join(home.dir, PROJECT_DIR_NAME);
     rmSync(record, { recursive: true, force: true });
-    // The record is gone, so the line that kept it out of git goes too; the Human's own lines stay.
+    // The record is gone, so the line that kept it out of git goes too; the user's own lines stay.
     releaseFromGit(home.dir, [{ path: PROJECT_DIR_NAME, folder: true }]);
     this.runtime.out(`Deleted the record ${record}; it cannot be recovered.`);
     return 0;

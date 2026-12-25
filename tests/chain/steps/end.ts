@@ -51,7 +51,7 @@ export const endCheck: Step = {
     const liveFeatures = features(world).filter((feature) => feature.state !== "abandoned");
     const byRepo = (repo: string) => liveFeatures.filter((feature) => feature.repo === repo);
     checks.ok("api's feature branch ended merged, by its pull request", byRepo("api").length > 0 && byRepo("api").every((feature) => feature.state === "merged" && feature.pr_url !== null), show(byRepo("api")));
-    checks.ok("notes' feature branch ended merged, by the Human's local merge", byRepo("notes").length > 0 && byRepo("notes").every((feature) => feature.state === "merged" && feature.pr_url === null), show(byRepo("notes")));
+    checks.ok("notes' feature branch ended merged, by the user's local merge", byRepo("notes").length > 0 && byRepo("notes").every((feature) => feature.state === "merged" && feature.pr_url === null), show(byRepo("notes")));
     const tools = allTasks.filter((task) => task.repo === "tools" && task.state !== "abandoned");
     checks.ok("tools' task waits on its pull request", tools.length > 0 && tools.every((task) => task.pr_url !== null), show(tools));
   },

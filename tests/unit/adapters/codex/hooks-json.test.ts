@@ -1,4 +1,4 @@
-// tmb's hooks in the project's .codex/hooks.json: setup adds them beside the Human's, a second setup
+// tmb's hooks in the project's .codex/hooks.json: setup adds them beside the user's, a second setup
 // changes nothing, and remove takes out exactly tmb's, with the file and folder tmb created and left empty.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -31,7 +31,7 @@ function tmbHooks(command: readonly string[]) {
   return { SessionStart: group("session-start"), UserPromptSubmit: group("user-prompt-submit"), PreToolUse: group("pre-tool-use"), SubagentStart: group("subagent-start"), SubagentStop: group("subagent-stop"), SessionEnd: group("session-end"), Stop: group("stop") };
 }
 
-/** The Human's own hooks file. */
+/** The user's own hooks file. */
 const HUMAN = {
   note: "mine",
   hooks: {
@@ -53,7 +53,7 @@ describe("the hook lines", () => {
     expect(hookCommand(SOURCE, "pre-tool-use")).toBe(`"/opt/bun" "/home/me/tmb/src/cli/index.ts" hook --host codex pre-tool-use`);
   });
 
-  test("tmb's own lines are told from the Human's and from Claude Code's", () => {
+  test("tmb's own lines are told from the user's and from Claude Code's", () => {
     expect(isTmbHookCommand(hookCommand(COMMAND, "session-end"))).toBe(true);
     expect(isTmbHookCommand(hookCommand(SOURCE, "user-prompt-submit"), "user-prompt-submit")).toBe(true);
     expect(isTmbHookCommand(hookCommand(SOURCE, "user-prompt-submit"), "session-end")).toBe(false);
@@ -75,7 +75,7 @@ describe("setup", () => {
     expect(readFileSync(file(), "utf8")).toBe(before);
   });
 
-  test("keeps the Human's own hooks and keys, adding tmb's after theirs", () => {
+  test("keeps the user's own hooks and keys, adding tmb's after theirs", () => {
     writeHuman();
     expect(hooksFile.install(project, COMMAND)).toMatchObject({ created: false });
     const content = read();
@@ -137,7 +137,7 @@ describe("setup", () => {
 });
 
 describe("remove", () => {
-  test("gives the Human's file back byte for byte", () => {
+  test("gives the user's file back byte for byte", () => {
     const text = writeHuman();
     hooksFile.install(project, COMMAND);
     expect(hooksFile.remove(project)).toEqual({ file: file(), hooksRemoved: ["SessionStart", "Stop", "UserPromptSubmit", "PreToolUse", "SubagentStart", "SubagentStop", "SessionEnd"], fileDeleted: false });
@@ -145,14 +145,14 @@ describe("remove", () => {
     expect(hooksFile.wiresTmb(project)).toBe(false);
   });
 
-  test("keeps a Human's file that held only tmb's hooks, as an empty object", () => {
+  test("keeps a user's file that held only tmb's hooks, as an empty object", () => {
     writeHuman({});
     hooksFile.install(project, COMMAND);
     expect(hooksFile.remove(project).fileDeleted).toBe(false);
     expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual({});
   });
 
-  test("deletes the file tmb created once its hooks are out, and keeps it when the Human added to it", () => {
+  test("deletes the file tmb created once its hooks are out, and keeps it when the user added to it", () => {
     hooksFile.install(project, COMMAND);
     expect(hooksFile.remove(project).fileDeleted).toBe(true);
     expect(existsSync(file())).toBe(false);

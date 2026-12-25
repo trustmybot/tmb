@@ -1,6 +1,6 @@
 setDefaultTimeout(30_000);
 
-// trustmybot/tmb#112, docs/flows/4_EXTENDING.md "A published skill from git": the Human vets a skill
+// trustmybot/tmb#112, docs/flows/4_EXTENDING.md "A published skill from git": the user vets a skill
 // published in a git repository, installs it pinned to a commit, and removes it. Every source here is
 // a local git repository in a temporary folder, reached by a file:// url: no test uses the network.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";

@@ -1,4 +1,4 @@
-// Which settings let tmb send a change to a mirrored issue's type, labels, assignees and priority. The Human's edit asks before it is sent, and
+// Which settings let tmb send a change to a mirrored issue's type, labels, assignees and priority. The user's edit asks before it is sent, and
 // the syncer asks again before it sends one that waited, so both keep to one rule.
 import { mustAllow, renameSteps, type Settings, settingsOf, syncOf } from "../../workspace/index.ts";
 

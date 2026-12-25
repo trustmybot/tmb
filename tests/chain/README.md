@@ -27,10 +27,10 @@ Not done yet (trustmybot/tmb#260): the [agent run](../agent-run/README.md) and [
 | 5 to 8 and 10 to 14 (the session steps) | Yes, with `--with-model` | On request in the `agent run` workflow, which needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret, or on a developer's machine with that login in the environment. |
 
 - **Step 2 runs doctor after init,** which installs the tools of the languages it detects: the TypeScript compiler for api and pyright for tools. Their graphs are built type-based, so doctor finds all three graphs current and warns about no language tool; a warning that quotes the language tools' note, naming `tools install`, fails the step. Which repos need a language tool is `NEEDS_LANGUAGE_TOOL` in [world.ts](world.ts). Installing them needs the network (the npm registry and GitHub), so the chain's container is online. The tool server runs the TypeScript compiler through the script a compiled tmb extracts (`CODE_GRAPH_TYPESCRIPT_SCRIPT`), which the installed build proves. No finding may be a failure.
-- **A session step** is a real `claude -p` session as bro, a new session or the next turn of one, in tmb's unattended mode. Each prompt is in [prompts/](prompts/), in a user's words. The chain holds no scripted reply: in steps 6 and 14 bro must start the work on its defaults without stopping to ask.
-- **The fake `gh`** ([github.ts](github.ts)) opens and reads pull requests, keeping them beside the bare remotes. The Human's squash merge on "the site" is made in the bare repo with a `github:` reflog message, so the record check knows no push made it.
+- **A session step** is a real `claude -p` session as bro, a new session or the next turn of one, in tmb's unattended mode. Each prompt is in [prompts/](prompts/), in plain words. The chain holds no scripted reply: in steps 6 and 14 bro must start the work on its defaults without stopping to ask.
+- **The fake `gh`** ([github.ts](github.ts)) opens and reads pull requests, keeping them beside the bare remotes. The user's squash merge on "the site" is made in the bare repo with a `github:` reflog message, so the record check knows no push made it.
 - **Tokens are printed after each session step:** bro's turns as Claude Code counted them, and each agent run from tmb's record. A step over its budget is reported, not failed.
-- **Before `dev` becomes an rc** the Human runs the chain first on their own machine, in the container, with `--with-model` and their own login. Only after it passes there does it run on GitHub.
+- **Before `dev` becomes an rc** the user runs the chain first on their own machine, in the container, with `--with-model` and their own login. Only after it passes there does it run on GitHub.
 
 ## Checks
 

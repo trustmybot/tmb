@@ -48,7 +48,7 @@ export class LookForUpdateCommand extends ParsedCommand<void> {
 
   private async look(updater: Updater): Promise<LookOutcome | null> {
     const checked = await updater.check();
-    // Read once the download is over: the Human may have changed it meanwhile.
+    // Read once the download is over: the user may have changed it meanwhile.
     if (readUpdateMode(updater.options.stateDir).mode !== "auto") return checked;
     if (checked.outcome === "staged") {
       // The program just installed brings its own code-graph.

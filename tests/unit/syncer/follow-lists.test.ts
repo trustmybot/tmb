@@ -54,7 +54,7 @@ const keep = (read: RemoteLists, age = 2 * HOUR) => withStore((store) => keepRem
 const later = (hours: number) => ({ at: new Date(NOW.getTime() + hours * HOUR) });
 
 describe("a list that follows the remote", () => {
-  test("is what was last read, and config.toml keeps its bytes, the Human's comment included", async () => {
+  test("is what was last read, and config.toml keeps its bytes, the user's comment included", async () => {
     set("labels", "remote");
     set("types", "remote");
     writeFileSync(config(), `# mine\n${readFileSync(config(), "utf8")}`);

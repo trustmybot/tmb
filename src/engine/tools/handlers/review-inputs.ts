@@ -35,7 +35,7 @@ export type ReviewSummary = {
   at: string;
 };
 
-/** A waiver of a feature branch's review; `by` is who waived it: the Human, as only the Human waives. */
+/** A waiver of a feature branch's review; `by` is who waived it: the user, as only the user waives. */
 export type Waiver = { id: string; feature: string; commit: string; reason: string; by: Actor; at: string };
 
 /** One task's commits on the feature branch, the group a reviewer judges it in; `doc` is the design doc the task names, absent when it names none. */
@@ -199,7 +199,7 @@ export type ReviewRecordResult = {
   mark: MarkResult;
   /** Why the review worktree could not be removed once the verdict was recorded; absent when it was. */
   cleanupProblem?: string;
-  /** The local merge the Human makes, once a pass approved the branch of a repo with no remote. */
+  /** The local merge the user makes, once a pass approved the branch of a repo with no remote. */
   localMerge: LocalMerge | null;
 };
 /** A waiver as feature_waive records it, with what became of its mark on GitHub. */
@@ -222,7 +222,7 @@ export const featureBriefSchema: InputSchema = {
   properties: {
     feature: FEATURE_FIELD,
     review: { type: "string", enum: [...REVIEW_STRATEGIES, PANEL_REVIEW], description: "The review startOn asks for, when you changed the pick. panel opens a panel review at this tip; standard or deep ends one." },
-    approval: { type: "string", description: "With panel: the Human's yes to it, in one line. Ask the Human first.", pattern: NOT_BLANK },
+    approval: { type: "string", description: "With panel: the user's yes to it, in one line. Ask the user first.", pattern: NOT_BLANK },
     from: { type: "integer", description: "Reads on in a list too long for one answer, as answer_cut says: returns only the checklist's items, then panel.notes numbered on, from this entry; next is the from after it. With feature alone.", minimum: 1, maximum: 100_000 },
   },
   required: ["feature"],

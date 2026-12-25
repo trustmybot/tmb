@@ -77,7 +77,7 @@ export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {
 }
 
 /**
- * For the Human who asks for one: puts code-graph `version` in use, or with null the newest this program takes, which
+ * For the user who asks for one: puts code-graph `version` in use, or with null the newest this program takes, which
  * ends an earlier choice, and links the command as `placeCodeGraph` does. Throws, saying what failed; the one in use then stays.
  */
 export async function installCodeGraph(install: Install, ports: CodeGraphPorts, version: string | null): Promise<PlacedCodeGraph> {

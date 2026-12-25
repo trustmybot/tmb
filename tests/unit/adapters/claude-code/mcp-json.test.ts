@@ -36,7 +36,7 @@ describe(".mcp.json", () => {
     expect(readJson(toolServer.path(project))).toEqual(prior);
   });
 
-  test("keeps a file the Human made even when tmb's entry was its only server", () => {
+  test("keeps a file the user made even when tmb's entry was its only server", () => {
     writeFileSync(toolServer.path(project), JSON.stringify({ mcpServers: {} }));
     toolServer.register(project, BINARY);
     expect(toolServer.unregister(project)).toMatchObject({ removed: true, fileDeleted: false });

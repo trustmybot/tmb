@@ -1,4 +1,4 @@
-// The project's shared folders in Claude Code's worktree links: tmb's entries beside the Human's own (trustmybot/tmb#286).
+// The project's shared folders in Claude Code's worktree links: tmb's entries beside the user's own (trustmybot/tmb#286).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 describe("shared folders in Claude Code's settings", () => {
-  test("are listed beside the Human's own entries, refreshed, and taken away by remove", () => {
+  test("are listed beside the user's own entries, refreshed, and taken away by remove", () => {
     write({ worktree: { symlinkDirectories: ["vendor"], sparsePaths: ["src"] }, model: "x" });
 
     expect(adapter.shareFolders(project, ["node_modules", "vendor"])).toEqual([
@@ -43,7 +43,7 @@ describe("shared folders in Claude Code's settings", () => {
     );
 
     adapter.remove(project);
-    // The Human's entry and keys stay; tmb's marker goes.
+    // The user's entry and keys stay; tmb's marker goes.
     expect(read()).toEqual({ worktree: { symlinkDirectories: ["vendor"], sparsePaths: ["src"] }, model: "x" });
     expect(existsSync(path.join(project, ".tmb", "claude-code-shared-folders.json"))).toBe(false);
   });

@@ -100,7 +100,7 @@ type ListRead = { requests: number } & ({ refusal: Refusal } | { modified: boole
 
 async function readList(repo: Repo, list: ListName, before: ListKept, ask: Ask, now: Date, pageLimit: number, openIssuesOnly: boolean): Promise<ListRead> {
   let requests = 0;
-  // Only the open issues are imported when the Human chose so: from the start, and until that
+  // Only the open issues are imported when the user chose so: from the start, and until that
   // import is done. Every later read lists all issues changed since it, so a close comes in.
   const openOnly = list === "issues" && openIssuesOnly && (before.since === null || before.resume === OPEN_IMPORT);
   const page = async (path: string, tag: string | null): Promise<Page> => {

@@ -1,4 +1,4 @@
-// Claude Code's per-user, per-project settings file: the Human's own, never shared. tmb adds
+// Claude Code's settings file for one project that is the user's own, never shared. tmb adds
 // its hooks, and enables its tool server where that is in the project's .mcp.json.
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -53,7 +53,7 @@ export const TMB_HOOKS = [
   { hookEvent: "PreToolUse", name: "pre-tool-use", matcher: GUARDED_TOOLS.join("|") },
   { hookEvent: "PostToolUseFailure", name: "post-tool-use-failure", matcher: "Agent|Task" },
   { hookEvent: "SubagentStop", name: "subagent-stop" },
-  // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
+  // Before the main agent's turn: what changed outside its chat, such as the user's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
   { hookEvent: "SessionEnd", name: "session-end" },
   // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
@@ -166,7 +166,7 @@ function unlistServer(settings: JsonObject, enabled: readonly unknown[]): boolea
 export type SetupResult = { settingsFile: string; hooksAdded: string[]; hooksRemoved: string[]; serverEnabled: boolean; serverDisabled: boolean };
 export type RemoveResult = { settingsFile: string; hooksRemoved: string[]; serverDisabled: boolean; fileDeleted: boolean };
 
-/** tmb's hooks and enabled tool server in the Human's own settings file for the project. */
+/** tmb's hooks and enabled tool server in the user's own settings file for the project. */
 export class SettingsFile {
   path(projectDir: string): string {
     return path.join(projectDir, FILES.settings);

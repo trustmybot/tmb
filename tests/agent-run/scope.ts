@@ -12,7 +12,7 @@ import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
 import { CODE_TOOLS, MODEL, Tmb, agentLog, askClaude, fail, fixtureProject, preflight, readPrompt, tempDir } from "../lib/driver.ts";
 
-// prompts/scope.txt is Human-authored: never edit it to make this test pass.
+// prompts/scope.txt is user-authored: never edit it to make this test pass.
 const prompt = readPrompt(path.join(import.meta.dir, "prompts/scope.txt"));
 const fixture = path.join(import.meta.dir, "fixtures/shop");
 const target = "src/pricing/discount.ts";

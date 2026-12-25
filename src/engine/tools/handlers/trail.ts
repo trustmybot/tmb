@@ -38,7 +38,7 @@ export type RunView = {
   role: string;
   taskId: string | null;
   featureId: string | null;
-  /** The host that started it; null when tmb itself or the Human recorded it. */
+  /** The host that started it; null when tmb itself or the user recorded it. */
   host: string | null;
   /** The models the host reported for it; empty when it reported none. */
   models: string[];
@@ -73,7 +73,7 @@ export type RunView = {
   requestedModel: string | null;
   /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
   runner: string | null;
-  /** How its host was billed when it started, by the Human's own answer; `unknown` with none (trustmybot/tmb#838). */
+  /** How its host was billed when it started, by the user's own answer; `unknown` with none (trustmybot/tmb#838). */
   billing: HostBilling;
   /** Who served its model, in the host's own word; `unknown` when the host names none. */
   provider: string;

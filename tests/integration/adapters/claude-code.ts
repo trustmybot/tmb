@@ -55,7 +55,7 @@ export const claudeCodeHarness: HostHarness = {
       JSON.stringify({ permissions: { allow: ["Bash(npm test)"] }, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "echo mine" }] }] } }, null, 2) + "\n",
     );
     writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { mine: { command: "my-server" } } }, null, 2) + "\n");
-    writeFileSync(path.join(project, ".claude", "agents", "mine.md"), "---\nname: mine\ndescription: The Human's own agent\n---\n\nHelp me.\n");
+    writeFileSync(path.join(project, ".claude", "agents", "mine.md"), "---\nname: mine\ndescription: The user's own agent\n---\n\nHelp me.\n");
   },
 
   hookCall(project, event: ContractEvent) {

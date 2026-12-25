@@ -30,7 +30,7 @@ One more folder runs beside the layers:
 - A lower layer passing says nothing about the layer above it. Each layer catches what the ones below cannot see.
 - Tests run from cheap to costly, and a failure stops the run.
 - The layers from Lint to Install use no model and cost nothing. An agent run, an agent chain and the prompt cases use the host under a subscription login, so they cost time and usage.
-- The prompts of an agent run are written by the Human, in the words a real user would type ([agent-run](agent-run/README.md#prompts)). An agent never edits one to make a test pass.
+- The prompts of an agent run are written by the user, in the words people really type ([agent-run](agent-run/README.md#prompts)). An agent never edits one to make a test pass.
 
 ## Where a test file sits
 
@@ -53,15 +53,15 @@ One more folder runs beside the layers:
 | [project.ts](lib/project.ts) | Files written and committed, a new repo with or without its first commit, and a record broken on purpose |
 | [record.ts](lib/record.ts) | An open record in a fresh folder with given settings, a store used and closed, and rows read from or mirrored into it |
 | [refusal.ts](lib/refusal.ts) | The `HandlerError` a refused call throws |
-| [tmb-command.ts](lib/tmb-command.ts) | A tmb command run from source that must pass, the Human's step included |
+| [tmb-command.ts](lib/tmb-command.ts) | A tmb command run from source that must pass, the user's step included |
 | [wired-project.ts](lib/wired-project.ts) | What an init leaves in a project: the program tied, the push hook and the role's hook |
 | [session-meta.ts](lib/session-meta.ts), [sync-answer.ts](lib/sync-answer.ts) | The session id in a tool call's `_meta`, and GitHub's answer as a stand-in gives it to the syncer |
 | [feedback.ts](lib/feedback.ts), [workspace.ts](lib/workspace.ts) | The feedback tests' fake environment and `gh`, and a workspace's repos and fake host |
-| [config.ts](lib/config.ts) | A project's settings written to `.tmb/config.toml` by tmb's own writer, as the Human sets them |
+| [config.ts](lib/config.ts) | A project's settings written to `.tmb/config.toml` by tmb's own writer, as the user sets them |
 | [env.ts](lib/env.ts) | An environment variable set for one test and put back after it |
 | [tmb-processes.ts](lib/tmb-processes.ts) | tmb, its tool server and its hooks run as separate processes on a prepared project |
 | [fake-host.ts](lib/fake-host.ts), [fake-gh.ts](lib/fake-gh.ts), [github-stand-in.ts](lib/github-stand-in.ts) | A fake Claude Code on PATH, which keeps the tool servers added through it in the folder `CLAUDE_CONFIG_DIR` names, a fake `gh` that logs its calls, a signed-out one and a refusing one, and a stand-in for GitHub's API |
-| [as-human.ts](lib/as-human.ts), [human-terminal.ts](lib/human-terminal.ts) | A step only the Human may take, run on a pseudo-terminal |
+| [as-human.ts](lib/as-human.ts), [human-terminal.ts](lib/human-terminal.ts) | A step only the user may take, run on a pseudo-terminal |
 | [isolate-state.ts](lib/isolate-state.ts) | Each test run's own state folder, Claude Code config folder and Codex folder, removed after the run, and the fake Claude Code and a refusing `gh` first on PATH |
 | [tool-server.ts](lib/tool-server.ts) | Tool calls on a built tmb's tool server, with no package installed |
 | [driver.ts](lib/driver.ts) | The plain scripts' shared runner ([below](#rules-for-every-test)) |
@@ -77,7 +77,7 @@ One more folder runs beside the layers:
 | Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
 | On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |
 | On a release candidate only, by the maintainer | The [hot-update run](agent-run/README.md) (`bun run test:hot-update`): a real Claude Code session with a scripted model, so it needs no login |
-| Before `dev` becomes an rc | The prompt cases, and the whole chain, session steps included, run by the Human on their own machine with their own login. It must pass there first; the run on GitHub comes after ([contributing](../docs/contributing/README.md)). |
+| Before `dev` becomes an rc | The prompt cases, and the whole chain, session steps included, run by the user on their own machine with their own login. It must pass there first; the run on GitHub comes after ([contributing](../docs/contributing/README.md)). |
 | Before an rc or stable release | All of them. |
 
 ## What a change runs

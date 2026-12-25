@@ -164,7 +164,7 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     expect(featureLine("feat/two")).toContain(`issues: issue ${alone} Alone (goal: none), issue ${child} Child (goal: ${parent} Parent);`);
   });
 
-  test("a passing review or a Human waiver at the tip holds it; a review of an older commit does not", () => {
+  test("a passing review or a user waiver at the tip holds it; a review of an older commit does not", () => {
     const issueId = store.createIssue(HUMAN, { title: "Work" });
     const reviewed = feature("feat/reviewed");
     store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId: reviewed, commitSha: sha(1) });
@@ -179,7 +179,7 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
 
     const told = openWork(store, OPEN_WORK_MAX, branchAtNewestTask());
     expect(featureLine("feat/reviewed", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review;`);
-    expect(featureLine("feat/waived", told)).toContain(`tip ${sha(2).slice(0, 12)} waived by the Human;`);
+    expect(featureLine("feat/waived", told)).toContain(`tip ${sha(2).slice(0, 12)} waived by the user;`);
     expect(featureLine("feat/moved", told)).toContain(`tip ${sha(4).slice(0, 12)} not yet reviewed;`);
   });
 

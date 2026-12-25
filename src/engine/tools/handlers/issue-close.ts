@@ -60,7 +60,7 @@ function clearCloseIntent(store: Store, actor: TmbActor, issueId: string): void 
   if (lastCloseIntent(store, issueId) !== null) store.appendComment(actor, { issueId, kind: "note", body: CLOSE_FINISHED });
 }
 
-/** Retry only a recorded close whose issue state and delivered tasks still match the original evidence, and since which the Human named no state that leaves the issue open. */
+/** Retry only a recorded close whose issue state and delivered tasks still match the original evidence, and since which the user named no state that leaves the issue open. */
 export function pendingIssueClose(store: Store, issueId: string): boolean {
   const last = lastCloseIntent(store, issueId);
   if (last === null) return false;
@@ -148,7 +148,7 @@ async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, re
   const remote = String(row.remote);
   try {
     const named = store.pendingChanges.statesNamed(row.id).at(-1)?.id ?? "";
-    // Called off where the Human names a state that leaves the issue open while the issue is read, right before the close is sent.
+    // Called off where the user names a state that leaves the issue open while the issue is read, right before the close is sent.
     const beforeSend: BeforeSend = () => (store.pendingChanges.statesNamed(row.id).some(({ id }) => id > named) ? false : []);
     const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: String(row.remote_updated_at) }, { state: "closed" }, beforeSend);
     if (!answer.ok) return `issue ${row.id} stays open: its work is all on the base branch, but ${remote} did not close it: ${answer.why}`;

@@ -52,7 +52,7 @@ test("a synced failure starts a task linked to its exact reviewed head", async (
 
   // Another commit's verdict, a later reason to reopen the fix and a later verdict on the commit change nothing.
   reviewAt("2026-01-01T12:00:00Z", "other", "fail", { featureId: feature.id });
-  taskStart(store, PLANNER, { reopen: task.id, note: "Human feedback", cause: "human_feedback", cause_ref: pr.id }, context());
+  taskStart(store, PLANNER, { reopen: task.id, note: "User feedback", cause: "human_feedback", cause_ref: pr.id }, context());
   reviewAt("2026-01-04T00:00:00Z", "old", "fail", { featureId: feature.id });
   // Nor does the branch's next pull request.
   store.updateFeature(PLANNER, feature.id, { prUrl: url(3), prHeadCommit: "newer" });

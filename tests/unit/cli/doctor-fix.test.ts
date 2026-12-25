@@ -1,4 +1,4 @@
-// trustmybot/tmb#160: `tmb doctor --fix` does each fix the Human says yes to; also the planner's session start line, a folder of repos and the hosts' wiring gaps.
+// trustmybot/tmb#160: `tmb doctor --fix` does each fix the user says yes to; also the planner's session start line, a folder of repos and the hosts' wiring gaps.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

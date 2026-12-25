@@ -92,7 +92,7 @@ export type SharedFoldersListener = (projectDir: string, folders: readonly strin
  */
 export type RolesListener = (projectDir: string, store: Store) => string[];
 
-/** Puts tmb's files in git's view as the project's tmb_files says, for every host set up; the lines to tell the Human. */
+/** Puts tmb's files in git's view as the project's tmb_files says, for every host set up; the lines to tell the user. */
 export type TmbFilesListener = (projectDir: string) => string[];
 
 /**
@@ -167,7 +167,7 @@ export class ToolSession {
     private readonly onRecordRead?: RecordReadListener,
     /** Writes a change to a mirrored issue on its remote: the command line hands it the syncer's writer. */
     private readonly remoteIssues?: RemoteIssueWriter,
-    /** The host's own way to ask the Human: the command line hands it the adapter's. */
+    /** The host's own way to ask the user: the command line hands it the adapter's. */
     private readonly questionUi?: QuestionUi,
     /** The host's advice on the models its subagents run on: the command line hands it the adapter's. */
     private readonly modelAdvice?: ModelAdvice,

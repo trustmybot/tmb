@@ -9,7 +9,7 @@ import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
 import { MODEL, Tmb, askClaude, fail, git, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 
-// prompts/record.txt and prompts/resume.txt are Human-authored, in a user's words: never edit
+// prompts/record.txt and prompts/resume.txt are user-authored, in plain words: never edit
 // them to make this test pass. The checks look for the goal they name, not for a title.
 const recordPrompt = readPrompt(path.join(import.meta.dir, "prompts/record.txt"));
 const resumePrompt = readPrompt(path.join(import.meta.dir, "prompts/resume.txt"));
@@ -26,7 +26,7 @@ try {
   fail(`git init failed in ${project}`);
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
-// The project's branch is its base, as the Human would set it.
+// The project's branch is its base, as the user would set it.
 writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD") });
 
 // Each session is a new claude with tmb's tools allowed.

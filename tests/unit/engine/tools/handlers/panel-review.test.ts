@@ -1,4 +1,4 @@
-// A panel review: the Human's yes opens it, one reviewer per host reports on the same commit without seeing the
+// A panel review: the user's yes opens it, one reviewer per host reports on the same commit without seeing the
 // others, each then answers what the others found, and the planner's ruling is the branch's verdict. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -70,9 +70,9 @@ const land = async (file: string): Promise<void> => {
 };
 
 describe("opening a panel", () => {
-  test("needs the Human's yes in words, and stores it with the tip and every host with an adapter", async () => {
+  test("needs the user's yes in words, and stores it with the tip and every host with an adapter", async () => {
     const { tip: commit } = await featureWithWork();
-    expect(refusal(() => planner({ feature: FEATURE, review: "panel" })).message).toContain("ask the Human first");
+    expect(refusal(() => planner({ feature: FEATURE, review: "panel" })).message).toContain("ask the user first");
     expect(refusal(() => planner({ ...ASK, approval: " " })).message).toContain("approval");
     expect(feature().panel).toBeNull();
     const brief = planner({ ...ASK, approval: " Yes,\n run it " });
@@ -104,7 +104,7 @@ describe("opening a panel", () => {
     expect(feature().panel).toEqual(first);
     await land("b.txt");
     expect("panel" in planner()).toBe(false);
-    expect(refusal(() => planner({ feature: FEATURE, review: "panel" })).message).toContain("ask the Human first");
+    expect(refusal(() => planner({ feature: FEATURE, review: "panel" })).message).toContain("ask the user first");
   });
 
   test("ends when the planner names an ordinary review, never under a running reviewer nor on a reviewer's word", async () => {

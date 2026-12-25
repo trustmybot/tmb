@@ -1,5 +1,5 @@
 // Onboard's questions on a repo's own setup: its base branch, its checks, its shared folders, and
-// the Human's yes to tmb's line in a pre-push hook that is another tool's.
+// the user's yes to tmb's line in a pre-push hook that is another tool's.
 import { detectBaseBranchWithEvidence } from "../workspace/index.ts";
 import { detectChecks } from "../gates/index.ts";
 import { NO, type Question, type QuestionOption, YES } from "./questionnaire.ts";
@@ -88,7 +88,7 @@ export function sharedFoldersQuestion(repo: string | null, stored: string[] | nu
   };
 }
 
-/** The Human's yes to tmb adding its one line to a pre-push hook that is another tool's. */
+/** The user's yes to tmb adding its one line to a pre-push hook that is another tool's. */
 export function pushGateQuestion(dir: string, file: string): Question {
   return {
     id: onboardQuestionId("push_gate", dir),

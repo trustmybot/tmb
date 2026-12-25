@@ -41,7 +41,7 @@ export function openTestStore(): Store {
 }
 
 /**
- * Writes what an older tmb wrote when the Human published a local issue, or a note or a decision:
+ * Writes what an older tmb wrote when the user published a local issue, or a note or a decision:
  * one updated event that fills its remote, remote id and address. Nothing writes it any more, and a
  * record that holds it stays readable.
  */

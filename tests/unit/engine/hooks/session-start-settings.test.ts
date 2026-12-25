@@ -58,8 +58,8 @@ describe("unattended mode", () => {
     expect(statedGoal).not.toContain("unattended");
     const unattended = lines.find((line) => line.startsWith("- **An unattended run.**"))!;
     expect(unattended).toContain("When the session start says no one can answer, apply your defaults and name each in your answer.");
-    expect(unattended).toContain("A question you have a recommended answer for counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the Human's decision.");
-    expect(unattended).toContain("A choice left to the Human alone is never a default.");
+    expect(unattended).toContain("A question you have a recommended answer for counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the user's decision.");
+    expect(unattended).toContain("A choice left to the user alone is never a default.");
     expect(unattended).toContain("Stop only when no default is safe, and say why.");
     expect(plannerRole.split("recommended answer").length).toBe(2);
   });
@@ -91,7 +91,7 @@ describe("empty settings", () => {
     const text = contextWith(false);
     expect(text).toContain(
       `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, checks. ` +
-        "Issue sync is not answered yet (all-activity, participating or ignore); until it is, all-activity is in force. The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.",
+        "Issue sync is not answered yet (all-activity, participating or ignore); until it is, all-activity is in force. The planner changes the settings when the user asks, or the user edits .tmb/config.toml.",
     );
     expect(text).toContain("What tmb found in the project:");
     expect(text).toContain("- checks: `go test ./...`");
@@ -99,15 +99,15 @@ describe("empty settings", () => {
     expect(text).toContain("- issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (the least: the user's own pull requests and the issues tmb is asked to work on)");
     expect(text.indexOf(OPEN_WORK_HEADING)).toBeLessThan(text.indexOf(EMPTY_SETTINGS_HEADING));
     // What to do with them is the onboarding skill's: the section tells the planner nothing to do.
-    for (const instruction of ["settings_set", "settings_questions", "settings_answer", "Show the Human", "do not set", "remind", "Name each"]) expect(section(text)).not.toContain(instruction);
+    for (const instruction of ["settings_set", "settings_questions", "settings_answer", "Show the user", "do not set", "remind", "Name each"]) expect(section(text)).not.toContain(instruction);
   });
 
   test("the onboarding skill holds what the planner does, attended and unattended, and words no question", () => {
     expect(onboarding.description).toContain("the project's settings are not set");
-    // The skill's meaning, not its wording: what the planner applies, what it shows, and what stays the Human's.
+    // The skill's meaning, not its wording: what the planner applies, what it shows, and what stays the user's.
     expect(onboarding.prompt).toContain("`recommended`");
     expect(onboarding.prompt).toContain("Call MCP tool: `settings_set`");
-    expect(onboarding.prompt).toContain("Tell the Human what you applied");
+    expect(onboarding.prompt).toContain("Tell the user what you applied");
     expect(onboarding.prompt).toContain("Say you change any value when they ask");
     expect(onboarding.prompt).toContain("In an unattended run, name each value");
     expect(onboarding.prompt).toContain("Call MCP tool: `settings_answer`");
@@ -143,8 +143,8 @@ describe("empty settings", () => {
   });
 });
 
-// Finding 26: issue sync is the Human's own question, so an unattended onboarding that set the rest
-// leaves it named at each session start until the Human answers.
+// Finding 26: issue sync is the user's own question, so an unattended onboarding that set the rest
+// leaves it named at each session start until the user answers.
 describe("issue sync unanswered with the other settings set", () => {
   const unansweredLine = "Issue sync is not answered yet (all-activity, participating or ignore); until it is, all-activity is in force.";
   function setTheRest(store: Parameters<typeof onboarded>[0]): void {
@@ -245,7 +245,7 @@ describe("how a host is billed, while not answered (trustmybot/tmb#838)", () => 
   const told = (unattended = false) => handleEvent({ type: "session-start", projectDir: project, unattended }).context;
   const line = "How host-a is billed is not answered yet; until it is, new runs there say unknown.";
 
-  test("a project set up before the setting is told once per start, until the Human answers, Not sure included", () => {
+  test("a project set up before the setting is told once per start, until the user answers, Not sure included", () => {
     withStore((store) => {
       onboarded(store);
       writeSetting(store, HUMAN, "host_roles", { "host-a": "planner" });

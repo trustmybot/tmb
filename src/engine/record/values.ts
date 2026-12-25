@@ -11,7 +11,7 @@ export const IN_PROGRESS = "in_progress";
 export const IN_REVIEW = "in_review";
 /** A task whose work is done: folded into its feature branch, or merged. */
 export const DONE = "done";
-/** A task or a feature branch whose review passed in a repo with no remote; the Human merges it locally (trustmybot/tmb#183). */
+/** A task or a feature branch whose review passed in a repo with no remote; the user merges it locally (trustmybot/tmb#183). */
 export const APPROVED = "approved";
 /** A task or a feature branch ended without its work, with the reason (trustmybot/tmb#170). */
 export const ABANDONED = "abandoned";
@@ -152,7 +152,7 @@ export const STOP_CAUSES = ["failed", "max_turns", "canceled", "escalated", "stu
 export type StopCause = (typeof STOP_CAUSES)[number];
 /**
  * Why a task is rework (trustmybot/tmb#864), as task_start's caller names it: a failed check, a comment on
- * its pull request, or the Human's feedback.
+ * its pull request, or the user's feedback.
  */
 export const REWORK_CAUSES = ["failed_check", "review_comment", "human_feedback"] as const;
 /**
@@ -182,12 +182,12 @@ export const TASK_MOVE_CAUSES = [
 export type TaskMoveCause = (typeof TASK_MOVE_CAUSES)[number];
 /** The causes of a move by hand, or a worker's stop, which carry a note saying why. */
 export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "abandoned"];
-/** How a run or a session was billed, as the Human answered for its host (trustmybot/tmb#838). One with none is unknown. */
+/** How a run or a session was billed, as the user answered for its host (trustmybot/tmb#838). One with none is unknown. */
 export const BILLINGS = ["subscription", "api"] as const;
 export type Billing = (typeof BILLINGS)[number];
-/** A pending change whose field is still to be sent or answered: on its way in the call that asks for it, waiting for the remote, or in conflict and waiting for the Human. */
+/** A pending change whose field is still to be sent or answered: on its way in the call that asks for it, waiting for the remote, or in conflict and waiting for the user. */
 export const LIVE_PENDING_CHANGE_STATES = ["sending", "waiting", "conflict"] as const;
-/** The states of the Human's change to a mirrored issue: the live ones, then how it was settled. */
+/** The states of the user's change to a mirrored issue: the live ones, then how it was settled. */
 export const PENDING_CHANGE_STATES = [...LIVE_PENDING_CHANGE_STATES, "applied", "applied_in_part", "refused", "superseded", "discarded"] as const;
 export type PendingChangeState = (typeof PENDING_CHANGE_STATES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */

@@ -62,7 +62,7 @@ const stateIn = (value: FieldValue | undefined): string | undefined => (typeof v
 const syncer = { kind: "tmb", source: "syncer" } as const;
 
 /**
- * What a read of an issue that began at `began` says of its pending changes. A conflict that waits for the Human follows it: `theirs` and
+ * What a read of an issue that began at `began` says of its pending changes. A conflict that waits for the user follows it: `theirs` and
  * its token become the remote's value now, which is guarded as one shown. Then each guard it was read since is told so. A read that began
  * before a guard was set, or at a time not known, says nothing of that value. `before` is the row as it was until this read.
  */

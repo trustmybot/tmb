@@ -40,7 +40,7 @@ export function exitCode(findings: readonly Finding[]): number {
 
 const MARKS: Record<Status, string> = { ok: "✓", warn: "!", fail: "✗" };
 
-/** The findings as the Human reads them: a heading per scope, one line per finding, its details and its fix under it. `fixing` leaves out the advice to run `--fix`, as it is running. */
+/** The findings as the user reads them: a heading per scope, one line per finding, its details and its fix under it. `fixing` leaves out the advice to run `--fix`, as it is running. */
 export function formatFindings(findings: readonly Finding[], program: string = runningName(), { fixing = false }: { fixing?: boolean } = {}): string {
   const lines: string[] = [];
   for (const scope of ["machine", "project"] as const) {
@@ -180,7 +180,7 @@ export function sessionStartLine(env: DoctorEnv, startingSession: string | null 
     const things = findings.length + (refused === null ? 0 : 1);
     if (things === 0) return null;
     const unnamed = fromRecord(env, 0, (store) => unnamedRepos(projectRootOf(env.cwd), readSettings(store).repos).length);
-    // The gate being off is said in words, not only counted: the Human may think the project is guarded (trustmybot/tmb#258).
+    // The gate being off is said in words, not only counted: the user may think the project is guarded (trustmybot/tmb#258).
     const gate = unnamed > 0 ? `the push gate is off: the record names none of the ${unnamed === 1 ? "repo" : `${unnamed} repos`} in this folder; ` : "";
     const failing = failingUpdatesLine(env);
     return `${gate}${failing === null ? "" : `${failing}; `}${refused === null ? "" : `${refused}; `}${things === 1 ? "1 thing needs" : `${things} things need`} a look: \`${env.program.name} doctor\``;

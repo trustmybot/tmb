@@ -34,7 +34,7 @@ const reopen = (id: string, fields: Record<string, unknown> = {}) => taskStart(s
 describe("a new task", () => {
   test("records each cause with the record it rests on; with none it is new work, resting on its issue", () => {
     const pr = branchPullRequest(FEATURE, 31);
-    const note = store.appendComment(PLANNER, { issueId, kind: "note", body: 'The Human: "make it blue"' });
+    const note = store.appendComment(PLANNER, { issueId, kind: "note", body: 'The user: "make it blue"' });
     for (const [cause, cause_ref] of [["failed_check", failedCheck(pr)], ["review_comment", comment(pr)], ["human_feedback", pr], ["human_feedback", note]]) {
       expect(store.history(start({ cause, cause_ref }).id)[0]!.data).toMatchObject({ state: "in_progress", cause, cause_ref });
     }

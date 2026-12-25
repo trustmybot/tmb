@@ -33,7 +33,7 @@ export class InitCommand extends PrepareCommand {
     // init never asks or waits for input. The feedback program's notice at its end is for a person
     // at a terminal; with none, the planner gives it.
     const feedback = this.runtime.attended ? this.runtime.feedbackEnvironment() : undefined;
-    // A file of tmb's the Human edited fails init once everything else is written: the conflict log names it (trustmybot/tmb#461).
+    // A file of tmb's the user edited fails init once everything else is written: the conflict log names it (trustmybot/tmb#461).
     const { conflicts } = await runInit(this.setupOptions(flags, feedback));
     return conflicts.length > 0 ? 1 : 0;
   }

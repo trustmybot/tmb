@@ -1,5 +1,5 @@
 // The hook lists hosts share in shape: each event holds groups, each group an optional matcher and
-// its command hooks. tmb's own hooks run `tmb hook ...`; everything else in the lists is the Human's.
+// its command hooks. tmb's own hooks run `tmb hook ...`; everything else in the lists is the user's.
 import { isObject, type JsonObject } from "./json-file.ts";
 
 type HookCommand = { type?: unknown; command?: unknown } & JsonObject;

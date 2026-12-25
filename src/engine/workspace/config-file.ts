@@ -223,7 +223,7 @@ export function readConfigFile(folder: string): Settings {
     stored = Bun.TOML.parse(text) as Record<string, unknown>;
   } catch (error) {
     const line = parseErrorLine(file);
-    throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${parseReason((error as Error).message)}; fix that line, or ask the Human to`);
+    throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${parseReason((error as Error).message)}; fix that line, or ask the user to`);
   }
   // The file as it stands: every key in it, a list's own rule, an old name and an ignored key included.
   const keyed = keyShapeRefusal(stored);

@@ -61,7 +61,7 @@ describe("a feature branch after its pull request", () => {
       const first = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add greet", files: ["src"], criteria: ["SC1: it greets"] });
       const tip = commitFile(first.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
       await callJson(client, "task_close", { ...closing(first), role: "worker" });
-      human(["feature", "waive", "feat/greet", "--reason", "The Human read it"], project);
+      human(["feature", "waive", "feat/greet", "--reason", "The user read it"], project);
 
       // 1. The first pull request opens, then closes without a merge.
       pullRequestOpened(project, "feat/greet", PR_1, tip);
@@ -81,7 +81,7 @@ describe("a feature branch after its pull request", () => {
       const reworked = commitFile(rework.worktree, "src/greet.ts", "export const greet = (name) => 'hi ' + name;\n", "greet by name");
       await callJson(client, "task_close", { ...closing(rework), role: "worker" });
       expect(await brief()).toMatchObject({ tip: reworked, covered: false });
-      human(["feature", "waive", "feat/greet", "--reason", "The Human read the rework"], project);
+      human(["feature", "waive", "feat/greet", "--reason", "The user read the rework"], project);
 
       // 4. Its new pull request is linked.
       pullRequestOpened(project, "feat/greet", PR_3, reworked);
@@ -111,7 +111,7 @@ describe("a feature branch after its pull request", () => {
       const first = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add wave", files: ["src"], criteria: ["SC1: it waves"] });
       const opened = commitFile(first.worktree, "src/wave.ts", "export const wave = () => 'o/';\n", "add wave");
       await callJson(client, "task_close", { ...closing(first), role: "worker" });
-      human(["feature", "waive", "feat/wave", "--reason", "The Human read it"], project);
+      human(["feature", "waive", "feat/wave", "--reason", "The user read it"], project);
       pullRequestOpened(project, "feat/wave", PR_1, opened);
       expect(onOrigin()).toBe(opened);
 
@@ -129,7 +129,7 @@ describe("a feature branch after its pull request", () => {
       expect(onOrigin()).toBe(opened);
 
       // 3. The new tip needs a review or a waiver; then plain git pushes it to the same pull request.
-      human(["feature", "waive", "feat/wave", "--reason", "The Human read the fix"], project);
+      human(["feature", "waive", "feat/wave", "--reason", "The user read the fix"], project);
       git(project, "push", "-q", "origin", "feat/wave");
       expect(onOrigin()).toBe(fixed);
       expect(await brief()).toMatchObject({ state: "pr_open", prUrl: PR_1, covered: true });
@@ -150,7 +150,7 @@ describe("a feature branch after its pull request", () => {
       const opened = commitFile(first.worktree, "src/nod.ts", "export const nod = () => 'yes';\n", "add nod");
       await callJson(client, "task_close", { ...closing(first), role: "worker" });
       const late = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add shake", files: ["src/shake.ts"], criteria: ["SC1: it shakes"] });
-      human(["feature", "waive", "feat/nod", "--reason", "The Human read it"], project);
+      human(["feature", "waive", "feat/nod", "--reason", "The user read it"], project);
       // A pull request opened early, with a task still open.
       pullRequestOpened(project, "feat/nod", PR_1, opened);
       expect(onOrigin()).toBe(opened);

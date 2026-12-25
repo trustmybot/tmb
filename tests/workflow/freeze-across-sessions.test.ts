@@ -1,9 +1,9 @@
 // Workflow simulation: a freeze from one session holds in a second (trustmybot/tmb#71, #64). While
-// one host session runs, the Human freezes the project on a terminal. A second session, with a
+// one host session runs, the user freezes the project on a terminal. A second session, with a
 // different session id, is told of the freeze at its start, its worker start is refused at the
 // gate, and its task_start through the tool server is refused with nothing recorded. Once the
-// Human unfreezes, a third session's start names no freeze and a worker start is allowed again.
-// Scripted through the hooks, the tool server and the Human's terminal, with no model.
+// user unfreezes, a third session's start names no freeze and a worker start is allowed again.
+// Scripted through the hooks, the tool server and the user's terminal, with no model.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { tmbProcesses } from "../lib/tmb-processes.ts";
 
@@ -16,7 +16,7 @@ const REASON = "the release is being cut, hold all merges";
 const FROZEN_LINE = "The project is frozen:";
 
 describe("a freeze from one session holds in a second", () => {
-  test("the second session is told of the freeze and refused its starts; after the Human unfreezes, a third is not", () => {
+  test("the second session is told of the freeze and refused its starts; after the user unfreezes, a third is not", () => {
     const project = setUpProject("true");
 
     // Session "first" runs, unfrozen, and starts the task a worker will later be sent to.
@@ -26,7 +26,7 @@ describe("a freeze from one session holds in a second", () => {
     const task = tool(project, "task_start", { issue_id: issue.id, kind: "code", intent: "Add the dark mode toggle", files: ["src"], criteria: ["SC1: it toggles"] });
     const workerPrompt = `task_id=${task.id}\n\nCarry out the task.`;
 
-    // The Human freezes the project on a terminal while "first" still runs.
+    // The user freezes the project on a terminal while "first" still runs.
     const froze = human(["freeze", "--reason", REASON], project);
     const freezeId = /Froze the project \(([0-9A-Z]+)\)/.exec(froze)?.[1];
     expect(freezeId).toBeDefined();
@@ -35,14 +35,14 @@ describe("a freeze from one session holds in a second", () => {
     const second = sessionStart(project, "second");
     const line = second.split("\n").find((text) => text.startsWith(FROZEN_LINE));
     expect(line).toBeDefined();
-    expect(line).toContain("the Human froze it");
+    expect(line).toContain("the user froze it");
     expect(line).toContain(`because: ${REASON}`);
 
     // Its worker start is refused at the gate, naming the freeze.
     const refusal = startSubagent(project, "worker", workerPrompt, "second");
     expect(refusal).not.toBeNull();
     expect(refusal).toContain("the project is frozen, so a worker's start is refused and nothing was done");
-    expect(refusal).toContain(`the Human froze it`);
+    expect(refusal).toContain(`the user froze it`);
     expect(refusal).toContain(`(${freezeId})`);
     expect(refusal).toContain(`because: ${REASON}`);
 
@@ -54,7 +54,7 @@ describe("a freeze from one session holds in a second", () => {
     expect(refused.text).toContain(`(${freezeId})`);
     expect(tool(project, "task_list", {}).map((open: any) => open.id)).toEqual(before);
 
-    // The Human lifts the freeze: a third session is told of none, and its worker start is allowed.
+    // The user lifts the freeze: a third session is told of none, and its worker start is allowed.
     expect(human(["unfreeze"], project)).toContain(`Lifted the freeze ${freezeId}`);
     expect(sessionStart(project, "third")).not.toContain(FROZEN_LINE);
     expect(startSubagent(project, "worker", workerPrompt, "third")).toBeNull();

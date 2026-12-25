@@ -1,5 +1,5 @@
 // Agent run: sets tmb up in a fresh git project, greets a real Claude Code session with the
-// Human's prompt, and passes when the answer comes from bro.
+// user's prompt, and passes when the answer comes from bro.
 //   bun tests/agent-run/run.ts
 // TMB_BIN          the tmb to set up with (default: tmb on PATH)
 // TMB_AGENT_MODEL  the model claude runs (default: haiku)
@@ -10,7 +10,7 @@ import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
 import { MODEL, Tmb, agentLog, askClaude, fail, git, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 
-// prompts/wake-up.txt is Human-authored: never edit it to make this test pass.
+// prompts/wake-up.txt is user-authored: never edit it to make this test pass.
 const prompt = readPrompt(path.join(import.meta.dir, "prompts/wake-up.txt"));
 const tmbBin = preflight("agent run");
 
@@ -24,7 +24,7 @@ try {
   fail(`git init failed in ${project}`);
 }
 tmb.shown(["init", "--host", "claude-code"], `tmb init failed in ${project}`);
-// The project's branch is its base, as the Human would set it.
+// The project's branch is its base, as the user would set it.
 writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD") });
 
 // tmb reads the host init set up, and the base branch written to the config file.

@@ -1,4 +1,4 @@
-// Steps 0 to 4: the commands the Human types to set tmb up. None uses the model.
+// Steps 0 to 4: the commands the user types to set tmb up. None uses the model.
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -108,7 +108,7 @@ export const doctorStep: Step = {
     world.log("02-doctor-broken.log", showFindings(broken));
     const named = broken.find((finding) => (finding.details ?? []).some((detail) => /pre-push hook is missing/.test(detail) && detail.includes(world.repo("api"))));
     checks.ok("with api's push hook gone, doctor says the push gate is off in api and names the fix (trustmybot/tmb#257)", named !== undefined && /init/.test(named.fix ?? ""), showFindings(broken));
-    // The Human follows doctor's fix.
+    // The user follows doctor's fix.
     const again = world.tmb(["init"]);
     world.log("02-init-again.log", again.output);
     checks.ok("running init again, as doctor says, exits 0", again.status === 0, again.output);
@@ -120,7 +120,7 @@ export const doctorStep: Step = {
 
 export const repoSettings: Step = {
   n: 3,
-  name: "The Human writes each repo's checks in .tmb/config.toml and adds the push gate to tools' hook",
+  name: "The user writes each repo's checks in .tmb/config.toml and adds the push gate to tools' hook",
   model: false,
   covers: [184],
   run(world, checks) {
@@ -140,7 +140,7 @@ export const repoSettings: Step = {
     world.log("03-repo-settings.log", `${readFileSync(path.join(world.project, ".tmb", "config.toml"), "utf8")}\n${gate.output}`);
     checks.must("init --add-push-gate exits 0", gate.status === 0, gate.output);
     const config = world.tmbJson<{ repos: Record<string, { checks?: string[] }> }>(["config"]);
-    checks.ok("api's and tools' checks are the ones the Human gave", config.repos.api?.checks?.join() === "bun test" && config.repos.tools?.checks?.join() === "python3 -m unittest", JSON.stringify(config.repos));
+    checks.ok("api's and tools' checks are the ones the user gave", config.repos.api?.checks?.join() === "bun test" && config.repos.tools?.checks?.join() === "python3 -m unittest", JSON.stringify(config.repos));
     const toolsHook = readIf(hookOf(world, "tools"));
     checks.ok("--add-push-gate puts the push gate first in tools' hook and keeps the other tool's line (trustmybot/tmb#184)", runsPushGate(toolsHook.split("\n")[1] ?? "") && toolsHook.includes('echo "lint: ok"'), toolsHook);
     const settings = doctor(world).filter((finding) => finding.check === "settings");

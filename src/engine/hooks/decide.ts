@@ -3,7 +3,7 @@
 // ready, and once it names that task from a worktree its host made for it, tmb adopts that
 // worktree as the task's; a worker's, a reviewer's and a created role's start and stop are recorded as a run. tmb
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
-// was typed, and a step only the Human may take runs only on a terminal.
+// was typed, and a step only the user may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, reviewLine, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";

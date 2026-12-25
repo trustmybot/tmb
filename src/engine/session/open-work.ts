@@ -100,7 +100,7 @@ function goalAbove(store: Store, issueId: string, logins: LoginsByRepo): string 
 }
 
 /**
- * Whether a Human waiver or a passing review holds the tip, as the review gate reads them. A tip that could not be read
+ * Whether a user waiver or a passing review holds the tip, as the review gate reads them. A tip that could not be read
  * gives the last recorded task commit's state as historical, never as current coverage; a current tip that does not
  * hold its base's head says so, as the integration order does.
  */
@@ -113,7 +113,7 @@ function tipReview(store: Store, feature: Feature, tip: FeatureTip): string {
 }
 
 function reviewState(store: Store, feature: Feature, commit: string): string {
-  if (store.listWaivers().some((waiver) => waiver.featureId === feature.id && waiver.commitSha === commit)) return "waived by the Human";
+  if (store.listWaivers().some((waiver) => waiver.featureId === feature.id && waiver.commitSha === commit)) return "waived by the user";
   const newest = store.listFeatureReviews(feature.id).filter((review) => review.commitSha === commit).at(-1);
   if (newest === undefined) return "not yet reviewed";
   return newest.verdict === "pass" ? "passed review" : "failed review";

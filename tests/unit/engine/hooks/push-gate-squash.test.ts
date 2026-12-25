@@ -18,7 +18,7 @@ async function coveredBranch(): Promise<string> {
   commitFile(started.worktree, "a.txt");
   commitFile(started.worktree, "b.txt");
   await taskClose(store, WORKER, allDone(store, started.id), context());
-  await featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
+  await featureWaive(store, HUMAN, { feature: FEATURE, reason: "the user waived it" }, context());
   const covered = tip();
   commitFile(project, "moved.txt");
   return covered;

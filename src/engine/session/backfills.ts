@@ -1,6 +1,6 @@
 // Data the record lacks and a backfill could read: what each kind owes on each remote, kept by the syncer, and the
-// planner's lines on it at a session start. No backfill starts on its own: the Human is asked first
-// (docs/architecture/TRAJECTORY.md, "A backfill runs only on the Human's yes").
+// planner's lines on it at a session start. No backfill starts on its own: the user is asked first
+// (docs/architecture/TRAJECTORY.md, "A backfill runs only on the user's yes").
 import { emptySyncRow, type Store } from "../record/index.ts";
 import { listRepos, listsSource, readSettings, type Settings, settingsOf, syncerRuns } from "../workspace/index.ts";
 import { oneLineText } from "./project-map.ts";
@@ -15,7 +15,7 @@ export const BACKFILLS_HEADING = "## Data the record lacks";
  * account is not known yet, so everyone's items are counted.
  */
 export type BackfillOwed = { owed: number; requests: number; what: string; everyAuthor: boolean };
-/** `declined` is how much the kind owed when the Human said no, or the least it owed since; null when they did not. */
+/** `declined` is how much the kind owed when the user said no, or the least it owed since; null when they did not. */
 export type KeptBackfill = BackfillOwed & { declined: number | null };
 /** `account` is the login the remote gave for the sign-in: a poll's batched ask reads it, as does a backfill in a project whose `account` is not set. */
 export type KeptBackfills = { account: string | null; kinds: Record<string, KeptBackfill> };
@@ -48,7 +48,7 @@ export function keepBackfill(store: Store, remote: string, kind: string, owed: B
   });
 }
 
-/** Keeps the Human's no to what the kind owes now. */
+/** Keeps the user's no to what the kind owes now. */
 export function declineBackfill(store: Store, remote: string, kind: string): void {
   change(store, remote, (kept) => {
     const held = kept.kinds[kind];
@@ -72,7 +72,7 @@ export function signedInLogins(store: Store, projectDir: string, settings: Setti
 
 export const counted = (count: number, one: string): string => `${count} ${one}${count === 1 ? "" : "s"}`;
 
-/** The session start's section on what the backfills of the repos tmb works in owe, but for what the Human said no to; empty when there is none. */
+/** The session start's section on what the backfills of the repos tmb works in owe, but for what the user said no to; empty when there is none. */
 export function backfillsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
   const lines = listRepos(settings).filter((repo) => syncerRuns(settingsOf(settings, repo))).flatMap((repo) => {
@@ -87,5 +87,5 @@ export function backfillsSection(store: Store, projectDir: string): string {
       });
   });
   if (lines.length === 0) return "";
-  return `${BACKFILLS_HEADING}\n\nA backfill reads it. Ask the Human first, and never run one unasked: on their yes run the command, on their no run it with --decline, and it is named again only once more is owed.\n\n${lines.join("\n")}`;
+  return `${BACKFILLS_HEADING}\n\nA backfill reads it. Ask the user first, and never run one unasked: on their yes run the command, on their no run it with --decline, and it is named again only once more is owed.\n\n${lines.join("\n")}`;
 }

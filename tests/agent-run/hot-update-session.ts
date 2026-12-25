@@ -206,7 +206,7 @@ export class Session {
     return call;
   }
 
-  /** One turn: the Human's message has the model take `steps`; resolves when the turn ends. */
+  /** One turn: the user's message has the model take `steps`; resolves when the turn ends. */
   async turn(steps: ToolCall[][]): Promise<void> {
     const ended = this.next("the end of the turn", (message) => (message.type === "result" ? true : undefined));
     this.child.stdin.write(`${JSON.stringify({ type: "user", message: { role: "user", content: script(steps) } })}\n`);

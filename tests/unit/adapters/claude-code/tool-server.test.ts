@@ -153,7 +153,7 @@ describe("a project an earlier build set up in .mcp.json", () => {
     expect(readFileSync(mcpFile(), "utf8")).toBe("{}\n");
   });
 
-  test("the Human's own uncommitted servers stay, and so do the other enabled ones", () => {
+  test("the user's own uncommitted servers stay, and so do the other enabled ones", () => {
     repoWith(COMMITTED);
     const servers = { other: { command: "other-server" }, mine: { command: "mine" } };
     writeFileSync(mcpFile(), JSON.stringify({ mcpServers: servers }));
@@ -165,7 +165,7 @@ describe("a project an earlier build set up in .mcp.json", () => {
     expect(enabled()).toEqual(["mine"]);
   });
 
-  test("a .mcp.json tmb made goes, with its line in .git/info/exclude, so a later one of the Human's shows to git", () => {
+  test("a .mcp.json tmb made goes, with its line in .git/info/exclude, so a later one of the user's shows to git", () => {
     repoWith(null);
     wiredByEarlierBuild();
     adapter.writeRoles(project, []);

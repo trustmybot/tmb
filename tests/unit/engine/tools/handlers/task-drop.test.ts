@@ -1,4 +1,4 @@
-// Dropping a task (trustmybot/tmb#170): the planner or the Human ends a task without its work,
+// Dropping a task (trustmybot/tmb#170): the planner or the user ends a task without its work,
 // with the reason; its worktree goes as a closed task's does unless it holds work, and a new
 // task can name the one it replaces. Runs against a real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -81,7 +81,7 @@ describe("task_abandon", () => {
     expect(last.actor).toEqual(PLANNER);
   });
 
-  test("the Human may drop a task; a worker and the reviewer are refused", () => {
+  test("the user may drop a task; a worker and the reviewer are refused", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect(refusal(() => OPERATIONS.task_abandon.run(store, WORKER, { id: started.id, reason: "x" }, context())).message).toContain("the worker may not abandon a task (task.abandon)");
     expect(refusal(() => OPERATIONS.task_abandon.run(store, REVIEWER, { id: started.id, reason: "x" }, context())).code).toBe("refused");

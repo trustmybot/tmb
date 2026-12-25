@@ -7,7 +7,7 @@ export const DURATION_WINDOW_DAYS = 30;
 /** The fewest finished runs a role's threshold is learnt from; with fewer it is fallbackThresholdMs. */
 export const MIN_FINISHED_RUNS = 20;
 
-/** The thresholds with too few finished runs that the Human set (trustmybot/tmb#567), and any other role's. */
+/** The thresholds with too few finished runs that the user set (trustmybot/tmb#567), and any other role's. */
 const FALLBACK_MINUTES: ReadonlyMap<string, number> = new Map([
   ["worker", 15],
   ["reviewer", 5],

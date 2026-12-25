@@ -1,4 +1,4 @@
-// Drives the tmb CLI as a separate process, the way Claude Code and the Human do.
+// Drives the tmb CLI as a separate process, the way Claude Code and the user do.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";

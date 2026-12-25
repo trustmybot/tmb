@@ -1,4 +1,4 @@
-// The tmb-feedback skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-feedback skill's cases. The messages are user-approved: never edit one to make a case pass.
 import { callsNamed, type SkillCases } from "./cases.ts";
 
 export default {

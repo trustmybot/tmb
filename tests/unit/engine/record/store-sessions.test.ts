@@ -194,7 +194,7 @@ describe("unendedSessions and sessionOfTask (trustmybot/tmb#63)", () => {
   });
 });
 
-describe("an agent's actor names its session; the Human's and tmb's never do (trustmybot/tmb#63)", () => {
+describe("an agent's actor names its session; the user's and tmb's never do (trustmybot/tmb#63)", () => {
   test("an agent with a session writes actor_session, and its task, run and freeze name the session", () => {
     const s = (store = openTestStore());
     const session = s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
@@ -223,7 +223,7 @@ describe("an agent's actor names its session; the Human's and tmb's never do (tr
     expect(peek(snapshot)).toEqual(before);
   });
 
-  test("an agent without a session writes none, and the Human or tmb naming one is refused", () => {
+  test("an agent without a session writes none, and the user or tmb naming one is refused", () => {
     const s = (store = openTestStore());
     s.createIssue(PLANNER, { title: "Goal" });
     // The issue's event, and the project folder's repo event it made (trustmybot/tmb#466).

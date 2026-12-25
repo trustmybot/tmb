@@ -1,5 +1,5 @@
 // What a session start tells of the backfills: each kind that owes something, with its cost and its command, and that
-// the Human is asked first; nothing after their no until more is owed.
+// the user is asked first; nothing after their no until more is owed.
 import { spawnSync } from "node:child_process";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { BACKFILLS_HEADING, declineBackfill, keepBackfill, runningName, writeSetting } from "../../../../src/engine/index.ts";
@@ -23,10 +23,10 @@ function project(): void {
 }
 
 describe("the session start", () => {
-  test("names the kind, its count, its cost and its command, and that the Human is asked first, at each start", () => {
+  test("names the kind, its count, its cost and its command, and that the user is asked first, at each start", () => {
     project();
     const told = started((store) => owes(store, 120));
-    expect(told).toContain("Ask the Human first, and never run one unasked");
+    expect(told).toContain("Ask the user first, and never run one unasked");
     const line = `- \`${runningName()} sync backfill github-fields\`: 120 items written by the user's account, 2 requests to the remote. It reads the size of held pull requests.`;
     expect(told.split("\n")).toContain(line);
     expect(context().split("\n")).toContain(line);

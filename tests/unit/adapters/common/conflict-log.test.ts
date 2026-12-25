@@ -1,5 +1,5 @@
 // trustmybot/tmb#461: init and the session-start refresh leave .tmb/init-conflicts.log naming each file of
-// tmb's the Human edited, with how to settle it; the session start names them while the log holds any.
+// tmb's the user edited, with how to settle it; the session start names them while the log holds any.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,10 +68,10 @@ describe("the session start's line", () => {
     expect(conflictLogLine(project)).toBeNull();
   });
 
-  test("names one file and the log, for the planner to ask the Human", () => {
+  test("names one file and the log, for the planner to ask the user", () => {
     writeConflictLog(project, [{ file: ".claude/agents/worker.md", shipped: true }]);
     expect(conflictLogLine(project)).toBe(
-      "tmb kept a file of its own the Human edited: .claude/agents/worker.md; .tmb/init-conflicts.log says how to settle it: ask the Human which way.",
+      "tmb kept a file of its own the user edited: .claude/agents/worker.md; .tmb/init-conflicts.log says how to settle it: ask the user which way.",
     );
   });
 
@@ -83,7 +83,7 @@ describe("the session start's line", () => {
 
     writeConflictLog(project, files(5));
     const five = conflictLogLine(project)!;
-    expect(five).toBe("tmb kept 5 files of its own the Human edited; .tmb/init-conflicts.log names them and how to settle each: ask the Human which way.");
+    expect(five).toBe("tmb kept 5 files of its own the user edited; .tmb/init-conflicts.log names them and how to settle each: ask the user which way.");
     expect(five).not.toContain("role-1.md");
   });
 });

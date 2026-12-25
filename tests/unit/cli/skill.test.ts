@@ -1,4 +1,4 @@
-// `tmb skill` (trustmybot/tmb#437): the Human installs a project skill from the host's project skill
+// `tmb skill` (trustmybot/tmb#437): the user installs a project skill from the host's project skill
 // folder and attaches it to roles, and removes it, on a terminal after a typed yes. The record holds
 // one extensions row per skill; a refused install records nothing; a failed delete marks the row broken.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -190,7 +190,7 @@ describe("tmb skill install and remove write the agent files again", () => {
   });
 });
 
-describe("tmb skill install and remove are the Human's steps on a terminal", () => {
+describe("tmb skill install and remove are the user's steps on a terminal", () => {
   /** A runtime with a terminal or none, whose terminal answers `answer`. */
   const runtime = (attended: boolean, answer: string, asked: string[]) =>
     ({

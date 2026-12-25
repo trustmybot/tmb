@@ -27,7 +27,7 @@ function roleModelQuestion(role: string, advice: ModelAdvice, stored: RoleModel 
     ...(stored !== undefined && sameRoleModel(choice, stored) ? { stored: true as const } : {}),
   }));
   const onSession = stored !== undefined && isSessionModel(stored);
-  // A pair the Human typed, which the host does not offer, is offered too, so Enter keeps it.
+  // A pair the user typed, which the host does not offer, is offered too, so Enter keeps it.
   if (stored !== undefined && !onSession && !choices.some((choice) => sameRoleModel(choice, stored))) {
     options.push({ value: roleModelText(stored), label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`, detail: "The model you typed earlier", stored: true });
   }

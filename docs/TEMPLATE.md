@@ -1,6 +1,6 @@
 # Doc template
 
-What every page in these docs looks like. A good page lets the Human understand a design in minutes: its sections follow the logic of the design, each section goes from high to low, and each rule is one or two plain sentences with examples.
+What every page in these docs looks like. A good page lets the user understand a design in minutes: its sections follow the logic of the design, each section goes from high to low, and each rule is one or two plain sentences with examples.
 
 The model page is [PRINCIPLES.md](architecture/PRINCIPLES.md). When in doubt, copy its shape.
 
@@ -43,13 +43,13 @@ The rule in one or two sentences.
 | **Logic chain.** The order of the sections is the order of the design itself: each one builds on those before it, and none needs a later one to make sense. | "Idea to goal" first, because the roles and checks that follow exist to serve it | "One owner per check" first, before the reader knows what is being checked |
 | **High to low.** Inside a section, start with the rule, then the common case, then the edge cases. | Rule, Example 1, Example 2, Edge case | Opening a section with a corner case or the history |
 | **One item, one rule.** Each section states one rule in one or two sentences. | "What code can check, code checks." | A paragraph that holds four rules |
-| **Show it.** Every rule has at least one concrete example. | "Human: 'Make it faster.' Planner: 'Which page, and how fast is fast enough?'" | "The planner clarifies ambiguous requests." |
+| **Show it.** Every rule has at least one concrete example. | "User: 'Make it faster.' Planner: 'Which page, and how fast is fast enough?'" | "The planner clarifies ambiguous requests." |
 | **Easy first.** Order examples from the common case to the edge case. Two to four are enough; do not cover every edge case. Number edge cases the way examples are numbered. | Example 1, Example 2, Edge case 1, Edge case 2 | Ten edge cases, the edge case first, or two lines both labelled "Edge case" |
 | **Plain English.** Short sentences, common words, active voice. | "The worker stops and reports." | "Escalation is initiated by the worker." |
 | **Precise.** One meaning per sentence. Name who does what. | "The close refuses the commit." | "It may be handled appropriately." |
 | **One word per thing.** Use the glossaries' word every time ([architecture](architecture/README.md#glossary), [flows](flows/README.md#glossary)). | "the record" everywhere | "the record", "the DB", "the store" for one thing |
 | **Latest design only.** Rewrite in place. No history, versions or schedule. | "The default is Auto." | "The default was Dark until we changed it." |
-| **Mark what is unbuilt or unsettled.** | "Planned (trustmybot/tmb#305)", "Open, for the Human" | Unbuilt design written as if it exists |
+| **Mark what is unbuilt or unsettled.** | "Planned (trustmybot/tmb#305)", "Open, for the user" | Unbuilt design written as if it exists |
 | **Name an issue only while it is open.** When the design is built, the mark and the issue's id both go. | "A minified file is kept as a file and not parsed." | "(trustmybot/tmb#232)" after a built rule: that is history, and it lives in git |
 | **One fact, one place.** State a fact once and link to it. | "Details are in MEMORY.md." | The same rule copied into three pages |
 

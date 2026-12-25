@@ -1,5 +1,5 @@
 // `tmb remove` and `tmb purge` and the `.git/info/exclude` lines init added: remove takes tmb's out and
-// keeps the Human's and, while the record stays, the record's; purge takes the record's out with it.
+// keeps the user's and, while the record stays, the record's; purge takes the record's out with it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +28,7 @@ function runtime(): Runtime {
 }
 
 describe("tmb remove and tmb purge", () => {
-  test("remove takes tmb's exclude lines out and keeps the Human's and the record's, while the record stays", async () => {
+  test("remove takes tmb's exclude lines out and keeps the user's and the record's, while the record stays", async () => {
     writeFileSync(path.join(project, ".git", "info", "exclude"), "/mine\n");
     setUpRealHost("claude-code", project, [process.execPath, "tmb"]);
     expect(excludeLines(project)).toContain("/.claude/agents/worker.md");
@@ -38,7 +38,7 @@ describe("tmb remove and tmb purge", () => {
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
   });
 
-  test("purge also takes the record's line out, and still keeps the Human's", async () => {
+  test("purge also takes the record's line out, and still keeps the user's", async () => {
     writeFileSync(path.join(project, ".git", "info", "exclude"), "/mine\n");
     setUpRealHost("claude-code", project, [process.execPath, "tmb"]);
 

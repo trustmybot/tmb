@@ -233,7 +233,7 @@ export class HookTranslator {
 
   /**
    * Before the main agent's turn: what changed outside its chat since it was last told, added after
-   * the Human's prompt, so the cached text before it stays the same. Nothing when nothing is new. A
+   * the user's prompt, so the cached text before it stays the same. Nothing when nothing is new. A
    * session's first prompt that opens with a start line answers with the role it claimed.
    */
   private userPromptSubmit(input: JsonObject, run: HookRun): string {

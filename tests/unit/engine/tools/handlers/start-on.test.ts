@@ -121,7 +121,7 @@ describe("a created role on another host", () => {
     expect(roleList(store, PLANNER, {}, hostContext()).filter((view) => "startOn" in view).map(({ role }) => role)).toEqual(["designer"]);
   });
 
-  test("unset, naming the caller's host, or asked by the Human leaves the answer as it was", () => {
+  test("unset, naming the caller's host, or asked by the user leaves the answer as it was", () => {
     const before = roleList(store, PLANNER, {}, hostContext());
     expect(before.some((view) => "startOn" in view)).toBe(false);
     roleHosts({ designer: "host-a" });

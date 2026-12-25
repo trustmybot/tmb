@@ -46,7 +46,7 @@ const polled = (closed: boolean) => ({
 });
 
 describe("the engine's tools with the syncer", () => {
-  test("the Human's close of a mirrored issue goes to the remote first and is recorded as the Human's, so the next poll writes nothing", async () => {
+  test("the user's close of a mirrored issue goes to the remote first and is recorded as the user's, so the next poll writes nothing", async () => {
     const { store, dir } = record;
     new Folder(store, ".").fold(polled(false));
     const id = store.listIssues()[0]!.id;

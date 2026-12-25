@@ -161,7 +161,7 @@ export class EventLog {
   }
 
   /**
-   * The events of these record kinds after `afterId`, oldest first, that a Human or the syncer
+   * The events of these record kinds after `afterId`, oldest first, that a user or the syncer
    * wrote: the changes made outside any agent's chat.
    */
   outsideEvents(afterId: string, kinds: readonly RecordKind[]): StoredEvent[] {

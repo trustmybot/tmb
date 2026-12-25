@@ -1,4 +1,4 @@
-// Pins: the Human's pinned rows of a dashboard list, kept as setting changes under `pins.<list>`.
+// Pins: the user's pinned rows of a dashboard list, kept as setting changes under `pins.<list>`.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { PINS_PER_LIST, pinKey, pinRow, pinsByRepo, pinsIn, type PinTarget, type Store, unpinRow, ValueError } from "../../../../src/engine/record/index.ts";
 import { HUMAN, PLANNER, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
@@ -14,7 +14,7 @@ useStoreFixture(() => {
 const issue = (id: string, repo: string | null = null): PinTarget => ({ list: "issues", kind: "issue", id, repo });
 
 describe("pins on a dashboard list", () => {
-  test("a pin is a setting change by the Human under the list's key, read back newest first", () => {
+  test("a pin is a setting change by the user under the list's key, read back newest first", () => {
     store = openTestStore();
     pinRow(store, HUMAN, issue("a"));
     pinRow(store, HUMAN, issue("b"));
@@ -64,9 +64,9 @@ describe("pins on a dashboard list", () => {
     expect(pinsIn(store, "runs", "web")).toMatchObject([{ kind: "check", id: "k" }]);
   });
 
-  test("only the Human pins, and a pin names a kind of row its list holds", () => {
+  test("only the user pins, and a pin names a kind of row its list holds", () => {
     store = openTestStore();
-    expect(() => pinRow(store!, PLANNER, issue("a"))).toThrow("only the Human pins and unpins rows");
+    expect(() => pinRow(store!, PLANNER, issue("a"))).toThrow("only the user pins and unpins rows");
     expect(() => pinRow(store!, HUMAN, { list: "issues", kind: "task", id: "a", repo: null })).toThrow("a pin on issues names a row of kind issue");
   });
 

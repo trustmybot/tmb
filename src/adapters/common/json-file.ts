@@ -1,4 +1,4 @@
-// A host's config files are the Human's: read them whole, change only tmb's own keys,
+// A host's config files are the user's: read them whole, change only tmb's own keys,
 // and refuse to touch a file that is not a JSON object rather than overwrite it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -18,7 +18,7 @@ export function readJsonObject(file: string): JsonObject {
   return parsed;
 }
 
-/** The object of a file the Human may have edited; an error names the file and says to fix it. */
+/** The object of a file the user may have edited; an error names the file and says to fix it. */
 export function readHumanJson(file: string): JsonObject {
   try {
     return readJsonObject(file);

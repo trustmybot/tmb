@@ -1,4 +1,4 @@
-// tmb driven as separate processes in temporary git projects, the way the Human, an agent and
+// tmb driven as separate processes in temporary git projects, the way the user, an agent and
 // the host use it: the command line, git, and the tool server over stdio.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -61,7 +61,7 @@ export function tmbProcesses(prefix: string) {
   }
 
   /**
-   * Runs a step only the Human may take, on a terminal where the Human types yes, and returns
+   * Runs a step only the user may take, on a terminal where the user types yes, and returns
    * what the terminal showed; throws when it fails (trustmybot/tmb#179).
    */
   function human(args: string[], cwd: string): string {

@@ -1,5 +1,5 @@
-// Schema version 67: a `pending_changes` table, one row per field of a mirrored issue in each edit of the Human's, and a `remote_guards` table, the values of an issue that nothing writes on the remote
-// without the Human's answer. Both start empty: an older tmb refused such a change and kept nothing of it.
+// Schema version 67: a `pending_changes` table, one row per field of a mirrored issue in each edit of the user's, and a `remote_guards` table, the values of an issue that nothing writes on the remote
+// without the user's answer. Both start empty: an older tmb refused such a change and kept nothing of it.
 // No row changes, so no event is written. Nothing here reads today's projection code or lists, so a later change to either never
 // changes this step.
 import type { Database } from "bun:sqlite";

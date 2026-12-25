@@ -1,5 +1,5 @@
 // The project's settings through the record's tools: the planner reads them, applies the ones
-// it recommends when a session starts with them empty, and changes one when the Human asks.
+// it recommends when a session starts with them empty, and changes one when the user asks.
 import { runningName, withoutKeys } from "../../platform/index.ts";
 import { detectBaseBranch } from "../../workspace/index.ts";
 import { detectChecks } from "../../gates/index.ts";
@@ -46,7 +46,7 @@ import { IssueService } from "./operations.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 
-/** The settings a project needs before work starts; empty until the planner or the Human's .tmb/config.toml sets them. */
+/** The settings a project needs before work starts; empty until the planner or the user's .tmb/config.toml sets them. */
 export const PROJECT_SETTINGS = ["base_branch", "checks"] as const;
 export type ProjectSetting = (typeof PROJECT_SETTINGS)[number];
 
@@ -97,7 +97,7 @@ export const settingsSetSchema: InputSchema = {
   properties: {
     session_areas: {
       type: "array",
-      description: "Only on the Human's word: the labels of the areas this session owns; [] for none.",
+      description: "Only on the user's word: the labels of the areas this session owns; [] for none.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     base_branch: { type: "string", description: "The branch pull requests merge into.", pattern: NOT_BLANK },
@@ -119,22 +119,22 @@ export const settingsSetSchema: InputSchema = {
     sync: {
       type: "object",
       description:
-        "Only the Human's answer: what comes in from the remote. enabled: false turns all of sync off and keeps the rest. preset: all-activity (default: everything), participating (what involves account, which it needs), ignore (the least: pull requests account or tmb opened, issues a tool names), custom; choosing one drops each kind's enabled and filter, and giving one of those makes it custom, the other values kept. mentions_from: anyone (default) or members, whose mentions bring an item in. Then a table per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional); issues also push (a list, empty by default, refused unless direction is bidirectional: fields writes the Human's change to a remote issue's labels, type, assignees or priority to the remote, public at once); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, commented, mentioned, team-mentioned; pull_requests also review-requested), which needs account, but for authored alone on pull_requests. A kind given replaces its own table; the others stay.",
+        "Only the user's answer: what comes in from the remote. enabled: false turns all of sync off and keeps the rest. preset: all-activity (default: everything), participating (what involves account, which it needs), ignore (the least: pull requests account or tmb opened, issues a tool names), custom; choosing one drops each kind's enabled and filter, and giving one of those makes it custom, the other values kept. mentions_from: anyone (default) or members, whose mentions bring an item in. Then a table per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional); issues also push (a list, empty by default, refused unless direction is bidirectional: fields writes the user's change to a remote issue's labels, type, assignees or priority to the remote, public at once); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, commented, mentioned, team-mentioned; pull_requests also review-requested), which needs account, but for authored alone on pull_requests. A kind given replaces its own table; the others stay.",
       additionalProperties: { type: ["object", "string", "boolean"], additionalProperties: {} },
     },
     role_hosts: {
       type: "object",
-      description: "Only when the Human asks: {<role>: <host id>}, the host that runs the worker, the reviewer or a created role, a host set up in the project; replaces the map. A role left out is your own subagent.",
+      description: "Only when the user asks: {<role>: <host id>}, the host that runs the worker, the reviewer or a created role, a host set up in the project; replaces the map. A role left out is your own subagent.",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     host_billing: {
       type: "object",
-      description: "Only the Human's answer: {<host id>: subscription, api or unknown}, how each host set up is billed; a host left out keeps its own. Never a key.",
+      description: "Only the user's answer: {<host id>: subscription, api or unknown}, how each host set up is billed; a host left out keeps its own. Never a key.",
       additionalProperties: { type: "string" },
     },
     role_models: {
       type: "object",
-      description: "Only the Human's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role. A host named here has its roles replaced; the other hosts keep theirs.",
+      description: "Only the user's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role. A host named here has its roles replaced; the other hosts keep theirs.",
       additionalProperties: {
         type: "object",
         additionalProperties: {
@@ -152,59 +152,59 @@ export const settingsSetSchema: InputSchema = {
     labels: {
       type: ["object", "string"],
       description:
-        "Only on the Human's word; replaces the label list: \"remote\" to follow the issue remote's, or groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; other?: {<label with no group>: description}; mapping?: {<existing label>: <listed label>}.",
+        "Only on the user's word; replaces the label list: \"remote\" to follow the issue remote's, or groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; other?: {<label with no group>: description}; mapping?: {<existing label>: <listed label>}.",
       additionalProperties: { type: "object" },
     },
     account: {
       type: ["string", "array"],
-      description: "Only on the Human's word: the user's GitHub login on the remote, or a list of the user's logins. Left unset, every issue is the user's.",
+      description: "Only on the user's word: their GitHub login on the remote, or a list of their logins. Left unset, every issue is theirs.",
       pattern: ACCOUNT_PATTERN,
       items: { type: "string", pattern: ACCOUNT_PATTERN },
       minItems: 1,
     },
     attribution: {
       type: "boolean",
-      description: "Only on the Human's word: true (default): posts on the remote end with a line saying whose decision they carry; false: no line.",
+      description: "Only on the user's word: true (default): posts on the remote end with a line saying whose decision they carry; false: no line.",
     },
     issue_remote: {
       type: "string",
-      description: "Only on the Human's word: where issues come from, a git remote's name such as upstream, or an owner/name on origin's host. Left unset, issues come from origin.",
+      description: "Only on the user's word: where issues come from, a git remote's name such as upstream, or an owner/name on origin's host. Left unset, issues come from origin.",
       pattern: ISSUE_REMOTE_PATTERN,
     },
     pr_merger: {
       type: "string",
-      description: "Only on the Human's word: who merges a pull request, a feature branch's or a task's. human (default): the Human, on GitHub; planner: the planner, once every check passed, at the reviewed commit. A rule the planner reads.",
+      description: "Only on the user's word: who merges a pull request, a feature branch's or a task's. human (default): the user, on GitHub; planner: the planner, once every check passed, at the reviewed commit. A rule the planner reads.",
       enum: PR_MERGERS,
     },
     tmb_files: {
       type: "string",
-      description: "Only on the Human's word: private (default): tmb's agent and skill files stay out of git; shared: git shows them, so the Human can commit them. .tmb/ and the config and hooks files tmb made stay out of git either way.",
+      description: "Only on the user's word: private (default): tmb's agent and skill files stay out of git; shared: git shows them, so the user can commit them. .tmb/ and the config and hooks files tmb made stay out of git either way.",
       enum: TMB_FILES_VALUES,
     },
     pr_tests: {
       type: "object",
       description:
-        "Only on the Human's word: {command, report}, the full test suite run on the feature tip and the base when a pass or a waiver is recorded, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
+        "Only on the user's word: {command, report}, the full test suite run on the feature tip and the base when a pass or a waiver is recorded, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     types: {
       type: ["object", "string"],
-      description: "Only on the Human's word: {<GitHub issue type>: what it means}, or \"remote\".",
+      description: "Only on the user's word: {<GitHub issue type>: what it means}, or \"remote\".",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     fields: {
       type: ["object", "string"],
-      description: "Only on the Human's word: {<GitHub issue field>: [allowed values]}; [] allows any. Or \"remote\".",
+      description: "Only on the user's word: {<GitHub issue field>: [allowed values]}; [] allows any. Or \"remote\".",
       additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
     },
     required: {
       type: "object",
-      description: "Only on the Human's word: what a new issue and pull request must carry. assignees, labels, type, fields, projects, milestone, relationships, development: true or false; labels also a list of groups, fields of names.",
+      description: "Only on the user's word: what a new issue and pull request must carry. assignees, labels, type, fields, projects, milestone, relationships, development: true or false; labels also a list of groups, fields of names.",
       additionalProperties: {},
     },
     dashboard: {
       type: "object",
-      description: `Only on the Human's word: the dashboard's Theme settings; one left out keeps its value. ${THEME_SETTING_NAMES.map((name) => `${name}: ${THEME_SETTINGS[name].values.join(", ")}`).join("; ")}.`,
+      description: `Only on the user's word: the dashboard's Theme settings; one left out keeps its value. ${THEME_SETTING_NAMES.map((name) => `${name}: ${THEME_SETTINGS[name].values.join(", ")}`).join("; ")}.`,
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     repos: {
@@ -220,7 +220,7 @@ export const settingsSetSchema: InputSchema = {
           issue_remote: { type: "string", description: "As issue_remote, for this repo alone. Left out, it follows the workspace's.", pattern: ISSUE_REMOTE_PATTERN },
           pr_tests: {
             type: "object",
-            description: "Only on the Human's word: as pr_tests, for this repo's feature branches alone; it wins over the workspace's. Left out, it follows the workspace's.",
+            description: "Only on the user's word: as pr_tests, for this repo's feature branches alone; it wins over the workspace's. Left out, it follows the workspace's.",
             additionalProperties: { type: "string", pattern: NOT_BLANK },
           },
           labels: { type: ["object", "string"], description: "As labels, for this repo.", additionalProperties: { type: "object" } },
@@ -360,7 +360,7 @@ export class SettingsService {
   /** The calling session and the areas it is to own, or a refusal naming why it cannot. */
   private areaChange(value: unknown): { session: string; areas: string[] } {
     if (this.context.unattended === true) {
-      throw new HandlerError("refused", "only the Human gives a session an area, and no one can answer in this run, so session_areas is not set; nothing was written");
+      throw new HandlerError("refused", "only the user gives a session an area, and no one can answer in this run, so session_areas is not set; nothing was written");
     }
     const session = this.sessionId();
     if (session === null) {
@@ -377,7 +377,7 @@ export class SettingsService {
         const offered = inGroup.length > 0 ? inGroup : [...known].filter((name) => name.startsWith(`${AREA_GROUP}/`));
         return `no label ${JSON.stringify(label)} is listed or on any issue; the known labels are ${offered.sort().join(", ")}`;
       });
-      throw new HandlerError("invalid_input", `session_areas is refused and nothing was written: ${reasons.join("; ")}. Pass the one the Human means, asking them when unsure.`);
+      throw new HandlerError("invalid_input", `session_areas is refused and nothing was written: ${reasons.join("; ")}. Pass the one the user means, asking them when unsure.`);
     }
     return { session, areas };
   }
@@ -422,7 +422,7 @@ export class SettingsService {
       }
     }
     if (this.context.unattended === true && named.includes("host_billing")) {
-      throw new HandlerError("refused", "only the Human says how a host is billed, and no one can answer in this run, so host_billing is not set; nothing was written");
+      throw new HandlerError("refused", "only the user says how a host is billed, and no one can answer in this run, so host_billing is not set; nothing was written");
     }
     const current = readSettings(this.store);
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;

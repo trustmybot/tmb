@@ -92,7 +92,7 @@ export type FrontOptions = {
   onToolCallMeta?: (meta: unknown) => void;
   /** Called with each message of the host's but a ping, which a host sends by itself. */
   onHostMessage?: () => void;
-  /** What the Human does to restart this host, in the host's words. */
+  /** What the user does to restart this host, in the host's words. */
   restartHost: string;
   /** What loads the full new tool definitions into a conversation of this host, in the host's words: the subject of "... loads the full new definitions". */
   reloadTools: string;

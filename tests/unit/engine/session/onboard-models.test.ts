@@ -29,7 +29,7 @@ describe("the questions on each role's model", () => {
     expect(worker.question).toBe("Model and effort for the worker?");
     expect(worker.other).toBe("a model, or model:effort");
     expect(modelQuestion("reviewer").question).toBe("Model and effort for the reviewer?");
-    // Only the Human takes this step.
+    // Only the user takes this step.
     expect(worker.humanOnly).toBe(true);
   });
 

@@ -1,7 +1,7 @@
 // The third layer of the gate: git's own pre-push hook asks the engine about every push, an
-// agent's or one the Human types. Review gates the merge, not the push: a push to the base branch
+// agent's or one the user types. Review gates the merge, not the push: a push to the base branch
 // is refused while it carries a commit no covered commit holds (a feature branch tip the reviewer
-// passed or the Human waived, or a commit an old task's own review or waiver covers) and that is no
+// passed or the user waived, or a commit an old task's own review or waiver covers) and that is no
 // squash of one, and the base branch is never deleted. A feature branch the record holds is never rewritten: a push that does not
 // fast-forward it is refused, but for tmb's own lease push after a squash-merge reopen, and an open
 // one is never deleted. Every other push, a feature branch's fast-forward or a task branch's backup
@@ -62,9 +62,9 @@ class PushJudge {
     const shown = found.lines.slice(0, SHOWN_COMMITS).map((line) => `  ${line}`);
     if (found.lines.length > SHOWN_COMMITS) shown.push(`  and ${found.lines.length - SHOWN_COMMITS} more`);
     return [
-      `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no feature branch tip the reviewer passed, or the Human waived, holds:`,
+      `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no feature branch tip the reviewer passed, or the user waived, holds:`,
       ...shown,
-      `Work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request can be opened.`,
+      `Work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the user runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request can be opened.`,
     ].join("\n");
   }
 
@@ -163,7 +163,7 @@ function denied(remote: string, why: string): Decision {
  * Judges a push from git's pre-push hook: `remote` is the remote's name (or address) and `stdin`
  * the ref lines git passed. With no record it allows; a record it cannot read denies. With a
  * readable record the decision is recorded as a gate decision made by `pusher`: the agent a push
- * tmb ran names in its environment, or the Human, since git cannot say who typed a push. It names
+ * tmb ran names in its environment, or the user, since git cannot say who typed a push. It names
  * the pusher's session and the one open run of the pusher's role that session started, when there
  * is one; a push typed by hand names neither (trustmybot/tmb#406). `pushDir`
  * is the folder git runs the hook in; in a workspace its repo's base branch is the one judged, and

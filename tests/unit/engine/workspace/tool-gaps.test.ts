@@ -88,10 +88,10 @@ describe("a language whose tool is missing", () => {
     }
   });
 
-  test("the planner's session start says it near the top, and to tell the Human", async () => {
+  test("the planner's session start says it near the top, and to tell the user", async () => {
     await index();
     const context = sessionStart();
-    expect(context).toContain("## The code graph is incomplete\n\nTell the Human this in your first answer.\n\n- orchard: rust (30 files): its tool is missing");
+    expect(context).toContain("## The code graph is incomplete\n\nTell the user this in your first answer.\n\n- orchard: rust (30 files): its tool is missing");
     expect(context).not.toContain("go (1 file)");
     expect(context.indexOf("## The code graph is incomplete")).toBeLessThan(context.indexOf("## The project, from the code graph"));
   });

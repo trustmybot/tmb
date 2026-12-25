@@ -1,16 +1,16 @@
 # Agent task handling
 
-Flows 3.1 and 3.5 of [FLOWS.md](FLOWS.md): a task from the Human's ask to the merge, how it fails, its states and how to debug a stuck one. The review and the pull request are in [3_WORKFLOW.md](3_WORKFLOW.md). Branches, worktrees and the push gate are in [3_GIT.md](3_GIT.md).
+Flows 3.1 and 3.5 of [FLOWS.md](FLOWS.md): a task from the user's ask to the merge, how it fails, its states and how to debug a stuck one. The review and the pull request are in [3_WORKFLOW.md](3_WORKFLOW.md). Branches, worktrees and the push gate are in [3_GIT.md](3_GIT.md).
 
 ```mermaid
 flowchart LR
-    A["Human asks"] --> B["Planner: issue and spec"]
+    A["User asks"] --> B["Planner: issue and spec"]
     B --> C["Engine starts the task"]
     C --> D["Author works, unwatched"]
     D --> E["Gate: checks at close"]
     E --> F["Gate: the review"]
     F --> G["Gate: the merge"]
-    G --> H["Human merges"]
+    G --> H["User merges"]
     E -. fails .-> X["Back to its owner"]
     F -. fails .-> X
     G -. fails .-> X
@@ -24,12 +24,12 @@ tmb checks the outcome at these three gates and watches no step in between ([PRI
 
 | Unit | What it is |
 |---|---|
-| **Issue** | One goal of the Human's, with the notes and decisions that shaped it |
+| **Issue** | One goal of the user's, with the notes and decisions that shaped it |
 | **Task** | One change, with a spec: the intent, the files it may touch, the checks that must pass and the success criteria, which are its checklist |
-| **Milestone** | A group of issues the Human wants to ship together, such as a first usable build. It can hold several topics |
+| **Milestone** | A group of issues the user wants to ship together, such as a first usable build. It can hold several topics |
 | **Topic** | A body of related work one planner session carries from start to end |
 
-- **Example 1.** The Human asks for a light and a dark theme. That goal is one issue. The planner splits it into three tasks: the colour tokens, the toggle, and saving the choice.
+- **Example 1.** The user asks for a light and a dark theme. That goal is one issue. The planner splits it into three tasks: the colour tokens, the toggle, and saving the choice.
 - **Example 2.** A task is one of two kinds. A worker implements a **code task** ([3.1](#31-task)). The planner writes a **docs task**, a docs or prompts change, itself ([Docs task](#docs-task)). Both end in the same review, merge gate and retry paths.
 
 ## Quality layers
@@ -38,10 +38,10 @@ tmb checks the outcome at these three gates and watches no step in between ([PRI
 
 ```mermaid
 flowchart LR
-    H["Human: intent"] --> P["Planner: spec and design fit"]
+    H["User: intent"] --> P["Planner: spec and design fit"]
     P --> W["Author: functionality<br/>gate: checklist and checks at close"]
     W --> R["Reviewer: the diff<br/>gate: the review"]
-    R --> G["Planner or Human: the pull request<br/>gate: the merge"]
+    R --> G["Planner or the user: the pull request<br/>gate: the merge"]
     G --> CI["CI confirms, it does not discover"]
 ```
 
@@ -63,24 +63,24 @@ flowchart LR
 - **Example 2.** A worker changes the price code and also edits `expect(price).toBe(90)` to `toBe(95)` in an existing test. The close passes its checks. The reviewer finds the changed line with git and judges whether the spec asked for the new value.
 - **Example 3.** A worker adds `if (name === "fixture-a") return 3`. No lint can tell that only a test reaches that branch, so the reviewer finds it and blocks.
 - **Edge case 1.** A worker only adds new tests to an existing test file. The reviewer has no expected value to judge: new lines change no value the test expected before.
-- **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then guards nothing here, and the review carries it.
+- **Edge case 2.** The repo has no linter, or the user turns down the rules. The checks layer then guards nothing here, and the review carries it.
 
 Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts, and before the pull request ticks an outcome once the task items that serve it are ticked, reusing the evidence the tasks recorded. It also picks a standard or a deep review at planning, and checks the pick after a close and at acceptance ([FLOWS.md](FLOWS.md#31-task)).
 
 ## 3.1 Task
 
-**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine cuts the branches and worktrees, fast-forward merges and pushes the backup; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
+**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the user merges.** The engine cuts the branches and worktrees, fast-forward merges and pushes the backup; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 
 | Step | Owner | Method | What it guarantees and hands over |
 |---|---|---|---|
-| Ask | Human | judgment | Intent. When it is vague, the Human and the planner pin it down |
-| Record the goal | planner | judgment | An issue whose text the Human agreed in chat, in clean prose with no quoted chat, posted before any planning. The planner's assumptions and open questions are marked as its own. When no one can answer, it is posted at once, marked as the planner's reading |
+| Ask | User | judgment | Intent. When it is vague, the user and the planner pin it down |
+| Record the goal | planner | judgment | An issue whose text the user agreed in chat, in clean prose with no quoted chat, posted before any planning. The planner's assumptions and open questions are marked as its own. When no one can answer, it is posted at once, marked as the planner's reading |
 | Spec | planner | judgment | Scoped from the code graph, not by reading files: what to change and why, the files, the checks, and the task's checklist: success criteria a check can prove, each naming the issue's item it serves. The planner names the task's kind, and the design doc the task implements, from the docs the record holds. The worker reads that doc in `task_brief`, the reviewer in `task_brief` or `feature_brief`'s groups, and the planner judges design fit against it |
 | Start the task | engine | deterministic | The task's branch and worktree ([3_GIT.md](3_GIT.md#starting-a-task)) and its brief. Refused until the repo has a base branch. The engine names the tasks in progress that share a file, as information |
 | Start the worker | host, checked by the gate | deterministic | A worker starts only on a task in progress whose worktree is ready. The start is recorded as a run |
 | Implement | worker | judgment | The spec exactly, in the task's worktree. No edit or command is checked on the way. The worker ticks each criterion as it is met |
 | Close | engine | deterministic | Each criterion is marked done, and the task's and the repo's checks pass on the committed work, or the close is refused and names what failed |
-| Fast-forward merge, review, design fit, pull request, merge | engine, reviewer, planner and Human | | [3_WORKFLOW.md](3_WORKFLOW.md) |
+| Fast-forward merge, review, design fit, pull request, merge | engine, reviewer, planner and the user | | [3_WORKFLOW.md](3_WORKFLOW.md) |
 
 **A close refuses only on its [checklist](#the-checklist-at-the-close), its checks, its commit, a clash and a defect on a doc line it wrote.**
 
@@ -130,8 +130,8 @@ The marks are kept in the task's spec beside its criteria. `task_brief`, `tmb ta
 **A close reports two things without refusing.**
 
 - **Example 1.** The commit changes a file the spec does not list. The close names the file and the spec stays as written. The planner or the reviewer checks those names with git.
-- **Example 2.** A file in the main folder changed since the task started. The close lists each one with the command that puts it back, and the planner raises the list to the Human.
-- **Edge case 4.** tmb puts nothing back in the main folder, because the change may be the Human's own.
+- **Example 2.** A file in the main folder changed since the task started. The close lists each one with the command that puts it back, and the planner raises the list to the user.
+- **Edge case 4.** tmb puts nothing back in the main folder, because the change may be the user's own.
 
 **Two tasks may change the same file. There is no lock.**
 
@@ -171,12 +171,12 @@ The planner, and the reviewer when a review's range changes such a page, check d
 
 ## Review and the gates
 
-**After the close, a task of either kind passes two more gates: the review and the merge gate. A commit reaches the base branch only when a pass or a Human waiver covers it.** Each has its own page.
+**After the close, a task of either kind passes two more gates: the review and the merge gate. A commit reaches the base branch only when a pass or a user waiver covers it.** Each has its own page.
 
 | Gate | Rule | Every case |
 |---|---|---|
 | The review | The reviewer records a verdict on one exact commit: the feature branch's tip | [3_WORKFLOW.md](3_WORKFLOW.md) |
-| The merge gate | The planner or the Human opens the pull request once a pass or a Human waiver covers that commit | [3_WORKFLOW.md](3_WORKFLOW.md#merge-gate) |
+| The merge gate | The planner or the user opens the pull request once a pass or a user waiver covers that commit | [3_WORKFLOW.md](3_WORKFLOW.md#merge-gate) |
 | The push gate | git's pre-push hook refuses a push to the base branch that brings a commit no pass or waiver covers. Every other push is a backup | [3_GIT.md](3_GIT.md#the-push-gate-at-gits-own-hook) |
 
 - **Example 1.** The reviewer passes the feature branch's tip. The planner opens the pull request for that commit, with any tool.
@@ -189,10 +189,10 @@ The planner, and the reviewer when a review's range changes such a page, check d
 
 - **Example 1.** A check fails at close. The close is refused and names the check. The worker fixes and closes again.
 - **Example 2.** A feature branch fails its review. The planner starts one fix task per root cause, naming each blocking finding it covers, and the new tip is reviewed again.
-- **Example 3.** The approach is wrong. The planner abandons the task with a reason, on its own call or on the Human's ask, and a new task names the one it replaces.
+- **Example 3.** The approach is wrong. The planner abandons the task with a reason, on its own call or on the user's ask, and a new task names the one it replaces.
 - **Edge case.** A run started and never ended. No timer ends it. Once it is past its role's usual time, the next session start and the health check name it with a judgment, and the planner decides ([Debugging a stuck task](#debugging-a-stuck-task)).
 
-**Nothing waits on the Human** except what the Human decides: a waiver, the merge, lifting a freeze, and a change of intent or scope.
+**Nothing waits on the user** except what the user decides: a waiver, the merge, lifting a freeze, and a change of intent or scope.
 
 Every failure and its path, in the order a task meets them:
 
@@ -208,36 +208,36 @@ Every failure and its path, in the order a task meets them:
 | A doc line the commit wrote has an automated check finding | The close is refused and names each finding by type, subject, page:line and detail, before any check runs. The worker fixes the line, or adds the doc-review-ignore comment when the line is right ([3.1 Task](#31-task)) |
 | Merge or rebase conflict | The step is undone and names the files; the task stays in progress until settled |
 | Review fail | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
-| A reviewer ends with no verdict: an item of the review's checklist could not be done, and nothing blocks | The planner removes what stopped it and starts the reviewer again, naming the item, or asks the Human for a waiver |
+| A reviewer ends with no verdict: an item of the review's checklist could not be done, and nothing blocks | The planner removes what stopped it and starts the reviewer again, naming the item, or asks the user for a waiver |
 | Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, except a panel's ruling, and with `pr_tests` set a waiver too. A conflict is settled in a task |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
-| A check or a comment fails an open pull request | The planner starts fix tasks on the branch, each naming [its cause](#why-a-task-is-rework). The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort, after the Human's yes unless the project's account wrote it ([3.5](#35-pull-request-comment-triage)) |
+| A check or a comment fails an open pull request | The planner starts fix tasks on the branch, each naming [its cause](#why-a-task-is-rework). The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort, after the user's yes unless the project's account wrote it ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it |
-| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with pull requests off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A reviewed feature branch merged by a pull request the record does not hold moves once the base branch holds its work ([Merge gate](3_WORKFLOW.md#merge-gate)). A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
+| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the user makes by hand on GitHub is the user's own. When the syncer records the merge, or with pull requests off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A reviewed feature branch merged by a pull request the record does not hold moves once the base branch holds its work ([Merge gate](3_WORKFLOW.md#merge-gate)). A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
 | Design drift | The planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)), or abandons the task and replaces it |
-| Wrong approach, or nobody will finish | The planner abandons the task with a reason, on its own call or on the Human's ask; a new task names the one it replaces |
+| Wrong approach, or nobody will finish | The planner abandons the task with a reason, on its own call or on the user's ask; a new task names the one it replaces |
 | Nobody will merge the feature branch | The branch is abandoned with a reason and kept in git |
 | A run started and never ended | Past its role's usual time, named with a judgment at the next session start and by the health check; the planner decides ([Debugging a stuck task](#debugging-a-stuck-task)) |
 
 ## 3.5 Pull request comment triage
 
-**Each comment on a pull request is stored once, on the pull request: a comment on the conversation and a review comment on a line of the change alike. The planner turns a comment by the project's account into a fix task, unless it would change the issue's intent or scope: then the planner asks the Human. Anyone else's comment it tells the Human, and sorts after their yes ([who wrote a post](../architecture/ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it)).**
+**Each comment on a pull request is stored once, on the pull request: a comment on the conversation and a review comment on a line of the change alike. The planner turns a comment by the project's account into a fix task, unless it would change the issue's intent or scope: then the planner asks the user. Anyone else's comment it tells the user, and sorts after their yes ([who wrote a post](../architecture/ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it)).**
 
 ```mermaid
 flowchart TD
-    A["Trigger: sync with the remote, or the Human points at the pull request"] --> B["Each comment stored once on the pull request"]
+    A["Trigger: sync with the remote, or the user points at the pull request"] --> B["Each comment stored once on the pull request"]
     B --> N["Session start names each new comment with its pull request and feature branch"]
     N --> W{"Written by the project's account?"}
-    W -- no --> H["The planner tells the Human and waits for their yes"]
+    W -- no --> H["The planner tells the user and waits for their yes"]
     H --> C{"Would it change the issue's intent or scope?"}
     W -- yes --> C
-    C -- yes --> D["Recorded on the issue: the planner asks the Human"]
+    C -- yes --> D["Recorded on the issue: the planner asks the user"]
     C -- no --> E["Grouped into fix tasks through 3.1, on the same branch"]
     E --> F["New tip reviewed or waived, then the same pull request is updated"]
 ```
 
 - **Example 1.** A comment changes neither intent nor scope. It is grouped with others into fix tasks on the same branch. The new tip is reviewed or waived, and then the same pull request is updated.
-- **Example 2.** A comment would change the issue's scope. It is recorded on the issue and the planner asks the Human. Intent stays the Human's.
+- **Example 2.** A comment would change the issue's scope. It is recorded on the issue and the planner asks the user. Intent stays the user's.
 - **Example 3.** The comments are fetched a second time. The repo-wide comment lists keep each comment once by its remote id: a comment seen again, edited or not, updates its own row and never makes a second one.
 - **Edge case.** A comment's pull request is not in the record yet, as when the pull request list was cut short. The comment is put under no issue; the comment lists keep their place, so the next poll reads it again and stores it once the pull request is held.
 
@@ -263,7 +263,7 @@ stateDiagram-v2
 |---|---|
 | in_progress | Work may be done on it. The task's runs say whether an agent is on it. A stuck task stays in progress until the planner resumes or abandons it |
 | in_review | Old records only: a task from before every task went on a feature branch, waiting for its review or its pull request |
-| approved | Old records only: such a task, waiting for the Human's local merge |
+| approved | Old records only: such a task, waiting for the user's local merge |
 | done | Final. The task is fast-forward merged into its feature branch; the review or waiver is on the feature branch |
 | abandoned | Final, with a reason in `abandon_reason`. The task that replaces it names it |
 | failed | Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or abandons it, and abandoning its feature branch abandons it too |
@@ -276,10 +276,10 @@ A record from before schema version 31 named these states `open`, `closed`, `rea
 - **Example 2.** A task is abandoned. Its work reaches no branch. A new task can name the abandoned task it replaces, so a chain of retries reads as one line.
 - **Edge case 1.** Abandoning keeps what holds work ([3_GIT.md](3_GIT.md#closing-a-task)).
 
-**Review is the default, and a waiver is the Human's call.** Only the Human waives, on a terminal; tmb refuses an agent's waiver ([PERMISSIONS.md](../architecture/PERMISSIONS.md#3-the-planner-never-takes-the-humans-steps)).
+**Review is the default, and a waiver is the user's call.** Only the user waives, on a terminal; tmb refuses an agent's waiver ([PERMISSIONS.md](../architecture/PERMISSIONS.md#3-the-planner-never-takes-the-users-steps)).
 
 - **Example 1.** A task closes unreviewed. Its review state is on the feature branch, not the task ([3_WORKFLOW.md](3_WORKFLOW.md#review-state)).
-- **Example 2.** The Human waives a review. A waiver is given per feature branch, with a reason, on a terminal with a typed yes. It counts as a pass on the current commit and is kept in the record as a waiver. An agent's waiver is refused, even on the Human's ask.
+- **Example 2.** The user waives a review. A waiver is given per feature branch, with a reason, on a terminal with a typed yes. It counts as a pass on the current commit and is kept in the record as a waiver. An agent's waiver is refused, even on the user's ask.
 
 **Auditing is a join.** A task's story is its events in order, joined with its runs, check runs and reviews.
 
@@ -296,9 +296,9 @@ A record from before schema version 31 named these states `open`, `closed`, `rea
   - **Example.** An issue has one task in progress. Closing it in tmb is refused and names the task; once the task is finished or abandoned, the close goes through.
   - **Edge case.** The issue is closed on GitHub while its task is in progress. The task stays in progress, and every session start lists it under the closed issue, with the way out: finish it, or abandon it with `task_abandon`.
 
-**A freeze stops the work until the Human lifts it** (trustmybot/tmb#64). The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
+**A freeze stops the work until the user lifts it** (trustmybot/tmb#64). The user types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
 
-- **Refused while frozen:** every agent start whose role the host names (a worker's, a reviewer's, a created role's), at the gate as a recorded gate decision, and `task_start` and `task_close`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
+- **Refused while frozen:** every agent start whose role the host names (a worker's, a reviewer's, a created role's), at the gate as a recorded gate decision, and `task_start` and `task_close`, before they change anything. Each refusal names who froze, when and why, and says the user lifts it with `tmb unfreeze`.
 - **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task or a feature (`feature_abandon`), a `task_close` that marks a task failed, and `feature_start`. The syncer keeps polling.
 - **One freeze is in force at a time**, and the session start names it.
 - **Edge case.** A `task_close` already running when the freeze lands is not interrupted.
@@ -321,7 +321,7 @@ A record from before schema version 31 named these states `open`, `closed`, `rea
 |---|---|
 | `failed_check` | The failed check's id |
 | `review_comment` | The id of the comment on the pull request |
-| `human_feedback` | The pull request's id, or the id of the comment, note or decision on the task's issue that holds the Human's words |
+| `human_feedback` | The pull request's id, or the id of the comment, note or decision on the task's issue that holds the user's words |
 
 - **Given together or not at all.** One without the other is refused, and so is an id of another kind of record. The refusal says what to pass.
 - **Of the same work.** The pull request must be the one of the task's feature branch, or an old task's own. Anything else is refused.

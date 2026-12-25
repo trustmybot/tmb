@@ -44,7 +44,7 @@ const inForce = (repo: string | null = null) => listsInForce(store, readSettings
 const start = (budget?: number) => handleEvent({ type: "session-start", projectDir: dir, unattended: false, texts: { withRole: false, budget } }).context;
 
 describe("a list that follows the remote", () => {
-  test("is what was last kept, and config.toml keeps its bytes, the Human's comment included", () => {
+  test("is what was last kept, and config.toml keeps its bytes, the user's comment included", () => {
     set("labels", "remote");
     set("types", "remote");
     writeFileSync(config(), `# mine\n${readFileSync(config(), "utf8")}`);

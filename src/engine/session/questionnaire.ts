@@ -1,9 +1,9 @@
-// A questionnaire: the questions a command needs the Human to answer, worded once, here in the
+// A questionnaire: the questions a command needs the user to answer, worded once, here in the
 // engine, in a shape no host owns. A host's adapter lays it out for the host's question UI; the
 // terminal walks it one question at a time. Both ask the same thing.
 import { NOT_REPEATED } from "../workspace/index.ts";
 
-/** How a question is answered: one option, any number of them, or a yes or no the Human alone gives. */
+/** How a question is answered: one option, any number of them, or a yes or no the user alone gives. */
 export type QuestionKind = "pick_one" | "pick_several" | "consent";
 
 export type QuestionOption = {
@@ -11,7 +11,7 @@ export type QuestionOption = {
   value: string;
   /** The option in a few words. */
   label: string;
-  /** What the Human reads beside the label; on a card the planner shows, one short clause. */
+  /** What the user reads beside the label; on a card the planner shows, one short clause. */
   detail: string;
   /** The option tmb recommends, with `reason`. A consent question has none. */
   recommended?: true;
@@ -39,7 +39,7 @@ export type Question = {
   found: string[];
   /** What a typed answer that is no option is, such as "another branch name"; null when only the options answer. */
   other: string | null;
-  /** A step only the Human may take: with no one to answer it stays as it is, where another question takes its default. */
+  /** A step only the user may take: with no one to answer it stays as it is, where another question takes its default. */
   humanOnly: boolean;
   /** Where it is asked: everywhere, or only on a terminal, as a session applies tmb's recommendation for it and shows it. */
   asked: "everywhere" | "terminal";
@@ -55,7 +55,7 @@ export type Questionnaire = {
   questions: Question[];
 };
 
-/** An answer the question does not take, said so the Human can answer again. */
+/** An answer the question does not take, said so the user can answer again. */
 export class AnswerError extends Error {
   override name = "AnswerError";
 }

@@ -1,4 +1,4 @@
-// The Human's explanation style (IP-16): kept beside the feedback program's setting in the
+// The user's explanation style (IP-16): kept beside the feedback program's setting in the
 // program's state folder, told only in the planner's session start, never to a worker or the reviewer.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { AWAITING_REVIEW_HEADING, EXPLANATION_HEADING, handleEvent, readExplanationStyle, setExplanationStyle, writeSetting } from "../../../../src/engine/index.ts";
@@ -51,8 +51,8 @@ describe("the planner's session start", () => {
     expect(plannerStart()).toContain("explanation style is technical: use the field's precise terms");
   });
 
-  test("says the style applies only to replies to the Human, and docs, specs, decisions and agent messages stay precise", () => {
-    expect(plannerStart()).toContain("applies only to your replies to the Human; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style");
+  test("says the style applies only to replies to the user, and docs, specs, decisions and agent messages stay precise", () => {
+    expect(plannerStart()).toContain("applies only to your replies to the user; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style");
   });
 
   test("stays within the session text budget with the line in it", () => {

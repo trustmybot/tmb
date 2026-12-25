@@ -1,4 +1,4 @@
-// The command line's help, typo tips and colour, run as the Human runs tmb: a separate process
+// The command line's help, typo tips and colour, run as the user runs tmb: a separate process
 // whose output is piped, so it is not a terminal.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";

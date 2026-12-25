@@ -17,7 +17,7 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
   "check.lock", // held while an open session's look runs (Updater.claimLook)
   "last-check.json", // what the last update check found (Updater.keepOutcome)
   "update-mode.json", // the update mode (updates/update-mode.ts, UPDATE_MODE_FILE)
-  "notified.json", // the kept build the Human was told of (Updater.firstNoticeOf)
+  "notified.json", // the kept build the user was told of (Updater.firstNoticeOf)
   "feedback.json", // the feedback setting (engine/feedback/setting.ts, FEEDBACK_FILE)
   "feedback", // feedback drafts and the last-error file (engine/feedback/drafts.ts, last-error.ts)
   "explanation.json", // the explanation style (engine/explain/style.ts, EXPLANATION_FILE)

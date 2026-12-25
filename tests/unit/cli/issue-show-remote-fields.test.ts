@@ -100,7 +100,7 @@ describe("tmb issue show and the fields the sync keeps", () => {
     expect(text).toMatch(/ comment by mia \(MEMBER\) on the remote \(\w{26}\):\n  from afar/);
     expect(text).toMatch(/ comment by sam \(NONE\) on the remote \(\w{26}\):\n  \(text left out: written by sam, NONE, https:\/\/x\/c2\)/);
     expect(text).not.toContain("my script");
-    expect(text).toMatch(/ note by the Human \(\w{26}\):\n  mine/);
+    expect(text).toMatch(/ note by the user \(\w{26}\):\n  mine/);
   });
 });
 
@@ -146,7 +146,7 @@ describe("tmb issue show given a pull request tied to no issue", () => {
     mirrored("comment", "C1", { pull_request_id: id, body: "quokka comment", remote_author: "sam", author_association: "NONE" });
     const text = await show("o/r#4");
     expect(text).toContain(`- https://${REMOTE}/pull/4  open  (title left out: written by sam, NONE)`);
-    expect(text).toContain("only after the Human's yes");
+    expect(text).toContain("only after the user's yes");
     expect(text).not.toContain("quokka");
     expect((await run("o/r#4", "--json")).out).not.toContain("quokka");
   });

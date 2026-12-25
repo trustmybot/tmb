@@ -1,6 +1,6 @@
 // Keeps what tmb writes into a project out of the project's git, through the repository's
 // `.git/info/exclude` (the engine's shared code), so tmb never adds a line to the user's .gitignore and
-// `git add -A` commits no file of tmb's, unless the Human set `tmb_files` to shared: then the agent and
+// `git add -A` commits no file of tmb's, unless the user set `tmb_files` to shared: then the agent and
 // skill files show to git, and tmb still never adds or commits one.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -12,7 +12,7 @@ const RECORD_FOLDER: GitTarget = { path: PROJECT_DIR_NAME, folder: true };
 
 /**
  * Puts the host's files in git's view as the `tmb_files` setting says, and returns the lines to tell
- * the Human. The record folder and the machine files go into `.git/info/exclude`; so do the agent and
+ * the user. The record folder and the machine files go into `.git/info/exclude`; so do the agent and
  * skill files while private. While shared, the lines tmb added for those files earlier come out.
  * Nothing is added to a .gitignore, and a project in no git work tree has no line to add or take
  * out. A config file that does not read leaves git's view by what was last applied.

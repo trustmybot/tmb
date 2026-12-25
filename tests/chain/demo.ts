@@ -21,10 +21,10 @@ export const FOREIGN_HOOK_REFS = "lint-refs";
 /** Lays the demo app out in the world's project folder; returns each repo's first commit. */
 export function buildDemoApp(world: World): Record<string, string> {
   const commitEnv = {
-    GIT_AUTHOR_NAME: "Demo Human",
+    GIT_AUTHOR_NAME: "Demo user",
     GIT_AUTHOR_EMAIL: "human@example.com",
     GIT_AUTHOR_DATE: FIXED,
-    GIT_COMMITTER_NAME: "Demo Human",
+    GIT_COMMITTER_NAME: "Demo user",
     GIT_COMMITTER_EMAIL: "human@example.com",
     GIT_COMMITTER_DATE: FIXED,
   };

@@ -54,7 +54,7 @@ export function defaultParts(): CodexParts {
 /** The session listener's hooks, typed against tmb's Codex hook names. */
 const SESSION_LISTENER = {
   start: ["session-start"],
-  // The Human's prompt and a tool call each show the session is still in use.
+  // The user's prompt and a tool call each show the session is still in use.
   renew: ["user-prompt-submit", "pre-tool-use"],
   stop: ["session-end"],
   leaseMs: LISTENER_LEASE_MS,
@@ -115,7 +115,7 @@ export class CodexAdapter implements HostAdapter {
 
   /**
    * As setup, but moves nothing: wiring in the project's own files stays there. Codex runs no hook the
-   * Human has not reviewed, so hooks moved with no one watching would leave tmb's gates off, unsaid. For the same reason it
+   * user has not reviewed, so hooks moved with no one watching would leave tmb's gates off, unsaid. For the same reason it
    * leaves the user-wide entry alone when another program is named there.
    */
   refresh(projectDir: string, tmbCommand: readonly string[]): string[] {
@@ -188,13 +188,13 @@ export class CodexAdapter implements HostAdapter {
 
   /**
    * What tmb keeps out of git: the project's own config and hooks files while they are an earlier build's of tmb's, always; each agent file
-   * and skill folder of tmb's, unless tmb_files is shared; never the .codex or .agents folder, where the Human keeps their own files.
+   * and skill folder of tmb's, unless tmb_files is shared; never the .codex or .agents folder, where the user keeps their own files.
    */
   gitTargets(projectDir: string): HostGitTargets {
     const { roleFiles, skillFiles } = this.parts;
     const made = readCreated(projectDir);
     const machine: string[] = [];
-    // A config or hooks file tmb made holds only a machine-specific path; one the Human made stays theirs.
+    // A config or hooks file tmb made holds only a machine-specific path; one the user made stays theirs.
     if (made.config) machine.push(path.join(projectDir, FILES.config));
     if (made.hooks) machine.push(path.join(projectDir, FILES.hooks));
     // A skill's folder, reference files and all, is tmb's while its SKILL.md is.
@@ -216,7 +216,7 @@ export class CodexAdapter implements HostAdapter {
     return lines;
   }
 
-  /** The agent and skill files of tmb's the Human edited since tmb wrote them, kept as theirs. */
+  /** The agent and skill files of tmb's the user edited since tmb wrote them, kept as theirs. */
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
@@ -287,8 +287,8 @@ export class CodexAdapter implements HostAdapter {
   }
 
   /**
-   * Codex loads a project's own .codex folder only once the Human trusted the project, and runs no hook they have not reviewed.
-   * Its sandbox keeps `.git` read-only, so the Human grants a worker the folders a commit writes; tmb never writes that grant.
+   * Codex loads a project's own .codex folder only once the user trusted the project, and runs no hook they have not reviewed.
+   * Its sandbox keeps `.git` read-only, so the user grants a worker the folders a commit writes; tmb never writes that grant.
    */
   pendingSteps(projectDir: string): string[] {
     const { userWide, toolServer } = this.parts;

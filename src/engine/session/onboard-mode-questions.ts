@@ -1,4 +1,4 @@
-// Onboard's questions on the remote: which logins are the Human's, how much comes in (the sync
+// Onboard's questions on the remote: which logins are the user's, how much comes in (the sync
 // preset), and under `participating` whose mentions count.
 import type { Question } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
@@ -25,7 +25,7 @@ const PRESET_DETAILS: Record<Exclude<SyncPreset, "all-activity">, string> = {
 export const NO_ACCOUNT = "none";
 
 /**
- * Which logins are the Human's, proposing those `gh` is signed in as; null while none is known. A
+ * Which logins are the user's, proposing those `gh` is signed in as; null while none is known. A
  * login of several is not recommended over another, as any may be an agent's own.
  */
 export function accountQuestion(logins: readonly string[]): Question | null {

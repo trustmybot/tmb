@@ -130,7 +130,7 @@ export class Store {
   readonly releases: ReleaseRepository;
   /** The accounts on the remotes, by login: the syncer writes them. */
   readonly accounts: AccountRepository;
-  /** The Human's changes to mirrored issues that the remote did not take yet, and how each was settled. */
+  /** The user's changes to mirrored issues that the remote did not take yet, and how each was settled. */
   readonly pendingChanges: PendingChangeRepository;
   /** The values of mirrored issues that nothing writes on the remote without the token of the value there. */
   readonly remoteGuards: RemoteGuardRepository;

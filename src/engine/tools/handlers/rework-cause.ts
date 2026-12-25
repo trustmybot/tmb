@@ -8,7 +8,7 @@ import type { ReworkCause } from "./task-inputs.ts";
 const RESTS_ON: Record<ReworkCause, string> = {
   failed_check: "a failed check's id, which failed_check_list gives",
   review_comment: "the id of a comment on a pull request, which the list of changes outside this chat names",
-  human_feedback: "the id of the pull request, or of the comment or note on the task's issue that holds the Human's words, which issue_get gives",
+  human_feedback: "the id of the pull request, or of the comment or note on the task's issue that holds the user's words, which issue_get gives",
 };
 
 /** The work a task belongs to; `taskId` is null for a new task, `featureId` for an old task with a branch of its own. */

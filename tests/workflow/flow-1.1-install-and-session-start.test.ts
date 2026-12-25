@@ -1,5 +1,5 @@
 // Flow 1.1, Install and session start (docs/flows/FLOWS.md): this file is its scenario test.
-// `tmb init` on a fresh project, run as the Human runs it, then the host's session start. The
+// `tmb init` on a fresh project, run as the user runs it, then the host's session start. The
 // one-step install itself is the Install layer's (tests/install).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
@@ -47,7 +47,7 @@ describe("flow 1.1: install and session start", () => {
     expect(privateTmbEntry(project)).toMatchObject({ command: process.execPath, args: [CLI, "mcp", "--host", "claude-code"] });
     expect(existsSync(path.join(project, ".mcp.json"))).toBe(false);
 
-    // The Human opens the host: its session start gives the planner its role and the project's state.
+    // The user opens the host: its session start gives the planner its role and the project's state.
     const context = sessionStart(project);
     expect(context.split("\n")[0]).toBe(PLANNER_ROLE.split("\n")[0]);
     expect(context).toContain("## The project's settings are not set");

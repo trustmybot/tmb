@@ -1,4 +1,4 @@
-// `tmb feedback` as the Human runs it (trustmybot/tmb#122, #446): on, off and status, the draft with
+// `tmb feedback` as the user runs it (trustmybot/tmb#122, #446): on, off and status, the draft with
 // and without a terminal, and adding a report to a matching one. gh is a stub throughout.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -108,7 +108,7 @@ describe("tmb feedback with matching reports", () => {
     return { out, io: { out: (line: string) => out.push(line), err: (line: string) => out.push(`ERR ${line}`), ask: async () => queue.shift() ?? null, cwd: project } };
   }
 
-  test("prints the matches before asking, and adds the report to the one the Human picks", async () => {
+  test("prints the matches before asking, and adds the report to the one the user picks", async () => {
     keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom\nmore", stack: null });
     const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
     const run = io(["It broke.", "1", "y"]);

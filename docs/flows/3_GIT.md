@@ -6,16 +6,16 @@ Where the work sits in git at each step of a task, in time order: what the engin
 flowchart LR
     B["Engine cuts a branch from a fresh base"] --> W["Worker commits in the task's worktree"]
     W --> C["Close: the checks pass on the commit"]
-    C --> R["Review: a pass, or the Human's waiver"]
-    R --> P["Planner or Human opens the pull request on the covered commit"]
-    P --> M["Human merges the pull request"]
+    C --> R["Review: a pass, or the user's waiver"]
+    R --> P["Planner or the user opens the pull request on the covered commit"]
+    P --> M["User merges the pull request"]
 ```
 
 ## Local is canonical, origin is downstream
 
 **The local branch is the source of truth at every step. tmb sends work to origin only through a push the engine makes.**
 
-- **Example 1.** A worker commits in its task's worktree. Nothing leaves the machine, so the Human can inspect, rebase or drop anything before it reaches origin.
+- **Example 1.** A worker commits in its task's worktree. Nothing leaves the machine, so the user can inspect, rebase or drop anything before it reaches origin.
 - **Example 2.** No worker or reviewer pushes. The engine cuts the branches and worktrees, fast-forward merges and pushes the backup, so each is recorded; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 - **Edge case.** A project has no remote. Nothing is pushed, and the local branch is all there is ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
@@ -35,7 +35,7 @@ The other gates are in [ENGINE.md](../architecture/ENGINE.md#containment).
 
 | Actor | Place |
 |---|---|
-| The Human and the planner | The project's main folder, which stays on its branch for the whole task. The planner writes a docs task in that task's worktree. |
+| The user and the planner | The project's main folder, which stays on its branch for the whole task. The planner writes a docs task in that task's worktree. |
 | A worker | Only the task's worktree, on the task's branch |
 | Origin | The remote. The base branch is the branch pull requests merge into |
 
@@ -66,12 +66,12 @@ That repository is origin's. On a fork, where [`issue_remote`](../architecture/C
 | A task | The feature branch's tip |
 
 - **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
-- **Edge case 3.** The local base branch holds commits the base lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the Human pushes them through a reviewed branch if they are meant to land.
+- **Edge case 3.** The local base branch holds commits the base lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the user pushes them through a reviewed branch if they are meant to land.
 
 **When the base branch moves later, the feature branch merges it in.**
 
 - **Example.** The planner merges the base branch into the feature branch before the review, with any git tool, and never rebases, since the branch is already pushed.
-- **Edge case.** The merge conflicts. The planner aborts it and settles it in a task on the branch, or raises it to the Human.
+- **Edge case.** The merge conflicts. The planner aborts it and settles it in a task on the branch, or raises it to the user.
 
 The code graph follows the branches; it comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package ([its design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
 
@@ -103,7 +103,7 @@ What stays after a task is done or abandoned:
 
 ## The push gate at git's own hook
 
-**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, a squash of covered work aside ([below](#what-the-gate-counts)), and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
+**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or user waiver covers, a squash of covered work aside ([below](#what-the-gate-counts)), and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
 
 git runs the repo's pre-push hook on every push and hands it the exact refs and commits. The gate reads no command text, so no shell form can hide a push from it. The hook runs inside the repo being pushed, so the policy is that repo's.
 
@@ -120,21 +120,21 @@ flowchart TD
     E -- no --> G{"A ref pushes to the base branch?"}
     G -- no --> F{"A ref rewrites, or deletes while open, a recorded feature branch?"}
     F -- "yes, and it is not tmb's lease push after a reopen" --> X3["Denied"]
-    F -- no --> OK1["Allowed: a feature branch's fast-forward, a task branch or the Human's own branch is a backup"]
+    F -- no --> OK1["Allowed: a feature branch's fast-forward, a task branch or the user's own branch is a backup"]
     G -- yes --> I{"Every commit it brings is held by a covered tip, or is a squash of one?"}
     I -- yes --> OK3["Allowed"]
     I -- no --> X2["Denied, naming the commits and the next step"]
 ```
 
 - **Example 1.** The engine pushes a feature branch as a backup. It fast-forwards the branch and no ref goes to the base branch, so the gate allows it.
-- **Example 2.** The Human types a push to the base branch that brings a commit no covered tip holds. The gate denies it and names the commits and the next step.
+- **Example 2.** The user types a push to the base branch that brings a commit no covered tip holds. The gate denies it and names the commits and the next step.
 - **Edge case.** The record file is there but empty. That counts as damaged, so the gate denies the push ([ENGINE.md](../architecture/ENGINE.md#gates-fail-closed)).
 
 ### A feature branch is never rewritten
 
 **A push to a feature branch the repo's record holds must fast-forward it: the remote's old tip must be an ancestor of the new one. A force-push is refused, by an agent or by hand. One exception: tmb's own lease push after a squash-merge reopen.**
 
-- **Example 1.** The Human resets a feature branch and types `git push --force`. The new tip does not hold the tip the remote has, so the gate denies it and says to fetch, merge or put the commits on top, and push without forcing.
+- **Example 1.** The user resets a feature branch and types `git push --force`. The new tip does not hold the tip the remote has, so the gate denies it and says to fetch, merge or put the commits on top, and push without forcing.
 - **Example 2.** A reopen after a squash merge moved the branch to the base tip (`moved_to_base`), so its next push does not descend from the old round on the remote. The engine pushes it with a lease on that old tip. The gate allows it only when the remote's old tip is the one the reopen moved away from, and the new tip is the last one tmb made on the branch, both read from the record. A caller cannot claim the exception: no flag or environment variable grants it.
 - **Example 3.** A lease push whose old tip is any other commit, such as one someone else pushed since, is denied.
 - **Example 4.** Deleting a feature branch on the remote is denied while it is open, its pull request is open, or it is approved. A merged, closed or abandoned one's copy may be deleted; its rewrite is still denied, since a reopen carries the same branch on.
@@ -142,7 +142,7 @@ flowchart TD
 
 ### What the gate counts
 
-**A commit is covered when a pass or a Human waiver sits on that exact commit.** That commit is a feature branch's tip, or, from before every task went on a feature branch, a task's commit.
+**A commit is covered when a pass or a user waiver sits on that exact commit.** That commit is a feature branch's tip, or, from before every task went on a feature branch, a task's commit.
 
 - **Example 1.** A pushed range holds a merge commit. The gate leaves it out: a merge commit brings no change of its own.
 - **A squash by hand.** A commit whose tree is that of a clean merge of a covered commit into its parent brings only reviewed work, so it goes through. With any other change in it, or only part of the covered work, it is refused. It needs git 2.38 or later.
@@ -151,10 +151,10 @@ flowchart TD
 
 ### Whom the gate judges
 
-**The gate judges every push to the base branch, the Human's too, and records each decision with who pushed.**
+**The gate judges every push to the base branch, the user's too, and records each decision with who pushed.**
 
-- **Example 1.** The engine pushes for an agent. The record names that agent. A push with no name is the Human's.
-- **Example 2.** The Human pushes a branch other than the base. It goes freely, so the Human's own branches need no waiver.
+- **Example 1.** The engine pushes for an agent. The record names that agent. A push with no name is the user's.
+- **Example 2.** The user pushes a branch other than the base. It goes freely, so the user's own branches need no waiver.
 - **Edge case.** A push comes from a task's worktree. Linked worktrees share the hook, so the gate judges it as a push from the repo the worktree was cut from.
 
 ### The hook file
@@ -165,7 +165,7 @@ flowchart TD
 |---|---|
 | Setup writes its own hook | The hook names its project: setup writes the project's folder into it, relative to the repo's top, so the gate never searches for it |
 | The hook is another tool's, as husky and lefthook write | tmb leaves it alone. The gate is off there, and setup, every session start and the health check say so until the gate is on or the repo is exempt |
-| The Human says yes to adding the gate | tmb adds one line first in that hook, so the gate sees every pushed ref before the rest runs. The line is safe to commit: it calls the program by name, does nothing where the program is not installed, and hands the same refs on |
+| The user says yes to adding the gate | tmb adds one line first in that hook, so the gate sees every pushed ref before the rest runs. The line is safe to commit: it calls the program by name, does nothing where the program is not installed, and hands the same refs on |
 | That hook is not written for a shell | tmb does not change it, and says how to call the gate by hand |
 | The repo already holds a tmb project | Setup refuses a second one and says why: one repo holds one tmb project |
 | tmb is removed | tmb deletes the hook it wrote, or takes out its one line. A hook that is not tmb's stays |
@@ -175,12 +175,12 @@ flowchart TD
 
 ### Beyond the local hook
 
-**A local hook can be skipped, so the gate also has a place on the server. It holds there only when the Human requires it.**
+**A local hook can be skipped, so the gate also has a place on the server. It holds there only when the user requires it.**
 
 - **Example 1.** Each verdict or waiver sets a commit status named tmb/review on that exact commit: success for a pass or a waiver, failure for a fail. The repo's branch protection can require it before a merge.
-- **Example 2.** The protection settings are the Human's. tmb says whether the base branch requires the mark and how to turn that on, and never changes the settings. The remote host is the last line of defence: tmb's hook does not replace the branch rules the Human sets there.
-- **Example 3.** tmb does not control what the Human does by hand. A pull request the Human opens, and the merge button, are the Human's own. The mark stops such a merge only when it is a required check.
-- **Example 4.** tmb sends the mark with the Human's own GitHub command line, and only when origin is a GitHub repo. The mark is a convention among people who can write to the repo, not proof.
+- **Example 2.** The protection settings are the user's. tmb says whether the base branch requires the mark and how to turn that on, and never changes the settings. The remote host is the last line of defence: tmb's hook does not replace the branch rules the user sets there.
+- **Example 3.** tmb does not control what the user does by hand. A pull request the user opens, and the merge button, are the user's own. The mark stops such a merge only when it is a required check.
+- **Example 4.** tmb sends the mark with the user's own GitHub command line, and only when origin is a GitHub repo. The mark is a convention among people who can write to the repo, not proof.
 - **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review or waiver, or once the syncer reads a pull request whose head is that commit, or, with pull requests off in [`sync`](../architecture/CONFIG.md#sync), when `feature_list` runs after its push. It never fails the review.
 
 The health check counts the commits on each base branch that went around tmb. It also finds a gate that was skipped from what the sync with the remote recorded (trustmybot/tmb#70): a pull request merged into a repo's base branch whose head commit holds no passing review and no waiver in the record. The health check names each one with its address and head commit, and the session start names it once, among the pull requests that ended since the last session. It reads the record only: no new row and no call to the remote.
@@ -192,17 +192,17 @@ The health check counts the commits on each base branch that went around tmb. It
 ```mermaid
 flowchart TD
     A["The base moves while a pull request is open"] --> D["Planner merges the base into the local feature branch"]
-    D -- conflict --> E["Merge aborted; settled in a task, or raised to the Human"]
+    D -- conflict --> E["Merge aborted; settled in a task, or raised to the user"]
     D --> F["Kept local"]
     F --> G["The new tip is reviewed or waived"]
-    G --> H["The planner or the Human pushes it to the same pull request"]
+    G --> H["The planner or the user pushes it to the same pull request"]
 ```
 
 - **Example.** The planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
 
 ## Multi-repo workspaces
 
-**A project is a set of repos sharing one record.** Its workspace is the folder where the Human ran `tmb init`, and the record is kept there.
+**A project is a set of repos sharing one record.** Its workspace is the folder where the user ran `tmb init`, and the record is kept there.
 
 ### Setup decides the workspace's shape
 
@@ -235,7 +235,7 @@ flowchart TD
 
 **The record keeps the set of repos, so no later step scans or guesses.**
 
-- **Example.** The Human runs setup again. It adds what appeared and drops what is gone, with a line for each.
+- **Example.** The user runs setup again. It adds what appeared and drops what is gone, with a line for each.
 
 ### The work names its repo
 
@@ -263,4 +263,4 @@ flowchart TD
 
 ### A repo can be exempt
 
-- **Example.** A repo holds fixtures that never ship, and tmb does no work in it. The Human marks it exempt: it is listed in the record and left untouched, with no task, no hook, no code graph and no push gate.
+- **Example.** A repo holds fixtures that never ship, and tmb does no work in it. The user marks it exempt: it is listed in the record and left untouched, with no task, no hook, no code graph and no push gate.

@@ -1,6 +1,6 @@
 // The machine's checks of updating: the old builds kept on disk, a downloaded update not yet
 // applied, session entries of ended processes, and files an update left half-way
-// (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
+// (trustmybot/tmb#160). Each reads only; a fix runs only after the user's yes.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { formatBytes, keptBuilds, type LastLook, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
@@ -146,7 +146,7 @@ export function updateCheck(env: DoctorEnv): Finding[] {
         fix: { say: `\`${name} update\` looks again and keeps the right one` },
       }));
     } else {
-      // In the other modes it waits as the Human chose, and was told of.
+      // In the other modes it waits as the user chose, and was told of.
       const { mode } = readUpdateMode(env.stateDir);
       const why = mode === "auto" ? "an open session's next look, or a session's end, installs it" : `the update mode is ${mode}, so it waits for \`${name} update\``;
       const behind = howFarBehind(env.version, staged.version, env.installed, file);

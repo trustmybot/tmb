@@ -1,5 +1,5 @@
 // `tmb uninstall`: removes the running program from this machine, with its state folder and the
-// builds kept there (trustmybot/tmb#498). It is the Human's alone: the command line's Human gate
+// builds kept there (trustmybot/tmb#498). It is the user's alone: the command line's user-only gate
 // prints the plan, then runs it only on a terminal after a typed yes. A host's entry shared by all
 // projects goes too when it runs this program. What is in a project stays: each is undone there with `tmb remove`.
 import { spawn } from "node:child_process";
@@ -111,7 +111,7 @@ function isInside(file: string, dir: string): boolean {
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
-/** What the Human reads before the yes: each path that goes, and what stays in the projects. */
+/** What the user reads before the yes: each path that goes, and what stays in the projects. */
 export function uninstallPlanLines(plan: UninstallPlan): string[] {
   const name = runningName();
   const lines = ["tmb uninstall deletes:", `  ${plan.program} (the program)`];

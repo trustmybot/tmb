@@ -199,7 +199,7 @@ export class FeatureService {
    * Ends a feature branch without a merge tmb saw, with the reason (trustmybot/tmb#214): one nobody
    * will merge, or one whose work reached the base branch in a way tmb cannot tell. Open, closed and
    * ready branches are dropped; one whose pull request is open is not, since GitHub could still merge
-   * it: the Human closes the pull request first. Refused while a task on it is in progress, since its
+   * it: the user closes the pull request first. Refused while a task on it is in progress, since its
    * worker may still be running, or in review. A failed task on it is abandoned with the branch, with
    * the same reason, so the session start stops naming it. The branch itself is kept, so nothing
    * committed is lost.

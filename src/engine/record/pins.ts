@@ -1,4 +1,4 @@
-// Pins: the rows the Human keeps at the top of a dashboard list. They are kept the way the program
+// Pins: the rows the user keeps at the top of a dashboard list. They are kept the way the program
 // tie is kept, as a history like a setting: each pin or unpin is one setting change under the key
 // `pins.<list>`, for the repo its row belongs to, and the newest change holds the list's current
 // pins, newest first. No table of their own, so a build without pins opens the same record.
@@ -76,7 +76,7 @@ export function pinsByRepo(store: Store, list: PinList): RepoPins[] {
 const samePin = (a: { kind: string; id: string }, b: { kind: string; id: string }) => a.kind === b.kind && a.id === b.id;
 
 function assertTarget(actor: Actor, target: PinTarget): void {
-  if (actor.kind !== "human") throw new ValueError("only the Human pins and unpins rows");
+  if (actor.kind !== "human") throw new ValueError("only the user pins and unpins rows");
   if (!isPinList(target.list)) throw new ValueError(`a pin's list must be one of ${PIN_LISTS.join(", ")}, got ${JSON.stringify(target.list)}`);
   if (!isPinKind(target.list, target.kind)) throw new ValueError(`a pin on ${target.list} names a row of kind ${PIN_KINDS[target.list].join(" or ")}, got ${JSON.stringify(target.kind)}`);
 }
@@ -86,7 +86,7 @@ function recordPins(store: Store, actor: Actor, target: PinTarget, from: Pin[], 
 }
 
 /**
- * Pins a row for the Human, newest first. A row already pinned changes nothing; a fourth row is
+ * Pins a row for the user, newest first. A row already pinned changes nothing; a fourth row is
  * refused, naming the cap. Pins whose rows `exists` no longer finds are dropped first.
  */
 export function pinRow(store: Store, actor: Actor, target: PinTarget, exists: PinnedRowExists = () => true): { changed: boolean; pins: Pin[] } {
@@ -102,7 +102,7 @@ export function pinRow(store: Store, actor: Actor, target: PinTarget, exists: Pi
   return { changed: true, pins: to };
 }
 
-/** Unpins a row for the Human; a row not pinned changes nothing. */
+/** Unpins a row for the user; a row not pinned changes nothing. */
 export function unpinRow(store: Store, actor: Actor, target: PinTarget): { changed: boolean; pins: Pin[] } {
   assertTarget(actor, target);
   const from = pinsIn(store, target.list, target.repo);

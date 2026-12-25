@@ -73,7 +73,7 @@ describe("a change to a mirrored issue's milestone", () => {
     await run("issue_update", HUMAN, { id, milestone: "" }, writer);
     expect(edits[1]!.milestone).toBeNull();
     expect(store.getIssue(id)!.milestone).toBeNull();
-    expect(takeOutsideChanges(store)).toContain(": milestone removed, by the Human");
+    expect(takeOutsideChanges(store)).toContain(": milestone removed, by the user");
   });
 
   test.each([
@@ -140,7 +140,7 @@ describe("a change to a mirrored issue's priority", () => {
   };
   const pending = (id: string) => store.pendingChanges.list(id).map(({ field, value, state, why, sendingUntil }) => ({ field, value, state, why, sendingUntil }));
 
-  test("is sent with GitHub's value as its base, and recorded with the fields it stands in, in one event of the Human's", async () => {
+  test("is sent with GitHub's value as its base, and recorded with the fields it stands in, in one event of the user's", async () => {
     const id = prioritized();
     const targets: RemoteIssueTarget[] = [];
     const { writer, edits } = taking({ fields: { Effort: "8", Priority: "Low" } });

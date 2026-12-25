@@ -1,6 +1,6 @@
-// `tmb freeze --reason <text>` and `tmb unfreeze`: the Human stops all work in the project, and
-// lets it go on again (trustmybot/tmb#64). One freeze is in force at a time. Both are the Human's
-// alone, so the command line runs them only on a terminal, after the Human types yes.
+// `tmb freeze --reason <text>` and `tmb unfreeze`: the user stops all work in the project, and
+// lets it go on again (trustmybot/tmb#64). One freeze is in force at a time. Both are the user's
+// alone, so the command line runs them only on a terminal, after the user types yes.
 import { parseArgs } from "node:util";
 import { openProjectStore, projectRootOf, runningName, type Store } from "../../engine/index.ts";
 import { HUMAN, listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
@@ -40,7 +40,7 @@ export class FreezeCommand extends ParsedCommand<string> {
   usage(): string {
     return `  tmb freeze --reason <text>
                             Freeze all work in the project: starting a task and closing one
-                            are refused until tmb unfreeze (the Human only, on a terminal)`;
+                            are refused until tmb unfreeze (the user only, on a terminal)`;
   }
 
   protected parse(args: readonly string[]): string {
@@ -77,7 +77,7 @@ export class UnfreezeCommand extends ParsedCommand<void> {
   }
 
   usage(): string {
-    return `  tmb unfreeze              Lift the freeze tmb freeze put on the project's work (the Human
+    return `  tmb unfreeze              Lift the freeze tmb freeze put on the project's work (the user
                             only, on a terminal)`;
   }
 

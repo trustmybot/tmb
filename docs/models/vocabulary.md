@@ -2,6 +2,8 @@
 
 One row per thing the docs and prompts name: its key, the other words pages use for it, and the names it had before. The doc review reads this table when a task closes: a retired name on a line the task added or changed refuses the close, unless the line explains the rename.
 
+"The user" is the person tmb works for. "The Human" is its retired name, kept only on [PRINCIPLES.md](../architecture/PRINCIPLES.md) and [ROLES.md](../architecture/ROLES.md), which define tmb at a high level: a line changed there that names the Human ends with `<!-- doc-review-ignore: retired_name -->`.
+
 The docs task that renames a thing adds the old name to the retired column in the same commit.
 
 | key | aliases | retired |
@@ -157,7 +159,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:actor_source | actor_source |  |
 | term:actor_remote | actor_remote |  |
 | term:actor_session | actor_session |  |
-| role:human | the Human |  |
+| role:human | the user | the Human |
 | role:planner | the planner, bro, the host's main agent |  |
 | role:worker | the worker |  |
 | role:reviewer | the reviewer |  |
@@ -218,7 +220,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | gate:merge | merge gate |  |
 | gate:freeze |  |  |
 | gate:checks | checks at close |  |
-| gate:human_only | typed yes, human-only step, steps only you may take |  |
+| gate:human_only | typed yes, user-only step, steps only you may take |  |
 | gate:foreign_hooks |  |  |
 | gate:worker | worker gate |  |
 | gate:review | review gate, review gates |  |

@@ -11,7 +11,7 @@ import { type BugForm, type FeedbackRepo, type FormAnswers, formIssueBody, type 
 export type ReportInput = {
   /** One sentence: what went wrong. */
   summary: string;
-  /** What was being done, in the Human's or the planner's words. */
+  /** What was being done, in the user's or the planner's words. */
   whatHappened: string;
   /** The command or tool that failed. */
   command?: string | null;
@@ -54,8 +54,8 @@ function replaceFolder(text: string, folder: string, name: string): string {
 }
 
 /**
- * Best-effort cleaning before the Human sees a report: the project's folder becomes `<project>`
- * and the home folder `~`, and values that look like tokens or passwords are removed. The Human
+ * Best-effort cleaning before the user sees a report: the project's folder becomes `<project>`
+ * and the home folder `~`, and values that look like tokens or passwords are removed. The user
  * reads every report because this cannot be complete.
  */
 export function cleanText(text: string, paths: CleanPaths): string {
@@ -113,7 +113,7 @@ export function formMarker(form: BugForm): string {
 /**
  * The issue body for the GitHub CLI route: each field of the form under its label, as GitHub
  * writes a submitted form, with `_No response_` for one tmb does not know; then the hidden line.
- * The required checkboxes are ticked: the Human's yes to the whole report is that check.
+ * The required checkboxes are ticked: the user's yes to the whole report is that check.
  */
 export function issueBody(form: BugForm, values: Partial<Record<KnownField, string>>): string {
   const known = values as Record<string, string | undefined>;

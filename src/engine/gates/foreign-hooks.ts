@@ -111,7 +111,7 @@ export function foreignHooks(projectDir: string, repos: RepoPolicies | null): Fo
 }
 
 /**
- * Puts tmb's one line first in a hook that is not tmb's, after its shebang, after the Human's yes;
+ * Puts tmb's one line first in a hook that is not tmb's, after its shebang, after the user's yes;
  * an older or misplaced added line is taken out first. Returns what it did.
  */
 export function addToForeignHook(hook: ForeignHook, program: string, projectDir: string): string {
@@ -142,7 +142,7 @@ export function pushGateOffLine(projectDir: string): string | null {
     const off = foreignHooks(projectDir, repos);
     if (off.length === 0) return null;
     const where = off.map((hook) => `${hook.dir} (its hook ${hook.file} is another tool's)`).join(", ");
-    return `The push gate is off in ${where}: a push from there reaches the remote without tmb's review. \`${runningName()} init --add-push-gate\` or \`${runningName()} doctor --fix\` adds tmb's one line to the hook, with the Human's yes.`;
+    return `The push gate is off in ${where}: a push from there reaches the remote without tmb's review. \`${runningName()} init --add-push-gate\` or \`${runningName()} doctor --fix\` adds tmb's one line to the hook, with the user's yes.`;
   } catch {
     return null;
   }

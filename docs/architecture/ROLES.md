@@ -20,6 +20,8 @@ flowchart LR
 | Worker | A subagent the host starts | Functionality | Codes. A contradiction it meets between the spec, a doc or a decision and the code goes in one short note in its report; it does no wider search. |
 | Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. The gates accept only its verdict, the planner's ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), or a Human waiver. It reuses the evidence in its brief and probes what that leaves open; a contradiction it meets is a note, not a finding. |
 
+The Human is the person every other page and prompt calls the user; [PRINCIPLES.md](PRINCIPLES.md) uses the same name. <!-- doc-review-ignore: retired_name -->
+
 A worker, a reviewer or an agent the project created may instead be another host's main agent, started by the planner ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
 
 ## Why three roles
@@ -59,7 +61,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Owns product acceptance** | For each outcome an issue requires, once the task items that serve it are ticked, records an observable example, the evidence that shows it and its status: met, unmet, untested, blocked or removed by the Human. It runs the product check after a waived review too, at the first stable slice and before it reports a goal met; an intermediate pull request claims no goal met. An unmet outcome goes to the Human, and its fix is a new task. On uncertain work, the first task tests the riskiest assumption. At a significant delivery it reports to the Human unasked: outcomes met and open, the review and an explicit recommendation. |
 | **Picks the review** | Picks a standard or a deep review while planning, before a task starts, with its reason, and may change it as the work turns out; the Human's ask wins. A deep review always runs the tmb-system-review skill, Focused (a self-assessment) or Independent (a fresh context), without asking; a Full one runs only when the Human asks. A [panel review](../flows/3_WORKFLOW.md#panel-review) needs the Human's yes each time. It reuses a review whose evidence and assumptions still hold and reassesses only what a change touches. Workers and the reviewer never pick. |
 | **Talks to the Human** | Only the planner asks the Human questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
-| **Never takes the Human's steps** | It never waives a review (tmb refuses an agent's waiver; the Human waives on a terminal) and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-never-takes-the-humans-steps)). |
+| **Never takes the Human's steps** | It never waives a review (tmb refuses an agent's waiver; the Human waives on a terminal) and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-never-takes-the-users-steps)). <!-- doc-review-ignore: retired_name --> |
 | **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel sessions](#parallel-sessions)). |
 | **Keeps the codebase small** | With the [tmb-code-cleanup](../../prompts/skills/tmb-code-cleanup/SKILL.md) skill: finds code to remove or merge from the code graph, and keeps code and tests inside their modules. |
 

@@ -39,7 +39,7 @@ const WORDS = {
   pending_change: ["base", "theirs"],
 } as const;
 
-/** Whether a change of this field is of the issue's own text: the value the Human asks for is then an edit of it, so it may repeat its writer's words. */
+/** Whether a change of this field is of the issue's own text: the value the user asks for is then an edit of it, so it may repeat its writer's words. */
 const isOfText = (field: unknown): boolean => field === "title" || field === "body";
 /** The fields that hold the writer's words in the events of one record, of which `first` is the first. */
 const wordsIn = (kind: keyof typeof WORDS, first: StoredEvent): readonly string[] => (kind === "pending_change" && isOfText(first.data.field) ? [...WORDS[kind], "value"] : WORDS[kind]);

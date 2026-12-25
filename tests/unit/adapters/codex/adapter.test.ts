@@ -1,4 +1,4 @@
-// The Codex adapter as the command line sees it: detect, setup, remove, the Human's steps, its
+// The Codex adapter as the command line sees it: detect, setup, remove, the user's steps, its
 // limits and its place in the registry.
 import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -78,7 +78,7 @@ describe("setup and remove", () => {
     expect([snapshot(dir), snapshot(process.env.CODEX_HOME!)]).toEqual(after);
   });
 
-  test("setup leaves the Human's own config in the project alone; remove gives back their files and keeps the record", () => {
+  test("setup leaves the user's own config in the project alone; remove gives back their files and keeps the record", () => {
     const codexDir = path.join(dir, ".codex");
     mkdirSync(codexDir);
     writeFileSync(path.join(codexDir, "config.toml"), `model = "o3"\n\n[mcp_servers.mine]\ncommand = "mine"\n`);
@@ -118,7 +118,7 @@ describe("setup and remove", () => {
   });
 });
 
-describe("what is left to the Human, and what Codex can do", () => {
+describe("what is left to the user, and what Codex can do", () => {
   test("pendingSteps names trusting the project's folder, the sandbox lines and reviewing its hooks", () => {
     const steps = adapter.pendingSteps(dir);
     expect(steps).toHaveLength(3);

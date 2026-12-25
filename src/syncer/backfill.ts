@@ -1,6 +1,6 @@
 // The backfills: past data that the record lacks and no poll fills. A poll only counts what each kind
-// owes, from the record alone; `tmb sync backfill` runs one, after the Human's yes, for the repo it is run in and
-// the items the user's own account wrote (docs/architecture/TRAJECTORY.md, "A backfill runs only on the Human's yes").
+// owes, from the record alone; `tmb sync backfill` runs one, after the user's yes, for the repo it is run in and
+// the items the user's own account wrote (docs/architecture/TRAJECTORY.md, "A backfill runs only on the user's yes").
 import {
   type BackfillOwed,
   type EvidenceMatch,
@@ -386,7 +386,7 @@ export function listBackfills(projectDir: string, folder: string): Promise<(Back
   });
 }
 
-/** Keeps the Human's no to a kind, for the repo `folder` is in: the planner is told of it again only once more is owed. */
+/** Keeps the user's no to a kind, for the repo `folder` is in: the planner is told of it again only once more is owed. */
 export function declineBackfill(projectDir: string, folder: string, name: string): Promise<{ owed: number } | BackfillRefusal> {
   return inRepo(projectDir, folder, new Date(), (scope) => {
     countBackfills(scope);

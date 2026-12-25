@@ -25,7 +25,7 @@ async function startTask(project: string, files: string[]) {
   return { client, started, worker: { id: started.id, role: "worker" }, close: { ...closing(started), role: "worker" } };
 }
 
-/** Runs a shell command in the main folder, as the Human would to put a file back. */
+/** Runs a shell command in the main folder, as the user would to put a file back. */
 function sh(cwd: string, command: string): void {
   const result = spawnSync(command, { shell: true, cwd, env, encoding: "utf8" });
   if (result.status !== 0) throw new Error(`${command}: ${result.stderr}`);
@@ -52,7 +52,7 @@ describe("a close's checks beyond the checks", () => {
   test("a change made in the main folder during the task is reported at close with how to put it back; one there before is not", async () => {
     const project = setUpProject(CHECK, { "README.md": "hello\n", "keep.txt": "keep\n" });
     // Left uncommitted before the task starts: the task did not make it, so the close does not name it.
-    writeFileSync(path.join(project, "before.txt"), "the Human's own\n");
+    writeFileSync(path.join(project, "before.txt"), "the user's own\n");
     const { client, started, worker, close } = await startTask(project, ["src/a.txt"]);
     try {
       commitFile(started.worktree, "src/a.txt", "a\n", "a");
@@ -77,7 +77,7 @@ describe("a close's checks beyond the checks", () => {
       expect(readFileSync(path.join(project, "README.md"), "utf8")).toBe("hello\n");
       expect(readFileSync(path.join(project, "keep.txt"), "utf8")).toBe("keep\n");
       expect(existsSync(path.join(project, "stray.txt"))).toBe(false);
-      expect(readFileSync(path.join(project, "before.txt"), "utf8")).toBe("the Human's own\n");
+      expect(readFileSync(path.join(project, "before.txt"), "utf8")).toBe("the user's own\n");
       // The copy kept for the compare is let go once the task closes.
       expect(git(project, "for-each-ref", "refs/tmb/")).toBe("");
     } finally {

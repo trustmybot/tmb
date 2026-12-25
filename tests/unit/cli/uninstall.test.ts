@@ -1,4 +1,4 @@
-// `tmb uninstall` (trustmybot/tmb#498): the plan it shows before the yes, the Human gate it runs
+// `tmb uninstall` (trustmybot/tmb#498): the plan it shows before the yes, the user-only gate it runs
 // behind, what it deletes, and the deferred delete Windows needs. Every path is a temporary folder.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -64,7 +64,7 @@ function runtimeFor(options: { compiled?: boolean; attended?: boolean; answer?: 
   return { runtime, out, err, asked };
 }
 
-/** Runs `tmb uninstall` as the command line does: the Human gate, then the command. */
+/** Runs `tmb uninstall` as the command line does: the user-only gate, then the command. */
 async function uninstall(runtime: Runtime, start?: Detach): Promise<number> {
   if (!(await new HumanGate(runtime).allows(["uninstall"]))) return 1;
   return new UninstallCommand(runtime, start).run([]);
@@ -109,7 +109,7 @@ describe("tmb uninstall", () => {
     expect(uninstallPlanLines(found.ok ? found.plan : (undefined as never)).join("\n")).not.toContain("state folder");
   });
 
-  /** Puts one project on tmb's shared Codex entry, which runs `command`, beside a config of the Human's; returns the entry's three files. */
+  /** Puts one project on tmb's shared Codex entry, which runs `command`, beside a config of the user's; returns the entry's three files. */
   function shareCodexEntry(command: string): string[] {
     const home = process.env.CODEX_HOME!;
     writeFileSync(path.join(home, "config.toml"), 'model = "o3"\n');

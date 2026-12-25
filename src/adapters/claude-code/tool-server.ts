@@ -54,7 +54,7 @@ export class ToolServer {
 
   private takeOutOld(projectDir: string, old: JsonObject | null): OldEntry {
     if (old === null) {
-      // An earlier build's mark on the file outlived its entry: what is left in the file is the Human's.
+      // An earlier build's mark on the file outlived its entry: what is left in the file is the user's.
       if (this.mcpJson.tmbMade(projectDir)) this.mcpJson.unregister(projectDir);
       return "none";
     }

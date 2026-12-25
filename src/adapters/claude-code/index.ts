@@ -51,7 +51,7 @@ export { LISTENER_LEASE_MS };
 /** The session listener's hooks, typed against Claude Code's own hook names. */
 const SESSION_LISTENER = {
   start: ["session-start"],
-  // The Human's prompt, a guarded tool call and a subagent's stop each show the session is still in use.
+  // The user's prompt, a guarded tool call and a subagent's stop each show the session is still in use.
   renew: ["user-prompt-submit", "pre-tool-use", "subagent-stop"],
   stop: ["session-end"],
   leaseMs: LISTENER_LEASE_MS,
@@ -119,7 +119,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
 
   sessionTitle(stdinText: string): string | null {
-    // Claude Code passes `session_title` at a session start when the Human named the session (`--name` or `/rename`).
+    // Claude Code passes `session_title` at a session start when the user named the session (`--name` or `/rename`).
     try {
       const title = (JSON.parse(stdinText) as { session_title?: unknown }).session_title;
       return typeof title === "string" && title.trim() !== "" ? title.trim() : null;
@@ -142,7 +142,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     else lines.push(server.created ? `Created ${serverFile} with the tmb tool server.` : `Registered the tmb tool server in ${serverFile}${isPrivate ? ", for this repo and you alone" : ""}.`);
     if (server.oldEntry === "kept, as git holds it") lines.push(`${FILES.mcpJson} in git has a tmb tool server of its own, so it was left as it is; Claude Code uses the private one first, and there is nothing to change.`);
     else if (server.oldEntry !== "none") lines.push(server.oldEntry === "file deleted" ? `Removed the earlier tmb tool server and the now-empty ${FILES.mcpJson}.` : `Removed the earlier tmb tool server from ${FILES.mcpJson}.`);
-    // A .mcp.json that is no longer tmb's must show to git again, for a file the Human writes there later.
+    // A .mcp.json that is no longer tmb's must show to git again, for a file the user writes there later.
     if (isPrivate && !toolServer.tmbMade(projectDir)) releaseFromGit(projectDir, [{ path: toolServer.path(projectDir) }]);
 
     const installed = settings.install(projectDir, tmbCommand, listing);
@@ -166,7 +166,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   /**
    * What tmb keeps out of git: the .mcp.json when tmb made it and the settings file when it wires
    * tmb's hooks, always; each agent file and skill folder of tmb's, unless tmb_files is shared; never
-   * the .claude folder, where the Human keeps their own files.
+   * the .claude folder, where the user keeps their own files.
    */
   gitTargets(projectDir: string): HostGitTargets {
     const { toolServer, settings, roleFiles, skillFiles } = this.parts;

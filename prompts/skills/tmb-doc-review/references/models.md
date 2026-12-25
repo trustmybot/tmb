@@ -18,23 +18,23 @@ Every rule in a model has a comment above it with its source, so Step 10 can fin
 // rule: docs/tasks.md#states "A done task never changes again." (decision on issue "Who closes a task", 2026-03-01)
 ```
 
-One model per topic, named for it: `task-lifecycle.qnt`, `permissions.als`. A rule no page states does not go in a model; it is a gap, and a question for the Human.
+One model per topic, named for it: `task-lifecycle.qnt`, `permissions.als`. A rule no page states does not go in a model; it is a gap, and a question for the user.
 
 ## 2. Quint: a lifecycle
 
 ```quint
 module taskLifecycle {
   type State = Open | InReview | Done | Abandoned
-  type Actor = Planner | Human
+  type Actor = Planner | User
   var state: State
   var lastActor: Actor
 
   action init = all { state' = Open, lastActor' = Planner }
   action submit = all { state == Open, state' = InReview, lastActor' = Planner }
   action pass = all { state == InReview, state' = Done, lastActor' = Planner }
-  // rule: docs/tasks.md#abandon "The Human may abandon a task at any point."
+  // rule: docs/tasks.md#abandon "The user may abandon a task at any point."
   action abandon(a) = all { state != Done, state' = Abandoned, lastActor' = a }
-  action step = any { submit, pass, nondet a = oneOf(Set(Planner, Human)) abandon(a) }
+  action step = any { submit, pass, nondet a = oneOf(Set(Planner, User)) abandon(a) }
 
   // rule: docs/roles.md#tasks "Only the planner abandons a task."
   val onlyPlannerAbandons = state == Abandoned implies lastActor == Planner
@@ -79,7 +79,7 @@ A liveness property (`~>`, `<>`) needs a fairness condition such as `WF_`, or TL
 
 ```alloy
 abstract sig Role {}
-one sig Human, Planner, Worker extends Role {}
+one sig User, Planner, Worker extends Role {}
 abstract sig Action {}
 one sig AbandonTask, WaiveReview extends Action {}
 sig Grant { role: one Role, action: one Action }
@@ -87,16 +87,16 @@ sig Grant { role: one Role, action: one Action }
 // rule: docs/roles.md#tasks "Only the planner abandons a task."
 fact OnlyPlannerAbandons { all g: Grant | g.action = AbandonTask implies g.role = Planner }
 
-// rule: docs/tasks.md#abandon "The Human may abandon a task at any point."
-pred HumanAbandons { some g: Grant | g.role = Human and g.action = AbandonTask }
-run HumanAbandons for 3
+// rule: docs/tasks.md#abandon "The user may abandon a task at any point."
+pred UserAbandons { some g: Grant | g.role = User and g.action = AbandonTask }
+run UserAbandons for 3
 
-// rule: docs/roles.md#review "Only the Human waives a review."
-assert OnlyHumanWaives { all g: Grant | g.action = WaiveReview implies g.role = Human }
-check OnlyHumanWaives for 3
+// rule: docs/roles.md#review "Only the user waives a review."
+assert OnlyUserWaives { all g: Grant | g.action = WaiveReview implies g.role = User }
+check OnlyUserWaives for 3
 ```
 
-`run HumanAbandons` ends `UNSAT`: no instance lets the Human abandon a task, so the two pages cannot both hold. `check OnlyHumanWaives` ends `SAT` here, a counterexample: no fact stops another role from waiving, a gap.
+`run UserAbandons` ends `UNSAT`: no instance lets the user abandon a task, so the two pages cannot both hold. `check OnlyUserWaives` ends `SAT` here, a counterexample: no fact stops another role from waiving, a gap.
 
 ## 5. Turning a trace into a story
 
@@ -106,7 +106,7 @@ A trace is a list of states. Write one line per step, in the docs' words:
 |---|---|
 | `state: Open` | Given an open task. |
 | `state: InReview, lastActor: Planner` | When the planner sends it to review, |
-| `state: Abandoned, lastActor: Human` | and the Human abandons it, |
-| invariant `onlyPlannerAbandons` broken | then the Human has done what roles.md gives the planner alone. |
+| `state: Abandoned, lastActor: User` | and the user abandons it, |
+| invariant `onlyPlannerAbandons` broken | then the user has done what roles.md gives the planner alone. |
 
 Then quote the two lines that disagree, each with its page, and ask which one holds.

@@ -10,8 +10,8 @@ export type Status = "ok" | "warn" | "fail";
 export type Scope = "machine" | "project";
 
 /**
- * How a finding is fixed. `say` is the command or the step, as the Human reads it. `apply`, when
- * set, is what `tmb doctor --fix` does after the Human's yes to `ask` (or without asking when
+ * How a finding is fixed. `say` is the command or the step, as the user reads it. `apply`, when
+ * set, is what `tmb doctor --fix` does after the user's yes to `ask` (or without asking when
  * `confirm` is `false`, for fixes that delete nothing); it returns what it did.
  */
 export type Fix = { say: string; ask?: string; confirm?: boolean; apply?: () => string | Promise<string> };
@@ -42,10 +42,10 @@ export const PROJECT_SCOPE_CHECK = "github projects";
 /** The check of whether the sync could read the teams the account is in. */
 export const ACCOUNT_TEAMS_CHECK = "account teams";
 
-/** The check of the changes to mirrored issues that wait for GitHub or the Human. */
+/** The check of the changes to mirrored issues that wait for GitHub or the user. */
 export const PENDING_CHANGES_CHECK = "pending changes";
 
-/** Checks a session start skips: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks, account teams, pending changes), or they may name what the Human wants as it is (account, github projects). */
+/** Checks a session start skips: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks, account teams, pending changes), or they may name what the user wants as it is (account, github projects). */
 export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks", ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, PROJECT_SCOPE_CHECK, PENDING_CHANGES_CHECK]);
 
 /** One of doctor's checks: the name its findings, a skip and its own failure go by, and its run over what it reads. */

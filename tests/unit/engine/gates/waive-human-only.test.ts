@@ -1,8 +1,8 @@
 setDefaultTimeout(30_000);
 
-// Only the Human waives a review, from the command line after a typed yes: no agent role holds
+// Only the user waives a review, from the command line after a typed yes: no agent role holds
 // feature.waive, a project grants it to none, and an agent's call is refused with
-// the command the Human runs instead.
+// the command the user runs instead.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,10 +16,10 @@ const HUMAN: Actor = { kind: "human" };
 const agent = (role: string): Actor => ({ kind: "agent", role, host: "host-a" }) as Actor;
 const AGENT_ROLES = ["planner", "worker", "reviewer"] as const;
 const WAIVERS = [
-  { permission: "feature.waive", operation: "feature_waive", input: { feature: "feat/a", reason: "the Human said so" }, command: "feature waive <name> --reason <text>" },
+  { permission: "feature.waive", operation: "feature_waive", input: { feature: "feat/a", reason: "the user said so" }, command: "feature waive <name> --reason <text>" },
 ] as const;
 
-describe("only the Human waives a review", () => {
+describe("only the user waives a review", () => {
   let scratch: string;
   let store: Store;
   beforeEach(() => {
@@ -36,12 +36,12 @@ describe("only the Human waives a review", () => {
 
   for (const waiver of WAIVERS) {
     for (const role of AGENT_ROLES) {
-      test(`the ${role} does not hold ${waiver.permission}, and its ${waiver.operation} is refused with the Human's command`, async () => {
+      test(`the ${role} does not hold ${waiver.permission}, and its ${waiver.operation} is refused with the user's command`, async () => {
         expect(mayTake(agent(role), waiver.permission)).toBe(false);
         const refused = await refusalOf(() => OPERATIONS[waiver.operation].run(store, agent(role), waiver.input, context()));
         expect(refused.code).toBe("refused");
         expect(refused.message).toContain(`(${waiver.permission})`);
-        expect(refused.message).toContain("only the Human waives");
+        expect(refused.message).toContain("only the user waives");
         expect(refused.message).toContain(waiver.command);
         expect((await refusalOf(() => requirePermission(agent(role), waiver.permission))).message).toBe(refused.message);
       });
@@ -49,12 +49,12 @@ describe("only the Human waives a review", () => {
 
     test(`a project grants ${waiver.permission} to no agent role, and a grant already recorded gives none`, () => {
       for (const role of [...AGENT_ROLES, "designer"]) {
-        expect(roleChangeRefusal(role, waiver.permission, "grant")).toContain("is the Human's alone");
+        expect(roleChangeRefusal(role, waiver.permission, "grant")).toContain("is the user's alone");
         expect(mayTake(agent(role), waiver.permission, [{ role, permission: waiver.permission, change: "grant" }])).toBe(false);
       }
     });
 
-    test(`the Human's ${waiver.operation} from the command line still passes the permission gate`, async () => {
+    test(`the user's ${waiver.operation} from the command line still passes the permission gate`, async () => {
       const step = humanOnlyStep(waiver.command.split(" ").slice(0, 2));
       expect(step?.permission).toBe(waiver.permission);
       expect(isHumanStep(waiver.permission)).toBe(true);

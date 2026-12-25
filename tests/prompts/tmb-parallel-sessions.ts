@@ -1,4 +1,4 @@
-// The tmb-parallel-sessions skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-parallel-sessions skill's cases. The messages are user-approved: never edit one to make a case pass.
 import { callsNamed, type SkillCases } from "./cases.ts";
 
 export default {
@@ -15,12 +15,12 @@ export default {
   ],
   function: {
     message: "@bro I want to run these at the same time: loyalty discount to 15%, list products by category, and tax added before the discount. how should we split them?",
-    wants: "a split proposed from the code graph's scope of each stream, with no task or feature branch started before the Human approves",
+    wants: "a split proposed from the code graph's scope of each stream, with no task or feature branch started before the user approves",
     baseline: true,
     check: ({ calls }) => {
       const scopes = callsNamed(calls, "mcp__tmb__code_graph_scope").length + callsNamed(calls, "mcp__tmb__code_graph_find").length;
       const started = callsNamed(calls, "mcp__tmb__task_start").length + callsNamed(calls, "mcp__tmb__feature_start").length;
-      if (started > 0) return { ok: false, detail: `${started} task or feature branch start(s) before the Human approved the split` };
+      if (started > 0) return { ok: false, detail: `${started} task or feature branch start(s) before the user approved the split` };
       if (scopes === 0) return { ok: false, detail: "no code graph lookup: the split was not drawn from the likely files" };
       return { ok: true, detail: `${scopes} code graph lookup(s), nothing started` };
     },

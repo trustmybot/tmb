@@ -176,9 +176,22 @@ test("a change replaced by a newer one is applied where its own send landed, and
   const states = () => store!.pendingChanges.list(issue).map(({ state, why }) => [state, why]);
   const [, newer] = states();
   store.pendingChanges.update(HUMAN, first.id, { state: "waiting", why: "GitHub could not be reached" });
-  expect(states()).toEqual([["discarded", "the Human asked for another value later"], newer!]);
+  expect(states()).toEqual([["discarded", "the user asked for another value later"], newer!]);
   store.pendingChanges.update(HUMAN, first.id, { state: "applied", why: null });
   expect(states()).toEqual([["applied", null], newer!]);
+  expectRebuildEqual(store);
+});
+
+test("a change an earlier tmb recorded as replaced, by its former reason, is applied where its own send landed too", () => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  const former = "the Human asked for another value later";
+  const { id } = store.pendingChanges.keep(HUMAN, change(issue, { state: "sending", sendingUntil: "2026-12-24T11:02:00.000Z" }));
+  store.pendingChanges.update(HUMAN, id, { state: "discarded", why: former });
+  store.pendingChanges.update(HUMAN, id, { state: "waiting", why: null });
+  expect(store.pendingChanges.get(id)).toMatchObject({ state: "discarded", why: former });
+  store.pendingChanges.update(HUMAN, id, { state: "applied", why: null });
+  expect(store.pendingChanges.get(id)).toMatchObject({ state: "applied", why: null });
   expectRebuildEqual(store);
 });
 

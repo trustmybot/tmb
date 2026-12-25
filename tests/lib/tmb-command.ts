@@ -2,7 +2,7 @@
 import { asHuman } from "./as-human.ts";
 import { CLI_ENTRY } from "./paths.ts";
 
-/** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
+/** Runs a step only the user may take, on a terminal where the user types yes; returns what the terminal showed. */
 export function humanTmb(args: string[], cwd: string, env: Record<string, string>): string {
   const result = asHuman(process.execPath, [CLI_ENTRY, ...args], { cwd, env });
   if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.output}`);

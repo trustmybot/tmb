@@ -77,7 +77,7 @@ describe("a cancelled tool call", () => {
     await host.open();
     await host.stall(2);
     host.install();
-    host.send({ method: "notifications/cancelled", params: { requestId: 2, reason: "the Human pressed Esc" } });
+    host.send({ method: "notifications/cancelled", params: { requestId: 2, reason: "the user pressed Esc" } });
     const next = await host.call(3, "echo");
     expect(texts(next)).toEqual([INSTALLED, `tmb moved this session from ${OWN} to ${INSTALLED}.`]);
     expect(host.waits).toEqual([]);

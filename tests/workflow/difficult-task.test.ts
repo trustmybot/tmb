@@ -1,5 +1,5 @@
 // Workflow simulation of a difficult task: before any task, the planner records its open
-// questions as notes, then each answer the Human gives in the chat, and the decision they reach;
+// questions as notes, then each answer the user gives in the chat, and the decision they reach;
 // the issue reads back in that order, with the decision in force, and only then does the task
 // start. Scripted as tool calls through the tool server, with no model.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -19,8 +19,8 @@ describe("a difficult task: its questions, answers and decision are on the recor
     try {
       const issue = await callJson(client, "issue_create", { title: "Switch us to JWT auth", body: "Touches the auth module across handlers." });
       const ask = (body: string) => callJson(client, "issue_note", { issue_id: issue.id, kind: "note", body });
-      // The Human answers in the chat; the planner records each answer as the Human gave it.
-      const answer = (body: string) => callJson(client, "issue_note", { issue_id: issue.id, kind: "note", body: `The Human answered: ${body}` });
+      // The user answers in the chat; the planner records each answer as the user gave it.
+      const answer = (body: string) => callJson(client, "issue_note", { issue_id: issue.id, kind: "note", body: `The user answered: ${body}` });
 
       await ask("Question: sign with HS256 and a shared secret, or RS256 with key rotation?");
       await answer("RS256 with rotation; compliance needs it.");
@@ -35,9 +35,9 @@ describe("a difficult task: its questions, answers and decision are on the recor
       const read = await callJson(client, "issue_get", { id: issue.id });
       expect(read.comments.map((entry: any) => [entry.kind, entry.createdBy, entry.body])).toEqual([
         ["note", PLANNER, "Question: sign with HS256 and a shared secret, or RS256 with key rotation?"],
-        ["note", PLANNER, "The Human answered: RS256 with rotation; compliance needs it."],
+        ["note", PLANNER, "The user answered: RS256 with rotation; compliance needs it."],
         ["note", PLANNER, "Question: migrate existing sessions, or force a new login at cutover?"],
-        ["note", PLANNER, "The Human answered: Force a new login."],
+        ["note", PLANNER, "The user answered: Force a new login."],
         ["decision", PLANNER, "RS256 with key rotation, and a forced new login at cutover."],
       ]);
       expect(read.newestDecision).toEqual(decision);

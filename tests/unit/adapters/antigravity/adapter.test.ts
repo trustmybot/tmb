@@ -1,6 +1,6 @@
 // The Antigravity adapter as the command line sees it: detect, setup and remove of the tool server in
 // .agents/mcp_config.json, tmb's hook set in .agents/hooks.json, the agent files in .agents/agents, the
-// skills in .agents/skills, the Human's step, its limits and its place in the registry as a supported host.
+// skills in .agents/skills, the user's step, its limits and its place in the registry as a supported host.
 import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -100,7 +100,7 @@ describe("the tool server", () => {
     expect(snapshot(dir)).toEqual(after);
   });
 
-  test("setup gives an entry without cwd, or with a stale one, the project folder, and keeps the Human's servers", () => {
+  test("setup gives an entry without cwd, or with a stale one, the project folder, and keeps the user's servers", () => {
     const mine = { command: "my-server", cwd: "/elsewhere" };
     const older = { command: COMMAND[0], args: ["mcp", "--host", "antigravity"] };
     mkdirSync(path.join(dir, ".agents"));
@@ -129,7 +129,7 @@ describe("the tool server", () => {
     expect(adapter.ownFiles(dir)).toEqual([]);
   });
 
-  test("setup keeps a server the Human has, and remove takes out only tmb's, giving back their files", () => {
+  test("setup keeps a server the user has, and remove takes out only tmb's, giving back their files", () => {
     mkdirSync(path.join(dir, ".agents"));
     writeFileSync(configFile(), JSON.stringify({ mcpServers: { mine: { command: "my-server", args: ["--x"] } } }, null, 2) + "\n");
     const before = snapshot(dir);
@@ -145,7 +145,7 @@ describe("the tool server", () => {
     expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server", args: ["--x"] } } });
   });
 
-  test("a server the Human added after setup stays, with the file tmb created", () => {
+  test("a server the user added after setup stays, with the file tmb created", () => {
     adapter.setup(dir, COMMAND);
     const config = readConfig() as { mcpServers: Record<string, unknown> };
     writeFileSync(configFile(), JSON.stringify({ mcpServers: { ...config.mcpServers, mine: { command: "my-server" } } }));
@@ -222,7 +222,7 @@ describe("the hooks", () => {
     expect(existsSync(hooksFile())).toBe(false);
   });
 
-  test("setup adds tmb's set beside the Human's own, and remove takes out only tmb's, giving back their file", () => {
+  test("setup adds tmb's set beside the user's own, and remove takes out only tmb's, giving back their file", () => {
     mkdirSync(path.join(dir, ".agents"));
     writeFileSync(hooksFile(), JSON.stringify(HUMAN_HOOKS, null, 2) + "\n");
     const before = readFileSync(hooksFile(), "utf8");
@@ -235,7 +235,7 @@ describe("the hooks", () => {
     expect(adapter.ownFiles(dir)).not.toContain(".agents/hooks.json");
   });
 
-  test("a set the Human added after setup stays, with the file tmb created", () => {
+  test("a set the user added after setup stays, with the file tmb created", () => {
     adapter.setup(dir, COMMAND);
     writeFileSync(hooksFile(), JSON.stringify({ ...readHooks(), ...HUMAN_HOOKS }));
     adapter.remove(dir);
@@ -290,7 +290,7 @@ describe("role files", () => {
     for (const model of ["session", "gemini-3-pro", "constructor", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
   });
 
-  test("with no role_models the worker and the reviewer run on pro; a pair the Human set wins, the session's included, and a model agy does not know is refused", () => {
+  test("with no role_models the worker and the reviewer run on pro; a pair the user set wins, the session's included, and a model agy does not know is refused", () => {
     adapter.setup(dir, COMMAND);
     for (const name of ["worker", "reviewer"]) expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter.model).toBe("pro");
     const opened = openRecord({}, dir);
@@ -334,7 +334,7 @@ describe("role files", () => {
     });
   });
 
-  test("a role file the previous tmb wrote, with no tools line and tmb's checksum, is rewritten by setup; one the Human edited is kept", () => {
+  test("a role file the previous tmb wrote, with no tools line and tmb's checksum, is rewritten by setup; one the user edited is kept", () => {
     const previousText = (shipped: SubagentRole) =>
       withChecksum(
         ["---", MARKER, `name: ${JSON.stringify(shipped.name)}`, `description: ${JSON.stringify(shipped.description)}`, `model: ${agentModel(shipped)}`, "---", shipped.prompt.trimEnd(), ""].join("\n"),
@@ -364,7 +364,7 @@ describe("role files", () => {
     expect(existsSync(agentFile("helper"))).toBe(false);
   });
 
-  test("a file whose marker line the Human deleted is no longer tmb's: setup and remove keep it", () => {
+  test("a file whose marker line the user deleted is no longer tmb's: setup and remove keep it", () => {
     adapter.setup(dir, COMMAND);
     const unmarked = readFileSync(agentFile("worker"), "utf8").replace(`${MARKER}\n`, "");
     writeFileSync(agentFile("worker"), unmarked);
@@ -380,7 +380,7 @@ describe("role files", () => {
     expect(existsSync(agentFile("reviewer"))).toBe(false);
   });
 
-  test("an edited agent file is kept as the Human's and reported as a conflict", () => {
+  test("an edited agent file is kept as the user's and reported as a conflict", () => {
     adapter.setup(dir, COMMAND);
     writeFileSync(agentFile("worker"), `${readFileSync(agentFile("worker"), "utf8")}mine\n`);
     const edited = readFileSync(agentFile("worker"), "utf8");
@@ -438,7 +438,7 @@ describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
     expect(existsSync(path.join(dir, ".gitignore"))).toBe(false);
   });
 
-  test("remove takes its lines out and keeps the Human's", () => {
+  test("remove takes its lines out and keeps the user's", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
     writeFileSync(path.join(dir, ".git", "info", "exclude"), "/mine\n");
     adapter.setup(dir, COMMAND);

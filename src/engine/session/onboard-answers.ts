@@ -15,7 +15,7 @@ const typedLogins = (typed: string): string[] => typed.split(",").map((login) =>
 
 /**
  * Checks one answer against its question, as checkAnswer does, and a typed value as the setting
- * it becomes. Throws AnswerError, so the Human can answer again.
+ * it becomes. Throws AnswerError, so the user can answer again.
  */
 export function checkOnboardAnswer(question: Question, given: unknown): Answer {
   const kind = onboardQuestionOf(question.id)?.kind;
@@ -41,7 +41,7 @@ export type RepoAnswers = { base_branch?: string; checks?: string[]; shared_fold
 
 /** Checked answers as the settings they are for; a question no one answered is left out. */
 export type OnboardAnswers = {
-  /** The Human's logins; empty to leave the account unset. */
+  /** The user's logins; empty to leave the account unset. */
   account?: string[];
   base_branch?: string;
   checks?: string[];
@@ -55,7 +55,7 @@ export type OnboardAnswers = {
   host_billing: HostBillings;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;
-  /** The folders whose pre-push hook the Human said yes to. */
+  /** The folders whose pre-push hook the user said yes to. */
   pushGates: string[];
 };
 

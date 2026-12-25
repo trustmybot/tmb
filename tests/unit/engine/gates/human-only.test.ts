@@ -1,11 +1,11 @@
-// Steps only the Human may take (trustmybot/tmb#179): which commands they are.
+// Steps only the user may take (trustmybot/tmb#179): which commands they are.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { humanOnlyStep } from "../../../../src/engine/gates/human-only.ts";
 
 setDefaultTimeout(30_000);
 
 describe("humanOnlyStep", () => {
-  test("both waivers, a role change, a project skill install or removal, tmb remove, tmb purge, tmb freeze and tmb unfreeze are the Human's; tmb update and the rest are not", () => {
+  test("both waivers, a role change, a project skill install or removal, tmb remove, tmb purge, tmb freeze and tmb unfreeze are the user's; tmb update and the rest are not", () => {
     expect(humanOnlyStep(["feature", "waive", "feat/a", "--reason", "x"])?.command).toBe("tmb feature waive");
     expect(humanOnlyStep(["feature", "waive", "feat/x", "--reason", "x"])?.command).toBe("tmb feature waive");
     expect(humanOnlyStep(["remove"])?.command).toBe("tmb remove");
@@ -23,11 +23,11 @@ describe("humanOnlyStep", () => {
     }
   });
 
-  test("tmb uninstall is the Human's own step, tmb.uninstall", () => {
+  test("tmb uninstall is the user's own step, tmb.uninstall", () => {
     expect(humanOnlyStep(["uninstall"])).toMatchObject({ permission: "tmb.uninstall", command: "tmb uninstall" });
   });
 
-  test("no `tmb issue` command is the Human's step", () => {
+  test("no `tmb issue` command is the user's step", () => {
     for (const args of [["issue", "list"], ["issue", "show", "X"], ["issue", "publish", "X"], ["issue"]]) expect(humanOnlyStep(args)).toBeNull();
   });
 });

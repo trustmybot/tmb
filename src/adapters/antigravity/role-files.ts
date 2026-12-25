@@ -1,7 +1,7 @@
 // agy reads subagent definitions from the project's .agents/agents/<name>.md: YAML frontmatter with
 // `name`, `description` and `model`, then the prompt as the body. tmb writes one file per subagent role,
 // named and keyed by the role's name, marks it as its own with a YAML comment, and never touches an agent
-// file it did not write, nor one of its own the Human edited since. Its `tools` list holds agy's built-in
+// file it did not write, nor one of its own the user edited since. Its `tools` list holds agy's built-in
 // tools for the role's capabilities; the pre-tool hook also denies agy's edit tools to a role with no edit right.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";

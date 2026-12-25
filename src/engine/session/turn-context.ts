@@ -1,5 +1,5 @@
 // Whether a host is set up as the reviewer, and what the planner is told before its next turn:
-// the Human's changes that wait for GitHub, and the issues changed outside its chat, since it was last told.
+// the user's changes that wait for GitHub, and the issues changed outside its chat, since it was last told.
 import { isReviewerHost } from "../team/index.ts";
 import { takeOutsideChanges } from "./outside-changes.ts";
 import { takePendingNews } from "./pending-news.ts";
@@ -22,7 +22,7 @@ export function reviewsHere(projectDir: string, host: string | undefined): boole
 
 /**
  * What the planner is told before its next turn, on a record that is open already and stays open:
- * what became of the Human's changes GitHub did not take at once, and the issues changed outside its chat, since it was last told, or nothing. Empty on a host set up
+ * what became of the user's changes GitHub did not take at once, and the issues changed outside its chat, since it was last told, or nothing. Empty on a host set up
  * as the reviewer. Never throws.
  */
 export function plannerTurnOn(store: Store, host?: string): string {

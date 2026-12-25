@@ -1,5 +1,5 @@
 // Earlier or matching reports (trustmybot/tmb#446): a draft comes back with the record's earlier
-// reports of the same failure and the open issues gh's search finds, the Human can add to one
+// reports of the same failure and the open issues gh's search finds, the user can add to one
 // instead of sending a new report, and a search that cannot run never blocks a new report.
 // gh is a stub throughout: no real GitHub call is made.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -85,7 +85,7 @@ describe("feedback_draft's matches", () => {
 });
 
 describe("adding to a match", () => {
-  test("with gh, the Human's yes comments on the match with the draft's details, and the record keeps it for the next search", async () => {
+  test("with gh, the user's yes comments on the match with the draft's details, and the record keeps it for the next search", async () => {
     const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
     const context = { projectDir: project, feedback: env };
     await withStore(async (store) => {
@@ -219,7 +219,7 @@ describe("a stranger's title", () => {
 });
 
 describe("the tmb-feedback skill", () => {
-  test("shows the matches and lets the Human add to one before feedback_send", () => {
+  test("shows the matches and lets the user add to one before feedback_send", () => {
     const skill = SKILLS.find((one) => one.name === "tmb-feedback")!;
     expect(skill.prompt).toContain("matches");
     expect(skill.prompt).toContain("add_to");

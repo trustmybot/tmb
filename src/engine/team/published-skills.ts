@@ -1,5 +1,5 @@
 // A published skill (trustmybot/tmb#112, docs/flows/4_EXTENDING.md "A published skill from git"): a
-// folder holding a SKILL.md in a git repository. The Human vets it, which reads only, then installs
+// folder holding a SKILL.md in a git repository. The user vets it, which reads only, then installs
 // it pinned to the commit the vet showed. tmb fetches it with git into a temporary folder, copies the
 // folder into the host's project skill folder, keeps it out of git through `.git/info/exclude`, and
 // records one `extensions` row whose source is `<url>#<path>@<sha>` and whose attachments hold the
@@ -45,7 +45,7 @@ export type PublishedSkillVet = {
   files: PublishedSkillFile[];
   /** The frontmatter's `allowed-tools` as written; null when it has none. */
   allowedTools: string | null;
-  /** The install command, pinned to the commit; the Human names the roles. */
+  /** The install command, pinned to the commit; the user names the roles. */
   install: string;
 };
 

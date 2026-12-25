@@ -296,7 +296,7 @@ describe("validation", () => {
     }
   });
 
-  test("takes a model for the worker, the reviewer and a role the project created, not the planner, the Human or an unknown role", () => {
+  test("takes a model for the worker, the reviewer and a role the project created, not the planner, the user or an unknown role", () => {
     expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { planner: { model: "m" } } })).toThrow(/not planner/);
     expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { human: { model: "m" } } })).toThrow(/not human/);
     expect(() => writeSetting(store, HUMAN, "role_models", { "host-b": { designer: { model: "m" } } })).toThrow(/not designer/);
@@ -1149,7 +1149,7 @@ describe("attribution (trustmybot/tmb#970)", () => {
       [
         "# Ends each issue, comment and pull request body posted to the remote",
         "# with a line saying whose decision it was.",
-        "# RISK when false: the Human and the planner share one remote account,",
+        "# RISK when false: the user and the planner share one remote account,",
         "# so a reader cannot tell which of them a post speaks for.",
         "attribution = false # true | false",
       ].join("\n"),

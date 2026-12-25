@@ -26,7 +26,7 @@ async function passFeature(commit: string, reviewer: Actor = REVIEWER) {
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
 
-const waive = () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
+const waive = () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "the user waived it" }, context());
 
 /** Puts a commit on the feature branch outside any task, through a checkout of its own; returns it. */
 function outsideCommit(file = "outside.txt"): string {
@@ -532,7 +532,7 @@ describe("per-repo pr_tests: a waiver runs the setting of the feature branch's r
   /** Waives a feature branch cut in `repo`. */
   async function prIn(own: Store, dir: string, repo: string) {
     featureStart(own, HUMAN, { name: FEATURE, repo }, { projectDir: dir });
-    return await featureWaive(own, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, { projectDir: dir });
+    return await featureWaive(own, HUMAN, { feature: FEATURE, reason: "the user waived it" }, { projectDir: dir });
   }
 
   test("per-repo pr_tests: a branch of a repo with its own pr_tests runs that repo's command, not the project-wide one", async () => {

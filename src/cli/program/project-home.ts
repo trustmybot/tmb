@@ -1,5 +1,5 @@
-// The project a command names by its home folder: remove and purge name it, and the Human gate
-// checks the name before it asks, so neither acts on a project the Human did not mean.
+// The project a command names by its home folder: remove and purge name it, and the user-only gate
+// checks the name before it asks, so neither acts on a project the user did not mean.
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, projectDbPath, projectRootOf } from "../../engine/index.ts";
@@ -17,7 +17,7 @@ export function projectAt(cwd: string): string | null {
 
 /**
  * The home folder of the project `cwd` is in, when `name` is that folder's name; remove and purge
- * name it, so neither acts on a project the Human did not mean.
+ * name it, so neither acts on a project the user did not mean.
  */
 export function projectHome(cwd: string, name: string): { ok: true; dir: string } | { ok: false; reason: string } {
   const home = projectAt(cwd);

@@ -1,4 +1,4 @@
-// Reviewer agent run (Level 6): in a fresh copy of the small bun project, the Human lands a
+// Reviewer agent run (Level 6): in a fresh copy of the small bun project, the user lands a
 // correct fix for add on the feature branch feat/fix-add through a task, then a real Claude Code
 // session is asked to have the branch reviewed. Passes when the record holds a pass at the
 // branch's tip from the reviewer, which tmb takes only from a reviewer run the host started.
@@ -13,7 +13,7 @@ import { writeSettings } from "../lib/config.ts";
 import { CODE_TOOLS, MODEL, Tmb, agentLog, askClaude, bareOrigin, fail, fixtureProject, git, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 import { doneMarks } from "../lib/checklist.ts";
 
-// prompts/reviewer.txt is Human-authored: never edit it to make this test pass.
+// prompts/reviewer.txt is user-authored: never edit it to make this test pass.
 const prompt = readPrompt(path.join(import.meta.dir, "prompts/reviewer.txt"));
 const fixture = path.join(import.meta.dir, "fixtures/math");
 const base = "main";

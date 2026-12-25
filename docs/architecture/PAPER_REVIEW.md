@@ -22,7 +22,7 @@ graph TD
 
 The argument graph sits at the centre and is kept between runs, so a change re-checks only the claims that depend on it. The three layers below are parts of this chart: the structural layer is the parser and the extraction, the reporting guideline layer is the consistency and assumption analyses, and the semantic layer is the claim and evidence analyses. Dependency propagation carries each verdict up the graph ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data)); the reporting guideline layer's rules over verdicts then run on the propagated verdicts, before the review report.
 
-The order of the steps, from the Human's ask to the decisions written back, is [flow 6.1](../flows/FLOWS.md#61-paper-review).
+The order of the steps, from the user's ask to the decisions written back, is [flow 6.1](../flows/FLOWS.md#61-paper-review).
 
 ## 1. Code decides every verdict
 
@@ -100,14 +100,14 @@ What code cannot decide is listed and counted in the report, never given a verdi
 | The warrant | Was the chosen test the right test? |
 | Defeater search | Have all threats to validity been considered? No method makes this complete. |
 
-- **Example.** The report lists four sentences whose wording goes beyond their claim. The Human rewrites two and records a threshold for the other two; the next run checks them by code.
+- **Example.** The report lists four sentences whose wording goes beyond their claim. The user rewrites two and records a threshold for the other two; the next run checks them by code.
 - **Edge case.** A model may help a person review these items, as an aid. Its answer is recorded only after the person accepts it, as a defeater or a threshold in the registry.
 
 ## 7. A new skill drives the tools
 
 The paper review is its own skill, tmb-paper-review, over its own tools: one scans the structural and reporting guideline layers, one evaluates the semantic layer. It is not part of the doc review.
 
-- **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting guidelines, design docs against the code and the Human's decisions.
+- **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting guidelines, design docs against the code and the user's decisions.
 - **Example 2.** A paper's own check calls the tools on every change, so a broken claim fails the build before review.
 - **Edge case.** The writing side changes too: the tmb-research-paper skill gains the convention of tagging each claim, generating numbers and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
 

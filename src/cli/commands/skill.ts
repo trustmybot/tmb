@@ -1,6 +1,6 @@
 // `tmb skill`: list the skills the record holds, vet a published one, and install or remove one
-// (trustmybot/tmb#437, #112). Installing and removing are the Human's alone, with no tool: the human
-// gate runs them only on a terminal after the Human types yes. Vetting reads only, so it asks nothing.
+// (trustmybot/tmb#437, #112). Installing and removing are the user's alone, with no tool: the user-only
+// gate runs them only on a terminal after the user types yes. Vetting reads only, so it asks nothing.
 // The skill's folder is the one the project's host reads project skills from, which its adapter knows;
 // the engine does the rest.
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
@@ -79,13 +79,13 @@ export class SkillCommand extends ParsedCommand<SkillRequest> {
                             that commit; records nothing
   tmb skill install <name> --role <role> [--role <role>...]
                             Install the skill in the host's project skill folder and attach it
-                            to the roles; again with other roles, replace them (the Human only,
+                            to the roles; again with other roles, replace them (the user only,
                             on a terminal)
   tmb skill install <name> --role <role>... --from <git url> [--path <folder>] --commit <sha>
                             Install a published skill at that commit, kept out of git (the
-                            Human only, on a terminal)
+                            user only, on a terminal)
   tmb skill remove <name>   Delete the skill's folder and mark it removed; a published skill's
-                            exclude line goes too (the Human only, on a terminal)
+                            exclude line goes too (the user only, on a terminal)
 ${JSON_NOTE}`;
   }
 

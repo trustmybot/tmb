@@ -1,4 +1,4 @@
-// trustmybot/tmb#461: tmb init keeps a file of tmb's the Human edited, writes everything else, logs the
+// trustmybot/tmb#461: tmb init keeps a file of tmb's the user edited, writes everything else, logs the
 // file in .tmb/init-conflicts.log with how to settle it, and exits 1; with no conflict it deletes the log.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -15,7 +15,7 @@ setUpEachTest();
 
 const LOG = () => path.join(project, ".tmb", "init-conflicts.log");
 
-/** A fake host whose set-up keeps the given files of tmb's as the Human edited them. */
+/** A fake host whose set-up keeps the given files of tmb's as the user edited them. */
 function hostKeeping(conflicts: () => HostFileConflict[]): HostAdapter {
   return { ...fakeHost("a", true), conflicts: () => conflicts() };
 }
@@ -23,7 +23,7 @@ function hostKeeping(conflicts: () => HostFileConflict[]): HostAdapter {
 const WORKER: HostFileConflict = { file: ".claude/agents/worker.md", shipped: true };
 const GONE: HostFileConflict = { file: ".claude/skills/old/SKILL.md", shipped: false };
 
-describe("tmb init with a file of tmb's the Human edited", () => {
+describe("tmb init with a file of tmb's the user edited", () => {
   test("writes everything else, logs each conflict with how to settle it, and ends naming the log for the planner", async () => {
     const outcome = await init({ adapters: [hostKeeping(() => [WORKER, GONE])] });
 
@@ -36,7 +36,7 @@ describe("tmb init with a file of tmb's the Human edited", () => {
     expect(lines[0]).toStartWith(".claude/agents/worker.md: this version still ships it; to settle it, delete the file and run tmb init --host <host> again");
     expect(lines[1]).toStartWith(".claude/skills/old/SKILL.md: this version no longer ships it; ");
     expect(output.at(-1)).toBe(
-      "2 files of tmb's you edited are kept as yours, so tmb init ends with exit status 1: .tmb/init-conflicts.log names each and how to settle it. The planner reads it at its session start and asks the Human.",
+      "2 files of tmb's you edited are kept as yours, so tmb init ends with exit status 1: .tmb/init-conflicts.log names each and how to settle it. The planner reads it at its session start and asks the user.",
     );
   });
 
@@ -87,7 +87,7 @@ describe("init's exit status", () => {
     return new OnHost(new Runtime(ports)).run(args);
   }
 
-  test("is 1 while a file of tmb's the Human edited is kept, and 0 without one", async () => {
+  test("is 1 while a file of tmb's the user edited is kept, and 0 without one", async () => {
     let kept = [WORKER];
     const host = hostKeeping(() => kept);
     expect(await initCommand(host)).toBe(1);

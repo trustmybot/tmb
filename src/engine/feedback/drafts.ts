@@ -1,4 +1,4 @@
-// Feedback drafts: a report drafted and kept as the Human read it, and sent only after their yes,
+// Feedback drafts: a report drafted and kept as the user read it, and sent only after their yes,
 // by filing the issue through `gh` or opening the filled-in bug form.
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -10,12 +10,12 @@ import { type BugForm, type KnownField, readBugForm } from "./form.ts";
 import { findMatches, matchDetail, type ReportMatch, type Signature, signatureOf, type SkippedSearch } from "./matches.ts";
 import { type CleanPaths, formLink, issueBody, type ReportFacts, type ReportInput, reportTitle, reportValues } from "./report.ts";
 
-/** A drafted report, kept as it was shown, so what is sent is exactly what the Human read. */
+/** A drafted report, kept as it was shown, so what is sent is exactly what the user read. */
 export type Draft = {
   id: string;
   createdAt: string;
   title: string;
-  /** The issue body for the CLI route, in the form's headings: the report as the Human reads it. */
+  /** The issue body for the CLI route, in the form's headings: the report as the user reads it. */
   body: string;
   /** The values tmb filled in, cleaned, for the form link: only the fields the form has. */
   values: Partial<Record<KnownField, string>>;
@@ -27,7 +27,7 @@ export type Draft = {
   /** The searches for matches that did not run, and why. */
   searchSkipped: SkippedSearch[];
   /**
-   * Set once the report is out: the issue's link, or the form that was opened; or, when the Human
+   * Set once the report is out: the issue's link, or the form that was opened; or, when the user
    * added it to a match, the comment's link, or the match that was opened for them to add to.
    */
   sent: { at: string; route: "issue" | "form" | "comment" | "match"; url: string } | null;
@@ -64,7 +64,7 @@ export function draftsDir(stateDir: string): string {
   return path.join(stateDir, "feedback");
 }
 
-/** The file that holds a draft's report, for the Human to read and, for a long one, to attach. */
+/** The file that holds a draft's report, for the user to read and, for a long one, to attach. */
 export function draftReportFile(stateDir: string, id: string): string {
   return path.join(draftsDir(stateDir), `${id}.md`);
 }
@@ -116,7 +116,7 @@ export function reportFacts(env: FeedbackEnv, store: Store | null): ReportFacts 
 
 /**
  * Drafts a report: reads the form, fills in what tmb knows, cleans it, looks for earlier or
- * matching reports, and keeps it as a file the Human can read. Sends nothing. The signature comes
+ * matching reports, and keeps it as a file the user can read. Sends nothing. The signature comes
  * from the input's command and error unless `signatureFrom` names the error that failed, as when
  * the error field also says when it happened.
  */
@@ -154,7 +154,7 @@ export async function draftReport(
   return { ...draft, file };
 }
 
-/** The draft as the Human reads it before saying yes or no. */
+/** The draft as the user reads it before saying yes or no. */
 export function draftText(draft: Draft): string {
   return `Title: ${draft.title}\n\n${draft.body.trimEnd()}`;
 }
@@ -172,7 +172,7 @@ export type SendResult =
   | { route: "form"; url: string; opened: boolean; shortened: boolean; file: string };
 
 /**
- * Sends a draft the Human said yes to: files the issue when `gh` is signed in, else opens the
+ * Sends a draft the user said yes to: files the issue when `gh` is signed in, else opens the
  * filled-in form. Keeps it in the record when there is one. For an opened form tmb cannot know
  * whether the user pressed submit, so the record says opened, not sent.
  */
@@ -214,9 +214,9 @@ export function matchComment(draft: Draft): string {
 }
 
 /**
- * Adds a draft the Human said yes to to one of its matches instead of filing a new report: with
+ * Adds a draft the user said yes to to one of its matches instead of filing a new report: with
  * `gh` signed in, comments on the match with the draft's details; else opens the match's link for
- * the Human to add to. Keeps the choice in the record, under the match's link and the draft's
+ * the user to add to. Keeps the choice in the record, under the match's link and the draft's
  * signature, so the next search finds it too.
  */
 export function addToMatch(env: FeedbackEnv, draft: Draft, matchUrl: string, record: { store: Store; actor: Actor } | null): AddResult {
@@ -226,7 +226,7 @@ export function addToMatch(env: FeedbackEnv, draft: Draft, matchUrl: string, rec
     const links = draft.matches.flatMap((one) => (one.url === null ? [] : [one.url]));
     throw new Error(`${matchUrl} is not one of report ${draft.id}'s matches${links.length === 0 ? "; it has none to add to" : `: ${links.join(", ")}`}`);
   }
-  // The comment is public on GitHub too, and the match's link is opened for the Human to paste the draft into.
+  // The comment is public on GitHub too, and the match's link is opened for the user to paste the draft into.
   refuseBareIds(draft, `report ${draft.id}'s body`, matchComment(draft));
   const at = env.now().toISOString();
   let result: AddResult;

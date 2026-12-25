@@ -23,7 +23,7 @@ export function allWaivers(store: Store): (Waiver & { featureId: string })[] {
 
 /**
  * Whether the record lets `commit` of a feature branch through: the newest review on that exact
- * commit is a pass, or the Human waived the review on it. A waiver is the Human's call, so a
+ * commit is a pass, or the user waived the review on it. A waiver is the user's call, so a
  * fail does not undo it.
  */
 export function coverageAt(reviews: readonly Review[], waivers: readonly { commit: string }[], commit: string): "review" | "waiver" | null {

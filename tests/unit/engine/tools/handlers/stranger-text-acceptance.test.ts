@@ -142,7 +142,7 @@ describe("issue_search and a stranger's text", () => {
     expect(markersIn(JSON.stringify(search(store, PLANNER, { query: MARKERS[name] })))).toContain(name);
   });
 
-  test("the Human's note on a stranger's issue is found with its own text and without the issue's title", () => {
+  test("the user's note on a stranger's issue is found with its own text and without the issue's title", () => {
     const { issue } = postsBy(STRANGER);
     store.appendComment(HUMAN, { issueId: issue, kind: "note", body: "capybaranote" });
     const text = JSON.stringify(search(store, PLANNER, { query: "capybaranote" }));

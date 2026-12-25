@@ -67,7 +67,7 @@ describe("integrationOrder", () => {
     expect(names(s)).toEqual(names(s));
   });
 
-  test("a tip with a pass or a Human waiver is ready; no review, a failed one or one on an older commit is not", () => {
+  test("a tip with a pass or a user waiver is ready; no review, a failed one or one on an older commit is not", () => {
     const s = (store = openTestStore());
     for (const name of ["feat/1-pass", "feat/2-waived", "feat/3-none", "feat/4-failed", "feat/5-stale"]) branch(s, name);
     pass(s, "feat/1-pass");

@@ -1,13 +1,13 @@
-// The Human's own steps from the command line: the rows of the permission table the Human may
+// The user's own steps from the command line: the rows of the permission table the user may
 // take that change something (both waivers, granting or revoking a role's permission, installing or
 // removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze`, `tmb unfreeze` and
 // `tmb uninstall`).
-// The command line records its caller as the Human, so it runs one only on a terminal, after the
-// Human types yes, as an agent's shell has none. tmb reads no shell command.
+// The command line records its caller as the user, so it runs one only on a terminal, after the
+// user types yes, as an agent's shell has none. tmb reads no shell command.
 import { type Permission, PERMISSIONS } from "./permissions.ts";
 import { runningName } from "../platform/index.ts";
 
-/** One of the Human's own steps, as the command line was asked to run it. */
+/** One of the user's own steps, as the command line was asked to run it. */
 export type HumanOnlyStep = {
   /** The permission in the permission table. */
   permission: Permission;
@@ -17,7 +17,7 @@ export type HumanOnlyStep = {
   what: string;
 };
 
-/** The word a person types to go on with a Human-only step. */
+/** The word a person types to go on with a user-only step. */
 export const HUMAN_YES = "yes";
 
 function step(permission: Permission, command: string): HumanOnlyStep {
@@ -25,7 +25,7 @@ function step(permission: Permission, command: string): HumanOnlyStep {
 }
 
 /**
- * The Human-only step `args` asks for, or null. `args` is what follows the program's name, as
+ * The user-only step `args` asks for, or null. `args` is what follows the program's name, as
  * `["feature", "waive", "feat/x", "--reason", "x"]`. `tmb update` is not one.
  */
 export function humanOnlyStep(args: readonly string[]): HumanOnlyStep | null {
@@ -45,21 +45,21 @@ function spoken(step: HumanOnlyStep): string {
   return step.command.replace(/^tmb /, `${runningName()} `);
 }
 
-/** The refusal of a Human-only step run with no terminal: nothing was done, and the Human runs it in their own terminal. */
+/** The refusal of a user-only step run with no terminal: nothing was done, and the user runs it in their own terminal. */
 export function noTerminalRefusal(step: HumanOnlyStep): string {
   return (
-    `${spoken(step)} is a step only the Human may take (to ${step.what}): it runs only on a terminal, where the Human types ${HUMAN_YES}. ` +
-    "There is no terminal here, so nothing was done. An agent asks the Human to run it in their own terminal."
+    `${spoken(step)} is a step only the user may take (to ${step.what}): it runs only on a terminal, where the user types ${HUMAN_YES}. ` +
+    "There is no terminal here, so nothing was done. An agent asks the user to run it in their own terminal."
   );
 }
 
-/** The question a Human-only step asks on a terminal before it runs. */
+/** The question a user-only step asks on a terminal before it runs. */
 export function humanYesQuestion(step: HumanOnlyStep, args: readonly string[], folder?: string): string {
   const where = folder === undefined ? "" : ` Project folder: ${folder}.${step.permission === "project.purge" ? ` Its record there cannot be recovered.` : ""}`;
-  return `Only the Human may ${step.what}.${where} Type ${HUMAN_YES} to run ${runningName()} ${args.join(" ")}: `;
+  return `Only the user may ${step.what}.${where} Type ${HUMAN_YES} to run ${runningName()} ${args.join(" ")}: `;
 }
 
-/** The refusal of a Human-only step whose question was answered with anything but yes. */
+/** The refusal of a user-only step whose question was answered with anything but yes. */
 export function notConfirmedRefusal(step: HumanOnlyStep): string {
   return `${spoken(step)} needs ${HUMAN_YES} typed on the terminal; nothing was done.`;
 }

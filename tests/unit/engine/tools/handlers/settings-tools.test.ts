@@ -556,7 +556,7 @@ describe("settings_set host_billing (trustmybot/tmb#838)", () => {
     expect(readSettings(store)).toEqual(before);
   });
 
-  test("in an unattended run is refused, as only the Human knows it", () => {
+  test("in an unattended run is refused, as only the user knows it", () => {
     twoHosts();
     expect(refusal(() => settingsSet(store, PLANNER, { host_billing: { "host-a": "api" } }, { ...context(), unattended: true })).code).toBe("refused");
     expect(readSettings(store).host_billing).toBeNull();

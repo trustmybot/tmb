@@ -1,5 +1,5 @@
-// A step only the Human may take runs only on a terminal, once the Human types yes there
-// (trustmybot/tmb#179). Tests take such a step as the Human through human-terminal.ts, which runs
+// A step only the user may take runs only on a terminal, once the user types yes there
+// (trustmybot/tmb#179). Tests take such a step as the user through human-terminal.ts, which runs
 // it on a pseudo-terminal and types the answers.
 import { spawnSync } from "node:child_process";
 import path from "node:path";

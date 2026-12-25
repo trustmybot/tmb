@@ -12,7 +12,7 @@ export const HOST_ID = "antigravity";
 /** The model family the planner's attribution line names when the session start names no model. */
 export const MODEL_FAMILY = "Gemini";
 export const HOST_NAME = "Antigravity";
-/** The program the Human runs to start Antigravity's command line. */
+/** The program the user runs to start Antigravity's command line. */
 export const HOST_COMMAND = "agy";
 /** agy starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit agy and start it again in this folder";
@@ -25,7 +25,7 @@ export const SERVERS_KEY = "mcpServers";
 export const TOOL_TIMEOUT_SECONDS = 3600;
 
 /**
- * The rule that lets agy call tmb's tools with no question per call, and where the Human puts it: agy reads
+ * The rule that lets agy call tmb's tools with no question per call, and where the user puts it: agy reads
  * permissions from the user's settings or a run's `--settings`, never from a project file, so tmb names it and never writes it.
  */
 export const ALLOW_RULE = `mcp(${SERVER_KEY}/*)`;
@@ -41,7 +41,7 @@ export const FILES = {
   config: path.join(".agents", "mcp_config.json"),
   /** The config in `/` form. */
   configPosixPath: ".agents/mcp_config.json",
-  /** The project's hooks: named hook sets, tmb's under HOOK_SET_KEY beside the Human's. */
+  /** The project's hooks: named hook sets, tmb's under HOOK_SET_KEY beside the user's. */
   hooks: path.join(".agents", "hooks.json"),
   /** The hooks file in `/` form. */
   hooksPosixPath: ".agents/hooks.json",

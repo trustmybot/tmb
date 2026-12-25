@@ -70,7 +70,7 @@ describe("settings: setup", () => {
     });
   });
 
-  test("a tmb hook under an event no version wires any more goes; the Human's hook there stays", () => {
+  test("a tmb hook under an event no version wires any more goes; the user's hook there stays", () => {
     const file = settingsFile.path(project);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify({ hooks: { Notification: [{ hooks: [{ type: "command", command: hookCommand(BINARY, "session-end") }, { type: "command", command: "echo stop" }] }] } }));
@@ -177,7 +177,7 @@ describe("settings: remove", () => {
     expect(readJson(settingsFile.path(project))).toEqual(prior);
   });
 
-  test("keeps the Human's hooks that share a group with tmb's", () => {
+  test("keeps the user's hooks that share a group with tmb's", () => {
     settingsFile.install(project, BINARY);
     const settings = readJson(settingsFile.path(project)) as { hooks: Record<string, { hooks: unknown[] }[]> };
     settings.hooks.PreToolUse![0]!.hooks.push({ type: "command", command: "guard.sh" });

@@ -69,7 +69,7 @@ S=$(GIT_COMMITTER_DATE="$(git show -s --format=%cI "$C")" git commit-tree "$tree
 ## 3. The scan and its gate
 
 Call MCP tool: `rules_scan`
-Parameters: commit `$S`, vocabulary `rules-vocabulary.md`, out (a folder in your scratch area), paths (only when the Human narrowed the scope)
+Parameters: commit `$S`, vocabulary `rules-vocabulary.md`, out (a folder in your scratch area), paths (only when the user narrowed the scope)
 Wait for: the summary. The out folder holds `lines.jsonl` (every non-blank line with its kinds and keys), `mechanical.jsonl` (one finding per defect with all its sites), `tables/<key>.jsonl` (the claims of each key on two pages or more, each claim in one table), `decisions.jsonl` (the decisions on the cited issues, made by the commit's time) and `summary.json`.
 
 The gate: `linesInScope` equals `linesWritten`. If not, stop: the audit cannot claim coverage.
@@ -78,7 +78,7 @@ The automated check findings need no agent: they go to the merge as they are.
 
 ## 4. Batches
 
-Split the work into at most 4 batches (fewer for a small project), along the code graph's areas where the project has them, so the pages and tables of parts that talk about each other sit with one agent. Tell the Human the number before you start an agent. Each table and each page goes to exactly one batch; merge the rows below until at most 4 remain:
+Split the work into at most 4 batches (fewer for a small project), along the code graph's areas where the project has them, so the pages and tables of parts that talk about each other sit with one agent. Tell the user the number before you start an agent. Each table and each page goes to exactly one batch; merge the rows below until at most 4 remain:
 
 | Batch | Holds |
 |---|---|

@@ -1,7 +1,7 @@
 // Who a push is for. git's pre-push hook runs with no agent identity, so a push tmb makes on an
 // agent's behalf (a task close's backup) names that agent in the
 // environment git passes on to the hook, and the push gate records the push as the agent's.
-// A push with nothing named, one the Human types, stays the Human's (trustmybot/tmb#134).
+// A push with nothing named, one the user types, stays the user's (trustmybot/tmb#134).
 import { type Actor, assertActor, HUMAN } from "../record/index.ts";
 
 export const PUSH_ACTOR_ENV = "TMB_PUSH_ACTOR";
@@ -12,7 +12,7 @@ export function pushActorEnv(actor: Actor): Record<string, string> {
   return { [PUSH_ACTOR_ENV]: JSON.stringify(actor) };
 }
 
-/** The actor a push names in `env`; the Human when it names none, or one that is not well formed. */
+/** The actor a push names in `env`; the user when it names none, or one that is not well formed. */
 export function pushActorFrom(env: Record<string, string | undefined>): Actor {
   const named = env[PUSH_ACTOR_ENV];
   if (named === undefined || named === "") return HUMAN;

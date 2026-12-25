@@ -23,7 +23,7 @@ const PAGE = 100;
 /**
  * Each list's first page, newest change first where the remote can sort so. Its address never
  * changes, so the tag kept for it asks "has anything changed?". `openOnly` asks for the open
- * issues alone, as an import does when the Human chose only the open ones.
+ * issues alone, as an import does when the user chose only the open ones.
  */
 export function firstPage(repo: Repo, list: ListName, openOnly = false): string {
   const root = `repos/${repo.owner}/${repo.name}`;

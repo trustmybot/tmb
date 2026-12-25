@@ -65,7 +65,7 @@ const RESOLVED_BY: Record<ExceptionCause, string> = {
   task_failed: "task_start with reopen, or task_abandon",
   review_failed: "task_start for the fix, then feature_review",
   review_stale: "feature_review at the new tip",
-  outcomes_unmet: "an edit of the issue's body that ticks each met outcome, with its evidence, once the task items that serve it are ticked, or strikes out each one the Human removed, or task_start for the work left",
+  outcomes_unmet: "an edit of the issue's body that ticks each met outcome, with its evidence, once the task items that serve it are ticked, or strikes out each one the user removed, or task_start for the work left",
   outcomes_missing: "an edit of the issue's body that lists the required outcomes and ticks each, with its evidence, once the task items that serve it are ticked, or a manual close of the issue",
   close_missed: "a manual close of the issue, on its remote when it has one",
 };
@@ -100,7 +100,7 @@ export function needsAttention(store: Store, max: number, tips: FeatureTips = me
   const pending = pendingExceptions(store, tips);
   if (pending.length === 0) return "";
   const logins = loginsByRepo(store);
-  // The entries keep every title, as the dashboard shows them to the Human; here a stranger's is left out.
+  // The entries keep every title, as the dashboard shows them to the user; here a stranger's is left out.
   const named = (entry: PendingException): string => `${entry.workId} ${titleOf(store, { id: entry.workId, title: entry.workName }, logins)}`;
   const single = pending.filter((each) => each.cause !== "outcomes_missing");
   // outcomes_missing is the last cause, so its line closes the list.
@@ -138,7 +138,7 @@ function failedTasks(store: Store, tasks: Task[]): PendingException[] {
 }
 
 /**
- * Each open feature branch whose tip a failed review holds, or that a pass covered before the tip moved; a Human waiver
+ * Each open feature branch whose tip a failed review holds, or that a pass covered before the tip moved; a user waiver
  * at the tip clears both; newest made first. A historical tip, the last recorded task commit standing in for one unread, shows no move.
  */
 function featureReviews(store: Store, tips: FeatureTips): PendingException[] {

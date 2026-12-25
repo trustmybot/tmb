@@ -12,7 +12,7 @@ import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
 import { CODE_TOOLS, MODEL, Tmb, agentLog, askClaude, bunTest, checkoutTree, fail, fixtureProject, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 
-// prompts/worker.txt is Human-authored: never edit it to make this test pass.
+// prompts/worker.txt is user-authored: never edit it to make this test pass.
 const prompt = readPrompt(path.join(import.meta.dir, "prompts/worker.txt"));
 const fixture = path.join(import.meta.dir, "fixtures/math");
 const base = "main";

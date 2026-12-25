@@ -9,7 +9,7 @@ import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { lastSynced, sessionStartLine } from "./doctor/index.ts";
 
-/** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
+/** The one event that may tell the user about the feedback program, or bring the project's host files to this tmb. */
 const SESSION_START_EVENT = "session-start";
 /** The event of a prompt, on the hosts that have one. */
 const PROMPT_EVENT = "user-prompt-submit";
@@ -138,10 +138,10 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     return exitCode;
   }
 
-  /** What a session start says about this tmb's own state: the host files' refresh, the files of tmb's the Human edited, and old builds; it also names the session. Never throws. */
+  /** What a session start says about this tmb's own state: the host files' refresh, the files of tmb's the user edited, and old builds; it also names the session. Never throws. */
   private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
-    // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
+    // A file of tmb's the user edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
     const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
     try {
       const updater = this.runtime.updater();
@@ -169,7 +169,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   /**
-   * Names the running session a session start belongs to with the title the Human gave it: the
+   * Names the running session a session start belongs to with the title the user gave it: the
    * session whose tool server shares the nearest process above this hook, in the same project.
    */
   private nameSession(updater: Updater, projectDir: string, title: string): void {

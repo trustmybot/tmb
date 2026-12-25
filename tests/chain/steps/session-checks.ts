@@ -66,7 +66,7 @@ export function workerRanFor(world: World, checks: Checks, task: TaskRow): void 
   else checks.ok(name, ok, show(ran));
 }
 
-/** Pushes tmb made for an agent are recorded as that agent's, not the Human's (trustmybot/tmb#134). */
+/** Pushes tmb made for an agent are recorded as that agent's, not the user's (trustmybot/tmb#134). */
 export function pushesAreAgents(world: World, checks: Checks, at: string, repo: RepoName, needed = true): void {
   const pushes = since(gateDecisions(world), at).filter((row) => {
     try {
@@ -77,5 +77,5 @@ export function pushesAreAgents(world: World, checks: Checks, at: string, repo: 
     }
   });
   const what = needed ? "tmb pushed for the agents in this step, and the record names" : "the record names";
-  checks.ok(`${repo}: ${what} an agent for each push in this step, not the Human (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every((row) => actorOf(row.created_by).kind === "agent"), show(pushes.map((row) => ({ by: row.created_by, event: row.event.slice(0, 200) }))));
+  checks.ok(`${repo}: ${what} an agent for each push in this step, not the user (trustmybot/tmb#134)`, (pushes.length > 0 || !needed) && pushes.every((row) => actorOf(row.created_by).kind === "agent"), show(pushes.map((row) => ({ by: row.created_by, event: row.event.slice(0, 200) }))));
 }

@@ -1,4 +1,4 @@
-// How the planner explains technical work to the Human (IP-16). Like the feedback program's
+// How the planner explains technical work to the user (IP-16). Like the feedback program's
 // setting it belongs to the person, not the project: it is kept beside that setting in the
 // program's machine-wide state folder, and a read never fails a session start.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -44,10 +44,10 @@ export function setExplanationStyle(stateDir: string, style: string): Explanatio
   return style;
 }
 
-export const EXPLANATION_HEADING = "## How to explain to the Human";
+export const EXPLANATION_HEADING = "## How to explain to the user";
 
 const STYLE_RULES: Record<ExplanationStyle, string> = {
-  adaptive: "match the Human's own wording: plain words to a plain question, field terms to a technical one",
+  adaptive: "match the user's own wording: plain words to a plain question, field terms to a technical one",
   plain: "lead with the outcome in everyday words, and define any term you need on first use",
   technical: "use the field's precise terms, with no glossing",
 };
@@ -55,5 +55,5 @@ const STYLE_RULES: Record<ExplanationStyle, string> = {
 /** The planner's section on the style; never throws. */
 export function explanationSection(stateDir: string): string {
   const { style } = readExplanationStyle(stateDir);
-  return `${EXPLANATION_HEADING}\n\nThe Human's explanation style is ${style}: ${STYLE_RULES[style]}. It applies only to your replies to the Human; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style.`;
+  return `${EXPLANATION_HEADING}\n\nThe user's explanation style is ${style}: ${STYLE_RULES[style]}. It applies only to your replies to the user; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style.`;
 }

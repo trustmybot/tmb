@@ -107,7 +107,7 @@ export abstract class SetupRun {
 
   /**
    * A pre-push hook that is another tool's, as husky and lefthook write, leaves the push gate off
-   * (trustmybot/tmb#184). On the Human's yes, `init --add-push-gate`, tmb adds its one line first in
+   * (trustmybot/tmb#184). On the user's yes, `init --add-push-gate`, tmb adds its one line first in
    * each. A hook in another language is left alone: tmb says how to call the gate from it.
    */
   protected gateForeignHooks(repos: RepoPolicies | null): void {

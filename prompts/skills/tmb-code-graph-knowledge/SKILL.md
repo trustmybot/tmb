@@ -7,7 +7,7 @@ metadata:
 
 # What a search finds: areas and concepts
 
-Someone who does not know this code types a few words, a question or a symptom, and has to land on the files that do the work. An **area** is a part of the project: the files a task would keep to or leave out. A **concept** is one thing the project does, a business rule or workflow, with the files and symbols that carry it out. What no entry says cannot be found, and a miss costs more than a needless result: a reader skips the second and never learns of the first. You write both and ask the Human nothing.
+Someone who does not know this code types a few words, a question or a symptom, and has to land on the files that do the work. An **area** is a part of the project: the files a task would keep to or leave out. A **concept** is one thing the project does, a business rule or workflow, with the files and symbols that carry it out. What no entry says cannot be found, and a miss costs more than a needless result: a reader skips the second and never learns of the first. You write both and ask the user nothing.
 
 | You were brought here by | Do |
 |---|---|
@@ -87,7 +87,7 @@ The concepts written again here go through Step 5.
 After you redefine areas:
 Call MCP tool: `code_graph_edges`
 Parameters: none for every pair of areas; from and to for one pair
-Wait for: the calls and imports between them. A link the project's design docs forbid is a file in the wrong area, or a real break of the design: tell the Human about the second.
+Wait for: the calls and imports between them. A link the project's design docs forbid is a file in the wrong area, or a real break of the design: tell the user about the second.
 
 ## Examples
 

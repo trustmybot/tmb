@@ -2,7 +2,7 @@
 // and a fake `gh` on the chain's PATH answers the calls tmb makes for pull requests. Its pull
 // requests live in remotes/github.json, beside the bare repos, so a saved state holds them too.
 //
-// A pull request the Human merges "on the site" is merged here, in the bare repo, with a reflog
+// A pull request the user merges "on the site" is merged here, in the bare repo, with a reflog
 // message that starts "github:", so the after-step check knows no push made that change.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -109,7 +109,7 @@ export class Github {
   }
 
   /**
-   * The Human merges a pull request on the site as a squash: one new commit on the base branch
+   * The user merges a pull request on the site as a squash: one new commit on the base branch
    * with the head's work, made in the bare repo. Returns the new commit.
    */
   squashMerge(pull: PullRequest): string {

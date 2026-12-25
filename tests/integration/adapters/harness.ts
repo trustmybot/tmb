@@ -37,7 +37,7 @@ export type HostHarness = {
   adapter: HostAdapter;
   /** Makes a program that answers --version as the host does, in a new folder under `dir`; returns that folder. */
   fakeHost(dir: string): string;
-  /** Writes the Human's own config for the host into the project, so remove must keep it. */
+  /** Writes the user's own config for the host into the project, so remove must keep it. */
   seedHumanFiles(project: string): void;
   /** How the host runs the hook setup wired for the event, or null when the host raises no such event. */
   hookCall(project: string, event: ContractEvent): HookCall | null;

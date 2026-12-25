@@ -1,7 +1,7 @@
-// A file of tmb's the Human edited is kept as theirs at an update (trustmybot/tmb#461). tmb init and the
+// A file of tmb's the user edited is kept as theirs at an update (trustmybot/tmb#461). tmb init and the
 // session-start refresh both leave one log in the project's .tmb folder naming each such file and the two
 // ways to settle it; init exits 1 while it holds any, and the session start names them for the planner,
-// who asks the Human. A run with none deletes the log. The file on disk is the truth: the record keeps nothing.
+// who asks the user. A run with none deletes the log. The file on disk is the truth: the record keeps nothing.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "../../engine/index.ts";
@@ -9,7 +9,7 @@ import type { HostFileConflict } from "../host-adapter.ts";
 import { listed } from "./record.ts";
 
 
-/** The log's path as the Human sees it from the project folder. */
+/** The log's path as the user sees it from the project folder. */
 export const CONFLICT_LOG_SHOWN = `${PROJECT_DIR_NAME}/${INIT_CONFLICTS_LOG_NAME}`;
 
 /** From this many files on, the session start counts them and points to the log instead of naming each. */
@@ -70,11 +70,11 @@ export function conflictLogFiles(projectDir: string): string[] {
   }
 }
 
-/** The session start's line while the log names any file, for the planner to ask the Human; null when it names none. Never throws. */
+/** The session start's line while the log names any file, for the planner to ask the user; null when it names none. Never throws. */
 export function conflictLogLine(projectDir: string): string | null {
   const files = conflictLogFiles(projectDir);
   if (files.length === 0) return null;
-  if (files.length > NAMED_AT_MOST) return `tmb kept ${files.length} files of its own the Human edited; ${CONFLICT_LOG_SHOWN} names them and how to settle each: ask the Human which way.`;
+  if (files.length > NAMED_AT_MOST) return `tmb kept ${files.length} files of its own the user edited; ${CONFLICT_LOG_SHOWN} names them and how to settle each: ask the user which way.`;
   const one = files.length === 1;
-  return `tmb kept ${one ? "a file" : "files"} of its own the Human edited: ${listed(files)}; ${CONFLICT_LOG_SHOWN} says how to settle ${one ? "it" : "each"}: ask the Human which way.`;
+  return `tmb kept ${one ? "a file" : "files"} of its own the user edited: ${listed(files)}; ${CONFLICT_LOG_SHOWN} says how to settle ${one ? "it" : "each"}: ask the user which way.`;
 }

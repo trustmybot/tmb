@@ -101,7 +101,7 @@ describe("ids", () => {
 describe("actors", () => {
   test("every write records its actor on the event and on the record", () => {
     const s = open();
-    const issueId = s.createIssue(HUMAN, { title: "by the Human" });
+    const issueId = s.createIssue(HUMAN, { title: "by the user" });
     s.updateIssue(PLANNER, issueId, { state: "closed" });
     const noteId = s.appendComment(WORKER, { issueId, kind: "note", body: "by a worker" });
 
@@ -127,7 +127,7 @@ describe("actors", () => {
     expect(() => s.createIssue(missing, { title: "nobody" })).toThrow(ActorError);
     expect(() => s.recordSettingChange(null as unknown as Actor, { key: "host", oldValue: null, newValue: '"nobody"' })).toThrow(ActorError);
     expect(() => s.createIssue({ kind: "agent", role: "worker", host: "" } as Actor, { title: "no host" })).toThrow(ActorError);
-    // A role the project created is any lowercase name; the Human's name or a malformed one is no agent's.
+    // A role the project created is any lowercase name; the user's name or a malformed one is no agent's.
     expect(() => s.createIssue({ kind: "agent", role: "human", host: "h" } as unknown as Actor, { title: "bad role" })).toThrow(ActorError);
     expect(() => s.createIssue({ kind: "agent", role: "Boss!", host: "h" } as unknown as Actor, { title: "bad role" })).toThrow(ActorError);
     expect(peek((db) => db.query("SELECT count(*) AS n FROM events").get())).toEqual({ n: 0 });

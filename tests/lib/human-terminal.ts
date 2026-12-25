@@ -1,6 +1,6 @@
-// Runs one command on a pseudo-terminal, as the Human at their own terminal, and types the answer
-// to each question it asks, in order (trustmybot/tmb#179). A step only the Human may take runs
-// only on a terminal, so a test that takes such a step as the Human runs it through here.
+// Runs one command on a pseudo-terminal, as the user at their own terminal, and types the answer
+// to each question it asks, in order (trustmybot/tmb#179). A step only the user may take runs
+// only on a terminal, so a test that takes such a step as the user runs it through here.
 //
 //   bun tests/lib/human-terminal.ts <answers-json> <program> [args...]
 //

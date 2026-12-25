@@ -1,5 +1,5 @@
 // The build the dashboard starts in a process of its own (`tmb dashboard --build-graph`, in no help):
-// it indexes the base branch into the code graph and prints each repo's outcome as JSON. The Human
+// it indexes the base branch into the code graph and prints each repo's outcome as JSON. The user
 // has no command for it: lookups keep a graph current.
 import { cleanMessageOf, GraphUnusable, HandlerError, hasNoCommit, indexProject, LeftToNewerReader, openProjectStore, projectRootOf, repoOfRow, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { ProjectContext } from "./config.ts";

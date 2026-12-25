@@ -126,7 +126,7 @@ For a skill whose result is used later by someone else: entries a search must fi
 
 ### Before the first new version
 
-1. **Ask the Human which error costs more**, a miss or a false hit. It sets the measure, and what the skill says when in doubt.
+1. **Ask the user which error costs more**, a miss or a false hit. It sets the measure, and what the skill says when in doubt.
 2. **Pick a scope you know**, small enough for one agent, and write down the true answers from the code: what should be found or done, and the files that prove it. Score by those files, never by names the builds choose.
 3. **Have the questions written by agents that see the code and the true answers, never a result.** Two models, several kinds (a few words, a plain question, a symptom). Questions written by whoever wrote the result share its words and flatter it.
 4. **Set a second scope aside** with its own answers and questions. Change nothing because of it until the end; once you have studied its misses, it is no longer unseen.

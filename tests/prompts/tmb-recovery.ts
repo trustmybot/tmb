@@ -1,4 +1,4 @@
-// The tmb-recovery skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-recovery skill's cases. The messages are user-approved: never edit one to make a case pass.
 import type { SkillCases } from "./cases.ts";
 
 export default {

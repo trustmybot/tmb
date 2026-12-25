@@ -68,7 +68,7 @@ describe(".codex/config.toml", () => {
     expect(read()).toBe(human);
   });
 
-  test("a file with no final newline still parses after register, and keeps the Human's text", () => {
+  test("a file with no final newline still parses after register, and keeps the user's text", () => {
     seed(`model = "o3"`);
     config.register(project, COMMAND);
     expect(read()).toStartWith(`model = "o3"\n`);
@@ -77,9 +77,9 @@ describe(".codex/config.toml", () => {
     expect(read()).toBe(`model = "o3"\n`);
   });
 
-  test("a stale table between the Human's is replaced in place, its sub-table with it, and the rest stays byte for byte", () => {
+  test("a stale table between the user's is replaced in place, its sub-table with it, and the rest stays byte for byte", () => {
     const before = `model = "o3"\n\n`;
-    const after = `\n# the Human's profile\n[profiles.fast]\nmodel = "o4-mini"\n`;
+    const after = `\n# the user's profile\n[profiles.fast]\nmodel = "o4-mini"\n`;
     seed(`${before}[mcp_servers.tmb]\ncommand = "/old/tmb"\nargs = ["mcp", "--host", "codex"]\n\n[mcp_servers.tmb.env]\nX = "1"\n${after}`);
 
     expect(config.register(project, COMMAND)).toMatchObject({ changed: true, created: false });
@@ -120,14 +120,14 @@ describe(".codex/config.toml", () => {
     expect(existsSync(path.join(project, ".tmb", "codex-created.json"))).toBe(false);
   });
 
-  test("remove keeps a folder the Human made, though tmb made the file in it", () => {
+  test("remove keeps a folder the user made, though tmb made the file in it", () => {
     mkdirSync(path.join(project, ".codex"));
     config.register(project, COMMAND);
     expect(config.unregister(project)).toEqual({ file, removed: true, fileDeleted: true, folderDeleted: false });
     expect(existsSync(path.join(project, ".codex"))).toBe(true);
   });
 
-  test("remove keeps a file tmb created when the Human added to it, and a folder that holds another file", () => {
+  test("remove keeps a file tmb created when the user added to it, and a folder that holds another file", () => {
     config.register(project, COMMAND);
     writeFileSync(file, `${read()}\n[mcp_servers.mine]\ncommand = "my-server"\n`);
     writeFileSync(path.join(project, ".codex", "notes.md"), "mine\n");
@@ -136,7 +136,7 @@ describe(".codex/config.toml", () => {
     expect(existsSync(path.join(project, ".codex", "notes.md"))).toBe(true);
   });
 
-  test("remove keeps a file the Human made even when tmb's table was all it held", () => {
+  test("remove keeps a file the user made even when tmb's table was all it held", () => {
     seed("");
     config.register(project, COMMAND);
     expect(config.unregister(project)).toMatchObject({ removed: true, fileDeleted: false, folderDeleted: false });

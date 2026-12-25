@@ -186,7 +186,7 @@ describe("refreshPullRequestStates with issue sync off (trustmybot/tmb#458)", ()
     return { id, base, tip };
   }
 
-  /** The Human merges the pull request on GitHub: origin's main moves to `tip`, and the local copy of it is left behind at `base`. */
+  /** The user merges the pull request on GitHub: origin's main moves to `tip`, and the local copy of it is left behind at `base`. */
   function mergeOnOrigin(tip: string, base: string): void {
     git(project, "push", "-q", "origin", `${tip}:refs/heads/main`);
     git(project, "update-ref", "refs/remotes/origin/main", base);
@@ -262,7 +262,7 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
     expect(settleTaskByPullRequest(store, MERGER, failed, TASK_PR, "merged")).toBe(true);
     expect(store.history(failed).at(-1)).toMatchObject({ data: { state: "done", cause: "merged_unreviewed", cause_ref: store.mirror.pullRequestAt(TASK_PR)!.id } });
     const waived = truestTask(TASK_PR, null, { commitSha: "e".repeat(40) });
-    store.recordWaiver(HUMAN, { taskId: waived, commitSha: "e".repeat(40), reason: "the Human waived it" });
+    store.recordWaiver(HUMAN, { taskId: waived, commitSha: "e".repeat(40), reason: "the user waived it" });
     expect(settleTaskByPullRequest(store, MERGER, waived, TASK_PR, "merged")).toBe(true);
     expect(store.history(waived).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
   });
@@ -365,7 +365,7 @@ describe("refreshLocalMerges with issue sync off (trustmybot/tmb#458)", () => {
     writeSetting(store, HUMAN, "sync", SYNC_OFF);
     expect(refreshLocalMerges(store, HUMAN, project)).toEqual([]);
     expect(store.getTask(id)!.state).toBe("in_review");
-    // The Human merges the pull request on GitHub; the local main is not pulled.
+    // The user merges the pull request on GitHub; the local main is not pulled.
     git(project, "push", "-q", "origin", `${commit}:refs/heads/main`);
     const moved = refreshLocalMerges(store, HUMAN, project);
     expect(moved.join("\n")).toContain(`task ${id}`);
@@ -452,7 +452,7 @@ describe("a feature branch's merge closes the tasks on it whose commit it holds 
     expect(settleFeatureByPullRequest(store, MERGER, featureId, FEATURE_PR, "closed")).toBe(CLOSED_UNMERGED);
     expect(store.getTask(a)!.state).toBe("in_review");
     store.updateFeature(HUMAN, featureId, { state: "pr_open" });
-    store.recordWaiver(HUMAN, { featureId, commitSha: commits.a!, reason: "the Human waived it" });
+    store.recordWaiver(HUMAN, { featureId, commitSha: commits.a!, reason: "the user waived it" });
     expect(settleFeatureByPullRequest(store, MERGER, featureId, FEATURE_PR, "merged")).toBe(MERGED);
     expect(store.history(a).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
     expect(store.history(c).at(-1)).toMatchObject({ data: { state: "done", cause: "merged_unreviewed" } });
@@ -501,7 +501,7 @@ describe("a squash merge on origin with issue sync off (trustmybot/tmb#438)", ()
     const id = store.createFeature(HUMAN, { name: "feat/squash", baseBranch: "main", baseCommit: base });
     store.updateFeature(HUMAN, id, { state: "pr_open", prUrl: "https://github.com/o/r/pull/9" });
 
-    // The Human squashes the pull request on GitHub: origin's main gets one new commit, not the branch's tip.
+    // The user squashes the pull request on GitHub: origin's main gets one new commit, not the branch's tip.
     git(project, "merge", "-q", "--squash", "feat/squash");
     git(project, "commit", "-q", "-m", "the squash (#9)");
     const squash = git(project, "rev-parse", "HEAD");
@@ -660,7 +660,7 @@ describe("reviewed work merged without tmb's pull request tools", () => {
       const id = truestTask(null, null, { commitSha: tip, baseCommit: base, branch: "tmb/t1" });
       mergeElsewhere("tmb/t1", base, how);
       expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
-      store.recordWaiver(HUMAN, { taskId: id, commitSha: tip, reason: "the Human waived it" });
+      store.recordWaiver(HUMAN, { taskId: id, commitSha: tip, reason: "the user waived it" });
       expect(refreshPullRequestStates(store, PLANNER, project).join("\n")).toContain(`task ${id}`);
       expect(store.history(id).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
     });
@@ -672,7 +672,7 @@ describe("reviewed work merged without tmb's pull request tools", () => {
     const id = truestTask(null, null, { commitSha: tip, baseCommit: base, branch: "tmb/t1" });
     const { issueId } = store.getTask(id)!;
     store.updateIssue(HUMAN, issueId, { body: "## Required outcomes\n- [ ] the export works", status: "in_progress" });
-    store.recordWaiver(HUMAN, { taskId: id, commitSha: tip, reason: "the Human waived it" });
+    store.recordWaiver(HUMAN, { taskId: id, commitSha: tip, reason: "the user waived it" });
     mergeElsewhere("tmb/t1", base, "merge");
     refreshPullRequestStates(store, PLANNER, project);
     expect(store.getTask(id)!.state).toBe("done");

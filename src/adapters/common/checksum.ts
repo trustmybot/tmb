@@ -1,7 +1,7 @@
 // A file tmb writes carries its own checksum on one line, so a later update can tell whether anyone
 // edited it since: the line holds the sha256 of the file's whole text with that one line taken out.
 // A host gives the line's prefix and where tmb writes the line; a reader finds it wherever it sits now,
-// so a line the Human inserted above it still leaves the checksum readable. The hashing is here, once.
+// so a line the user inserted above it still leaves the checksum readable. The hashing is here, once.
 import { createHash } from "node:crypto";
 
 const ALGORITHM = "sha256";

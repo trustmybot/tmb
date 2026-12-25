@@ -72,7 +72,7 @@ export function show(label: string, file: string): void {
   console.log(`--- end of ${label} ---`);
 }
 
-/** The text of a file, trimmed of its last newline; used for the Human-authored prompts. */
+/** The text of a file, trimmed of its last newline; used for the user-authored prompts. */
 export function readPrompt(file: string): string {
   return readFileSync(file, "utf8").replace(/\r?\n$/, "");
 }
@@ -201,7 +201,7 @@ export class Tmb {
     if (runShown(this.bin, args, { cwd: this.project }) !== 0) fail(what);
   }
 
-  /** Runs a step only the Human may take, on a terminal where the Human types yes; fails the test with `what` when it exits non-zero. */
+  /** Runs a step only the user may take, on a terminal where the user types yes; fails the test with `what` when it exits non-zero. */
   human(args: string[], what = `tmb ${args.join(" ")} failed in ${this.project}`): void {
     const result = asHuman(this.bin, args, { cwd: this.project });
     process.stdout.write(result.output);

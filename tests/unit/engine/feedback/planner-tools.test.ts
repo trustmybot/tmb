@@ -1,5 +1,5 @@
 // The planner's feedback tools (trustmybot/tmb#122): feedback_draft and feedback_send, their
-// refusals, and the Human's yes before anything is sent.
+// refusals, and the user's yes before anything is sent.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { feedbackDraft, feedbackSend, OPERATIONS } from "../../../../src/engine/tools/handlers/index.ts";
@@ -20,7 +20,7 @@ describe("the planner's tools", () => {
     });
   });
 
-  test("a draft is shown whole and sent only with the Human's yes; the record keeps the issue's link", async () => {
+  test("a draft is shown whole and sent only with the user's yes; the record keeps the issue's link", async () => {
     const env = fakeEnv();
     await withStore(async (store) => {
       const draft = await feedbackDraft(store, PLANNER, { ...DRAFT_INPUT, command: "task_close", error: `Error: boom at ${project}/src/a.ts` }, { projectDir: project, feedback: env });

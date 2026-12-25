@@ -1,4 +1,4 @@
-// The task flow driven as separate processes, the way the Human, an agent and the host use
+// The task flow driven as separate processes, the way the user, an agent and the host use
 // it: the task commands, the task tools over stdio, and the hooks setup wired, which let a
 // worker start only on an open task and record its run.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -32,7 +32,7 @@ function withStore<T>(project: string, use: (store: Store) => T): T {
 }
 
 describe("feature branches", () => {
-  test("the Human lists feature branches from the command line; a second start or a bad name is refused", () => {
+  test("the user lists feature branches from the command line; a second start or a bad name is refused", () => {
     const project = setUpProject("true");
     const main = git(project, "rev-parse", "main");
     expect(tmb(["feature", "list"], project)).toContain("No feature branches.");
@@ -73,7 +73,7 @@ describe("feature branches", () => {
 });
 
 describe("task commands", () => {
-  test("the Human lists and briefs the tasks the planner starts and the worker closes", () => {
+  test("the user lists and briefs the tasks the planner starts and the worker closes", () => {
     const project = setUpProject(`test -f ${WORK_FILE}`);
     const issue = tool(project, "issue_create", { title: "Build the thing" });
     tool(project, "feature_start", { name: FEATURE });
@@ -125,7 +125,7 @@ describe("task commands", () => {
     });
   });
 
-  test("the planner drops a task with its reason and starts the one that replaces it; the Human reads both", () => {
+  test("the planner drops a task with its reason and starts the one that replaces it; the user reads both", () => {
     const project = setUpProject("true");
     const issue = tool(project, "issue_create", { title: "Build the thing" });
     tool(project, "feature_start", { name: FEATURE });

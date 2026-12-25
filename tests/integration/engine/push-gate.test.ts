@@ -1,8 +1,8 @@
 // Integration: git's pre-push hook, which init writes, asks tmb about every push from the
-// project, one an agent runs or one the Human types. A push to the base branch is refused while
+// project, one an agent runs or one the user types. A push to the base branch is refused while
 // it brings a commit no reviewed or waived feature branch tip holds,
 // and the base branch is never deleted; every other push, a feature or task branch's backup, goes through. Each push here is a real git push
-// to a bare origin, typed as the Human would. A project below its repo's top is in
+// to a bare origin, typed as the user would. A project below its repo's top is in
 // push-gate-subfolder.test.ts, and a hook that is another tool's in push-gate-foreign-hook.test.ts.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -94,7 +94,7 @@ describe("the push gate", () => {
 
       git(project, "merge", "-q", "--ff-only", "feat/greet");
       expect(push(project, "origin", BASE_BRANCH).stderr).toContain("add greet");
-      // The close's push is recorded as the worker's that closed the task; the push typed by hand stays the Human's (#134).
+      // The close's push is recorded as the worker's that closed the task; the push typed by hand stays the user's (#134).
       expect(pushDecisions(project).map((decision) => [decision.decision, decision.createdBy])).toEqual([
         ["allow", { kind: "agent", role: "worker", host: "claude-code" }],
         ["deny", { kind: "human" }],

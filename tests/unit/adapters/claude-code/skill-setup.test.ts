@@ -31,7 +31,7 @@ describe("adapter setup, doctor and remove with skills", () => {
     expect(existsSync(human)).toBe(true);
   });
 
-  test("setup over an earlier build's tmb-spec skill removes tmb's folder, writes tmb-planning, and never removes a tmb-spec folder the Human made", () => {
+  test("setup over an earlier build's tmb-spec skill removes tmb's folder, writes tmb-planning, and never removes a tmb-spec folder the user made", () => {
     const old: Skill = { name: "tmb-spec", description: "An earlier build's skill", prompt: "Write the spec." };
     skillFiles.write(project, [old]);
     const oldFolder = path.dirname(skillFiles.filePath(project, "tmb-spec"));
@@ -43,9 +43,9 @@ describe("adapter setup, doctor and remove with skills", () => {
     expect(readdirSync(skillFiles.dir(project)).sort()).toEqual(SKILL_NAMES);
     expect(readdirSync(skillFiles.dir(project))).toContain("tmb-planning");
 
-    const human = writeHumanSkill("tmb-spec", "---\nname: tmb-spec\ndescription: mine\n---\n\nThe Human's own spec skill.\n");
+    const human = writeHumanSkill("tmb-spec", "---\nname: tmb-spec\ndescription: mine\n---\n\nThe user's own spec skill.\n");
     adapter.setup(project, BINARY);
-    expect(readFileSync(human, "utf8")).toBe("---\nname: tmb-spec\ndescription: mine\n---\n\nThe Human's own spec skill.\n");
+    expect(readFileSync(human, "utf8")).toBe("---\nname: tmb-spec\ndescription: mine\n---\n\nThe user's own spec skill.\n");
     expect(readdirSync(skillFiles.dir(project))).toContain("tmb-planning");
   });
 

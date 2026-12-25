@@ -18,7 +18,7 @@ const ROLES: SubagentRole[] = ["worker", "reviewer"].map((name) => ({ name, desc
 const gitignore = () => path.join(project, ".gitignore");
 
 describe(".git/info/exclude", () => {
-  test("a fresh init leaves git status empty and writes no .gitignore (the Human's own new files still show)", () => {
+  test("a fresh init leaves git status empty and writes no .gitignore (the user's own new files still show)", () => {
     gitInit(project);
     const lines = adapter.setup(project, BINARY);
     expect(lines.filter((line) => line.includes(".git/info/exclude"))).toHaveLength(1);
@@ -31,7 +31,7 @@ describe(".git/info/exclude", () => {
     expect(statusLines(project)).toEqual(["?? .claude/agents/mine.md", "?? .claude/skills/mine/SKILL.md"]);
   });
 
-  test("leaves the .gitignore the Human wrote as it was, and adds no line for what it already ignores", () => {
+  test("leaves the .gitignore the user wrote as it was, and adds no line for what it already ignores", () => {
     gitInit(project);
     writeFileSync(gitignore(), "*.local.json\n");
     adapter.setup(project, BINARY);
@@ -75,7 +75,7 @@ describe(".git/info/exclude", () => {
     expect(existsSync(path.join(project, ".git"))).toBe(false);
   });
 
-  test("remove takes out the lines tmb added, keeps the Human's and the record's while the record stays", () => {
+  test("remove takes out the lines tmb added, keeps the user's and the record's while the record stays", () => {
     gitInit(project);
     writeFileSync(path.join(project, ".git", "info", "exclude"), "/mine\n");
     adapter.setup(project, BINARY);

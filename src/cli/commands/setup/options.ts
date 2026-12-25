@@ -6,7 +6,7 @@ import { type FeedbackEnv, type HostRole, type InstallOptions, validateHostRole,
 export type SetupFlags = {
   host?: string;
   role?: string;
-  /** The Human's yes to adding tmb's one line to each pre-push hook that is another tool's (trustmybot/tmb#184). */
+  /** The user's yes to adding tmb's one line to each pre-push hook that is another tool's (trustmybot/tmb#184). */
   addPushGate?: boolean;
 };
 

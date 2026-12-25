@@ -421,17 +421,17 @@ export type PanelRequest = { review?: string; approval?: string };
 
 /**
  * Opens or ends the branch's panel at `tip` as `asked`, and returns the feature branch as it then stands. Only the
- * planner, or the Human, does either; a reviewer that names a review changes nothing at a tip that holds a panel.
+ * planner, or the user, does either; a reviewer that names a review changes nothing at a tip that holds a panel.
  * `closed` is why the branch takes no review now, when it takes none.
  */
 export function settlePanel(store: Store, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Feature {
-  if (approval !== undefined && review !== PANEL_REVIEW) throw new HandlerError("invalid_input", `approval is the Human's yes to a panel review, so it goes with review ${JSON.stringify(PANEL_REVIEW)}`);
+  if (approval !== undefined && review !== PANEL_REVIEW) throw new HandlerError("invalid_input", `approval is the user's yes to a panel review, so it goes with review ${JSON.stringify(PANEL_REVIEW)}`);
   const holds = takesReview(feature) && panelAt(feature, tip) !== null;
   if (review === undefined || (review === PANEL_REVIEW) === holds) return feature;
   const settles = actor.kind !== "agent" || actor.role === PLANNER_ROLE;
   if (!settles && holds) return feature;
   if (!holds) {
-    if (!settles) throw refused(`no panel review of ${feature.name} is open at ${tip}, and only the planner opens one, with the Human's yes`);
+    if (!settles) throw refused(`no panel review of ${feature.name} is open at ${tip}, and only the planner opens one, with the user's yes`);
     store.updateFeature(actor, feature.id, { panel: newPanel(store, projectDir, feature, tip, approval, closed) });
   } else {
     const startable = panelHosts(store);
@@ -457,11 +457,11 @@ function newPanel(store: Store, projectDir: string, feature: Feature, tip: strin
   requireTipTmbMade(store, dir, feature, tip, PANEL_NOT_OPENED);
   requireTipHoldsBase(store, dir, feature, tip, PANEL_NOT_OPENED.notDone);
   if (approval === undefined) {
-    throw refused(`a panel review of ${feature.name} runs a reviewer on every host set up, and again to answer what the others found, so it opens only once the Human said yes to it: ask the Human first, then call feature_brief again with review ${JSON.stringify(PANEL_REVIEW)} and approval, their yes in one line`);
+    throw refused(`a panel review of ${feature.name} runs a reviewer on every host set up, and again to answer what the others found, so it opens only once the user said yes to it: ask the user first, then call feature_brief again with review ${JSON.stringify(PANEL_REVIEW)} and approval, their yes in one line`);
   }
   const hosts = panelHosts(store);
   if (hosts.length < MIN_HOSTS) {
-    throw refused(`a panel review needs at least ${MIN_HOSTS} hosts set up in the project that tmb has an adapter for, and ${hosts.length === 0 ? "none is" : `only ${hosts.join(", ")} is`}; the Human sets up another with init, or the branch takes a standard or deep review`);
+    throw refused(`a panel review needs at least ${MIN_HOSTS} hosts set up in the project that tmb has an adapter for, and ${hosts.length === 0 ? "none is" : `only ${hosts.join(", ")} is`}; the user sets up another with init, or the branch takes a standard or deep review`);
   }
   return { commit: tip, hosts, approval: approval.replace(/\s+/gu, " ").trim(), at: new Date().toISOString() };
 }
@@ -477,7 +477,7 @@ export function reviewFolderOn(store: Store, projectDir: string, feature: Featur
     partOf(panelStateOf(store, feature, panel), host);
     return reviewWorktreePath(projectDir, feature, host);
   }
-  if (asked) throw refused(`no panel review of ${feature.name} is open at its tip ${tip}, so --review ${PANEL_REVIEW} starts nothing; the planner opens one with feature_brief, with the Human's yes`);
+  if (asked) throw refused(`no panel review of ${feature.name} is open at its tip ${tip}, so --review ${PANEL_REVIEW} starts nothing; the planner opens one with feature_brief, with the user's yes`);
   return reviewWorktreePath(projectDir, feature);
 }
 

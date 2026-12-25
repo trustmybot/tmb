@@ -69,9 +69,9 @@ describe("feature_start", () => {
   });
 
   test("the no-base-branch refusals name the planner's settings_set and the key in .tmb/config.toml, never onboard", () => {
-    expect(noBaseBranch("api")).toBe('the repo api has no base branch set: the planner sets it in repos with settings_set, or the Human sets repos."api".base_branch in .tmb/config.toml');
+    expect(noBaseBranch("api")).toBe('the repo api has no base branch set: the planner sets it in repos with settings_set, or the user sets repos."api".base_branch in .tmb/config.toml');
     const dashed = refusal(() => baseBranchTip(project, "-x", "the feature branch"));
-    expect(dashed.message).toBe("the base branch -x is not a branch name; the planner sets another with settings_set, or the Human sets base_branch in .tmb/config.toml");
+    expect(dashed.message).toBe("the base branch -x is not a branch name; the planner sets another with settings_set, or the user sets base_branch in .tmb/config.toml");
   });
 
   test("refuses a project with no base branch set, and the worker and the reviewer", () => {
@@ -79,7 +79,7 @@ describe("feature_start", () => {
     if (!fresh.ok) throw fresh.error;
     try {
       const error = refusal(() => featureStart(fresh.store, PLANNER, { name: FEATURE }, context()));
-      expect(error.message).toContain("no base branch is set: the planner sets it with settings_set, or the Human sets base_branch in .tmb/config.toml");
+      expect(error.message).toContain("no base branch is set: the planner sets it with settings_set, or the user sets base_branch in .tmb/config.toml");
       expect(error.message).not.toContain("onboard");
       expect(fresh.store.listFeatures()).toEqual([]);
     } finally {
@@ -145,13 +145,13 @@ describe("feature_start in a repo with no commit (trustmybot/tmb#464)", () => {
   }
 
   {
-    test(`refuses, naming the repo, the missing first commit and that the Human makes it, and records nothing`, () => {
+    test(`refuses, naming the repo, the missing first commit and that the user makes it, and records nothing`, () => {
       withNoCommitRepo({ base_branch: "main" }, (fresh, dir) => {
         const error = refusal(() => featureStart(fresh, PLANNER, { name: FEATURE }, { projectDir: dir }));
         expect(error.code).toBe("refused");
         expect(error.message).toContain(`the repo at ${dir} has no commit yet`);
         expect(error.message).toContain("no first commit to cut branches from");
-        expect(error.message).toContain('The Human makes one, for example `git commit --allow-empty -m "first commit"`');
+        expect(error.message).toContain('The user makes one, for example `git commit --allow-empty -m "first commit"`');
         expect(error.message).toContain("tmb commits nothing itself");
         expect(fresh.listFeatures()).toEqual([]);
         expect(git(dir, "for-each-ref", "refs/heads")).toBe("");

@@ -1,5 +1,5 @@
-// The record commands: the Human's way into the record. Each one parses its call into one
-// operation, the same an agent's tool call runs, and runs it as the Human.
+// The record commands: the user's way into the record. Each one parses its call into one
+// operation, the same an agent's tool call runs, and runs it as the user.
 import { type Actor, HandlerError, type OperationName, openProjectStore, projectElsewhereLine, projectRootOf, runningName, runTool, type Store } from "../../engine/index.ts";
 import { remoteIssueReader, remoteIssueWriter } from "../../syncer/index.ts";
 import { HUMAN, type Output, ParsedCommand } from "../program/index.ts";
@@ -35,7 +35,7 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
   protected afterRun(_store: Store, _projectDir: string, _request: RecordRequest, _result: unknown): void {}
 }
 
-/** A project's record while a command works with it; `run` runs one operation as the Human. */
+/** A project's record while a command works with it; `run` runs one operation as the user. */
 export type OpenedRecord = { readonly store: Store; readonly projectDir: string; readonly cwd: string; run(operation: OperationName, input: Record<string, unknown>): Promise<unknown> };
 
 /**
@@ -77,7 +77,7 @@ export function cannotOpenLine(projectDir: string, error: { readonly failure: st
 
 /** Who an entry names as its author. */
 export function who(actor: Actor): string {
-  if (actor.kind === "human") return "the Human";
+  if (actor.kind === "human") return "the user";
   return actor.kind === "tmb" ? `tmb (${actor.source})` : `${actor.role} on ${actor.host}`;
 }
 

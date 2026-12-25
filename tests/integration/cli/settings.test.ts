@@ -1,5 +1,5 @@
-// `tmb init` and `tmb config` as separate processes, the way the Human runs them: init finds the
-// host on PATH, the settings the Human writes in .tmb/config.toml are what tmb config shows, and a
+// `tmb init` and `tmb config` as separate processes, the way the user runs them: init finds the
+// host on PATH, the settings the user writes in .tmb/config.toml are what tmb config shows, and a
 // re-run of init changes no file.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";

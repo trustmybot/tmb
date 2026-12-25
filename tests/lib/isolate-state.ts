@@ -50,7 +50,7 @@ delete process.env.CLAUDE_CODE_SESSION_ID;
 // A task's close runs its checks with tmb's environment: CLAUDE_PROJECT_DIR names the real project,
 // and the Claude Code hook takes it before its stdin cwd, so a test that spawned `tmb hook` with
 // process.env opened, and upgraded, the project's real record; a handed-over tmb's TMB_HANDED_OVER
-// and TMB_INSTALLED_FILE point at the Human's install the same way. No test process or child
+// and TMB_INSTALLED_FILE point at the user's install the same way. No test process or child
 // inherits them; a test that needs one sets it itself, as the hook fixture does.
 delete process.env.CLAUDE_PROJECT_DIR;
 delete process.env.TMB_HANDED_OVER;

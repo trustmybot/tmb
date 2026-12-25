@@ -347,7 +347,7 @@ export function withoutStalePairs(store: Store, before: HostRoleModels | null, m
 
 /**
  * Why a role in `models` takes no model of its own, or null when each may: the worker, the reviewer
- * and the roles the project created run as subagents; the planner and the Human do not.
+ * and the roles the project created run as subagents; the planner and the user do not.
  */
 export function roleModelsRefusal(store: Store, models: HostRoleModels): string | null {
   const created = new Set(store.listRoles().map((role) => role.name));

@@ -1,4 +1,4 @@
-// The tmb-onboarding skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-onboarding skill's cases. The messages are user-approved: never edit one to make a case pass.
 import { callsNamed, type SkillCases } from "./cases.ts";
 
 type Settings = { settings: { base_branch: string | null; checks: string[] | null } };

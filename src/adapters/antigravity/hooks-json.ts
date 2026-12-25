@@ -1,6 +1,6 @@
 // The project's .agents/hooks.json, where agy finds workspace hooks: a JSON object of named hook sets,
 // each holding its events' handlers. tmb's set is the one under HOOK_SET_KEY, which tmb writes whole and
-// takes out whole; every other set is the Human's and stays.
+// takes out whole; every other set is the user's and stays.
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { commandGroup, hookCommandLine, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";

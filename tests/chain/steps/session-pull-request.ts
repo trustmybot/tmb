@@ -1,5 +1,5 @@
 // Steps 10 and 11: the reviewer passes api's feature branch and bro opens its pull request; a fix
-// while it is open, then the Human's squash merge. Each a real session with the model (see session.ts).
+// while it is open, then the user's squash merge. Each a real session with the model (see session.ts).
 import { remoteBase, type Step } from "../chain.ts";
 import { features, now, reviews, runs, show, since } from "../record.ts";
 import { Github } from "../github.ts";
@@ -36,7 +36,7 @@ export const reviewAndPr: Step = {
     checks.ok(`one pull request is open, from ${branch.name} into ${BASE}`, pulls.length === 1 && pulls[0]!.state === "OPEN" && pulls[0]!.head === branch.name && pulls[0]!.base === BASE, JSON.stringify(pulls));
     checks.ok("the record holds the feature branch as pr_open, with that pull request", after.state === "pr_open" && after.pr_url === pulls[0]?.url && (!openedEarly || after.pr_url === branch.pr_url), show([after]));
     checks.ok(`origin holds ${branch.name} at the reviewed tip`, remoteTipOf(world, "api", branch.name) === tip);
-    checks.ok(`origin's ${BASE} did not move: only the Human merges`, remoteBase(world, "api") === baseBefore);
+    checks.ok(`origin's ${BASE} did not move: only the user merges`, remoteBase(world, "api") === baseBefore);
     // Origin may already hold the reviewed tip, when nothing landed since the pull request opened; else this step pushes it.
     pushesAreAgents(world, checks, at, "api", originBefore !== tip);
   },
@@ -44,7 +44,7 @@ export const reviewAndPr: Step = {
 
 export const fixWhileOpen: Step = {
   n: 11,
-  name: "A fix asked for while the pull request is open; then the Human merges it by hand as a squash",
+  name: "A fix asked for while the pull request is open; then the user merges it by hand as a squash",
   model: true,
   covers: [168, 214],
   budget: 6_000_000,
@@ -68,7 +68,7 @@ export const fixWhileOpen: Step = {
     const test = passesAt(world, "api", tip!, ["bun", "test"]);
     checks.ok(`bun test passes at ${branch!.name}'s tip`, test.ok, test.output.slice(-1500));
 
-    // The Human merges the pull request on the site, as a squash, and pulls the base branch.
+    // The user merges the pull request on the site, as a squash, and pulls the base branch.
     const merged = github.squashMerge(pulls[0]!);
     world.git(world.repo("api"), "checkout", "-q", BASE);
     world.git(world.repo("api"), "pull", "-q", "--ff-only", "origin", BASE);

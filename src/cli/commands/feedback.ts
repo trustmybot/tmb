@@ -1,4 +1,4 @@
-// `tmb feedback`: the Human drafts a bug report about tmb itself, reads it whole, and says yes
+// `tmb feedback`: the user drafts a bug report about tmb itself, reads it whole, and says yes
 // or no to sending it; `tmb feedback on|off|status` changes or shows the setting. Without a
 // terminal a report is only written to a file. The command works whether the program is on or
 // off: off only stops the planner from offering one.
@@ -161,7 +161,7 @@ function printMatches(draft: Draft, io: FeedbackIo): void {
 }
 
 /**
- * Lets the Human add the report to a match with a link instead of sending a new one. The exit
+ * Lets the user add the report to a match with a link instead of sending a new one. The exit
  * code once it is added, or null to go on to a new report: Enter, a number with no link, or a
  * no to adding to the picked match.
  */

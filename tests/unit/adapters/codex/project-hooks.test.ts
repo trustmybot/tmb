@@ -49,7 +49,7 @@ test("in a project with its own tmb hooks, from its folder and from a subfolder,
   expect([silentIn(project), silentIn(subfolder)]).toEqual([false, false]);
 });
 
-test("one own tmb hook is enough; the Human's hooks and a file that is no JSON are not", () => {
+test("one own tmb hook is enough; the user's hooks and a file that is no JSON are not", () => {
   const file = path.join(project, ".codex", "hooks.json");
   mkdirSync(path.dirname(file));
   const wire = (command: string) => writeFileSync(file, JSON.stringify({ hooks: { SessionEnd: [{ hooks: [{ type: "command", command }] }] } }));

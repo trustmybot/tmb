@@ -16,7 +16,7 @@ export type HostModelRules = {
 const hosts = new Map<string, HostModelRules>();
 const names = new Map<string, string>();
 
-/** Records the display name of host `id`, for a question that names the host to the Human. */
+/** Records the display name of host `id`, for a question that names the host to the user. */
 export function registerHostName(id: string, name: string): void {
   names.set(id, name);
 }

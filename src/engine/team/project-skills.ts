@@ -1,5 +1,5 @@
 // A project skill (trustmybot/tmb#437): a skill the project writes in the folder its host reads
-// project skills from, without tmb's mark, which the Human installs and attaches to roles with
+// project skills from, without tmb's mark, which the user installs and attaches to roles with
 // `tmb skill install` and removes with `tmb skill remove`. The record holds one `extensions` row
 // per skill, kind skill and source `project`, whose attachments name its roles. Where the folder
 // is and what tmb's mark is are the host's: the adapter answers both, so nothing here names a host.
@@ -98,7 +98,7 @@ export function projectSkillsOf(store: Store, role: string): string[] {
 
 /**
  * Takes the deleted role `role` off every project skill attached to it, in the caller's transaction
- * when it runs in one. A skill left on no role stays installed, so the Human decides whether to
+ * when it runs in one. A skill left on no role stays installed, so the user decides whether to
  * attach it again or remove it (docs/flows/4_EXTENDING.md, "Created agents").
  */
 export function detachRoleFromProjectSkills(store: Store, role: string, actor: Actor): void {

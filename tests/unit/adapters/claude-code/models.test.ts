@@ -15,7 +15,7 @@ describe("the models Claude Code recommends", () => {
       expect(choices[0]!.reason).toBeDefined();
       expect(choices.map((choice) => `${choice.model}:${choice.effort}`)).toEqual(["claude-opus-5-5:medium", "claude-opus-5-5:high", "claude-sonnet-5-5:medium"]);
       for (const choice of choices) {
-        // tmb writes a full model ID, never an alias; Claude Code still takes an alias the Human types.
+        // tmb writes a full model ID, never an alias; Claude Code still takes an alias the user types.
         expect(choice.model).toMatch(/^claude-(opus|sonnet)-\d+-\d+$/);
         expect(MODELS.aliases as readonly string[]).not.toContain(choice.model);
         expect(MODELS.efforts as readonly string[]).toContain(choice.effort!);

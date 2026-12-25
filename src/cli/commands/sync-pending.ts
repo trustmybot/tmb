@@ -1,5 +1,5 @@
-// `tmb sync pending`: the Human's changes to mirrored issues that GitHub did not take, and, on a terminal, their answer to each.
-// An answer is the same issue_update the dashboard sends, as the Human. With no terminal nothing is asked, so an agent changes nothing.
+// `tmb sync pending`: the user's changes to mirrored issues that GitHub did not take, and, on a terminal, their answer to each.
+// An answer is the same issue_update the dashboard sends, as the user. With no terminal nothing is asked, so an agent changes nothing.
 import { changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, listPending, type PendingItem, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
 import { type Ask, HUMAN, type Output } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
@@ -9,7 +9,7 @@ export type PendingAnswers = {
   readonly projectDir: string;
   readonly remoteIssues: RemoteIssueWriter;
   readonly output: Pick<Output, "out" | "err">;
-  /** Asks the Human; null with no terminal. */
+  /** Asks the user; null with no terminal. */
   readonly ask: Ask | null;
 };
 
@@ -19,7 +19,7 @@ export const pendingJson = (store: Store): string => JSON.stringify(listPending(
 /** Lists each change and, on a terminal, asks about it; 1 when an answer could not be carried out. */
 export async function runPending(io: PendingAnswers): Promise<number> {
   const { store, output, ask } = io;
-  // Only the Human at a terminal is shown a stranger's words.
+  // Only the user at a terminal is shown a stranger's words.
   const items = listPending(store, { withhold: ask === null });
   if (items.length === 0) {
     output.out("No change waits for your answer or for GitHub.");
@@ -29,7 +29,7 @@ export async function runPending(io: PendingAnswers): Promise<number> {
   output.out(`Changes waiting for your answer: ${conflicts}. Waiting for GitHub: ${items.length - conflicts}.`);
   if (ask === null) {
     for (const item of items) output.out(`\n${itemText(item)}`);
-    output.out(`\nNo terminal to ask on, so nothing was changed. Only the Human answers: run \`${runningName()} sync pending\` in your own terminal.`);
+    output.out(`\nNo terminal to ask on, so nothing was changed. Only the user answers: run \`${runningName()} sync pending\` in your own terminal.`);
     return 0;
   }
   const answers = new Answers(io, ask);
@@ -37,7 +37,7 @@ export async function runPending(io: PendingAnswers): Promise<number> {
   return answers.failed ? 1 : 0;
 }
 
-/** What the Human did with a question: `mine` and `github` settle a conflict, `drop` takes a change back, `later` leaves it; null once input ended. */
+/** What the user did with a question: `mine` and `github` settle a conflict, `drop` takes a change back, `later` leaves it; null once input ended. */
 type Choice = "mine" | "github" | "drop" | "later" | null;
 
 class Answers {
@@ -48,7 +48,7 @@ class Answers {
     private readonly ask: Ask,
   ) {}
 
-  /** Shows a change and carries out the Human's answer, asking again when it changed meanwhile; false once input ended. */
+  /** Shows a change and carries out the user's answer, asking again when it changed meanwhile; false once input ended. */
   async settle(listed: PendingItem): Promise<boolean> {
     const { out } = this.io.output;
     for (;;) {
@@ -90,7 +90,7 @@ class Answers {
     }
   }
 
-  /** Runs the answer; false when GitHub's value changed again, so the Human is shown the new one and asked again. */
+  /** Runs the answer; false when GitHub's value changed again, so the user is shown the new one and asked again. */
   private async carryOut({ issue, change }: PendingItem, choice: "mine" | "github" | "drop"): Promise<boolean> {
     const { store, projectDir, remoteIssues, output } = this.io;
     const { field, value, token } = change;
@@ -121,7 +121,7 @@ function sentText({ field, value }: ListedPendingChange, { pending = [] }: Issue
   return `Your change to its ${label} is kept and waits for ${kept.state === "conflict" ? "your answer" : "GitHub"}: ${kept.why ?? "GitHub did not take it"}.`;
 }
 
-/** A change as the Human reads it: the issue and its link, then the field with both values, since when it waits and why. */
+/** A change as the user reads it: the issue and its link, then the field with both values, since when it waits and why. */
 function itemText({ issue, change }: PendingItem): string {
   const title = issue.textWithheld === undefined ? oneLine(issue.title) : leftOut("title", issue, null);
   const waits = change.state === "waiting" ? "waits for GitHub" : issue.gone ? "cannot be sent, as the issue is gone from GitHub" : "waits for your answer";

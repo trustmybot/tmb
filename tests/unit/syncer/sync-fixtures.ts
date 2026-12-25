@@ -36,7 +36,7 @@ export const dbPath = (): string => record.path;
 /** A sync_state row that holds nothing yet, to seed one from. */
 export const emptySyncRow = (remote: string, list: string): SyncRow => ({ remote, list, tag: null, since: null, resume: null, syncedAt: null, fullPassAt: null, waitUntil: null, claimedBy: null, claimUntil: null, lastError: null });
 
-/** Stores a setting of this test's record as the Human does. */
+/** Stores a setting of this test's record as the user does. */
 export const set: TestRecord["set"] = (name, value) => record.set(name, value);
 
 /** Every setting of this test's record, as the engine reads it. */

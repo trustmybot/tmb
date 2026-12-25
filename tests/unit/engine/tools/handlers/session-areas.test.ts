@@ -1,4 +1,4 @@
-// settings_set's session_areas: the areas the Human gives the calling session, kept on its own row
+// settings_set's session_areas: the areas the user gives the calling session, kept on its own row
 // in the record, never in config.toml.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -104,7 +104,7 @@ describe("settings_set: session_areas", () => {
     for (const areas of [["area/tests"], []]) {
       const error = refusal(() => settingsSet(store, mine, { session_areas: areas }, { ...context(), unattended: true }));
       expect(error.code).toBe("refused");
-      expect(error.message).toContain("only the Human gives a session an area");
+      expect(error.message).toContain("only the user gives a session an area");
     }
   });
 

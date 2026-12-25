@@ -1,5 +1,5 @@
 // The first entry point: init registers the tool server and is idempotent, and remove
-// undoes it, keeping the record and every file the Human wrote. Run as separate processes.
+// undoes it, keeping the record and every file the user wrote. Run as separate processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -32,7 +32,7 @@ describe("init and remove", () => {
     expect(settings.permissions).toEqual(originalSettings.permissions);
     expect(settings.enabledMcpjsonServers).toEqual(["other"]);
     expect(settings.hooks.SessionStart).toEqual(["session-start-role", "session-start"].map((name) => ({ hooks: [{ type: "command", command: `"${process.execPath}" "${CLI}" hook ${name}` }] })));
-    // The Human made .mcp.json, so it stays tracked and gets no line; tmb's own files are kept out of git, with no .gitignore.
+    // The user made .mcp.json, so it stays tracked and gets no line; tmb's own files are kept out of git, with no .gitignore.
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
     expect(excludeLines(project)).toContain("/.claude/settings.local.json");
     expect(excludeLines(project)).not.toContain("/.mcp.json");

@@ -1,4 +1,4 @@
-// "Ask the Human" on Claude Code: a questionnaire laid out as the cards its AskUserQuestion tool
+// "Ask the user" on Claude Code: a questionnaire laid out as the cards its AskUserQuestion tool
 // takes, and that tool's answers read back by question. The tool's limits live in host.ts.
 import { AnswerError, type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi, refusedAnswer } from "../../engine/index.ts";
 import { ASK_TOOL } from "./host.ts";
@@ -14,7 +14,7 @@ export type AskUserQuestionLayout = {
   tool: string;
   how: string;
   cards: Card[];
-  /** Questions with no option to offer: asked in a plain message, each answered with what the Human types. */
+  /** Questions with no option to offer: asked in a plain message, each answered with what the user types. */
   in_a_message: { question: string }[];
   /** Each question's text on the cards or in the message, and its stable id, which keys its answer even when the text changes. */
   ids: Record<string, string>;
@@ -83,7 +83,7 @@ function layOutParts(questionnaire: Questionnaire): { parts: Part[]; typed: { id
   return { parts, typed };
 }
 
-/** What the Human picked in one part of `question`: the labels, as the tool gives them or as a list. */
+/** What the user picked in one part of `question`: the labels, as the tool gives them or as a list. */
 function picked(question: Question, part: Part, given: unknown): string[] {
   const texts = Array.isArray(given) ? given : [given];
   return texts.flatMap((text) => {

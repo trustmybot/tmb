@@ -1,4 +1,4 @@
-// What each host's Human is told when a session cannot move to a new build (docs/flows/1_INSTALL.md, "Hot update").
+// What the user of each host is told when a session cannot move to a new build (docs/flows/1_INSTALL.md, "Hot update").
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 

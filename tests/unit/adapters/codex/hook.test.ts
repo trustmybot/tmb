@@ -554,7 +554,7 @@ test("prompt records rollout increments before end without counting subagents", 
 });
 
 describe("the session start's attribution lines", () => {
-  test("name the Human's and Codex's for the gpt model Codex names, and Claude's for a Claude model through a reseller", () => {
+  test("name the user's and Codex's for the gpt model Codex names, and Claude's for a Claude model through a reseller", () => {
     const given = (model: string) => adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), model }), RUN) as string;
     expect(given("gpt-6-luna")).toContain("\nPowered by [Trust My Bot](https://trustmy.bot)\n");
     expect(given("gpt-6-luna")).toContain("\nPosted by Codex via [Trust My Bot](https://trustmy.bot)\n");

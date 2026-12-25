@@ -1,5 +1,5 @@
 // The design docs (trustmybot/tmb#302): one `doc` tool adds, updates, retires and lists the record's
-// rows saying where each design lives and what it is for. Writes are the planner's and the Human's;
+// rows saying where each design lives and what it is for. Writes are the planner's and the user's;
 // every role may list. The record holds the rules; this file checks the input and names each refusal.
 import type { Permission } from "../../gates/index.ts";
 import { type Actor, type Doc, type DocChanges, type Store, ValueError } from "../../record/index.ts";

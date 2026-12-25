@@ -1,5 +1,5 @@
 // Onboarding on Claude Code end to end: the engine's questions over the adapter's model offers, laid
-// out for AskUserQuestion, the Human's picks stored, and each shipped role's pair in its agent file.
+// out for AskUserQuestion, the user's picks stored, and each shipped role's pair in its agent file.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -56,7 +56,7 @@ describe("the session's questions on Claude Code", () => {
     }
   });
 
-  test("the Human's picks are stored, and each role's agent file then carries its model and effort", async () => {
+  test("the user's picks are stored, and each role's agent file then carries its model and effort", async () => {
     const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
     const answers: Record<string, string> = {};
     for (const question of layout.cards.flatMap((card) => card.questions)) {

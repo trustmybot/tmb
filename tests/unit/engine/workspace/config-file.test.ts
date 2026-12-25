@@ -95,9 +95,9 @@ describe("writes go through tmb", () => {
   test("a value equal to the one in force writes and records nothing", () => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const before = configText();
-    writeFileSync(configFilePath(tmbDir), `${before}# the Human's note\n`);
+    writeFileSync(configFilePath(tmbDir), `${before}# the user's note\n`);
     expect(writeSetting(store, HUMAN, "base_branch", "main")).toBe(false);
-    expect(configText()).toBe(`${before}# the Human's note\n`);
+    expect(configText()).toBe(`${before}# the user's note\n`);
     expect(store.listSettingChanges()).toHaveLength(1);
   });
 
@@ -132,7 +132,22 @@ describe("writes go through tmb", () => {
         "",
       ].join("\n"),
     );
-    expect(CONFIG_FILE_HEADER).toMatch(/^# Only the Human edits this file, or an agent with the Human's approval/);
+    expect(CONFIG_FILE_HEADER).toMatch(/^# Only the user edits this file, or an agent with the user's approval/);
+  });
+
+  test("a file an earlier tmb wrote, its comments naming the Human, is read as before and takes today's comments at the next write", () => {
+    writeSetting(store, HUMAN, "attribution", false);
+    const formerText = configText()
+      .replace(CONFIG_FILE_HEADER, "# Only the Human edits this file, or an agent with the Human's approval.")
+      .replace("the user and the planner share", "the Human and the planner share");
+    expect(formerText.match(/Human/g)).toHaveLength(3);
+    writeFileSync(configFilePath(tmbDir), formerText);
+    expect(readSettings(store).attribution).toBe(false);
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(configText()).toStartWith(`${CONFIG_FILE_HEADER}\n`);
+    expect(configText()).toContain("the user and the planner share");
+    expect(configText()).not.toContain("Human");
+    expect(readSettings(store)).toMatchObject({ attribution: false, base_branch: "main" });
   });
 
   test("every group comes in its order, scalar keys before the tables, each repo as its own table in name order", () => {
@@ -977,7 +992,7 @@ base_branch = "main" # a branch name
 account = ["bob"] # your logins on the remote
 # Ends each issue, comment and pull request body posted to the remote
 # with a line saying whose decision it was.
-# RISK when false: the Human and the planner share one remote account,
+# RISK when false: the user and the planner share one remote account,
 # so a reader cannot tell which of them a post speaks for.
 attribution = false # true | false
 pr_merger = "planner" # human | planner

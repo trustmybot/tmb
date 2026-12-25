@@ -1,5 +1,5 @@
-// trustmybot/tmb#461: while .tmb/init-conflicts.log names files of tmb's the Human edited, the session
-// start says so in one line, for the planner to ask the Human; with no log it says nothing of it.
+// trustmybot/tmb#461: while .tmb/init-conflicts.log names files of tmb's the user edited, the session
+// start says so in one line, for the planner to ask the user; with no log it says nothing of it.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { HookCommand } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
@@ -56,7 +56,7 @@ test("names the conflicted files and the log while the log holds any", async () 
     { file: ".claude/skills/old/SKILL.md", shipped: false },
   ]);
   expect(await sessionStart()).toContain(
-    "tmb kept files of its own the Human edited: .claude/agents/worker.md and .claude/skills/old/SKILL.md; .tmb/init-conflicts.log says how to settle each: ask the Human which way.",
+    "tmb kept files of its own the user edited: .claude/agents/worker.md and .claude/skills/old/SKILL.md; .tmb/init-conflicts.log says how to settle each: ask the user which way.",
   );
 });
 

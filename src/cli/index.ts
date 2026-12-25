@@ -44,7 +44,7 @@ try {
 } catch (error) {
   process.stderr.write(`tmb: ${cleanMessageOf(error)}\n`);
   process.exitCode = 1;
-  // Kept for `tmb feedback`, which may put it in a report the Human reads first.
+  // Kept for `tmb feedback`, which may put it in a report the user reads first.
   try {
     keepLastError(runtime.updaterOptions().stateDir, {
       at: new Date().toISOString(),

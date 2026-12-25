@@ -123,7 +123,7 @@ describe("host roles", () => {
     }
   });
 
-  test("the tool server checks a created role's calls, reads only for an unknown one, refuses the Human's, and tells the adapter", async () => {
+  test("the tool server checks a created role's calls, reads only for an unknown one, refuses the user's, and tells the adapter", async () => {
     const told: string[][] = [];
     const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, record) => (told.push(subagentRolesOf(record, "host-a").map((role) => role.name)), []));
     const text = (result: Awaited<ReturnType<ToolSession["call"]>>) => (result.content[0] as { text: string }).text;

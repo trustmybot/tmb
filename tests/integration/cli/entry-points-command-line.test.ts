@@ -38,7 +38,7 @@ describe("command line", () => {
     expect(tmbJson(["search", "plain"], project).issues[0].issueId).toBe(id);
     expect(tmbJson<any[]>(["history", id], project).map((event) => event.data.state ?? "created")).toEqual(["created"]);
 
-    // The planner writes issues, notes, features and tasks with its tools; the Human reads them.
+    // The planner writes issues, notes, features and tasks with its tools; the user reads them.
     for (const args of [["issue", "create", "x"], ["issue", "close", id], ["issue", "reopen", id], ["note", id, "x"], ["feature", "start", "feat/x"], ["task", "close", "T-1"]]) {
       expect(run(args, project).status).toBe(2);
     }
@@ -76,7 +76,7 @@ describe("tmb role grant and revoke", () => {
     expect(human(["role", "grant", "worker", "task.abandon"], project)).toContain("Granted task.abandon to worker.");
     expect(denied()).not.toContain("mcp__tmb__task_abandon");
 
-    // tmb keeps an agent file the Human edited, so the file is made stale instead: text tmb no longer
+    // tmb keeps an agent file the user edited, so the file is made stale instead: text tmb no longer
     // writes, under a checksum that matches it, which any rewrite would replace.
     const unchecked = readFileSync(workerFile, "utf8").split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
     const stale = withTmbChecksum(`${unchecked}\nText tmb no longer writes.\n`);

@@ -103,7 +103,7 @@ function isTmbs(folder: string, file: DirtyFile, ownFiles: ReadonlySet<string>):
   return file.path === GITIGNORE && gitignoreIsTmbs(folder, file, ownFiles);
 }
 
-// A refusal never tells the reviewer to delete a file: an untracked one may be the Human's, or tmb's record.
+// A refusal never tells the reviewer to delete a file: an untracked one may be the user's, or tmb's record.
 function putBack({ untracked, staged, added, path }: DirtyFile): string {
   const keepAside = "commit it, move it out of the folder, or add it to .gitignore";
   if (untracked) return `${path} (untracked): ${keepAside}`;
@@ -192,7 +192,7 @@ function onlyMergesBase(dir: string, from: string, tip: string, base: string): b
 /**
  * Refuses a tip tmb does not take: the last tip it made (the commit the branch was cut at, before
  * any fold or update), or one reached from it by merges of the base branch alone.
- * The review, the Human's waiver and the pull request each take only such a tip.
+ * The review, the user's waiver and the pull request each take only such a tip.
  */
 export function requireTipTmbMade(store: Store, dir: string, feature: Feature, tip: string, refusal: TipRefusal = VERDICT_NOT_RECORDED): void {
   const made = lastTipTmbMade(store, feature);

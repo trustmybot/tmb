@@ -29,7 +29,7 @@ export function recordCreated(projectDir: string, created: Partial<Created>): vo
   });
 }
 
-/** Takes the config and hooks files off the marker, once tmb's part of them is out: what is left in one is the Human's. */
+/** Takes the config and hooks files off the marker, once tmb's part of them is out: what is left in one is the user's. */
 export function forgetWiringFiles(projectDir: string): void {
   const now = readCreated(projectDir);
   if (now.config || now.hooks) writeJsonObject(markerPath(projectDir), { ...now, config: false, hooks: false });

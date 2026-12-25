@@ -9,7 +9,7 @@ import { presetCovers } from "./sync-preset.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
-export const CONFIG_FILE_HEADER = "# Only the Human edits this file, or an agent with the Human's approval.";
+export const CONFIG_FILE_HEADER = "# Only the user edits this file, or an agent with the user's approval.";
 
 /** The lines after the first: where to ask, and where every key is explained. */
 const CONFIG_FILE_POINTERS = [
@@ -68,7 +68,7 @@ export const PR_TESTS_COMMENTS: Readonly<Record<keyof PrTests, string>> = {
 const ATTRIBUTION_RISK = [
   "# Ends each issue, comment and pull request body posted to the remote",
   "# with a line saying whose decision it was.",
-  "# RISK when false: the Human and the planner share one remote account,",
+  "# RISK when false: the user and the planner share one remote account,",
   "# so a reader cannot tell which of them a post speaks for.",
 ];
 

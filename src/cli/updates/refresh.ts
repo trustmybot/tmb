@@ -3,9 +3,9 @@
 // session starts under the wired program and another version, newer or older, or another program last wired it, as
 // when an init elsewhere changed an entry projects share, tmb redoes init's wiring for each host the
 // project is set up for, and git's push hook. That wiring replaces only what tmb wrote and leaves
-// the Human's own entries alone, and stays where it is when a host's init would move it; it asks nothing and changes no setting. It never waits for a task or
-// a run, leaves a project whose wiring calls another program to the Human's `tmb init`, and never fails the
-// session: it says what failed and names `tmb init`. A file of tmb's the Human edited, or one
+// the user's own entries alone, and stays where it is when a host's init would move it; it asks nothing and changes no setting. It never waits for a task or
+// a run, leaves a project whose wiring calls another program to the user's `tmb init`, and never fails the
+// session: it says what failed and names `tmb init`. A file of tmb's the user edited, or one
 // without tmb's mark where tmb's goes, is kept as it is, never counted as a change, and named with how to
 // take tmb's; an edited one is in the conflict log too, as init does (trustmybot/tmb#461). A pre-push
 // hook tmb did not write is no change either; where that leaves the push gate off and no other session
@@ -15,7 +15,7 @@ import { cleanMessageOf, pushGateNothingWritten, hostsSetUp, installPushGates, o
 import type { Actor } from "../../engine/index.ts";
 import { wiredProgram } from "./wired-program.ts";
 
-/** The refresh is tmb's own step, on the Human's behalf: the update was theirs, as is the tie init records. */
+/** The refresh is tmb's own step, on the user's behalf: the update was theirs, as is the tie init records. */
 const HUMAN: Actor = { kind: "human" };
 
 export type RefreshOptions = {

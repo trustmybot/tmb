@@ -10,7 +10,7 @@ export type Panel = {
   commit: string;
   /** The ids of the hosts whose reviewers report, in order. */
   hosts: string[];
-  /** The Human's yes, as the planner words it. */
+  /** The user's yes, as the planner words it. */
   approval: string;
   at: string;
 };

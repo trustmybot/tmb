@@ -50,11 +50,11 @@ export function followUpdates(updater: Updater, env: NodeJS.ProcessEnv, probe: A
   return () => clearInterval(timer);
 }
 
-/** In mode `notify`, what the planner tells the Human of a build that is kept and not installed, once per build on this machine; else null. */
+/** In mode `notify`, what the planner tells the user of a build that is kept and not installed, once per build on this machine; else null. */
 export function updateNotice(updater: Updater): string | null {
   if (!updater.active || readUpdateMode(updater.options.stateDir).mode !== "notify") return null;
   const staged = updater.staged();
   if (staged === null || !updater.firstNoticeOf(staged.version)) return null;
   const { name } = updater.program;
-  return `Tell the Human this in your next answer, once: ${name} ${staged.version} is ready to install; ${updater.options.version} is installed. Run \`${name} update\` on the Human's yes.`;
+  return `Tell the user this in your next answer, once: ${name} ${staged.version} is ready to install; ${updater.options.version} is installed. Run \`${name} update\` on the user's yes.`;
 }

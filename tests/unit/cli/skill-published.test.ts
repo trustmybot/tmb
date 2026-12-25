@@ -114,7 +114,7 @@ describe("tmb skill install --from", () => {
   });
 });
 
-describe("vet needs no permission; install from git is the Human's step", () => {
+describe("vet needs no permission; install from git is the user's step", () => {
   const runtime = (attended: boolean, answer: string, asked: string[]) =>
     ({
       attended,

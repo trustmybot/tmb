@@ -1,6 +1,6 @@
 // An issue's progress, read from the record (IP-4, IP-14): its delivery, the tasks and whether their
 // work is merged, kept apart from its product outcomes, the items of its Required outcomes section.
-// A finished task count is never acceptance: with no section, acceptance is the Human's. Reads only.
+// A finished task count is never acceptance: with no section, acceptance is the user's. Reads only.
 import { issueWorkDone } from "./issue-work.ts";
 import { outcomeState, requiredOutcomes } from "./required-outcomes.ts";
 import type { Store } from "./store.ts";
@@ -28,9 +28,9 @@ export type IssueProgress = {
 };
 
 export const NO_EVIDENCE = "no evidence given";
-export const NO_OUTCOMES = "no required outcomes listed; acceptance is the Human's";
+export const NO_OUTCOMES = "no required outcomes listed; acceptance is the user's";
 export const OUTCOMES_RECORDED = "outcome states are the checkboxes recorded in the issue body, not verified product acceptance";
-const SETTLE = "tick it with that evidence once the task items that serve it are ticked, or get the Human's recorded removal";
+const SETTLE = "tick it with that evidence once the task items that serve it are ticked, or get the user's recorded removal";
 
 const STRIKE = /^~~(.*)~~$/;
 

@@ -1,5 +1,5 @@
 // A comment from the remote is untrusted text: its author's role is kept with it, and reading it is
-// read-only, through the injected Ask, changing only that comment's row (the Human: "only sync and read only").
+// read-only, through the injected Ask, changing only that comment's row (the user: "only sync and read only").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { Folder, syncProject } from "../../../src/syncer/index.ts";

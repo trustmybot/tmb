@@ -54,7 +54,7 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     if (options.build !== undefined) return buildGraphs(this.runtime, options.build);
     const { port, project } = options;
     const projectDir = projectRootOf(project ?? this.runtime.cwd());
-    // The Human's change to a mirrored issue is written to its remote first, through the syncer.
+    // The user's change to a mirrored issue is written to its remote first, through the syncer.
     // A page's reads bring the remote's changes in first, at most once a floor, as the planner's reads do.
     const updater = this.runtime.updater();
     const namingHosts = namingHostsOf(HOST_ADAPTERS);

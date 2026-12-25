@@ -18,7 +18,7 @@ export const STATUS_DESCRIPTION_MAX = 140;
 /**
  * The GitHub repository origin's URL names, or null when it names none: no origin, a local path,
  * or a URL with no owner and name. The URL is read as configured, before any `insteadOf` rewrite,
- * because that is the address the Human gave.
+ * because that is the address the user gave.
  */
 export function githubRepoOf(projectDir: string): GithubRepo | null {
   const url = runGit(projectDir, ["config", "--get", "remote.origin.url"]);

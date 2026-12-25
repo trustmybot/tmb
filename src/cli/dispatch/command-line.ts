@@ -12,7 +12,7 @@ const VERSION_WORDS: ReadonlySet<string> = new Set(["--version", "-v", "version"
 const ALL_FLAG = "--all";
 /** The exit code of a call the command line does not take. */
 const USAGE_EXIT = 2;
-/** The exit code of a call the Human-only gate refuses. */
+/** The exit code of a call the user-only gate refuses. */
 const REFUSED_EXIT = 1;
 
 export class CommandLine {

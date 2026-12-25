@@ -15,7 +15,7 @@ export type ProjectConnections = { sessions: HostSession[]; unnamed: boolean };
 
 /**
  * A running session, one per tool server process: its project, the build it runs, and how the
- * Human knows it: the folder, the title they gave it, and when it started.
+ * user knows it: the folder, the title they gave it, and when it started.
  */
 export type Lease = {
   pid: number;
@@ -33,7 +33,7 @@ export type Lease = {
   hostSession?: HostSession;
   /** The host sessions named by tool calls on this server, when the host names no session at the server's start. Absent on a lease from an older build or before the first named call. */
   hostSessions?: HostSession[];
-  /** The title the Human gave the session, when the host passes it. */
+  /** The title the user gave the session, when the host passes it. */
   title?: string | null;
   /** The processes above the tool server, nearest first, so a hook of the same session can find it. */
   ancestors?: number[];

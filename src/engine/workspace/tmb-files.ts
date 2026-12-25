@@ -1,6 +1,6 @@
 // What the `tmb_files` setting says about git, and what tmb last did about it. The setting is in the
 // config file; the stamp is one small file beside it, `tmb-files-applied`, that holds the value tmb
-// last put its files in git's view by and told the Human of. A session start compares the two
+// last put its files in git's view by and told the user of. A session start compares the two
 // without a git call, and does git work only when they differ.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

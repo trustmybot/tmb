@@ -78,7 +78,7 @@ export function syncPresetOf(sync: SyncSettings | null): SyncPreset {
   return narrowed ? "custom" : DEFAULT_SYNC_PRESET;
 }
 
-/** Whether the Human answered how much comes in: sync is turned on or off, a preset is set, or the issues table is, which the card before the presets always wrote. */
+/** Whether the user answered how much comes in: sync is turned on or off, a preset is set, or the issues table is, which the card before the presets always wrote. */
 export function syncAnswered(sync: SyncSettings | null): boolean {
   return sync?.enabled !== undefined || sync?.preset !== undefined || sync?.issues !== undefined;
 }

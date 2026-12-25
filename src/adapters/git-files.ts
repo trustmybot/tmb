@@ -26,7 +26,7 @@ function stillTrackedLine(projectDir: string, tracked: readonly GitTarget[]): st
 
 /**
  * Puts each set-up host's agent and skill files in git's view as `tmb_files` says, and returns the
- * lines to tell the Human. Going back from shared to private, the files git already tracks stay
+ * lines to tell the user. Going back from shared to private, the files git already tracks stay
  * tracked and are named once, in one line. Never adds, stages or commits a file.
  */
 export function applyTmbFiles(projectDir: string, adapters: readonly HostAdapter[]): string[] {

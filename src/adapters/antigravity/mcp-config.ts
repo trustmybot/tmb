@@ -1,5 +1,5 @@
 // The project's .agents/mcp_config.json, where agy finds project-scoped tool servers. tmb adds,
-// replaces and removes only its own entry, mcpServers.tmb; every other key is the Human's and stays.
+// replaces and removes only its own entry, mcpServers.tmb; every other key is the user's and stays.
 import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";

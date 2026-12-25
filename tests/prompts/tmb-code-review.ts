@@ -1,4 +1,4 @@
-// The tmb-code-review skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-code-review skill's cases. The messages are user-approved: never edit one to make a case pass.
 // The reviewer role's header preloads the skill, so no message triggers it: it has no load cases, and its
 // function case counts it loaded once the session starts a reviewer.
 import { callsNamed, type SkillCases } from "./cases.ts";

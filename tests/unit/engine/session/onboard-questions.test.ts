@@ -114,7 +114,7 @@ describe("onboard's questionnaire", () => {
     const hook = path.join(project, ".git", "hooks", "pre-push");
     writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     for (const question of questions()) {
-      // The folder's own path is the Human's, not tmb's wording.
+      // The folder's own path is the user's, not tmb's wording.
       const text = shown(question).join("\n").replaceAll(project, "");
       // A settings key is told from plain words by its underscore.
       for (const key of SETTING_NAMES.filter((name) => name.includes("_"))) expect(text).not.toContain(key);
@@ -212,7 +212,7 @@ describe("in a workspace", () => {
   });
 });
 
-// trustmybot/tmb#441, as the Human's decision of 2026-12-18 shortens it: one test per rule, over every card a session shows.
+// trustmybot/tmb#441, as the user's decision of 2026-12-18 shortens it: one test per rule, over every card a session shows.
 describe("every card", () => {
   test("asks in one line, with no lead-in and no list of what tmb found", () => {
     for (const question of sessionCards()) {

@@ -105,7 +105,7 @@ const withStore = <T>(work: (store: TestRecord["store"]) => T): T => work(record
 const held = (): Record<number, string> =>
   Object.fromEntries(withStore((store) => store.listIssues().map((row) => [Number(row.title.replace("issue ", "")), row.state])));
 
-/** The Human's answer, a minute after the last poll. */
+/** The user's answer, a minute after the last poll. */
 function choose(mode: "open" | "all" | "off"): void {
   clock += 60_000;
   setSystemTime(new Date(clock));

@@ -1,7 +1,7 @@
 // Codex reads subagent definitions from the project's .codex/agents/<name>.toml, and knows an agent by
 // the file's `name` key. tmb writes one file per subagent role, named and keyed by the role's name, marks
 // it as its own with a TOML comment, and never touches an agent file it did not write, nor one of its own
-// the Human edited since. An agent file cannot set the sandbox, the approval policy or the tool servers:
+// the user edited since. An agent file cannot set the sandbox, the approval policy or the tool servers:
 // those come from the parent session, so the role's capabilities are not written.
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";

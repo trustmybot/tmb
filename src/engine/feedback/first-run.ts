@@ -46,7 +46,7 @@ export const FEEDBACK_HEADING = "## tmb's feedback program";
  * the first session of the program on this machine, that the feedback program is on, what it does
  * and the commands; it marks nothing, as the session start may still cut it from the text it sends:
  * the caller marks it with `markFirstRunTold` once the notice is in that text (trustmybot/tmb#561).
- * On stable: that the program is off until the Human answers, with the same lines; it
+ * On stable: that the program is off until the user answers, with the same lines; it
  * marks nothing, so every session start asks again until `tmb feedback on|off` stores an answer
  * through `setFeedback` (trustmybot/tmb#462). Facts only; what the planner does with them is the
  * feedback skill's. Empty when nothing is pending.
@@ -60,8 +60,8 @@ export function firstRunSection(env: FeedbackEnv): string {
   if (pending === "notice") {
     return `${FEEDBACK_HEADING}\n\nThis is the first session of ${name} on this machine. tmb's feedback program is on for the ${channel} channel. ${explained}`;
   }
-  const question = `tmb's feedback program is off on the ${channel} channel until the Human joins: it needs their answer. \`${name} feedback on\` joins and \`${name} feedback off\` declines; no answer leaves it off, and the next session start asks again.`;
-  return `${FEEDBACK_HEADING}\n\nThe Human has not yet answered whether to join for ${name} on this machine. ${question} ${explained}`;
+  const question = `tmb's feedback program is off on the ${channel} channel until the user joins: it needs their answer. \`${name} feedback on\` joins and \`${name} feedback off\` declines; no answer leaves it off, and the next session start asks again.`;
+  return `${FEEDBACK_HEADING}\n\nThe user has not yet answered whether to join for ${name} on this machine. ${question} ${explained}`;
 }
 
 /**

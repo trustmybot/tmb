@@ -50,7 +50,7 @@ describe("task_close", () => {
     commitWork(started.worktree);
     const error = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(error.message).toContain("no checks are set");
-    expect(error.message).toContain("the planner sets the project's with settings_set, or the Human sets checks in .tmb/config.toml");
+    expect(error.message).toContain("the planner sets the project's with settings_set, or the user sets checks in .tmb/config.toml");
     expect(error.message).not.toContain("onboard");
     expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(store.listCheckRuns(started.id)).toEqual([]);
@@ -162,7 +162,7 @@ describe("task_close", () => {
     const error = await asyncRefusal(() => OPERATIONS.task_close.run(store, WORKER, { id: started.id }, context()) as Promise<unknown>);
     expect(error.code).toBe("refused");
     expect(error.message).toContain("task_close is refused and nothing was done");
-    expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain(`the user froze it at ${at} (${freezeId}), because: the release is out`);
     expect(error.message).toContain("`tmb unfreeze`");
     expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(store.listCheckRuns(started.id)).toEqual([]);

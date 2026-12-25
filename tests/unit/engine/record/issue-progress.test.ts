@@ -35,7 +35,7 @@ const merged = (issueId: string): void => {
 const section = (...items: string[]): string => ["## Required outcomes", ...items].join("\n");
 
 describe("issueProgress", () => {
-  test("an issue with no task and no section: no counts, outcomes null, acceptance the Human's", () => {
+  test("an issue with no task and no section: no counts, outcomes null, acceptance the user's", () => {
     const progress = issueProgress(store, issue("Just a body."))!;
     expect(progress.delivery).toEqual({ tasks: { done: 0, inProgress: 0, inReview: 0, approved: 0, failed: 0, abandoned: 0 }, merged: false });
     expect(progress.outcomes).toBeNull();
@@ -53,7 +53,7 @@ describe("issueProgress", () => {
     expect(issueProgress(store, id)!.delivery.tasks).toEqual({ done: 1, inProgress: 2, inReview: 1, approved: 1, failed: 1, abandoned: 1 });
   });
 
-  test("merged work with no section still leaves acceptance to the Human", () => {
+  test("merged work with no section still leaves acceptance to the user", () => {
     const id = issue();
     merged(id);
     const progress = issueProgress(store, id)!;
@@ -73,7 +73,7 @@ describe("issueProgress", () => {
       { status: "unmet", evidence: "audit logged" },
     ]);
     expect(progress.acceptance).toBe("the work is merged, but 2 required outcomes are unmet, so the issue is not accepted");
-    expect(progress.nextAction).toBe("check the evidence for each of the 2 unmet outcomes, then tick it with that evidence once the task items that serve it are ticked, or get the Human's recorded removal; tmb closes the issue once every outcome is ticked or struck out");
+    expect(progress.nextAction).toBe("check the evidence for each of the 2 unmet outcomes, then tick it with that evidence once the task items that serve it are ticked, or get the user's recorded removal; tmb closes the issue once every outcome is ticked or struck out");
   });
 
   test("all outcomes met and work merged: ready to close", () => {
@@ -86,12 +86,12 @@ describe("issueProgress", () => {
   });
 
   test("a struck-out item is removed, its markers dropped from the evidence, and never holds the issue", () => {
-    const id = issue(section("- [x] kept", "- [ ] ~~dropped by the Human~~"));
+    const id = issue(section("- [x] kept", "- [ ] ~~dropped by the user~~"));
     merged(id);
     const progress = issueProgress(store, id)!;
     expect(progress.outcomes).toEqual([
       { status: "met", evidence: "kept" },
-      { status: "removed", evidence: "dropped by the Human" },
+      { status: "removed", evidence: "dropped by the user" },
     ]);
     expect(progress.nextAction).toBe("nothing: ready to close");
   });
@@ -107,7 +107,7 @@ describe("issueProgress", () => {
       { status: "blocked", evidence: "waits on the other" },
     ]);
     expect(progress.acceptance).toBe("the work is merged, but 1 required outcome is unmet (1 blocked), so the issue is not accepted");
-    expect(progress.nextAction).toBe("wait for the blocking issues to close, then check the evidence for the 1 blocked outcome, and tick it with that evidence once the task items that serve it are ticked, or get the Human's recorded removal");
+    expect(progress.nextAction).toBe("wait for the blocking issues to close, then check the evidence for the 1 blocked outcome, and tick it with that evidence once the task items that serve it are ticked, or get the user's recorded removal");
   });
 
   test("once the blocking issue closes, the outcome is unmet again", () => {
@@ -152,7 +152,7 @@ describe("issueProgress", () => {
     merged(id);
     const { nextAction } = issueProgress(store, id)!;
     expect(nextAction).toContain("check the evidence");
-    expect(nextAction).toContain("the Human's recorded removal");
+    expect(nextAction).toContain("the user's recorded removal");
     expect(nextAction).not.toMatch(/^tick|tick or remove|strike/);
   });
 

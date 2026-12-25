@@ -3,7 +3,7 @@
 // reference file carries no marker, so the marked SKILL.md names, on a comment line of its frontmatter,
 // the reference files tmb wrote beside it: those, and no other file in the folder, are tmb's. tmb never
 // touches a file it did not write, and leaves the folder while any other file or folder is in it. A SKILL.md
-// the Human edited since tmb wrote it is kept, and so are its reference files, until they delete it.
+// the user edited since tmb wrote it is kept, and so are its reference files, until they delete it.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Skill } from "../../engine/index.ts";

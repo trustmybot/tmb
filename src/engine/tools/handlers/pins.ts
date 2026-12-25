@@ -1,5 +1,5 @@
-// The Human's pins on the dashboard's lists: one operation pins a row and one unpins it, acting as
-// the Human, beside the issue operations the dashboard calls. They are no agent tool, so they are
+// The user's pins on the dashboard's lists: one operation pins a row and one unpins it, acting as
+// the user, beside the issue operations the dashboard calls. They are no agent tool, so they are
 // not in the operation table.
 import { type Actor, isPinKind, isPinList, type Pin, type PinKind, type PinList, pinRow, type Store, unpinRow, ValueError } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";

@@ -1,6 +1,6 @@
-// Steps only the Human may take run only on a terminal, once the Human types yes there
+// Steps only the user may take run only on a terminal, once the user types yes there
 // (trustmybot/tmb#179). An agent's shell has no terminal: each such step run without one is
-// refused, and the record holds no entry by the Human from it.
+// refused, and the record holds no entry by the user from it.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
@@ -30,7 +30,7 @@ function snapshot(dir: string, base = dir): Record<string, string> {
   return files;
 }
 
-/** How many setting changes the record holds by the Human; the snapshot shows no other row changed either. */
+/** How many setting changes the record holds by the user; the snapshot shows no other row changed either. */
 function humanEntries(project: string): number {
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
@@ -53,8 +53,8 @@ const steps = (name: string): { args: string[]; command: string }[] => [
   { args: ["unfreeze"], command: "tmb unfreeze" },
 ];
 
-describe("a step only the Human may take", () => {
-  test("with no terminal, each is refused and changes nothing, and the record holds no entry by the Human from it", () => {
+describe("a step only the user may take", () => {
+  test("with no terminal, each is refused and changes nothing, and the record holds no entry by the user from it", () => {
     const project = setUpProject("true");
     tool(project, "feature_start", { name: "feat/wave" });
     const before = snapshot(project);
@@ -62,7 +62,7 @@ describe("a step only the Human may take", () => {
     for (const step of steps(path.basename(project))) {
       const result = run(step.args, project);
       expect({ args: step.args, status: result.status }).toEqual({ args: step.args, status: 1 });
-      expect(result.stderr).toContain(`${step.command} is a step only the Human may take`);
+      expect(result.stderr).toContain(`${step.command} is a step only the user may take`);
       expect(result.stderr).toContain("There is no terminal here, so nothing was done.");
       expect(result.stdout).toBe("");
     }
@@ -88,10 +88,10 @@ describe("a step only the Human may take", () => {
     const listed = tmb(["role", "list"], project);
     expect(listed).toContain("worker  (changed)");
     expect(listed).toContain("+task.abandon");
-    expect(() => human(["role", "grant", "planner", "project.purge"], project)).toThrow("is the Human's alone");
+    expect(() => human(["role", "grant", "planner", "project.purge"], project)).toThrow("is the user's alone");
   }, 90_000);
 
-  test("tmb freeze and tmb unfreeze, on a terminal with yes: one freeze at a time, by the Human, with a reason; unfreeze lifts it (trustmybot/tmb#64)", () => {
+  test("tmb freeze and tmb unfreeze, on a terminal with yes: one freeze at a time, by the user, with a reason; unfreeze lifts it (trustmybot/tmb#64)", () => {
     const project = setUpProject("true");
     const freezes = () => {
       const opened = openProjectStore(project, { create: false });
@@ -118,7 +118,7 @@ describe("a step only the Human may take", () => {
     expect(freezes().rows).toEqual([]);
 
     const frozen = human(["freeze", "--reason", "the release is out"], project);
-    expect(frozen).toContain("Only the Human may freeze all work in the project, and lift the freeze.");
+    expect(frozen).toContain("Only the user may freeze all work in the project, and lift the freeze.");
     expect(frozen).toContain("refused until you lift the freeze with `tmb unfreeze`");
     const { active } = freezes();
     expect(active).toMatchObject({ reason: "the release is out", createdBy: { kind: "human" } });
@@ -126,7 +126,7 @@ describe("a step only the Human may take", () => {
     // A second freeze while one is in force is refused, naming it.
     const again = asHuman(process.execPath, [CLI, "freeze", "--reason", "another"], { cwd: project, env });
     expect(again.status).toBe(1);
-    expect(again.output).toContain(`the project is already frozen (${active!.id}, by the Human at ${active!.createdAt}, because: the release is out)`);
+    expect(again.output).toContain(`the project is already frozen (${active!.id}, by the user at ${active!.createdAt}, because: the release is out)`);
     expect(freezes().rows).toHaveLength(1);
 
     expect(human(["unfreeze"], project)).toContain(`Lifted the freeze ${active!.id}`);
@@ -135,7 +135,7 @@ describe("a step only the Human may take", () => {
     expect(lifted.rows).toEqual([{ id: active!.id, lifted_by: JSON.stringify({ kind: "human" }), lifted_at: expect.any(String) }]);
   }, 90_000);
 
-  test("with unattended mode on and no terminal, a Human-only step is still refused (trustmybot/tmb#223)", () => {
+  test("with unattended mode on and no terminal, a user-only step is still refused (trustmybot/tmb#223)", () => {
     const unattended = { ...env, TMB_UNATTENDED: "1" };
     const fresh = mkdtempSync(path.join(scratch, "fresh-"));
     git(fresh, "init", "-q", "-b", BASE_BRANCH);
@@ -143,6 +143,6 @@ describe("a step only the Human may take", () => {
 
     const removed = Bun.spawnSync([process.execPath, CLI, "remove", path.basename(fresh)], { cwd: fresh, env: unattended });
     expect(removed.exitCode).toBe(1);
-    expect(removed.stderr.toString()).toContain("tmb remove is a step only the Human may take");
+    expect(removed.stderr.toString()).toContain("tmb remove is a step only the user may take");
   }, 90_000);
 });

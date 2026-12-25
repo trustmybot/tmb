@@ -1,6 +1,6 @@
 // `tmb init` then `tmb remove` as separate processes: init writes the three registrations
 // (the tool server, the role files, the event hooks) and the record; remove takes back only
-// what init added and leaves every file the Human wrote as it was.
+// what init added and leaves every file the user wrote as it was.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -49,7 +49,7 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
+/** Runs a step only the user may take, on a terminal where the user types yes; returns what the terminal showed. */
 function human(args: string[], cwd: string): string {
   return humanTmb(args, cwd, env);
 }
@@ -134,19 +134,19 @@ describe("tmb init on a fresh project", () => {
 });
 
 describe("tmb remove", () => {
-  test("in a project seeded with the Human's files, restores each of them and keeps the record", () => {
+  test("in a project seeded with the user's files, restores each of them and keeps the record", () => {
     const project = newGitProject();
     const humanSettings = {
       permissions: { allow: ["Bash(npm test)"], deny: ["Read(./.env)"] },
       enabledMcpjsonServers: ["mine"],
       hooks: {
-        SessionStart: [{ hooks: [{ type: "command", command: "echo hello from the Human" }] }],
+        SessionStart: [{ hooks: [{ type: "command", command: "echo hello from the user" }] }],
         PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "./scripts/check-bash.sh" }] }],
       },
     };
     const humanMcp = { mcpServers: { mine: { command: "my-server", args: ["--stdio"] } } };
-    const humanAgent = "---\nname: mine\ndescription: The Human's own agent\n---\n\nHelp me.\n";
-    const humanGitignore = "node_modules/\n# the Human's comment\ndist\n";
+    const humanAgent = "---\nname: mine\ndescription: The user's own agent\n---\n\nHelp me.\n";
+    const humanGitignore = "node_modules/\n# the user's comment\ndist\n";
 
     mkdirSync(path.join(project, ".claude", "agents"), { recursive: true });
     writeFileSync(path.join(project, SETTINGS), JSON.stringify(humanSettings, null, 2));
@@ -157,7 +157,7 @@ describe("tmb remove", () => {
     const agentBytes = readFileSync(path.join(project, MINE_AGENT));
 
     setUp(project);
-    // Setup did wire itself in beside the Human's own entries, so remove has something to take back.
+    // Setup did wire itself in beside the user's own entries, so remove has something to take back.
     expect(tmbHooksByEvent(readJson(path.join(project, SETTINGS)))).toEqual(wiredByEvent());
     expect(privateTmbEntry(project)).toBeDefined();
     expect(readFileSync(path.join(project, MCP_JSON), "utf8")).toBe(mcpText);
@@ -170,7 +170,7 @@ describe("tmb remove", () => {
     expect(readFileSync(path.join(project, MINE_AGENT)).equals(agentBytes)).toBe(true);
     expect(readdirSync(path.join(project, ".claude", "agents"))).toEqual(["mine.md"]);
     noTmbHookLeft(project);
-    // The record is the Human's data: remove keeps it, and its .git/info/exclude line; init never touched .gitignore.
+    // The record is the user's data: remove keeps it, and its .git/info/exclude line; init never touched .gitignore.
     expect(existsSync(projectDbPath(project))).toBe(true);
     expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(humanGitignore);
     expect(excludeLines(project)).toEqual(["/.tmb/"]);

@@ -1,5 +1,5 @@
 // `tmb explain [adaptive|plain|technical]`: sets how the planner explains technical work to the
-// Human, or shows the current style. The style is the person's, kept in the program's state folder.
+// user, or shows the current style. The style is the person's, kept in the program's state folder.
 import { EXPLANATION_STYLES, readExplanationStyle, setExplanationStyle } from "../../engine/index.ts";
 import { asksHelp, type Command, listed, type Runtime } from "../program/index.ts";
 

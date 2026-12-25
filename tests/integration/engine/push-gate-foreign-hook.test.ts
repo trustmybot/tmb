@@ -1,5 +1,5 @@
 // Integration: the push gate in a repo whose pre-push hook is another tool's (trustmybot/tmb#184):
-// tmb leaves the hook alone and says the gate is off until the Human says yes to adding its line
+// tmb leaves the hook alone and says the gate is off until the user says yes to adding its line
 // first in it, and remove takes the line out again.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -80,7 +80,7 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     expect(initialised).toContain(`The push gate is off in ${project}`);
     expect(initialised).toContain("`tmb init --add-push-gate`");
     expect(initialised).not.toContain("tmb onboard");
-    // Settings written without the Human's --add-push-gate leave another tool's hook alone.
+    // Settings written without the user's --add-push-gate leave another tool's hook alone.
     writeSettings(project, { base_branch: BASE_BRANCH, checks: ["true"] });
     expect(readFileSync(hookFile(project), "utf8")).toBe(FOREIGN);
     for (let start = 0; start < 2; start++) expect(sessionStart(project)).toContain(`The push gate is off in ${project}`);

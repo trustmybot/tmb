@@ -1,4 +1,4 @@
-// `tmb code-graph install`: puts the code-graph the Human names in use, or the newest this program takes.
+// `tmb code-graph install`: puts the code-graph the user names in use, or the newest this program takes.
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, codeGraphState, installCodeGraph, standingLines, versionOfTag } from "../code-graph-command/index.ts";
 import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";

@@ -1,4 +1,4 @@
-// The Human's changes to a local milestone: made in a repo, its title, description and due date edited, closed
+// The user's changes to a local milestone: made in a repo, its title, description and due date edited, closed
 // and reopened, each one event naming who made it. One mirrored from a remote is refused every
 // change, and a refused or empty change writes nothing.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";

@@ -16,7 +16,7 @@ export type UpdaterOptions = {
   stateDir: string;
   releasesUrl: string;
   releasesApi: string;
-  /** False when the Human turned updates off. */
+  /** False when the user turned updates off. */
   enabled: boolean;
   /** The program this tmb is, named by its installed file; worked out from `target` when not given. */
   program?: Program;

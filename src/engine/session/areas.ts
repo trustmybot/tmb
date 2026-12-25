@@ -1,4 +1,4 @@
-// Which open work falls to a session that owns areas: the labels the Human gave it.
+// Which open work falls to a session that owns areas: the labels the user gave it.
 import type { Store } from "../record/index.ts";
 import { AREA_GROUP, countedLabels, labelsInForce, type LabelList, type Settings } from "../workspace/index.ts";
 

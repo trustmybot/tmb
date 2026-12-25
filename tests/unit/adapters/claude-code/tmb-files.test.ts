@@ -1,4 +1,4 @@
-// The `tmb_files` setting: whether tmb's agent and skill files show to git, and what the Human is told on the way back.
+// The `tmb_files` setting: whether tmb's agent and skill files show to git, and what the user is told on the way back.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -12,7 +12,7 @@ setDefaultTimeout(30_000);
 
 useTempProject();
 
-/** A hand edit of config.toml, as the Human makes it. */
+/** A hand edit of config.toml, as the user makes it. */
 function setTmbFiles(value: string | null): void {
   mkdirSync(path.join(project, ".tmb"), { recursive: true });
   writeFileSync(path.join(project, ".tmb", "config.toml"), value === null ? "" : `tmb_files = "${value}"\n`);

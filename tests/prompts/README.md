@@ -8,7 +8,7 @@ Each of tmb's skills has its cases here, except those that keep them in their ow
 | `tmb-<skill>.ts` | One skill's cases, such as [tmb-planning.ts](tmb-planning.ts). |
 | [run.ts](run.ts) | The runner: `bun run test:prompts`. |
 
-**The cases run by hand, with the Human's own host login, in the full test run before `dev` becomes an rc.** They never run in `bun test` or on a pull request: each case is a real session and costs usage.
+**The cases run by hand, with the user's own host login, in the full test run before `dev` becomes an rc.** They never run in `bun test` or on a pull request: each case is a real session and costs usage.
 
 - **Example 1.** `bun run test:prompts` runs every case; `bun run test:prompts tmb-planning` runs one skill's; `bun run test:prompts tmb-planning/load-2` runs one case.
 - **Example 2.** `bun run test:prompts --baseline tmb-planning` also runs the function case with the skill's folder removed, and shows whether the check held without it.
@@ -30,4 +30,4 @@ Each case runs in a fresh copy of the [shop fixture](../agent-run/fixtures/shop)
 
 ## Messages
 
-The case messages follow the [agent run's prompt rules](../agent-run/README.md#prompts): plain user words that name the goal, never tmb's tools. An agent drafts them and the Human approves the wording; no one edits a message to make a case pass. A failing case changes the skill's description, then the cases run again.
+The case messages follow the [agent run's prompt rules](../agent-run/README.md#prompts): plain everyday words that name the goal, never tmb's tools. An agent drafts them and the user approves the wording; no one edits a message to make a case pass. A failing case changes the skill's description, then the cases run again.

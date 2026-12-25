@@ -160,7 +160,7 @@ function git(args: string[], cwd: string, token: string): { ok: boolean; out: st
 /**
  * Copies the files under `dir` into `repo` and pushes them as one commit. Skips with a reason,
  * and never fails, when the token is missing or the repo cannot be reached: the tap and the
- * bucket are created by the Human, and a release must not fail before they exist.
+ * bucket are created by the user, and a release must not fail before they exist.
  */
 export function publish(repo: string, dir: string, opts: { token?: string; remoteBase?: string; message: string }): PublishResult {
   const token = opts.token ?? "";

@@ -52,7 +52,7 @@ describe("a pull request merged outside tmb", () => {
       const task = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add greet", files: ["src"], criteria: ["SC1: it greets"] });
       commitFile(task.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
       await callJson(client, "task_close", { ...closing(task), role: "worker" });
-      human(["feature", "waive", "feat/greet", "--reason", "The Human read it"], project);
+      human(["feature", "waive", "feat/greet", "--reason", "The user read it"], project);
       git(project, "push", "-q", "origin", "feat/greet");
     } finally {
       await client.close();

@@ -1,6 +1,6 @@
 // The folders a Codex worker must be able to write to commit in its task worktree. For Codex's own
-// subagents tmb names them to the Human as config lines and never writes them: loosening the user's sandbox
-// is the Human's call. A worker another host's planner starts gets them on its own command alone.
+// subagents tmb names them to the user as config lines and never writes them: loosening the sandbox
+// is the user's call. A worker another host's planner starts gets them on its own command alone.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { withoutHandOverVariables } from "../../engine/index.ts";
@@ -49,7 +49,7 @@ function writableRoots(config: JsonObject): unknown[] | null {
 }
 
 /**
- * What the Human changes in the user's config file `file`, now `user`, so a Codex worker can commit in its
+ * What the user changes in their config file `file`, now `user`, so a Codex worker can commit in its
  * worktree; null when that config or the project's own, `own`, already lets it.
  */
 export function sandboxChange(projectDir: string, file: string, user: JsonObject, own: JsonObject): string | null {

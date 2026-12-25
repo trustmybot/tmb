@@ -1,5 +1,5 @@
 // The Codex adapter's role and skill files: one .codex/agents/<role>.toml per subagent role and tmb's
-// skills in .agents/skills/<name>/SKILL.md, marked as tmb's, kept as the Human's once edited, named by
+// skills in .agents/skills/<name>/SKILL.md, marked as tmb's, kept as the user's once edited, named by
 // doctor when missing or stale, kept out of git, and taken out by remove.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -61,7 +61,7 @@ describe("role files", () => {
     }
   });
 
-  test("a pair the Human set wins over the counterpart, the session's included, and a model Codex does not know is refused", () => {
+  test("a pair the user set wins over the counterpart, the session's included, and a model Codex does not know is refused", () => {
     adapter.setup(dir, COMMAND);
     const opened = openRecord({}, dir);
     const setCodexModels = (models: Record<string, { model: string; effort?: string }>) => opened.set("role_models", { codex: models });
@@ -162,7 +162,7 @@ describe("remove", () => {
     expect(adapter.ownFiles(dir)).toEqual([]);
   });
 
-  test("keeps the .agents folder the Human had", () => {
+  test("keeps the .agents folder the user had", () => {
     mkdirSync(path.join(dir, ".agents"));
     adapter.setup(dir, COMMAND);
     const lines = adapter.remove(dir);
@@ -173,7 +173,7 @@ describe("remove", () => {
 });
 
 describe("edits, conflicts and gaps", () => {
-  test("an edited role or skill file is kept as the Human's and reported as a conflict", () => {
+  test("an edited role or skill file is kept as the user's and reported as a conflict", () => {
     adapter.setup(dir, COMMAND);
     expect(adapter.conflicts(dir)).toEqual([]);
     writeFileSync(agentFile("worker"), `${readFileSync(agentFile("worker"), "utf8")}# mine\n`);
@@ -211,7 +211,7 @@ describe("edits, conflicts and gaps", () => {
 });
 
 describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
-  test("setup keeps each file and folder of tmb's out of git in one line, once, and no file of the Human's", () => {
+  test("setup keeps each file and folder of tmb's out of git in one line, once, and no file of the user's", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
     mkdirSync(path.join(dir, ".codex", "agents"), { recursive: true });
     mkdirSync(path.join(dir, ".agents", "skills", "mine"), { recursive: true });
@@ -243,7 +243,7 @@ describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
     expect(excludeLines(dir)).toContain("/.codex/agents/reviewer.toml");
   });
 
-  test("remove takes its lines out, keeps the Human's, and keeps the record's while the record stays", () => {
+  test("remove takes its lines out, keeps the user's, and keeps the record's while the record stays", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
     writeFileSync(path.join(dir, ".git", "info", "exclude"), "/mine\n");
     adapter.setup(dir, COMMAND);

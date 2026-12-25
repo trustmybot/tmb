@@ -116,7 +116,7 @@ describe("tmb's own files (trustmybot/tmb#303)", () => {
     expect(adapter.ownFiles(project)).toContain(".mcp.json");
   });
 
-  test("a .mcp.json the Human made and an agent file that is not tmb's are not tmb's", () => {
+  test("a .mcp.json the user made and an agent file that is not tmb's are not tmb's", () => {
     gitInit(project);
     writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: {} }));
     mkdirSync(path.join(project, ".claude", "agents"), { recursive: true });
@@ -137,7 +137,7 @@ describe("tmb's own files (trustmybot/tmb#303)", () => {
 });
 
 describe("the session's title (trustmybot/tmb#159)", () => {
-  test("Claude Code passes the title the Human gave the session at its start", () => {
+  test("Claude Code passes the title the user gave the session at its start", () => {
     expect(adapter.sessionTitle!(JSON.stringify({ session_id: "x", session_title: "  release prep " }))).toBe("release prep");
     expect(adapter.sessionTitle!(JSON.stringify({ session_id: "x" }))).toBeNull();
     expect(adapter.sessionTitle!("not json")).toBeNull();

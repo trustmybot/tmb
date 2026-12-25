@@ -79,7 +79,7 @@ export function listedWorktrees(projectDir: string): Map<string, { locked: boole
   return listed;
 }
 
-/** A git command on the repository at `projectDir`, for the Human to paste in a shell in any folder. */
+/** A git command on the repository at `projectDir`, for the user to paste in a shell in any folder. */
 function gitCommand(projectDir: string, ...args: string[]): string {
   return ["git", "-C", projectDir, ...args].map(shellWord).join(" ");
 }

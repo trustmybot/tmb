@@ -11,7 +11,7 @@ export const HOST_ID = "claude-code";
 /** The model family the planner's attribution line names when the session start names no model. */
 export const MODEL_FAMILY = "Claude";
 export const HOST_NAME = "Claude Code";
-/** The program the Human runs to start Claude Code. */
+/** The program the user runs to start Claude Code. */
 export const HOST_COMMAND = "claude";
 export const RESTART_HOST = "restart Claude";
 /** A conversation keeps the definition of a tool it loaded, also once the server lists a new one (anthropics/claude-code#97369); a compacted one and a new subagent load it again. */
@@ -27,7 +27,7 @@ export const FILES = {
   mcpJsonCreatedMarker: path.join(PROJECT_DIR_NAME, "claude-code-created.json"),
   /** Records which of the settings' worktree links tmb added, so tmb changes and removes only its own. */
   sharedFoldersMarker: path.join(PROJECT_DIR_NAME, "claude-code-shared-folders.json"),
-  /** The Human's per-user, per-project settings: tmb's hooks, the enabled tool server and the worktree links. */
+  /** The user's own settings for the project: tmb's hooks, the enabled tool server and the worktree links. */
   settings: path.join(".claude", "settings.local.json"),
   /** Subagent definitions, one `<name>.md` each. */
   agentsDir: path.join(".claude", "agents"),
@@ -46,7 +46,7 @@ export const SYMLINK_DIRECTORIES_KEY = "symlinkDirectories";
 /**
  * A YAML comment as the frontmatter's first line: Claude Code ignores it, and it tells tmb the file
  * is its own. `earlier` are the markers earlier builds wrote, newest first, still recognised as tmb's. A file
- * whose marker line the Human deleted is no longer tmb's, and tmb never touches it again.
+ * whose marker line the user deleted is no longer tmb's, and tmb never touches it again.
  */
 export const MARKERS = {
   current: SHARED_MARKERS.current,

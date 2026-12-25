@@ -2,11 +2,11 @@
 
 tmb's design of record: how tmb is shaped and why. Read it before you change a part of tmb, or to check that a change still fits the design.
 
-A rule that is decided but not built carries **Planned**. A rule the Human has not settled carries **Open, for the Human**.
+A rule that is decided but not built carries **Planned**. A rule the user has not settled carries **Open, for the user**.
 
 ```mermaid
 flowchart TD
-    H["Human"] --> Host["Host: an agent program such as Claude Code"]
+    H["User"] --> Host["Host: an agent program such as Claude Code"]
     H --> D["Dashboard"]
     H --> C["Command line"]
     Host --> A["Host adapter"]
@@ -27,7 +27,7 @@ tmb harnesses the agents a host runs. It is one compiled program per platform, n
 
 | Part | What it does |
 |---|---|
-| **Host** | Runs the agents under the Human's own login. Its main agent is the planner. Every other agent is a subagent the host starts: tmb's worker and reviewer, and any agent the project adds. |
+| **Host** | Runs the agents under the user's own login. Its main agent is the planner. Every other agent is a subagent the host starts: tmb's worker and reviewer, and any agent the project adds. |
 | **Host adapter** | The only part that knows a host ([ADAPTERS.md](ADAPTERS.md)). |
 | **Engine** | Holds the three parts below. |
 | Harness | The workflow and the gate that enforces it. It briefs the agents and gates the outcome. |
@@ -54,9 +54,9 @@ The high-level design matters most, and it drifts most: the code graph and the c
 
 | Drift | Caught by |
 |---|---|
-| From what the Human means | The Human alone. The planner records each decision on its issue, and a conflict between these docs and a request goes to the Human before either changes. |
+| From what the user means | The user alone. The planner records each decision on its issue, and a conflict between these docs and a request goes to the user before either changes. |
 | From the code | The layering above: these docs name no code. A code graph concept may name the design page it carries out, and the graph flags one whose named page or heading is gone; a concept that names none is not checked. Freshness tests check the tables of Exception 1. |
-| From itself, one rule contradicting another | **Open, for the Human.** A model checker such as Quint, Alloy or TLA+, over a model of the lifecycles and permissions, is being explored. |
+| From itself, one rule contradicting another | **Open, for the user.** A model checker such as Quint, Alloy or TLA+, over a model of the lifecycles and permissions, is being explored. |
 
 **In a user's project** tmb offers the same three layers. The code graph and the code are always there. Where the top layer is kept, onboarding asks: Planned (trustmybot/tmb#302), in [2_ONBOARD.md](../flows/2_ONBOARD.md#steps).
 
@@ -66,11 +66,11 @@ The high-level design matters most, and it drifts most: the code graph and the c
 
 | Kind | Pages | For |
 |---|---|---|
-| **High-level design** | This page, [PRINCIPLES.md](PRINCIPLES.md), [ROLES.md](ROLES.md), [PERMISSIONS.md](PERMISSIONS.md) | What tmb is and who does what. Short and chart-first. The Human reviews these. |
+| **High-level design** | This page, [PRINCIPLES.md](PRINCIPLES.md), [ROLES.md](ROLES.md), [PERMISSIONS.md](PERMISSIONS.md) | What tmb is and who does what. Short and chart-first. The user reviews these. |
 | **Low-level design** | Every other page | The detail under a high-level page: every other case, failures, and how to debug them. For building and debugging tmb. |
 
 - **Two folders.** `docs/architecture/` holds the design in space: the parts, what each owns and how they connect. [`docs/flows/`](../flows/README.md) holds the design in time: the steps tmb takes.
-- **The docs are the ground truth.** A disagreement goes to the Human ([docs/README.md](../README.md#when-two-things-disagree)).
+- **The docs are the ground truth.** A disagreement goes to the user ([docs/README.md](../README.md#when-two-things-disagree)).
 - **No schedule here.** Versions, milestones and the state of the work live on the GitHub board and in the record.
 
 ## Reading guide
@@ -92,7 +92,7 @@ New to tmb? Read in this order:
 
 | Question | Read |
 |---|---|
-| What happens when the Human asks for Y? | [The flows folder](../flows/README.md), with its own reading guide |
+| What happens when the user asks for Y? | [The flows folder](../flows/README.md), with its own reading guide |
 | What do I type? | [The reference](../reference/README.md) |
 | Where does function X live? | Not here: ask the code graph |
 
@@ -117,8 +117,8 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | This page | Engine | tmb without its adapters: the harness, the record and the code graph. |
 | [ENGINE](ENGINE.md) | Gate | A point where the engine judges an outcome, such as an agent's start, a task's close, the review or a push, and stops a step the workflow does not allow. |
 | [Contributing](../contributing/README.md) | Entry point | A folder's one `index.ts`. Code outside the folder imports only it. |
-| [ROLES](ROLES.md) | The Human | The developer tmb works for. |
-| [ROLES](ROLES.md) | Planner | The role that plans, writes the spec and talks to the Human: the host's main agent. It is addressed as bro in conversation. |
+| [ROLES](ROLES.md) | The user | The developer tmb works for. |
+| [ROLES](ROLES.md) | Planner | The role that plans, writes the spec and talks to the user: the host's main agent. It is addressed as bro in conversation. |
 | [ROLES](ROLES.md) | Worker | The role that carries out one task, of any kind. |
 | [ROLES](ROLES.md) | Reviewer | The role that judges a diff and records a verdict. It edits nothing. |
 | [ROLES](ROLES.md#parallel-sessions) | Parallel session | One of several sessions working in a project at once, with the work it took. tmb records each one as a [`sessions`](TRAJECTORY.md#sessions) row, and schedules none. |
@@ -135,5 +135,5 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | [4_EXTENDING](../flows/4_EXTENDING.md) | Extension | What a project adds to its team: a project skill, a created agent or a published extension (a published skill, tool server or host plugin). |
 | [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Area | One component of a project, such as login or billing, mapped to its files: the design in space. A named group of files, written by the planner or a role granted `code_graph.write`. "tests" is built in. |
 | [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Concept | One business rule or workflow of the design, mapped to the code that carries it out: the design in time. An ordered list of anchors to functions or files, written by the planner or a role granted `code_graph.write`. It may cross areas. |
-| [ISSUES](ISSUES.md) | Issue | One goal of the Human's, with the comments and decisions that shaped it. |
-| [ISSUES](ISSUES.md) | Milestone | A group of issues the Human wants to ship together. It can hold several topics. |
+| [ISSUES](ISSUES.md) | Issue | One goal of the user's, with the comments and decisions that shaped it. |
+| [ISSUES](ISSUES.md) | Milestone | A group of issues the user wants to ship together. It can hold several topics. |

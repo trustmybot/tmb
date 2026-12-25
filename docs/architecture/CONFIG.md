@@ -33,25 +33,25 @@ flowchart LR
 flowchart LR
     I["tmb init"] --> W["A write, through tmb"]
     P["planner: settings_set, settings_answer"] --> W
-    D["The Human, on the dashboard"] --> W
-    H["The Human, by hand"] --> F
+    D["The user, on the dashboard"] --> W
+    H["The user, by hand"] --> F
     W --> F["The config file: the value in force"]
     W -.-> A["The record: who changed what, as history"]
     F --> R["settings_get, tmb config, session start, hooks"]
 ```
 
-The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the Human editing the file.
+The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file.
 
 - **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
 - **Example 3.** A write names an unknown key, a blank text or a value of the wrong shape. tmb refuses it.
 - **Example 4.** Every write goes through tmb, which also records it as a setting change. That history says who changed what. No reader takes a setting's value from it. The dashboard's pins are not a setting in this file: they are kept as setting changes in the record, and read from there ([TRAJECTORY.md](TRAJECTORY.md)).
 - **Example 5.** The file is local. git ignores tmb's folder, so the file is never committed.
-- **Example 6.** The file's first line is a comment that says who may edit it: the Human, or an agent with the Human's approval. That line is the whole fence. No guard watches the file.
+- **Example 6.** The file's first line is a comment that says who may edit it: the user, or an agent with the user's approval. That line is the whole fence. No guard watches the file.
 - **Example 7.** A project made before the file holds its settings in the record. The first read writes the file once from the newest setting changes, and records nothing, since no value changes. After that no read takes a value from the record.
 - **Example 8.** The file does not parse. tmb refuses to read it, naming the file and the line. It does not fall back to the record.
 - **Example 9.** Every read checks each key by the rules a write is checked by: a known key, the right shape, no blank text, an allowed value. A key that breaks one is refused with the file's full path, the key's line and the rule, in the words a write's refusal uses, such as `/home/ana/shop/.tmb/config.toml:4: checks must be a list of commands, got "bun test"`. A key with no line of its own, inside an inline table, is named by its dotted key instead. Nothing reads past it, and nothing falls back to the record.
-- **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
+- **Edge case 1.** The user edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)), unless it [holds a key](#no-setting-holds-a-key), which refuses the read.
 
 tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
@@ -65,7 +65,7 @@ tmb writes the file whole, through a temp file it renames over the old one, for 
 - **An [ignored key](#retired-keys)** gets no comment from tmb, and keeps the one behind its value. A write drops every other comment you add by hand.
 
 ```toml
-# Only the Human edits this file, or an agent with the Human's approval.
+# Only the user edits this file, or an agent with the user's approval.
 # For what a setting does and which value to pick, ask your planner: "explain my config.toml"
 # Every key: CONFIG.md, in tmb's repository
 
@@ -77,7 +77,7 @@ base_branch = "main" # a branch name
 account = ["octo"] # your logins on the remote
 # Ends each issue, comment and pull request body posted to the remote
 # with a line saying whose decision it was.
-# RISK when false: the Human and the planner share one remote account,
+# RISK when false: the user and the planner share one remote account,
 # so a reader cannot tell which of them a post speaks for.
 attribution = true # true | false
 
@@ -156,8 +156,8 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **Type:** string: `human` | `planner`
 - **Default:** unset, read as `human`
-- **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Who merges a pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner merges it, once every check passed, at the commit a pass or a waiver covers. A rule in the planner's prompt; tmb runs no merge.
+- **Set by:** the planner via `settings_set` on the user's word
+- **Effect:** Who merges a pull request (trustmybot/tmb#570). `human`: the user merges it on GitHub. `planner`: the planner merges it, once every check passed, at the commit a pass or a waiver covers. A rule in the planner's prompt; tmb runs no merge.
 
 ### `base_branch`
 
@@ -186,7 +186,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **Type:** string[]: your logins on the remote, at least one, each a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`. A single login as a string is read as a list of one, in the file and in `settings_set`; tmb always writes the list
 - **Default:** unset: every issue is the user's
-- **Set by:** the planner via `settings_set` on the Human's word, or the Human's answer to [onboarding's card](../flows/2_ONBOARD.md#the-account-is-proposed-from-ghs-login), which proposes the login `gh` is signed in as, and is not asked while that login is not known or the setting is set
+- **Set by:** the planner via `settings_set` on the user's word, or the user's answer to [onboarding's card](../flows/2_ONBOARD.md#the-account-is-proposed-from-ghs-login), which proposes the login `gh` is signed in as, and is not asked while that login is not known or the setting is set
 - **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Case is ignored. Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. Whom the planner assigns and asks for a review, and how a list counts: [ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review).
 - **The login the sync signs in as.** `settings_get` gives it as `detected.account`, null until a poll's batched ask or a backfill has read it. When `account` does not include it, `tmb doctor` warns and names both.
 - **Example.** `account = ["ann", "ann-work"]`: an issue assigned to either login is the user's.
@@ -197,15 +197,15 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **Type:** boolean: `true` | `false`
 - **Default:** unset, read as `true`
-- **Set by:** the planner via `settings_set` on the Human's word, or the Human by hand in `config.toml`
-- **Effect:** Whether the planner's session start gives it the two lines a post on the remote ends with ([ISSUES.md](ISSUES.md#whose-decision-a-post-carries)). `false`: it gives none; a line on a post is still read and its author stored, and, while [`account`](#account) is set, an edit tmb writes keeps the line the post had, unless the new body ends with its own. The Human and the planner share one remote account, so with no line a reader there cannot tell which of them a post speaks for. A value that is not `true` or `false` is refused.
+- **Set by:** the planner via `settings_set` on the user's word, or the user by hand in `config.toml`
+- **Effect:** Whether the planner's session start gives it the two lines a post on the remote ends with ([ISSUES.md](ISSUES.md#whose-decision-a-post-carries)). `false`: it gives none; a line on a post is still read and its author stored, and, while [`account`](#account) is set, an edit tmb writes keeps the line the post had, unless the new body ends with its own. The user and the planner share one remote account, so with no line a reader there cannot tell which of them a post speaks for. A value that is not `true` or `false` is refused.
 
 ### `sync`
 
 - **Type:** object: `enabled`, `preset` and `mentions_from`, and one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`; in the file [dotted keys](#dotted-keys-or-tables), such as `sync.issues.state`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
-- **Set by:** the Human, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the Human's word, which replaces the keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
-- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `enabled = false`, or every kind disabled, is called sync off below; otherwise the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type, assignees or priority is too only while `sync.enabled` is not `false`, with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
+- **Set by:** the user, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-users-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the user's word, which replaces the keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `enabled = false`, or every kind disabled, is called sync off below; otherwise the syncer runs. The user's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type, assignees or priority is too only while `sync.enabled` is not `false`, with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
 
 | Key | Values | Default |
 |---|---|---|
@@ -232,13 +232,13 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **`sync.enabled`** (trustmybot/tmb#1040) turns all of sync off with one key and keeps every other setting.
     - **`false`:** nothing comes in, releases included, whatever the other keys say; the syncer does not run and `sync.issues.push` sends nothing. The keys keep their values and the preset keeps its name.
     - **Turned on again,** the same choice is in force, and what was skipped comes in ([Widening the setting](TRAJECTORY.md#widening-the-setting)).
-    - **Who changes it.** Only a change to the key itself, or the Human picking a preset on the issue sync card, which drops a `false`. A preset given to `settings_set` leaves it as it is.
-    - **Example.** `sync.enabled = false` stands beside `sync.preset = "participating"`. Nothing comes in. The Human deletes the line, and participating is in force again.
+    - **Who changes it.** Only a change to the key itself, or the user picking a preset on the issue sync card, which drops a `false`. A preset given to `settings_set` leaves it as it is.
+    - **Example.** `sync.enabled = false` stands beside `sync.preset = "participating"`. Nothing comes in. The user deletes the line, and participating is in force again.
     - **Edge case.** `sync.enabled = true` beside every kind disabled turns nothing on: the other keys still decide.
     - **Not the same as `ignore`.** `sync.preset = "ignore"` still brings in [the least](#the-presets); only `sync.enabled = false` brings in nothing with one key.
-- **`sync.issues.push`** (trustmybot/tmb#948) says what `sync.issues.direction = "bidirectional"` sends to the remote. Its one value, `fields`, lets the Human change a mirrored issue's labels, type, assignees or priority from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Without it such a change is refused, the record is unchanged, and the refusal names what to set: both keys under `pull`, `push` alone under `bidirectional`, and `sync.enabled` first while it is `false`.
+- **`sync.issues.push`** (trustmybot/tmb#948) says what `sync.issues.direction = "bidirectional"` sends to the remote. Its one value, `fields`, lets the user change a mirrored issue's labels, type, assignees or priority from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Without it such a change is refused, the record is unchanged, and the refusal names what to set: both keys under `pull`, `push` alone under `bidirectional`, and `sync.enabled` first while it is `false`.
     - **It needs `bidirectional`.** A `push` that is not empty is refused, in `settings_set` and when the file is read, unless `sync.issues.direction` is `bidirectional`; a direction left out is `pull`. The refusal names both keys. An empty `push` is valid under either direction.
-    - **Example.** The keys below let the Human relabel a mirrored issue from tmb.
+    - **Example.** The keys below let the user relabel a mirrored issue from tmb.
 
       ```toml
       sync.issues.direction = "bidirectional" # pull | bidirectional
@@ -248,7 +248,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
     - **Edge case.** `direction = "bidirectional"` with `push` empty or left out sends nothing more than `pull` does, so a change to the labels, type, assignees or priority is refused. A project that set `bidirectional` before `push` existed adds `push = ["fields"]`.
     - **An empty list reads the opposite way in `filter`.** An empty `push` sends nothing more; an empty `filter` leaves nothing out.
     - **What `fields` allows.** The change is written to the remote first, each list whole, the type by its name and the priority as the value of [GitHub's issue field `Priority`](TRAJECTORY.md#the-priority-is-a-write-of-its-own), and the record then holds what the remote answered. New labels are checked against the label list in force before anything is sent.
-    - **What `fields` does not send.** Nothing else: no local issue, note or decision, and no issue field but `Priority`. An agent's change to a mirrored issue stays refused. What comes in from the remote is the same as under `pull`, and the remote stays the truth: two values of a field are never merged, and one changed on both sides is [a conflict for the Human](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first).
+    - **What `fields` does not send.** Nothing else: no local issue, note or decision, and no issue field but `Priority`. An agent's change to a mirrored issue stays refused. What comes in from the remote is the same as under `pull`, and the remote stays the truth: two values of a field are never merged, and one changed on both sides is [a conflict for the user](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first).
     - **Risk.** A change made here is public on the remote at once, under the account `gh` is signed in to, and tmb cannot take it back; a watcher of the issue may be notified.
 - **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: every preset, `ignore` included, leaves the table as it is.
 - **`authored`** matches an item one of the logins in `account` opened.
@@ -338,7 +338,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Example of a comment.** With the same settings, ann writes "I can take this" on a stranger's open issue. The next poll brings the issue in with its earlier comments, and the stranger's answer reaches the record though it does not mention her.
 - **Example of a team.** `ann` is in the team `core` of `octo`, with `preset = "participating"`. A pull request in `octo/shop` whose review a CODEOWNERS file asks of `core` comes in, and so does an issue that says "@octo/core". One that asks `docs`, or says "@acme/core", does not.
 - **Edge case 1.** The same stranger's issue is already held when `members` is set. It stays, and its new comments come in.
-- **Edge case 2.** `account` is `ann`, with `preset = "ignore"`. A stranger's issue assigned to ann that says "@ann" stays out, and so does a pull request that asks her review. The Human asks the planner to work on the issue: naming it to a tool brings it in, and the next poll its open parent and blockers.
+- **Edge case 2.** `account` is `ann`, with `preset = "ignore"`. A stranger's issue assigned to ann that says "@ann" stays out, and so does a pull request that asks her review. The user asks the planner to work on the issue: naming it to a tool brings it in, and the next poll its open parent and blockers.
 - **Edge case 3.** `mentions_from` changes from `members` to `anyone`, or the preset to one that takes more. The next poll reads whole once and brings in what was skipped ([Widening the setting](TRAJECTORY.md#widening-the-setting)).
 
 #### Choosing a preset, then changing one setting
@@ -347,7 +347,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 - **Through `settings_set`,** a named preset drops the covered keys written before and keeps the separate ones. A covered key given under a named preset, or in the same call as one, writes `custom` with every value that was in force and the change on top; choosing `custom` writes those values alone.
 - **By hand in the file,** a covered key beside a named preset wins for that key and the rest comes from the preset. tmb reads and names the result `custom`, and its next write of any setting writes the file so.
-- **Example.** From `participating`, the Human asks to leave mentions out of the issues, so the planner sets `sync.issues.filter = ["assigned", "authored", "commented"]`. The preset is now `custom`, and pull requests keep their six values.
+- **Example.** From `participating`, the user asks to leave mentions out of the issues, so the planner sets `sync.issues.filter = ["assigned", "authored", "commented"]`. The preset is now `custom`, and pull requests keep their six values.
 - **Edge case 1.** The covered key says what the preset says already, such as `sync.labels.enabled = true` beside `all-activity`. It was set by itself, so the preset is `custom` all the same.
 - **Edge case 2.** `ignore` becomes `custom`. The keys have no word for the issues tmb is asked to work on, so it starts from the nearest: issues off, pull requests by `authored`, labels and milestones off. With `sync.issues.enabled = true` written beside `ignore`, every issue `state` takes comes in, and the other kinds stay so.
 - **Edge case 3.** The issue sync card is answered. Its answer is stored as `settings_set` stores a named preset. `custom` is on the card only while it is in force, and picking it changes no value but a `sync.enabled = false`, which it drops. The card does not ask for `sync.issues.state`, which keeps its value, `open` by default.
@@ -358,7 +358,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 - **Type:** string: `private` | `shared`
 - **Default:** unset, read as `private`
-- **Set by:** the planner via `settings_set` on the Human's word, or the Human by hand in `config.toml`; one value per project, with no per-repo override
+- **Set by:** the planner via `settings_set` on the user's word, or the user by hand in `config.toml`; one value per project, with no per-repo override
 - **Effect:** Whether git sees the agent files and skill folders tmb writes for every host set up. `private`: they stay out of git, through lines in the repo's `.git/info/exclude`, kept in a section of tmb's own between two comment lines (tmb adds and removes lines only there, so a line of yours that reads the same stays), so `git status` shows nothing of tmb's. `shared`: those lines are not added, and the ones tmb added earlier are taken out, so git shows the files as untracked and you commit them if you want your team to have them; tmb never adds, stages or commits a file. Lines an earlier tmb wrote into a repo's `.gitignore` keep those files hidden from git even under `shared`, since tmb never changes `.gitignore`: remove those lines yourself. Under both values `.tmb/` and the config and hooks files tmb created (`.mcp.json`, `.claude/settings.local.json`, `.agents/mcp_config.json`, `.agents/hooks.json`, and `.codex/config.toml` and `.codex/hooks.json` in a project an earlier tmb set up) stay out of git, since they hold paths of one machine. A published skill installed from git stays out of git under both. A change through `settings_set` takes effect at once; one made by hand takes effect at the next `tmb init` or session start, in both directions. A session start where the file still says what tmb last applied reads two small files and runs no git command.
 - **Going back to `private` with files git already tracks:** tmb leaves them tracked, because a tracked file ignores `.git/info/exclude`, and says once, in one line, which ones, with the command that stops tracking them while keeping them on disk: `git rm -r --cached -- <paths>`. tmb never runs it. A wrong value is refused, as `pr_merger`'s is: `tmb_files must be private or shared, got "public"`.
 
@@ -373,7 +373,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 - **Type:** object: `{"<host id>": "subscription" | "api" | "unknown"}`, each host: `subscription` | `api` | `unknown`
 - **Default:** unset: a host not in it is not asked about yet and reads as `unknown`
-- **Set by:** the Human's answer alone: [onboarding's card](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), or the planner via `settings_set` on the Human's word, which keeps the answers of the hosts it leaves out. An unattended run sets none
+- **Set by:** the user's answer alone: [onboarding's card](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), or the planner via `settings_set` on the user's word, which keeps the answers of the hosts it leaves out. An unattended run sets none
 - **Effect:** Each run and session records the answer of the host it ran on when it starts ([TRAJECTORY.md](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)); a later answer changes no earlier one. The answer `unknown` is "Not sure", and is not asked again. Only a host set up in the project, a key of [`host_roles`](#host_roles), can be named.
 - **It holds no key.** tmb asks for no API key, reads none and writes one nowhere, and it looks at no login, credential file or environment variable to find out how a host is billed. [No setting takes one](#no-setting-holds-a-key). Here no text is free, so the refusal is stricter. A value or a host's name that tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake: a refusal of the file gives its line. A host tmb does not know, neither set up in the project nor one it supports, is refused when the file is read. Nor does any refusal of an answer to onboarding's cards repeat what was typed.
 
@@ -381,15 +381,15 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 - **Type:** object: `{"<role>": "<host id>"}`, each role: the id of the host that runs it; the role is `worker`, `reviewer` or one the project created
 - **Default:** unset: each role is the planner's own subagent, as is a role left out, unless its pair in `role_models` names a server, when `tmb role start` runs it ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model))
-- **Set by:** the planner via `settings_set` only when the Human asks for a role on another host, or the Human by hand in `config.toml`. The map given replaces the old one; `{}` names no host
-- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host — or when the role's pair in [`role_models`](#role_models) names a `server`, on the planner's own host as well ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)) — the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn` under the same rule, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand. To run one start on another host without changing `role_hosts`, pass `--host <id>` to `tmb role start`, only on the Human's word: it wins over `role_hosts` for that start alone, writes no setting, and refuses any host not set up in the project.
+- **Set by:** the planner via `settings_set` only when the user asks for a role on another host, or the user by hand in `config.toml`. The map given replaces the old one; `{}` names no host
+- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host — or when the role's pair in [`role_models`](#role_models) names a `server`, on the planner's own host as well ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)) — the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn` under the same rule, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand. To run one start on another host without changing `role_hosts`, pass `--host <id>` to `tmb role start`, only on the user's word: it wins over `role_hosts` for that start alone, writes no setting, and refuses any host not set up in the project.
 
 ### `role_models`
 
 - **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string, "server"?: string}}}`, each role: a model, an effort or none, and a server or none; in the file one `[role_models.<host>]` table per host
 - **Default:** unset: each role runs on its header's default pair, or on the host's counterpart when the host does not know the header's model: for `opus`, `gpt-6.2-sol` in Codex and, in Antigravity, `gemini-4-neon` in tmb's own command and `pro` in a subagent started inside agy ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). Onboarding offers the pairs the host's adapter recommends
-- **Set by:** the Human, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the Human's word, which replaces the maps of the hosts it names and leaves the others
-- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. `server` is optional: the base `http` or `https` address of a local model server, with no user, password, query or hash, stored without a trailing `/`, refused beside `session` and on a host whose adapter takes no server ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). A pair with a server is not checked against the host's known models, is left out of the host's agent files (a subagent runs on its session's own server), and runs through `tmb role start`. The model `session` runs the role on the session's model and effort. A role left out runs on the default above, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
+- **Set by:** the user, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the user's word, which replaces the maps of the hosts it names and leaves the others
+- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. `server` is optional: the base `http` or `https` address of a local model server, with no user name, password, query or hash, stored without a trailing `/`, refused beside `session` and on a host whose adapter takes no server ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). A pair with a server is not checked against the host's known models, is left out of the host's agent files (a subagent runs on its session's own server), and runs through `tmb role start`. The model `session` runs the role on the session's model and effort. A role left out runs on the default above, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
 
 ```toml
 # each role: a model, an effort or none, and a server or none
@@ -415,14 +415,14 @@ worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 
 - **Type:** object: `{"color_mode"?: "auto" | "light" | "dark", "background"?: "static" | "rain" | "aurora" | "stars", "font"?: "jetbrains-mono" | "geist" | "system", "docks"?: "hide" | "shown", "identity"?: "shown" | "hidden"}`, in the file one `[dashboard]` table
 - **Default:** unset. A key left out reads as its own default: `auto`, `static`, `jetbrains-mono`, `shown` and `shown`
-- **Set by:** the Human, in the dashboard's Theme menu or by hand; the planner via `settings_set` on the Human's word, which changes the keys it names and leaves the others
+- **Set by:** the user, in the dashboard's Theme menu or by hand; the planner via `settings_set` on the user's word, which changes the keys it names and leaves the others
 - **Effect:** How the dashboard looks in this project, in every browser and on every port. `color_mode` is the menu's Appearance: `light` is Light, `dark` is Dark, and `auto` is System, which follows the operating system. `docks` says whether the floating docks hide while not in use (`hide`, Automatically hide) or stay (`shown`, Always shown). `identity` is the menu's Account and machine: whether the header shows the project's remote account and the machine's name (`shown`) or not (`hidden`). The keys and their values are defined once, in `src/theme-settings.ts`, for the engine and the page.
 
 ### The project's Theme settings win
 
 **The page shows the project's `dashboard` values, whatever a browser kept.** The server writes them into the page at each load, so the first paint already shows them. A browser keeps the last values it saw in its `localStorage`, and paints them first only when the page came without the project's.
 
-- **Example 1.** The Human picks Digital rain in one browser. The page changes at once and saves `background = "rain"`, recorded as the Human's change. Another browser, on another port, shows Digital rain at its next load.
+- **Example 1.** The user picks Digital rain in one browser. The page changes at once and saves `background = "rain"`, recorded as the user's change. Another browser, on another port, shows Digital rain at its next load.
 - **Example 2.** A browser kept Aurora and the project says Digital rain. The first paint shows Digital rain, and the browser keeps that in place of Aurora.
 - **Example 3.** The save fails, because the server refuses it or does not answer. The Theme menu says so in words, and the page returns to the project's value.
 - **Edge case 1.** Another tab is open when a setting changes. It shows the change at its next load.
@@ -445,21 +445,21 @@ worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 
 - **Type:** string: a git remote's name, or an `owner/name`, such as `upstream` or `octo/shop`
 - **Default:** unset: issues come from origin
-- **Set by:** the planner via `settings_set` on the Human's word
+- **Set by:** the planner via `settings_set` on the user's word
 - **Effect:** Where issues come from, such as the upstream of a fork (trustmybot/tmb#411). A remote's name reads that remote's URL; an `owner/name` is that repository on origin's host. A repo of a workspace may name its own in `repos`. When it names a repository other than origin's, as on a fork, pull requests go to it, with the head on origin. A branch's base is then that repository's too ([3_GIT.md](../flows/3_GIT.md#keeping-the-base-fresh)).
 
 ### `pr_tests`
 
 - **Type:** object: `{"command": string, "report": string}`: the command that runs the full test suite, and the path of the JUnit XML report it writes
 - **Default:** unset: no tests run
-- **Set by:** the planner via `settings_set` on the Human's word
+- **Set by:** the planner via `settings_set` on the user's word
 - **Effect:** The project's full test suite, which tmb runs on the feature tip and on the base commit the tip holds before it records a pass or a waiver of that tip ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). `command` writes a JUnit XML report at `report`, a path relative to the checkout, such as `bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml` with `.tmb-pr-tests.xml`. Each run of `command`, at the tip and at the base alike, gets 30 minutes, apart from the 10 a close check gets; a run past that is stopped and, with no report, refuses the pass or waiver. A test that fails on the tip and passed on the base, or is new, refuses it; one failing on both does not. Outcomes are kept under `.tmb/pr-tests/` per commit and command: the base's always, the tip's when nothing regressed. In a workspace, a repo's own `pr_tests` in `repos` wins for that repo's feature branches; a repo with none uses this one.
 
 ### `labels`
 
 - **Type:** object: groups of labels, each label with a description, or `"remote"`: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "other"?: {"<label>": description}, "mapping"?: {"<project's label>": "<label in the list>"}}`; `"remote"` is the list [last read from the repo's issue remote](TRAJECTORY.md#the-read-of-a-remotes-lists), its triage label mapped
 - **Default:** unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list))
-- **Set by:** the Human, by hand or on the dashboard's Labels page, which edits this list and no repo's own, and whose Back to tmb's defaults takes the key out of the file; it shows a followed list, or a chosen repo's own, read only; the planner via `settings_set` on the Human's word; `settings_answer`, with the Human's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`. The syncer writes none of the three
+- **Set by:** the user, by hand or on the dashboard's Labels page, which edits this list and no repo's own, and whose Back to tmb's defaults takes the key out of the file; it shows a followed list, or a chosen repo's own, read only; the planner via `settings_set` on the user's word; `settings_answer`, with the user's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`. The syncer writes none of the three
 - **Effect:** The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). A repo of a workspace may name its own in `repos`, which replaces this one whole. Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it.
 
 ### The labels list
@@ -478,28 +478,28 @@ labels.mapping."Billing Bug" = "area/billing"
 - **The rules on a write.** A group's name and a label's value are lower case with no spaces, and a label is written `<group>/<value>` in its own group. Every label has a description. `at_most` is a positive integer, or left out for any number. `other` holds the labels with no group, each by the name the remote spells it with and a description, neither blank; such a label has no limit, and a name sits in a group or in `other`, never both. Every mapping target is a label in the list, in a group or in `other`; the mapping's keys, and the names in `other`, are the project's own, so the naming rule spares them. A refusal names the entry and the rule it breaks.
 - **Unset.** tmb's default list is in force: `status` (at most one: `status/triage`), `decision` (at most one: `decision/needs-human`, `decision/reviewed`), `theme` (any number: `theme/design-gap`, `theme/docs-drift`, `theme/regression`, `theme/tech-debt`) and `area`, which names no label of its own and is filled with `area/<name>` for each of the code graph's areas. It lives in code, `src/engine/workspace/label-list.ts`; the record keeps none of it.
 - **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line; the dashboard's Labels page lists it, and says whether it is the default. The page shows the labels in `other` and keeps them on a save, without editing them.
-- **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
+- **Edge case.** The user edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
 - **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
 
 ### `types`
 
 - **Type:** object: `{"<issue type>": "<meaning>"}`, each issue type with what it means, or `"remote"`, as for `labels`; each name as GitHub has it, capitals and spaces allowed
 - **Default:** unset: tmb has no list of types and checks nothing
-- **Set by:** the Human, by hand or on the dashboard's Types page, which works as the Labels page does for `labels`; the planner via `settings_set` on the Human's word
+- **Set by:** the user, by hand or on the dashboard's Types page, which works as the Labels page does for `labels`; the planner via `settings_set` on the user's word
 - **Effect:** The issue types the project uses. A blank name or meaning is refused. A repo's own `types` in `repos` replaces this list whole.
 
 ### `fields`
 
 - **Type:** object: `{"<issue field>": ["<allowed value>"]}`, each issue field with the values it allows, or `"remote"`, as for `labels`; each name as GitHub has it, and an empty list allows any value
 - **Default:** unset: tmb has no list of fields and checks nothing
-- **Set by:** the planner via `settings_set` on the Human's word
+- **Set by:** the planner via `settings_set` on the user's word
 - **Effect:** The issue fields the project uses, such as `Priority`. A blank name is refused. A repo's own `fields` in `repos` replaces this list whole.
 
 ### `required`
 
 - **Type:** object with the keys `assignees`, `labels`, `type`, `fields`, `projects`, `milestone`, `relationships`, `development`, any of them left out. Each takes `true` | `false`; `labels` and `fields` also take names, a non-empty list of label groups or of field names
 - **Default:** unset: nothing is required
-- **Set by:** the planner via `settings_set` on the Human's word
+- **Set by:** the planner via `settings_set` on the user's word
 - **Effect:** What a new issue and pull request must carry: the sections of GitHub's sidebar. The names in the lists are not checked against `labels` or `fields`, which may be unset. A repo's own `required` in `repos` is read key by key over this one. tmb names what an issue or a pull request lacks of them, leaving out what its repo's remote does not have, and refuses nothing ([ISSUES.md](ISSUES.md#what-the-repo-requires)).
 
 ```toml
@@ -533,7 +533,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
 | `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
-| `pr_tests` | `{"command": string, "report": string}` | The full test suite run for the repo's feature branches when a pass or a waiver is recorded, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the Human's word. |
+| `pr_tests` | `{"command": string, "report": string}` | The full test suite run for the repo's feature branches when a pass or a waiver is recorded, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the user's word. |
 | `labels` | object, as the workspace key `labels` | The repo's own label list, which replaces the default whole; a repo that names none uses the default. One that breaks the rules reads as tmb's default list, and `tmb doctor` names it. |
 | `types` | object, as the workspace key `types` | The repo's own issue types, replacing the default whole. |
 | `fields` | object, as the workspace key `fields` | The repo's own issue fields, replacing the default whole. |
@@ -593,7 +593,7 @@ sync.issues.direction = "pull" # pull | bidirectional
 
 ## Retired keys
 
-**A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the Human's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the Human wants to fix.
+**A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the user's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the user wants to fix.
 
 An old `branching_strategy` line is ignored; a write keeps a string value and the comment behind it. <!-- doc-review-ignore: retired_name -->
 
@@ -634,8 +634,8 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 | Setting | Values | Default | Set by | Effect |
 |---|---|---|---|---|
 | feedback program | `on` \| `off` | `on` on dev and rc, `off` on stable | `tmb feedback on` and `off`; on stable, the first run's question | Whether the planner may offer to draft a bug report. `tmb feedback` works either way. |
-| explanation style | `adaptive` \| `plain` \| `technical` | `adaptive` | `tmb explain <style>`; `tmb explain` shows it | How the planner explains technical work in its replies to the Human: `adaptive` matches the Human's own wording, `plain` leads with the outcome in everyday words and defines each term on first use, `technical` uses precise field terms with no glossing. Only the planner's session start carries it; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style. |
-| update mode | `auto` \| `notify` \| `off` | `auto` | `tmb update mode <mode>`; `tmb update mode` shows it | What tmb does by itself about a newer build while a session is open: `auto` installs it, `notify` keeps it and has the planner tell the Human once, `off` never looks ([1_INSTALL.md](../flows/1_INSTALL.md#an-open-session-looks-for-updates)). `tmb update` works in every mode. |
+| explanation style | `adaptive` \| `plain` \| `technical` | `adaptive` | `tmb explain <style>`; `tmb explain` shows it | How the planner explains technical work in its replies to the user: `adaptive` matches the user's own wording, `plain` leads with the outcome in everyday words and defines each term on first use, `technical` uses precise field terms with no glossing. Only the planner's session start carries it; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style. |
+| update mode | `auto` \| `notify` \| `off` | `auto` | `tmb update mode <mode>`; `tmb update mode` shows it | What tmb does by itself about a newer build while a session is open: `auto` installs it, `notify` keeps it and has the planner tell the user once, `off` never looks ([1_INSTALL.md](../flows/1_INSTALL.md#an-open-session-looks-for-updates)). `tmb update` works in every mode. |
 
 ## Environment variables
 

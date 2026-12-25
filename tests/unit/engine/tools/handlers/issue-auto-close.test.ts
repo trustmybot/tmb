@@ -177,7 +177,7 @@ describe("closeIssuesIfDone", () => {
       expect(store.getIssue(byHand)!.state).toBe("open");
     });
 
-    test("the Human's settling edit of a mirrored issue closes it on the remote", async () => {
+    test("the user's settling edit of a mirrored issue closes it on the remote", async () => {
       const id = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "## Required outcomes\n- [ ] a", state: "open", remote: "github.com/o/r", remote_id: "I6", remote_url: "https://github.com/o/r/issues/6", remote_updated_at: "2026-01-01T00:00:00Z" });
       closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
       const asked: RemoteIssueEdit[] = [];

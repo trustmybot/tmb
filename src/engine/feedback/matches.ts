@@ -1,6 +1,6 @@
 // Earlier or matching reports (trustmybot/tmb#446): before a new report is offered, tmb looks for
 // the same failure in the project record's earlier reports and in the open issues on tmb's repo,
-// so the Human can add to one instead of filing it again. A search that cannot run never blocks
+// so the user can add to one instead of filing it again. A search that cannot run never blocks
 // a new report: the draft says it was skipped and why.
 import { postRow, type Store, TEXT_WITHHELD } from "../record/index.ts";
 import type { FeedbackEnv, FoundIssue } from "./environment.ts";
@@ -89,7 +89,7 @@ function recordMatches(store: Store, signature: Signature): ReportMatch[] {
     if (earlier === null || !sameSignature(earlier, signature)) continue;
     if (report.url !== null && matches.some((match) => match.url === report.url)) continue;
     const title = typeof data.title === "string" ? data.title : "(no title kept)";
-    // tmb or the Human wrote the title of a report filed or opened as a form; any other entry is an issue it was added to.
+    // tmb or the user wrote the title of a report filed or opened as a form; any other entry is an issue it was added to.
     const isOwn = report.route === "issue" || report.route === "form";
     matches.push(isOwn ? { url: report.url, title, found: "record", at: report.createdAt } : issueMatch({ url: report.url, title, login: textOrNull(data.remote_author), role: textOrNull(data.author_association) }, "record", report.createdAt));
   }
@@ -140,14 +140,14 @@ export function findMatches(env: FeedbackEnv, signature: Signature | null, store
   return { matches, skipped };
 }
 
-/** One line for a match, as the Human reads it; an agent can run the command too, so a title left out stays out. */
+/** One line for a match, as the user reads it; an agent can run the command too, so a title left out stays out. */
 export function matchLine(match: ReportMatch): string {
   const where = match.found === "record" ? `an earlier report in this project's record${match.at === null ? "" : `, ${match.at.slice(0, 10)}`}` : "an open issue GitHub's search found";
   const title = match.title ?? `(title withheld: opened by ${match.remoteAuthor == null ? "an unknown account" : JSON.stringify(match.remoteAuthor)}, role ${match.authorAssociation ?? "unknown"})`;
   return `${title} (${where}): ${match.url ?? "no link: its form was opened, and tmb cannot know whether it was submitted"}`;
 }
 
-/** One line for a skipped search, as the Human reads it. */
+/** One line for a skipped search, as the user reads it. */
 export function skippedLine(skipped: SkippedSearch): string {
   return `The search of ${skipped.where === "record" ? "this project's earlier reports" : "the open issues on GitHub"} was skipped: ${skipped.reason}.`;
 }

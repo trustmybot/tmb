@@ -197,8 +197,8 @@ describe("a stranger's words in the names of checks", () => {
   });
 });
 
-test("the note sends the planner to the link after the Human's yes, and to no tool", () => {
-  expect(TEXT_WITHHELD).toContain("only after the Human's yes");
+test("the note sends the planner to the link after the user's yes, and to no tool", () => {
+  expect(TEXT_WITHHELD).toContain("only after the user's yes");
   for (const tool of Object.keys(OPERATIONS)) if (tool.includes("_")) expect(TEXT_WITHHELD).not.toContain(tool);
 });
 

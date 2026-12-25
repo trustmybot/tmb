@@ -204,8 +204,8 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // `provider`, NULL on every older row (trustmybot/tmb#838); upgrade-billing.ts.
 // Version 66: a feature branch keeps the panel review approved at one of its commits in `panel`, NULL on every older row and on a
 // branch with no panel; upgrade-panel.ts.
-// Version 67: a `pending_changes` table holds each change of the Human's to a mirrored issue from before the remote is asked, and
-// a `remote_guards` table the values nothing writes there without the Human's answer, both empty on an upgraded record;
+// Version 67: a `pending_changes` table holds each change of the user's to a mirrored issue from before the remote is asked, and
+// a `remote_guards` table the values nothing writes there without the user's answer, both empty on an upgraded record;
 // upgrade-pending-changes.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */

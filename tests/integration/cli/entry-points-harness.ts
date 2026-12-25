@@ -1,5 +1,5 @@
 // What the entry-point tests share: tmb run from source as separate processes in a scratch folder, the
-// way a host and the Human use it, the command line and the tool server over stdio. Each test file
+// way a host and the user use it, the command line and the tool server over stdio. Each test file
 // calls openScratch before its tests and removeScratch after them.
 import { expect } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -114,7 +114,7 @@ export function run(args: string[], cwd: string, input?: string) {
 }
 
 /** Runs a tmb command that must succeed and returns its stdout. */
-/** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
+/** Runs a step only the user may take, on a terminal where the user types yes; returns what the terminal showed. */
 export function human(args: string[], cwd: string): string {
   return humanTmb(args, cwd, env);
 }
@@ -134,7 +134,7 @@ export function newGitProject(): string {
   return project;
 }
 
-/** Sets the project's base branch to the branch it is on, in its config file, as the Human does after init. */
+/** Sets the project's base branch to the branch it is on, in its config file, as the user does after init. */
 export function writeBaseBranch(project: string): void {
   const branch = spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: project, env, encoding: "utf8", timeout: 10_000 });
   expect(branch.status).toBe(0);

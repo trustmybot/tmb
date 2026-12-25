@@ -1,4 +1,4 @@
-// Who a push is recorded as: the agent a push tmb runs names, or the Human (trustmybot/tmb#134).
+// Who a push is recorded as: the agent a push tmb runs names, or the user (trustmybot/tmb#134).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { PUSH_ACTOR_ENV, pushActorEnv, pushActorFrom } from "../../../../src/engine/gates/push-actor.ts";
 
@@ -11,7 +11,7 @@ describe("the push's actor", () => {
     expect(pushActorFrom(pushActorEnv({ kind: "human" }))).toEqual({ kind: "human" });
   });
 
-  test("a push that names nothing, or something malformed, is the Human's", () => {
+  test("a push that names nothing, or something malformed, is the user's", () => {
     expect(pushActorFrom({})).toEqual({ kind: "human" });
     expect(pushActorFrom({ [PUSH_ACTOR_ENV]: "" })).toEqual({ kind: "human" });
     expect(pushActorFrom({ [PUSH_ACTOR_ENV]: "not json" })).toEqual({ kind: "human" });

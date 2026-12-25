@@ -241,7 +241,7 @@ export class Folder {
   /** The account's logins, in lower case; null when it is not set. */
   private readonly logins: ReadonlySet<string> | null;
   private readonly issuesToClose = new Set<string>();
-  /** By issue, the Human's change that set the body which settled its outcomes, where a send of it whose answer never came did. */
+  /** By issue, the user's change that set the body which settled its outcomes, where a send of it whose answer never came did. */
   private readonly settledBy = new Map<string, NonNullable<ReturnType<typeof bodyInDoubt>>>();
   /** The issues of work a newly linked pull request puts in review. */
   private readonly issuesToReview = new Set<string>();
@@ -251,7 +251,7 @@ export class Folder {
     this.issuesToReview.clear();
     // Moved first and waited for, so a close that follows sees what the move wrote.
     await moveIssues(this.store, { kind: "tmb", source: "syncer" }, reviewing, "in_review", writer);
-    // A body the Human sent closes nothing against a state they named with it or since, judged only now, as they may have named one meanwhile.
+    // A body the user sent closes nothing against a state they named with it or since, judged only now, as they may have named one meanwhile.
     const issues = [...this.issuesToClose].filter((id) => !this.settledBy.has(id) || !this.store.pendingChanges.isStateNamedSince(this.settledBy.get(id)!));
     this.issuesToClose.clear();
     this.settledBy.clear();

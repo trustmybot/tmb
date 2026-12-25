@@ -14,7 +14,7 @@ import { HandlerError } from "../errors.ts";
 /** `feedback` is the feedback program's environment, given by the entry point that runs the planner's tools. */
 /** `remoteIssues` writes a change to a mirrored issue on its remote; given by the entry point, which wires the syncer. */
 /** `readRemoteIssue` brings one issue the record lacks in from its remote; given by the entry point, which wires the syncer. */
-/** `questionUi` is the host's own way to ask the Human, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
+/** `questionUi` is the host's own way to ask the user, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
 /** `host` is the id of the host the call comes from: onboarding records the models it offered under it. */
 /** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
@@ -101,7 +101,7 @@ export type RemoteIssueBase = {
  */
 type RemoteIssueAddress = { remote: string; url: string; remoteUpdatedAt: string | null };
 
-/** The target of the Human's edit, sent at once or by a sync: the writer compares each edited field with the remote by it. Every key is required, so none can be left out unsaid. */
+/** The target of the user's edit, sent at once or by a sync: the writer compares each edited field with the remote by it. Every key is required, so none can be left out unsaid. */
 export type HumanEditTarget = RemoteIssueAddress & {
   base: RemoteIssueBase;
   /** The project's account's logins in lower case: only its own post has an attribution line, which is no part of a body compared. */
@@ -239,7 +239,7 @@ export const FEATURE_OPEN = OPEN;
 export { MERGED };
 /** An old per-task task whose checks passed at its commit and that waited for its review or its pull request. */
 export { IN_REVIEW };
-/** A task or a feature branch the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
+/** A task or a feature branch the planner or the user ended without its work, with the reason (trustmybot/tmb#170). */
 export { ABANDONED };
 /**
  * A task whose worker stopped on a broken environment or a contradictory spec, through task_close
@@ -255,15 +255,15 @@ export const PR_OPEN = "pr_open";
 export const CLOSED_UNMERGED = CLOSED;
 /**
  * A feature branch, or an old per-task task, in a repo with no remote whose review passed or was waived:
- * nothing was pushed and no pull request opened; the Human merges it locally (trustmybot/tmb#183).
+ * nothing was pushed and no pull request opened; the user merges it locally (trustmybot/tmb#183).
  * It moves on once the local base branch holds its tip: a feature to merged, a task to done.
  */
 export { APPROVED };
-/** The commands the Human runs, in `dir`, to merge `branch` into `base` locally. */
+/** The commands the user runs, in `dir`, to merge `branch` into `base` locally. */
 export function localMergeCommand(base: string, branch: string): string {
   return `git switch ${base} && git merge --no-ff ${branch}`;
 }
-/** An approved branch the Human will merge locally (trustmybot/tmb#183), with how to end it when tmb cannot see that merge (trustmybot/tmb#214). */
+/** An approved branch the user will merge locally (trustmybot/tmb#183), with how to end it when tmb cannot see that merge (trustmybot/tmb#214). */
 export type LocalMerge = { dir: string; command: string; otherwise: string };
 /**
  * What to do with an approved branch tmb does not record merged: tmb sees a merge, a squash or a
@@ -276,19 +276,19 @@ export const TRUEST = "truest";
 /** Task branches live under this prefix, so no feature branch may take it. */
 export const TASK_BRANCH_PREFIX = "tmb/";
 
-/** How the Human makes a repo's first commit, as the refusal and init's line say it (trustmybot/tmb#464). */
+/** How the user makes a repo's first commit, as the refusal and init's line say it (trustmybot/tmb#464). */
 export const FIRST_COMMIT_EXAMPLE = 'for example `git commit --allow-empty -m "first commit"`, or a commit of the files there';
 
 /**
  * Refuses work in a repo with no commit yet: there is nothing to cut a branch from, and tmb
- * commits nothing in the Human's repo itself (trustmybot/tmb#464).
+ * commits nothing in the user's repo itself (trustmybot/tmb#464).
  */
 export function requireFirstCommit(repo: { name: string | null; dir: string }): void {
   if (!hasNoCommit(repo.dir)) return;
   const which = repo.name === null ? `the repo at ${repo.dir}` : `the repo ${repo.name}`;
   throw new HandlerError(
     "refused",
-    `${which} has no commit yet, so there is no first commit to cut branches from. The Human makes one, ${FIRST_COMMIT_EXAMPLE}; tmb commits nothing itself. Then start the work again.`,
+    `${which} has no commit yet, so there is no first commit to cut branches from. The user makes one, ${FIRST_COMMIT_EXAMPLE}; tmb commits nothing itself. Then start the work again.`,
   );
 }
 
@@ -310,7 +310,7 @@ export const lacksEntry = (lacks: string[]): { lacks?: string[] } => (lacks.leng
 /** How a change is reviewed, as the planner picks it, in order of strictness: a later one wins over an earlier. */
 export const REVIEW_STRATEGIES = ["standard", "deep"] as const;
 export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
-/** What feature_brief's and `tmb role start`'s `review` name a panel review with; never a task's pick, as it needs the Human's yes at one tip. */
+/** What feature_brief's and `tmb role start`'s `review` name a panel review with; never a task's pick, as it needs the user's yes at one tip. */
 export const PANEL_REVIEW = "panel";
 
 /** A task's picked review, one of REVIEW_STRATEGIES, as its stored spec holds it. */

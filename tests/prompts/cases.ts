@@ -1,6 +1,6 @@
 // The shape of a skill's case file. Each file in this folder named for a skill (tmb-planning.ts, ...)
 // exports one SkillCases: the messages a user would send, and for a function case the check its
-// result must pass. The messages are approved by the Human; an agent never edits one to make a
+// result must pass. The messages are approved by the user; an agent never edits one to make a
 // case pass (tests/agent-run/README.md#prompts).
 import type { Tmb } from "../lib/driver.ts";
 

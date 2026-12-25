@@ -132,7 +132,7 @@ describe("a main session's claim of a task", () => {
     expect(runsOf(task.id).map((run) => run.outcome).sort()).toEqual([null, "stopped"].sort());
   });
 
-  test("keeps the Human's prompt out of the record", () => {
+  test("keeps the user's prompt out of the record", () => {
     const task = startTask();
     prompt(`task_id=${task.id}\nThe secret plan.`, task.worktree);
     handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: "session-2", folder: project, prompt: "Another secret." });

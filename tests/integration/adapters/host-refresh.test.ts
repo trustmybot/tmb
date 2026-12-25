@@ -47,7 +47,7 @@ function newProject(name: string): string {
   const dir = path.join(root, name);
   mkdirSync(dir);
   expect(spawnSync("git", ["init", "-q"], { cwd: dir, timeout: 10_000 }).status).toBe(0);
-  // The Human's own entries, which a refresh must leave as they are.
+  // The user's own entries, which a refresh must leave as they are.
   mkdirSync(path.join(dir, ".claude"), { recursive: true });
   writeFileSync(
     settingsFile.path(dir),
@@ -127,7 +127,7 @@ describe("refreshing a project's host files after an update", () => {
     expect(withStore(old, tiedProgram)).toEqual({ program: "tmb", version: B, command: COMMAND });
   });
 
-  test("an Antigravity agent file an earlier tmb wrote as no main agent becomes one, and a file the Human edited is kept", () => {
+  test("an Antigravity agent file an earlier tmb wrote as no main agent becomes one, and a file the user edited is kept", () => {
     const dir = newProject("agy");
     wire(dir, A);
     antigravity.setup(dir, COMMAND);

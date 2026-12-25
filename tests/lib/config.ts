@@ -1,4 +1,4 @@
-// A test project's settings put in place as the Human would: `.tmb/config.toml` written by the
+// A test project's settings put in place as the user would: `.tmb/config.toml` written by the
 // engine's own writer, so the file is exactly what tmb writes and reads.
 import { mkdirSync } from "node:fs";
 import path from "node:path";

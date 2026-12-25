@@ -53,7 +53,7 @@ export const byId = (id: string, settings?: Settings) => questions(settings).fin
 
 export { refusal } from "../../../lib/refusal.ts";
 
-/** Every piece of text a question shows the Human. */
+/** Every piece of text a question shows the user. */
 export function shown(question: Question): string[] {
   return [question.topic, question.leadIn, question.question, ...question.found, ...(question.other === null ? [] : [question.other]), ...question.options.flatMap((option) => [option.label, option.detail, option.reason ?? ""])];
 }

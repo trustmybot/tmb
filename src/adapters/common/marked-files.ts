@@ -125,7 +125,7 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
     return gaps;
   }
 
-  /** Each file of tmb's edited since tmb wrote it, kept as the Human's, and whether this version still ships its item. Never writes. */
+  /** Each file of tmb's edited since tmb wrote it, kept as the user's, and whether this version still ships its item. Never writes. */
   conflicts(projectDir: string, items: readonly Item[]): HostFileConflict[] {
     const wanted = this.wanted(projectDir, items);
     return this.ownedFiles(projectDir, (file) => this.isOurs(file) && this.isEdited(file)).map((file) => ({

@@ -1,6 +1,6 @@
 // Codex's config.toml, where it finds tool servers: the user's, or a project's own. tmb adds, replaces
 // and removes only its own table, [mcp_servers.tmb], by editing the text between that table's header
-// and the next header: every other byte of the file is the Human's and stays.
+// and the next header: every other byte of the file is the user's and stays.
 // Bun's built-in parser reads the file; tmb takes no TOML package.
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -93,7 +93,7 @@ type Header = { line: number; keys: string[] | null; arrayTable: boolean };
 /**
  * The table headers of the text's lines, skipping lines inside a multi-line string. A line of a
  * multi-line array that reads like a header is taken as one; tmb's own table holds none, so such a
- * line can only end tmb's table early, never take the Human's text into it.
+ * line can only end tmb's table early, never take the user's text into it.
  */
 function headersOf(lines: readonly string[]): Header[] {
   const headers: Header[] = [];

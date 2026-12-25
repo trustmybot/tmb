@@ -154,13 +154,13 @@ describe("role files", () => {
   });
 
   test("never overwrite an agent file tmb did not write", () => {
-    const human = "---\nname: fixture-worker\ndescription: mine\n---\n\nThe Human's own agent.\n";
+    const human = "---\nname: fixture-worker\ndescription: mine\n---\n\nThe user's own agent.\n";
     const file = writeHumanAgent("fixture-worker", human);
     expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: ["fixture-worker"], edited: [], removed: [], editedGone: [] });
     expect(readFileSync(file, "utf8")).toBe(human);
   });
 
-  test("a role this version no longer has loses its file of tmb's, and a file of the Human's stays", () => {
+  test("a role this version no longer has loses its file of tmb's, and a file of the user's stays", () => {
     const human = writeHumanAgent("helper", "---\nname: helper\ndescription: mine\n---\n\nHelp.\n");
     roleFiles.write(project, [FIXTURE, PLAIN]);
 
@@ -209,7 +209,7 @@ describe("role files", () => {
     expect(roleFileText(FIXTURE)).toBe(roleFileText(FIXTURE));
   });
 
-  test("a role file tmb wrote and the Human edited is kept by write and setUp, which says how to take tmb's back", () => {
+  test("a role file tmb wrote and the user edited is kept by write and setUp, which says how to take tmb's back", () => {
     roleFiles.write(project, [FIXTURE]);
     const file = roleFiles.filePath(project, "fixture-worker");
     const edited = editByHand(file);
@@ -226,6 +226,21 @@ describe("role files", () => {
     rmSync(file);
     expect(roleFiles.write(project, [changed]).written).toEqual(["fixture-worker"]);
     expect(readFileSync(file, "utf8")).toBe(roleFileText(changed));
+  });
+
+  test("a role file whose former text names the Human is refreshed when unedited, and kept when the user edited it", () => {
+    const today = { ...FIXTURE, prompt: `${FIXTURE.prompt}\nAsk the user first.\n` };
+    const former = { ...FIXTURE, prompt: `${FIXTURE.prompt}\nAsk the Human first.\n` };
+    const file = roleFiles.filePath(project, "fixture-worker");
+    roleFiles.write(project, [former]);
+    expect(readFileSync(file, "utf8")).toContain("Ask the Human first.");
+    expect(roleFiles.write(project, [today]).written).toEqual(["fixture-worker"]);
+    expect(readFileSync(file, "utf8")).toBe(roleFileText(today));
+
+    roleFiles.write(project, [former]);
+    const edited = editByHand(file);
+    expect(roleFiles.write(project, [today]).edited).toEqual(["fixture-worker"]);
+    expect(readFileSync(file, "utf8")).toBe(edited);
   });
 
   test("an edit to the checksum line itself counts as an edit", () => {
@@ -272,7 +287,7 @@ describe("role files", () => {
     expect(roleFiles.conflicts(project, [FIXTURE])).toEqual([]);
   });
 
-  test("a role this version no longer has keeps its file when the Human edited it, and loses it when not", () => {
+  test("a role this version no longer has keeps its file when the user edited it, and loses it when not", () => {
     roleFiles.write(project, [FIXTURE, PLAIN]);
     const fixture = roleFiles.filePath(project, "fixture-worker");
     const plain = roleFiles.filePath(project, "plain");
@@ -312,7 +327,7 @@ describe("role files", () => {
     }
   });
 
-  test("deleting tmb's marker line makes a file the Human's: write leaves it, it is no conflict, and remove keeps it", () => {
+  test("deleting tmb's marker line makes a file the user's: write leaves it, it is no conflict, and remove keeps it", () => {
     roleFiles.write(project, [PLAIN]);
     const file = roleFiles.filePath(project, "plain");
     editByHand(file);
@@ -339,7 +354,7 @@ describe("role files", () => {
     ]);
   });
 
-  test("doctor names an edited file as kept as the Human's, and tmb remove still deletes it", () => {
+  test("doctor names an edited file as kept as the user's, and tmb remove still deletes it", () => {
     roleFiles.write(project, [FIXTURE, PLAIN]);
     editByHand(roleFiles.filePath(project, "fixture-worker"));
     editByHand(roleFiles.filePath(project, "plain"));
@@ -444,13 +459,13 @@ describe("adapter setup and remove with roles", () => {
     expect(existsSync(path.join(project, ".claude"))).toBe(false);
   });
 
-  test("setup keeps the Human's agent file of the same name and says the role was not written", () => {
-    const file = writeHumanAgent("fixture-worker", "The Human's own.\n");
+  test("setup keeps the user's agent file of the same name and says the role was not written", () => {
+    const file = writeHumanAgent("fixture-worker", "The user's own.\n");
     const lines = adapter.setup(project, BINARY, [FIXTURE]);
     expect(lines.some((line) => line.includes("is not tmb's"))).toBe(true);
-    expect(readFileSync(file, "utf8")).toBe("The Human's own.\n");
+    expect(readFileSync(file, "utf8")).toBe("The user's own.\n");
     adapter.remove(project);
-    expect(readFileSync(file, "utf8")).toBe("The Human's own.\n");
+    expect(readFileSync(file, "utf8")).toBe("The user's own.\n");
   });
 
   test("setup with the engine's list writes the worker in a worktree of its own and the reviewer denied the file-editing tools", () => {

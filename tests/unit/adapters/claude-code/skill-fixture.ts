@@ -1,5 +1,5 @@
 // The setup the skill file tests share: a fresh project per test, the executable tmb is wired
-// with, and a skill file the Human wrote.
+// with, and a skill file the user wrote.
 import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

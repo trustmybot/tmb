@@ -97,7 +97,7 @@ type TaskFields = {
   featureId?: string | null;
   /** The worktree a worker's host made and tmb adopted as the task's. */
   worktree?: string | null;
-  /** Why the planner or the Human abandoned the task. */
+  /** Why the planner or the user abandoned the task. */
   abandonReason?: string | null;
   /** The workspace repo of a task made before its project became a workspace (trustmybot/tmb#257). */
   repo?: string | null;

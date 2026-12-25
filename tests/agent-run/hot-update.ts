@@ -81,7 +81,7 @@ function longCheck(at: World): { command: string; runs(): number; started(): Pro
 
 const issue = (title: string) => ({ title, body: "x", type: "Task" });
 
-/** Installs the newer build and upgrades the record with a command the Human types. */
+/** Installs the newer build and upgrades the record with a command the user types. */
 async function update(at: World, to: Build): Promise<void> {
   at.install(to.bin);
   await at.typed(at.installed, "issue", "list");

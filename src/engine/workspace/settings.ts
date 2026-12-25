@@ -202,7 +202,7 @@ export function settingsOf(settings: Settings, repo: string | null): Settings {
 }
 
 /**
- * What comes in from the remote, every kind with its keys filled in: the Human's choices, else the
+ * What comes in from the remote, every kind with its keys filled in: the user's choices, else the
  * defaults. The one place a preset becomes the kinds and filters in force. The answer names no
  * preset, so what a poll keeps of it reads back as the same values, `named_only` included, whatever a later tmb makes of the preset.
  */
@@ -277,13 +277,13 @@ export function hostsSetUp(settings: Settings): string[] {
   return Object.keys(settings.host_roles ?? {});
 }
 
-/** The hosts set up in the project that the Human was not asked about yet: how each is billed has no answer, and Not sure is one (trustmybot/tmb#838). */
+/** The hosts set up in the project that the user was not asked about yet: how each is billed has no answer, and Not sure is one (trustmybot/tmb#838). */
 export function hostsWithNoBilling(settings: Settings): string[] {
   return hostsSetUp(settings).filter((host) => settings.host_billing?.[host] === undefined);
 }
 
 /**
- * How a run or a session that starts on `host` now is billed, as the Human answered; null for unknown. It
+ * How a run or a session that starts on `host` now is billed, as the user answered; null for unknown. It
  * asks nothing else, such as a login or the environment (trustmybot/tmb#838). Settings tmb cannot read give null, as they must not stop a start.
  */
 export function billingOf(store: Store, host: string): Billing | null {

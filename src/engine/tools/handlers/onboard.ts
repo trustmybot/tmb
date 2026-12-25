@@ -1,4 +1,4 @@
-// Onboard's questionnaire through the record's tools: the planner reads the Human's questions,
+// Onboard's questionnaire through the record's tools: the planner reads the user's questions,
 // laid out for its host's question UI, shows them, and passes every answer back in one call.
 import type { Permission } from "../../gates/index.ts";
 import {
@@ -61,7 +61,7 @@ export const onboardQuestionsSchema: InputSchema = { type: "object", properties:
 
 export type OnboardQuestionsResult = {
   questionnaire: string;
-  /** The questions for the Human, laid out for the host's question UI; as tmb words them when the host has none. */
+  /** The questions for the user, laid out for the host's question UI; as tmb words them when the host has none. */
   ask: unknown;
   /** What to do with the answers. */
   then: string;
@@ -69,7 +69,7 @@ export type OnboardQuestionsResult = {
   recommended: OnboardRecommended;
   /** What to do with `recommended`; left out when nothing without a question is left to apply. */
   no_question?: string;
-  /** Why the lists of these repos are not asked about yet, to pass on to the Human; left out when none is. */
+  /** Why the lists of these repos are not asked about yet, to pass on to the user; left out when none is. */
   unread_lists?: string;
 };
 
@@ -85,7 +85,7 @@ function proposedLogins(store: Store, projectDir: string, settings: Settings): s
   return [...new Set(known)].filter((login) => login !== undefined).filter((login) => new RegExp(ACCOUNT_PATTERN).test(login));
 }
 
-/** The Human's questions as `settings` holds them, with the host's advice on models and the lists kept for the repos with none. */
+/** The user's questions as `settings` holds them, with the host's advice on models and the lists kept for the repos with none. */
 function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext): Questionnaire {
   return onboardQuestionnaire(context.projectDir, settings, {
     models: context.modelAdvice,
@@ -99,13 +99,13 @@ function wholeQuestionnaire(store: Store, settings: Settings, context: Operation
 /** What the sync questions need beside their cards: the login `participating` rests on, and why tmb recommends whose mentions count, and that `ignore` is not sync off, which the cards do not say. */
 function syncText(settings: Settings, questions: readonly Question[]): string {
   const lines: string[] = [
-    "ignore brings in the least, not nothing: the pull requests the Human or tmb opened, and the issues tmb is asked to work on with their open parents and blockers. sync.enabled = false brings in nothing: set it with settings_set when the Human wants that.",
+    "ignore brings in the least, not nothing: the pull requests the user or tmb opened, and the issues tmb is asked to work on with their open parents and blockers. sync.enabled = false brings in nothing: set it with settings_set when the user wants that.",
   ];
   if (settings.account === null && questions.some((question) => question.id === "account")) {
     lines.push("participating needs the account: pass the account card's answer in the same settings_answer call, and set it no other way.");
   } else if (settings.account === null) {
     lines.push(
-      "If the Human picks participating, settle their GitHub login first: settings_get gives the one `gh` is signed in as under detected.account, null when not known yet; " +
+      "If the user picks participating, settle their GitHub login first: settings_get gives the one `gh` is signed in as under detected.account, null when not known yet; " +
         "offer it, or ask for theirs, set account with settings_set on their word, then store the answers.",
     );
   }
@@ -173,7 +173,7 @@ function noQuestionText(empty: readonly ProjectSetting[], lists: boolean): strin
         "Then install the dependencies in the main folder.",
     );
   }
-  return `The Human gets no question for these. ${lines.join(" ")} Tell the Human what you applied and why.`;
+  return `The user gets no question for these. ${lines.join(" ")} Tell the user what you applied and why.`;
 }
 
 export async function onboardQuestions(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<OnboardQuestionsResult> {
@@ -195,12 +195,12 @@ export async function onboardQuestions(store: Store, actor: Actor, input: unknow
       ? {}
       : { unread_lists: `The lists on the remote are not asked about for ${unread.map(({ repo, why }) => `${repo ?? "this repo"} (${why})`).join("; ")}. A later settings_questions asks once they can be read.` }),
   };
-  // With no one to answer, no question is asked: each one here is the Human's alone.
+  // With no one to answer, no question is asked: each one here is the user's alone.
   if (context.unattended === true) {
     return {
       questionnaire: ONBOARD,
       ask: [],
-      then: "No one can answer in this run, so ask nothing and store no answer: what is stored stays. The Human answers these questions in a session they attend, or sets the values in .tmb/config.toml.",
+      then: "No one can answer in this run, so ask nothing and store no answer: what is stored stays. The user answers these questions in a session they attend, or sets the values in .tmb/config.toml.",
       recommended,
       ...noQuestion,
     };
@@ -209,9 +209,9 @@ export async function onboardQuestions(store: Store, actor: Actor, input: unknow
     questionnaire: ONBOARD,
     ask: context.questionUi === undefined ? session.questions : context.questionUi.layOut(session),
     then:
-      "Show the Human every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
+      "Show the user every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
       (context.questionUi === undefined ? "each under its question's id" : "each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed") +
-      ". An answer is the Human's own: never answer for them, and leave out a question they did not answer." +
+      ". An answer is the user's own: never answer for them, and leave out a question they did not answer." +
       syncText(settings, session.questions),
     recommended,
     ...noQuestion,
@@ -272,7 +272,7 @@ function writePreset(store: Store, actor: Actor, preset: SyncPreset): boolean {
 }
 
 /**
- * Stores the Human's answers to onboard's questions: all of them, or none when one is not an
+ * Stores the user's answers to onboard's questions: all of them, or none when one is not an
  * answer its question takes. The record names the caller.
  */
 export function onboardAnswer(store: Store, actor: Actor, input: unknown, context: OperationContext): OnboardAnswerResult {
@@ -315,10 +315,10 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     throw error;
   }
   if (context.unattended === true && Object.keys(answers.host_billing).length > 0) {
-    throw new HandlerError("refused", "only the Human says how a host is billed, and no one can answer in this run. Nothing was stored.");
+    throw new HandlerError("refused", "only the user says how a host is billed, and no one can answer in this run. Nothing was stored.");
   }
   if (context.unattended === true && answers.account !== undefined) {
-    throw new HandlerError("refused", "only the Human says which GitHub login is theirs, and no one can answer in this run. Nothing was stored.");
+    throw new HandlerError("refused", "only the user says which GitHub login is theirs, and no one can answer in this run. Nothing was stored.");
   }
   const stored: string[] = [];
   const unchanged: string[] = [];
@@ -350,7 +350,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     });
   } catch (error) {
     if (error instanceof SettingError) {
-      // A model the host does not know is what the Human typed, so the refusal is the question's own.
+      // A model the host does not know is what the user typed, so the refusal is the question's own.
       const [setting, host, role] = error.keyPath ?? [];
       const question = setting === "role_models" && role !== undefined ? byId.get(onboardQuestionId("role_model", role)) : undefined;
       if (question === undefined) throw new HandlerError("invalid_input", `${error.message}. Nothing was stored.`);

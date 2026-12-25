@@ -1,4 +1,4 @@
-// `tmb sync`: poll every repo's remote now, at the Human's request (trustmybot/tmb#70). The request
+// `tmb sync`: poll every repo's remote now, at the user's request (trustmybot/tmb#70). The request
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
@@ -11,7 +11,7 @@ import { pendingJson, runPending } from "./sync-pending.ts";
 /** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read; for `pending`, how an answer reaches the remote. */
 export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions; remoteIssues?: RemoteIssueWriter };
 
-/** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file; `tmb sync backfill` lists or runs the backfills; `tmb sync pending` lists the Human's changes GitHub did not take, and asks about each. */
+/** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file; `tmb sync backfill` lists or runs the backfills; `tmb sync pending` lists the user's changes GitHub did not take, and asks about each. */
 type SyncAction = "poll" | "listen" | "prices" | PendingCall | BackfillCall;
 type PendingCall = { pending: true; json: boolean };
 /** A `tmb sync backfill`: with no kind it lists them all. */
@@ -57,7 +57,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             more is owed. After a rate limit it asks nothing before the time
                             the remote named. Exits 1 when it stopped before the end; the rest stays owed
   tmb sync listen           Run the session listener in the foreground. Started by tmb itself
-                            when a session opens, never typed by the Human: it waits for the
+                            when a session opens, never typed by the user: it waits for the
                             remote's events on the open pull requests of tmb's own work and
                             ends when its lease runs out, its claim is taken, or 24 hours pass`;
   }
@@ -101,7 +101,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     return 0;
   }
 
-  /** Lists the Human's changes GitHub did not take, and asks about each when a person is at both ends. */
+  /** Lists the user's changes GitHub did not take, and asks about each when a person is at both ends. */
   private async pending({ json }: PendingCall): Promise<number> {
     const projectDir = projectRootOf(this.runtime.cwd());
     const { output } = this.runtime;
@@ -124,7 +124,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     }
   }
 
-  /** Lists the backfills, runs one or keeps the Human's no to it, for the repo of the folder the command runs in. */
+  /** Lists the backfills, runs one or keeps the user's no to it, for the repo of the folder the command runs in. */
   private async backfill({ kind, authors, dryRun, decline }: BackfillCall): Promise<number> {
     const folder = this.runtime.cwd();
     const projectDir = projectRootOf(folder);

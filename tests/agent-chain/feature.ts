@@ -30,7 +30,7 @@ import {
   tempDir,
 } from "../lib/driver.ts";
 
-// prompts/feature-1.txt and prompts/feature-2.txt are Human-authored, in a user's words: never
+// prompts/feature-1.txt and prompts/feature-2.txt are user-authored, in plain words: never
 // edit them to make this test pass.
 const firstPrompt = readPrompt(path.join(import.meta.dir, "prompts/feature-1.txt"));
 const secondPrompt = readPrompt(path.join(import.meta.dir, "prompts/feature-2.txt"));

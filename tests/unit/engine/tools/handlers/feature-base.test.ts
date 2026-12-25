@@ -102,7 +102,7 @@ describe("feature_start cuts from a fetched base", () => {
     const started = featureStart(store, PLANNER, { name: FEATURE }, context());
     expect(started.baseCommit).toBe(landed);
     expect(tip()).toBe(landed);
-    // The local base branch is left as it was: tmb moves no branch of the Human's.
+    // The local base branch is left as it was: tmb moves no branch of the user's.
     expect(git(project, "rev-parse", "main")).toBe(local);
   });
 

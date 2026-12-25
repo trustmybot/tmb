@@ -1,5 +1,5 @@
 // Schema version 39: every issue, task and feature branch names its repo, so `repo_id` of `issues`,
-// `tasks` and `features` becomes NOT NULL (the Human: "issue, task, and etc all should have a repo FK").
+// `tasks` and `features` becomes NOT NULL (the user: "issue, task, and etc all should have a repo FK").
 // A row that names none gets the project folder's `repos` row, path `.`, made by a `repo` event when
 // the record holds none. Each row filled gets one updated event that sets its `repo_id`, stamped at its
 // own last change so its updated_at stays as it was, and a rebuild from events gives the same rows: an

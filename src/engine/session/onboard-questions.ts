@@ -1,6 +1,6 @@
 // Onboard's questionnaire, built once from the project's state: what each question says, the
 // options with the recommended one first and why, and the actual values tmb found. The planner
-// shows the Human's questions on the host's cards (docs/flows/2_ONBOARD.md).
+// shows the user's questions on the host's cards (docs/flows/2_ONBOARD.md).
 import { FALLBACK_BASE_BRANCH } from "../workspace/index.ts";
 import { foreignHooks } from "../gates/index.ts";
 import { type Question, type Questionnaire } from "./questionnaire.ts";

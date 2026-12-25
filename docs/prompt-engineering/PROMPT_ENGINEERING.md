@@ -40,7 +40,7 @@ A role's file holds what its role acts on in every session, in this order:
 | Identity | Who the agent is and the one job it owns, in the first lines, in plain words, not an expert title |
 | Inputs | What it receives and where it reads it |
 | The loop | What it does on every run, as judgment, not a script of tool calls |
-| Boundaries | What it leaves to another role or to the Human, and what to do instead |
+| Boundaries | What it leaves to another role or to the user, and what to do instead |
 | Output | The shape it hands over |
 | Pointers | One line per skill: the situation, then the skill |
 
@@ -56,7 +56,7 @@ A subagent role starts with a header, one `field: value` per line, every field r
 | `max-turns` | The most turns before the host stops it |
 | `cache-ttl` | A number, then `s`, `m` or `h` |
 
-The planner's header holds its name only: the Human's session sets the rest.
+The planner's header holds its name only: the user's session sets the rest.
 
 A role is measured with the rules that apply to it. The planner stays within 8,000 characters, [the unattended run's section included](PROMPT_FILES.md): it reaches its session as one session-start hook's text, within the session-text budget, because only that hook reaches the planner alone; the reviewer's role is held to the same when a session runs it. A subagent role (worker, reviewer) stays within 200 lines and 40,000 characters, Anthropic's limits for an always-loaded instruction file. When a new every-run line must go in and the file is full, cut a line before you add one.
 
@@ -108,7 +108,7 @@ A step that reads or changes tmb's state goes through one of tmb's tools: step 5
 
 ### 5. Pair the skill with tmb's tools
 
-tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the Human's entry point, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
+tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the user's entry point, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
 
 1. **Name the pattern.** It tells you what the skill must hold:
 
@@ -130,7 +130,7 @@ tmb's tools reach every role over MCP, from tmb's tool server. A tool gives acce
    | A choice that depends on the case | Judgment: the step says what to decide, on what evidence, and when to stop |
 
 3. **Find the tool.** Take each name from the tool server, never from memory: names match exactly, case included. `src/engine/tools/handlers/index.ts` lists every tool with its description, its fields and the action it takes. `docs/architecture/PERMISSIONS.md` says which role holds each action. A step whose tool the skill's role may not call is written for the wrong role: move the step to a role that may, or hand that part over.
-4. **A tool that does not exist yet.** File it as an issue first: its name, its fields, what it returns, its refusals, and the role that may call it. It is a code task for a worker. Until it lands, the skill's step says plainly that tmb cannot do it yet and the agent asks the Human; it never describes the change by hand.
+4. **A tool that does not exist yet.** File it as an issue first: its name, its fields, what it returns, its refusals, and the role that may call it. It is a code task for a worker. Until it lands, the skill's step says plainly that tmb cannot do it yet and the agent asks the user; it never describes the change by hand.
 5. **Write each tool step.** Mark each step by its verb, so a reader tells a tool from a command at a glance: "Call MCP tool: `issue_get`" is one of tmb's tools; "Run `npm test -- tests/orders`" is a shell command of the project, written whole with its program. Under the call line, `Parameters:` names each field and where its value comes from (the user, or a step before), and `Wait for:` says what success looks like; then say what each refusal means and who acts next. Leave out what the tool already guarantees: its field rules, its permission check, how it detects a conflict. When the tools may not be loaded yet, the first step says "Load tmb's graph tools first if they are not loaded yet", in tmb's words, naming no host mechanism. A tool from another server is named by what it does ("the host's GitHub tools"), not by a host's tool name.
 6. **Fix the tool text, not the skill.** A tool's description, its fields' descriptions and its refusals are prompt text: the model picks the tool from its description and acts on a refusal from its message. The description says what the tool does and when to call it; each field says what it holds; a refusal names the cause and the next step. When a refusal is vague, a code task fixes the message; the skill does not grow a paragraph explaining it. Word tool text by step 7 of this guide.
 7. **Test the pair.** First call each tool with no skill loaded, as the skill's role: a call that fails there is the tool's fault, not the skill's. Then run the skill's function case with the skill on and with `--baseline` off, and compare: the calls made, any refused call, and whether the agent needed a reminder of the next step. Run the same request three to five times; the result should keep the same shape. Fewer calls is a target only for the same result.
@@ -193,7 +193,7 @@ Cut on sight: a line that sells the skill once it loaded, a skill describing its
 
 Also:
 
-- **No host.** A file in `prompts/` names no host and no host tool, and names a model only in a role header's `model` field; the adapter writes it in each host's format. tmb's own tools are named freely. Say "ask the Human with a short list of options", not the host's question tool.
+- **No host.** A file in `prompts/` names no host and no host tool, and names a model only in a role header's `model` field; the adapter writes it in each host's format. tmb's own tools are named freely. Say "ask the user with a short list of options", not the host's question tool.
 - **Examples face the user.** A shipped prompt's examples come from a user's project, not from tmb's own repo.
 - **No history.** No issue numbers, pull request links or change notes: they load on every run and belong in git.
 - **Tool text is prompt text.** A tool's description, fields and refusals are checked by this step too (step 5, point 6).
@@ -208,7 +208,7 @@ A prompt is done when its cases pass, not when it reads well. Each skill has `te
 | Should not load | `<skill>/skip-<n>` | It did not; the case names the neighbour skill the message belongs to |
 | Function | `<skill>/function` | It loaded and the check of the result held |
 
-Draft the messages in a user's plain words, with no tmb terms they would not know. The Human approves the wording, and a message is never changed to make a case pass. Run them by hand with `bun run test:prompts <skill>`; `--baseline` runs the function case with the skill removed, so you see whether the skill helped. They run before `dev` becomes an rc, never on a pull request.
+Draft the messages in the plain words people type, with no tmb terms they would not know. The user approves the wording, and a message is never changed to make a case pass. Run them by hand with `bun run test:prompts <skill>`; `--baseline` runs the function case with the skill removed, so you see whether the skill helped. They run before `dev` becomes an rc, never on a pull request.
 
 A skill made in a tmb project, by a user or for one, keeps its cases in its own `evals/` folder instead and runs them with the planner's `skill_eval` tool, with the skill and without it, in a fresh copy of the project with tmb set up. The tmb-skill-creator skill covers the steps; [SKILLS_EVAL.md](SKILLS_EVAL.md) the background.
 
@@ -225,13 +225,13 @@ A skill made in a tmb project, by a user or for one, keeps its cases in its own 
 | D | The prompt does a check's job for at least one step |
 | F | An agent can break a rule before any check fires |
 
-3. Open the pull request with the self-score, one line per G id (pass, fail or not applicable), the grade, and any case wording for the Human to approve. A prompt change is a docs task the planner writes; only the code around it (loader, adapter, tests) goes to a worker.
+3. Open the pull request with the self-score, one line per G id (pass, fail or not applicable), the grade, and any case wording for the user to approve. A prompt change is a docs task the planner writes; only the code around it (loader, adapter, tests) goes to a worker.
 
 ## Examples
 
-**A new skill.** The Human: "we need a skill for when a check fails at close."
-Steps: the boundary test keeps the judgment (which failures the worker fixes, which go to the Human) and leaves "close refuses on a failing check" to `task_close`. The flowchart places it in a skill. The description: "Finds why a task's checks failed at close and who fixes them. Use when the user says 'the checks keep failing' or 'why won't it close?', or a close is refused on a check. Covers reading the failing check's output and deciding whether the worker or the Human fixes it. Do NOT use for a conflict at close (use tmb-recovery instead)." Steps name `task_history` and `task_start`. Cases: two load, two skip, one function. A code task registers the folder.
-Result: one pull request with the skill, its cases and the self-score; the Human approves the case wording.
+**A new skill.** The user: "we need a skill for when a check fails at close."
+Steps: the boundary test keeps the judgment (which failures the worker fixes, which go to the user) and leaves "close refuses on a failing check" to `task_close`. The flowchart places it in a skill. The description: "Finds why a task's checks failed at close and who fixes them. Use when the user says 'the checks keep failing' or 'why won't it close?', or a close is refused on a check. Covers reading the failing check's output and deciding whether the worker or the user fixes it. Do NOT use for a conflict at close (use tmb-recovery instead)." Steps name `task_history` and `task_start`. Cases: two load, two skip, one function. A code task registers the folder.
+Result: one pull request with the skill, its cases and the self-score; the user approves the case wording.
 
 **A role over budget.** `bun test tests/lint` fails: "the planner's text, with the unattended section, and the session reviewer's, each with its rules, are at most 8000 characters under each program name", or "every subagent role, with its rules, is at most 200 lines and 40000 characters under each program name".
 Steps: find the lines the role acts on only in one situation and move them to the skill for that situation, leaving a one-line pointer; delete the lines a check already enforces.
@@ -245,7 +245,7 @@ Result: the skip case passes, and every load case still passes.
 
 | Error | Cause | Fix |
 |---|---|---|
-| A load case fails: the skill never loads | The description lacks the words of the situation | Add the Human's words and the situations; ask the model "when would you use the X skill?" and compare |
+| A load case fails: the skill never loads | The description lacks the words of the situation | Add the user's words and the situations; ask the model "when would you use the X skill?" and compare |
 | A skip case fails: the skill loads for its neighbour | The "when" is too wide | Narrow the situation and name the neighbour it is not for |
 | The skill loads, but a step is skipped or done out of order | The step is buried, too long or ambiguous | Put the critical step first and shorten it; when it must never vary, move it into a tool |
 | A tool call fails only with the skill loaded | A wrong tool name, matched exactly, or wrong arguments | Correct the name or the arguments in the step |

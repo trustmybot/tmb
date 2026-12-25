@@ -1,5 +1,5 @@
-// The attribution line a post on the remote ends with: whose decision it carries, the Human's or the
-// planner's own. The Human and the planner share one GitHub account and agents post with any tool,
+// The attribution line a post on the remote ends with: whose decision it carries, the user's or the
+// planner's own. The user and the planner share one GitHub account and agents post with any tool,
 // so the record learns this from the post's own text, read by the syncer. This module owns the two
 // lines, their address, and reading and writing them. The text comes from the remote and is
 // untrusted: every pattern is anchored with bounded repeats, so matching stays linear.
@@ -9,7 +9,7 @@ import { ValueError } from "./values.ts";
 export const DECIDED_BY = ["human", "planner"] as const;
 export type DecidedBy = (typeof DECIDED_BY)[number];
 
-/** Whose decision a post carries; `family` names the planner's agent, and is null for the Human's. */
+/** Whose decision a post carries; `family` names the planner's agent, and is null for the user's. */
 export type Attribution = { decidedBy: DecidedBy; family: string | null };
 
 const LINK = "[Trust My Bot](https://trustmy.bot)";
@@ -100,7 +100,7 @@ function agentFamilyOf(model: string | undefined, hostFamily: string): string {
   return FAMILY_BY_VENDOR[vendor] ?? hostFamily;
 }
 
-/** The two lines a planner session posts with: the Human's, and its own naming the family of `model`. */
+/** The two lines a planner session posts with: the user's, and its own naming the family of `model`. */
 export function attributionLines(model: string | undefined, hostFamily: string): { human: string; planner: string } {
   return {
     human: writeAttribution("", { decidedBy: "human", family: null }),

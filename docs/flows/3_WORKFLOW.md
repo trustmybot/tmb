@@ -7,14 +7,14 @@ flowchart TD
     S["A task closes on its checklist and checks"] --> A1["Fast-forward merged into the feature branch, no review of its own"]
     A1 --> A2["Topic done: one review of the whole branch"]
     A2 --> A3["One pull request per feature branch"]
-    A3 --> H["Human merges, or the planner when pr_merger is planner"]
+    A3 --> H["User merges, or the planner when pr_merger is planner"]
 ```
 
 ## Feature branch
 
 **Every task goes on a feature branch, and the branch is reviewed once.** A pull request with one task is a feature branch that holds one task. Each task closes on its checklist and its checks, with no review, and is fast-forward merged into the branch locally. The checks replace the per-task review and CI run.
 
-The planner decides, unless the Human says otherwise, which tasks share a branch and when its pull request opens. A team's own rule, such as one task per pull request, is read from its contributing guide or the Human's words; no code enforces it. A milestone, such as a release, can hold many branches.
+The planner decides, unless the user says otherwise, which tasks share a branch and when its pull request opens. A team's own rule, such as one task per pull request, is read from its contributing guide or the user's words; no code enforces it. A milestone, such as a release, can hold many branches.
 
 A task from before every task went on a feature branch keeps its old reviews, and its close puts it on a feature branch of its own.
 
@@ -24,21 +24,21 @@ A task from before every task went on a feature branch keeps its old reviews, an
 
 ```mermaid
 flowchart TD
-    A["Human names a topic"] --> B["Planner names the feature branch and its scope"]
+    A["User names a topic"] --> B["Planner names the feature branch and its scope"]
     B --> C["Engine cuts the feature branch from a fresh base branch"]
     C --> D["Engine cuts each task branch from the feature branch's tip"]
     D --> E["Task closes on its checklist and checks and is fast-forward merged into the feature branch locally"]
     E --> F["Engine pushes the feature branch as a backup, with no pull request"]
     F --> D
-    F --> T["The Human tries the feature branch in a separate worktree"]
+    F --> T["The user tries the feature branch in a separate worktree"]
     F --> M["Topic done: the base branch is brought in, then the branch is reviewed"]
     M --> P["One pull request into the base branch"]
-    P --> Z["Human merges, or the planner when pr_merger is planner; tmb records the branch as merged"]
+    P --> Z["User merges, or the planner when pr_merger is planner; tmb records the branch as merged"]
 ```
 
 - **No approval.** The planner names the branch and starts it without asking.
 - **Pushed only as a backup.** No pull request opens before the review, so no CI runs on the branch.
-- **One pull request per branch.** The reviewer judges the branch when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. An early pull request still needs a pass or a Human waiver at the tip; `feature_review` is refused while a task on the branch is not done or abandoned, so an early pull request with such a task is covered by the Human's waiver.
+- **One pull request per branch.** The reviewer judges the branch when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. An early pull request still needs a pass or a user waiver at the tip; `feature_review` is refused while a task on the branch is not done or abandoned, so an early pull request with such a task is covered by the user's waiver.
 - **Several branches can be open.** A session may have several branches open, each with its own topic, and `task_start` then names one.
 - **A branch's area is information.** `feature_start` records the code graph area given as `area`, and refuses one the graph does not list, naming the areas. A reopened branch keeps its area.
 - **`task_start` warns about another branch's area.** When the main area of a file in the task's `files` is held by another feature branch of the repo, open, its pull request open or approved, the answer's `areaWarnings` names the area and that branch, as information. The task still starts. The `tests` area never warns, and no code graph, or one that cannot be read, adds nothing.
@@ -47,7 +47,7 @@ flowchart TD
 
 - **Example 1.** A task closes. Its branch was cut from the feature branch's tip and is fast-forward merged back into it, so the next task builds on the last.
 - **Example 2.** A request adds to an open branch's work. It becomes the next task on that branch. A new branch is only for separate work.
-- **Example 3.** The Human tries the feature in the branch's own worktree. The engine cuts and moves the branch without checking it out, so the main folder never switches under a session.
+- **Example 3.** The user tries the feature in the branch's own worktree. The engine cuts and moves the branch without checking it out, so the main folder never switches under a session.
 - **Edge case.** In a multi-repo workspace, a feature branch belongs to one repo, and its tasks work in that repo. A milestone belongs to one repo too ([TRAJECTORY.md](../architecture/TRAJECTORY.md#milestones)), and can hold several topics. Feature names are unique in the record: a merged or closed branch is used again by reopening it, never by a second row of that name.
 
 ### Safe close
@@ -77,7 +77,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     A["Topic done"] --> B["Planner brings the base branch into the feature branch"]
-    B -- "a conflict" --> BH["Nothing changes; settled in a task, or raised to the Human"]
+    B -- "a conflict" --> BH["Nothing changes; settled in a task, or raised to the user"]
     BH --> B
     B --> D["Planner starts the reviewer on the branch"]
     D --> R{"feature_brief's review range"}
@@ -100,7 +100,7 @@ flowchart TD
 - **The review's checklist.** `feature_brief` returns it as `checklist`, and `feature_review` takes it back marked. Who owns it and what an undone item does are in [the chain of checklists](../architecture/PRINCIPLES.md#the-chain-of-checklists).
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).
 - **What refuses a verdict.** `feature_review` records a verdict only on the branch's current tip and with the review's checklist marked, and refuses it while a task on the branch is not done or abandoned, when the tip does not hold [the base](3_GIT.md#keeping-the-base-fresh)'s tip as last fetched (a [panel](#panel-review)'s ruling excepted), when the tip is neither the last one tmb made (the commit the branch was cut at, before any) nor one reached from it by merges of the base branch alone, whoever ran them, and when the reviewer acts in a session that ran one of the branch's tasks. A reviewer whose session is unknown, or one in its planner's session, where subagents share the session and the record cannot tell them apart, is not refused on that last rule.
-- **The full test suite.** When the project sets `pr_tests` ([CONFIG.md](../architecture/CONFIG.md#pr_tests)), or the feature branch's repo sets its own, which wins ([the `repos` policy](../architecture/CONFIG.md#the-repos-policy)), a pass or a Human waiver is recorded only when no test newly fails. After every other check of the call, the suite runs in throwaway worktrees at the tip and at the base commit the tip holds, and the two JUnit XML reports are compared per test. A test that fails on the tip and passed on the base, or is new or missing, refuses, naming the tests; so does a report that is missing or does not parse. Nothing is recorded, and the planner fixes the tests in a task on the branch. The tip, the base it holds, the open tasks, the clean folder and the reviewer's run are checked again after the suite. A clean result is kept, so a call a host gave up on can be made again without a second run; a refused one is run again, as for a flaky test. A fail verdict runs no suite, and unset, nothing runs.
+- **The full test suite.** When the project sets `pr_tests` ([CONFIG.md](../architecture/CONFIG.md#pr_tests)), or the feature branch's repo sets its own, which wins ([the `repos` policy](../architecture/CONFIG.md#the-repos-policy)), a pass or a user waiver is recorded only when no test newly fails. After every other check of the call, the suite runs in throwaway worktrees at the tip and at the base commit the tip holds, and the two JUnit XML reports are compared per test. A test that fails on the tip and passed on the base, or is new or missing, refuses, naming the tests; so does a report that is missing or does not parse. Nothing is recorded, and the planner fixes the tests in a task on the branch. The tip, the base it holds, the open tasks, the clean folder and the reviewer's run are checked again after the suite. A clean result is kept, so a call a host gave up on can be made again without a second run; a refused one is run again, as for a flaky test. A fail verdict runs no suite, and unset, nothing runs.
 - **No remote.** The pass or the waiver itself approves the branch, moves its issues to `in_review` and answers with the local merge command. A frozen project approves nothing; once unfrozen, a pass or a waiver recorded again does.
 - **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close. Each task is judged against the design doc its spec names, which `feature_brief` shows on that task's group; a task that names none is judged against the issue's decisions.
 
@@ -115,7 +115,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["The Human says yes to a panel"] --> B["Planner opens it: feature_brief with review panel and the Human's yes"]
+    A["The user says yes to a panel"] --> B["Planner opens it: feature_brief with review panel and the user's yes"]
     B --> C["One reviewer per host, at once, each in its own folder at the tip"]
     C --> D["Each hands in a report: it neither passes nor fails the branch"]
     D --> E{"At least two hosts reported, and no other still running?"}
@@ -125,10 +125,10 @@ flowchart TD
     I -- no --> F
     I -- yes --> J["The planner settles each blocking finding"]
     J -- "each finding shown to hold, or not to" --> G["Its ruling passes or fails the branch"]
-    J -- "a finding shown neither way" --> H["No pass: the Human decides"]
+    J -- "a finding shown neither way" --> H["No pass: the user decides"]
 ```
 
-- **What opens it.** Only the planner, with the Human's yes in words, on a project with at least two hosts set up that tmb has an adapter for, and on a tip tmb made that holds the base, with no task open. An earlier pass at that tip keeps covering it until the ruling, and a waiver whatever the ruling says. tmb stores the yes with the commit and cannot check who gave it. Each panel needs its own yes.
+- **What opens it.** Only the planner, with the user's yes in words, on a project with at least two hosts set up that tmb has an adapter for, and on a tip tmb made that holds the base, with no task open. An earlier pass at that tip keeps covering it until the ruling, and a waiver whatever the ruling says. tmb stores the yes with the commit and cannot check who gave it. Each panel needs its own yes.
 - **A report.** Each reviewer judges the whole branch, from where it leaves the base. tmb's tools show it no other host's report. Its report is stored as `panel` ([ENUMS.md](../contributing/ENUMS.md)): it covers nothing, marks no commit on GitHub and runs no `pr_tests`.
 - **An answer.** Once at least two hosts reported and no other still runs, each host that reported gets one more reviewer run, when another host found anything. Its checklist holds the other hosts' findings, blocking ones and notes, each with the host and model that found it, and none of its own. It judges that list, not the whole range again: it tries to refute each, and its note opens with "holds", "does not hold" or "not shown", then says what it ran or quotes the lines. A new or wider fault goes in as a finding of its own. It is stored as that host's second `panel` review and, like a report, settles nothing; a third is refused. Once an answer run started, no report from a later run is taken.
 - **The ruling.** Once the answers are in or accounted for, as "A missing host" says, `feature_brief` gives the planner its checklist, and the notes in `panel.notes`. The checklist opens with one item for each host that owed an answer, in the panel's order, then what the ruling as a whole takes, such as reading the notes to the last, with how many there are, then each blocking finding of the reports and the answers in the order handed in, with who found it and what the others answered. What a report after the first two brings comes after all of that: the items of the hosts it makes owe an answer, then its findings. So the list only grows, and a mark, which goes by number, always means the same item. A finding that came after the planner read the brief is unmarked, which refuses the ruling. So does any report or answer handed in while `pr_tests` runs; the refusal names its host. The planner then reads the brief again and marks it anew. "Holds" means against this branch: a defect that was on the base already does not hold, which running its scenario at the brief's `mergeBase` shows, unless the branch widens it or newly reaches it. The planner judges from the evidence, runs what is still open, and records pass or fail with `feature_review`, with no run of its own. A finding shown to hold blocks, by a scenario that ran or, for a contradiction in text, by the quoted lines. One shown not to hold is a note. One that can be shown neither way is not done, so the branch does not pass. The note of each done one opens with "holds" or "does not hold", then says what was run; any other opening is refused. A pass with one that holds is refused, naming the item. A fail keeps each one that holds as a blocking finding, with no need to name it in `blocking` again, and one is enough for the fail. An ordinary review that settles a panel's finding takes the same rule. The ruling keeps each of these blocking findings with who found it, what each other host answered and what was run; what became of a note in `panel.notes` is kept only when the planner writes it. The ruling also names the hosts, their models and their counts, and the base commit the panel judged against. It is recorded, marked and gated like any other verdict; a docs task the planner wrote on the branch does not bar it. The planner records no other verdict. After the ruling, the panel takes no more reviewers.
@@ -163,10 +163,10 @@ flowchart LR
     PR -- "a fix task moves the tip" --> PR
 ```
 
-- **Example 1.** The newest verdict on the tip is a pass, or the Human waived the review on it. The tip is covered.
+- **Example 1.** The newest verdict on the tip is a pass, or the user waived the review on it. The tip is covered.
 - **Example 2.** A new commit lands on the branch. The moved tip is uncovered, and it needs a new pass or waiver before it reaches the pull request.
 - **Example 3.** The verdict on the tip is a fail. The planner starts a task for each blocking finding, and the new tip is reviewed again.
-- **Edge case.** The Human waives the tip, and a later verdict on it is a fail. The waiver is the Human's call, so the fail does not undo it.
+- **Edge case.** The user waives the tip, and a later verdict on it is a fail. The waiver is the user's call, so the fail does not undo it.
 
 ### Merge gate
 
@@ -174,29 +174,29 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A["The topic is done; the base is merged into the branch"] --> B{"A pass or a Human waiver covers the tip?"}
+    A["The topic is done; the base is merged into the branch"] --> B{"A pass or a user waiver covers the tip?"}
     B -- no --> X["Review the branch first"]
     B -- yes --> R{"The repo has a remote?"}
     R -- yes --> O["The tip is pushed; one pull request into the base branch"]
-    R -- no --> RD["Branch recorded approved; the Human gets the command to merge it locally"]
-    O --> M["Human merges, or the planner when pr_merger is planner"]
+    R -- no --> RD["Branch recorded approved; the user gets the command to merge it locally"]
+    O --> M["User merges, or the planner when pr_merger is planner"]
     RD --> M
 ```
 
-- **Waivers.** A waiver is the Human's call ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). A waiver names one feature branch at its tip, so it covers one repo and nothing merged in later. It is refused on a tip the review would not take, except that one lacking the base is refused only with `pr_tests` set. The record keeps it as a waiver, and the commit's mark on GitHub says the review was waived.
+- **Waivers.** A waiver is the user's call ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). A waiver names one feature branch at its tip, so it covers one repo and nothing merged in later. It is refused on a tip the review would not take, except that one lacking the base is refused only with `pr_tests` set. The record keeps it as a waiver, and the commit's mark on GitHub says the review was waived.
 - **Waiting for CI.** Between the pull request and the merge, tmb's syncer follows the checks on the head of each open pull request of tmb's own work. It is read-only: it never merges, retries or comments. Each finished result, pass or fail, is told to the planner once, in the list of what changed outside its chat, at its next prompt or session start. tmb wakes no idle session: a result that comes while the planner is idle waits in the record until it next runs. The planner merges on a pass when it is the merger; a fail is its to sort into fix tasks on the branch.
   - **Example.** The planner opens the pull request and the checks start. At its next prompt it reads that the pull request's checks passed, and merges it.
   - **Edge case.** A pull request tmb did not link as its own work is not followed.
 - **How it is merged.** The pull request's body says how: as the remote allows, else squash.
-- **Who merges.** The Human, unless the project's `pr_merger` setting is `planner` ([CONFIG.md](../architecture/CONFIG.md#pr_merger)), or the pull request's repo sets its own, which wins. Then the planner merges it, and only once every check passed, at the commit a pass or a waiver covers. This is a rule of the planner's, not a gate of tmb's. Sync mirrors each remote merge and credits delivery to features and tasks only when the repositories and branches match.
+- **Who merges.** The user, unless the project's `pr_merger` setting is `planner` ([CONFIG.md](../architecture/CONFIG.md#pr_merger)), or the pull request's repo sets its own, which wins. Then the planner merges it, and only once every check passed, at the commit a pass or a waiver covers. This is a rule of the planner's, not a gate of tmb's. Sync mirrors each remote merge and credits delivery to features and tasks only when the repositories and branches match.
 - **Linking a pull request.** The syncer links one it reads, as the one that delivers the work, to the feature branch whose branch is its head and whose base branch is its base, in the same repositories: never by branch name across forks, and never one closed without a merge or one from an earlier round of the branch. Linking moves a feature branch to `pr_open` and its issues to `in_review`; one already merged when first read then settles as a merge does, so a merge at an older head leaves the later work open. A pull request linked so stays linked. Any other is linked [by evidence](../architecture/TRAJECTORY.md#a-pull-request-is-linked-to-its-work-by-evidence), which moves nothing.
-- **What tmb does not gate.** A pull request and its merge: tmb checks no review before either, so `pr_tests` ran only if a pass or a waiver was recorded. The commit's mark on GitHub stops a merge only when the Human makes it a required check ([3_GIT.md](3_GIT.md#beyond-the-local-hook)).
+- **What tmb does not gate.** A pull request and its merge: tmb checks no review before either, so `pr_tests` ran only if a pass or a waiver was recorded. The commit's mark on GitHub stops a merge only when the user makes it a required check ([3_GIT.md](3_GIT.md#beyond-the-local-hook)).
 - **Merged with no pull request in the record.** When the record next refreshes (a session start, `feature_list`, the dashboard), an open feature branch whose tasks are all done or abandoned, and whose tip a pass or a waiver covers, is `merged` once the base branch of the repository its pull request would target (on a fork, the upstream) holds its work: the commit itself, or its changes after a squash or a rebase. origin's base branch is fetched first when there is an origin; on a fork the upstream's is not fetched here but read as the clone last fetched it, and with no such ref nothing is settled. This holds with pull requests synced or not. Work no pass or waiver covers stays as it is.
 - **Merged is final.** No task or pull request goes on a merged branch; only `feature_start` reopens it for a new round ([Feature branch](#feature-branch)). The sync with the remote (trustmybot/tmb#70) reads the pull request's state and records its end. The session start, `feature_list`, `feature_abandon` and the dashboard report it from the record without calling GitHub. With pull requests off in [`sync`](../architecture/CONFIG.md#sync) nothing reads them from GitHub: a merge counts once the fetched base branch of the pull request's target holds the commit, and a fetch that fails changes nothing. The session start names each pull request that ended since the previous planner session, and the local merges it records itself.
-- **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason, through `feature_abandon`. It is refused while a task on the branch is in progress, since its worker may still be running, and while tmb knows the branch's pull request is open, which the syncer tells it. A failed task on the branch is abandoned with it, with the same reason, so the session start stops naming it. The branch is kept in git.
+- **Abandoned is final.** The planner or the user abandons a branch nobody will merge, with a reason, through `feature_abandon`. It is refused while a task on the branch is in progress, since its worker may still be running, and while tmb knows the branch's pull request is open, which the syncer tells it. A failed task on the branch is abandoned with it, with the same reason, so the session start stops naming it. The branch is kept in git.
 
-- **Example 1.** A pass covers the tip and no pull request is open. The planner or the Human pushes the branch and opens one pull request, with any tool.
-- **Edge case.** tmb knows the branch's pull request is open, so abandoning it is refused. The Human closes the pull request first.
+- **Example 1.** A pass covers the tip and no pull request is open. The planner or the user pushes the branch and opens one pull request, with any tool.
+- **Edge case.** tmb knows the branch's pull request is open, so abandoning it is refused. The user closes the pull request first.
 
 ### New work on a branch whose pull request is open
 
@@ -205,16 +205,16 @@ flowchart TD
 - **Example 1.** A check fails on the pull request, or a review comment asks for a fix. The fix is a task on the same branch.
 - **Example 2.** New work builds on what the branch holds. The base branch does not hold that work yet, so a new branch could not build on it. The planner does not stop to ask. It says in its reply that the pull request grows.
 - **Example 3.** After that first cover, a task is fast-forward merged, or the base is merged in. The new commits stay in the local branch until the new tip is passed or waived, and a close says why it did not push.
-- **Edge case.** The new tip is covered. The planner or the Human pushes it, which updates the same pull request.
+- **Edge case.** The new tip is covered. The planner or the user pushes it, which updates the same pull request.
 
 **Comments on an open pull request are brought into the record and sorted into tasks** ([3.5](3_TASKS.md#35-pull-request-comment-triage)). The session start names each new one with its feature branch; the planner sorts it.
 
 ### A project with no remote
 
-**Nothing is pushed and no pull request opens.** A close skips the backup push and says so. The pass or the waiver that covers the tip records the branch approved and gives the Human the command to merge it locally ([Feature branch review](#feature-branch-review)).
+**Nothing is pushed and no pull request opens.** A close skips the backup push and says so. The pass or the waiver that covers the tip records the branch approved and gives the user the command to merge it locally ([Feature branch review](#feature-branch-review)).
 
-- **Example 1.** The Human merges with that command. Once the local base branch holds the tip, tmb records the branch as merged.
-- **Example 2.** The Human squashes or rebases by hand. That also counts, when merging the branch into the base would change nothing. A branch with no commit of its own never counts.
+- **Example 1.** The user merges with that command. Once the local base branch holds the tip, tmb records the branch as merged.
+- **Example 2.** The user squashes or rebases by hand. That also counts, when merging the branch into the base would change nothing. A branch with no commit of its own never counts.
 - **Example 3.** An approved branch takes a fix task. The first one opens it again, and its new tip needs a new pass or waiver.
 - **Edge case.** The base changed the same lines again after the merge, so tmb cannot tell. The branch stays approved until it is abandoned with a reason that says where the work went.
 
@@ -222,8 +222,8 @@ flowchart TD
 
 **A branch whose pull request closed without a merge is recorded as closed, and the planner's session start says so.** It can be taken up three ways:
 
-| The Human or the planner | What tmb does |
+| The user or the planner | What tmb does |
 |---|---|
 | Opens a new pull request | Links it once the syncer reads it. A tip the earlier review covers needs no new review ([Merge gate](#merge-gate)) |
 | Starts a task that names the branch | Opens the branch again for rework |
-| Reopens the pull request on GitHub (the Human) | Records it. The record keeps the earlier pull request's link |
+| Reopens the pull request on GitHub (the user) | Records it. The record keeps the earlier pull request's link |

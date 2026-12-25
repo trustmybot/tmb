@@ -1,6 +1,6 @@
 // Workflow simulation: a project with no remote (trustmybot/tmb#183). Nothing is pushed and no
 // pull request opens: once the reviewer passes a feature branch, tmb records it
-// ready and tells the Human the merge command. The Human merges locally, and tmb records the
+// ready and tells the user the merge command. The user merges locally, and tmb records the
 // feature branch merged, or the task closed, once the base branch holds its tip. A fake `gh` on PATH
 // logs every call, so a step that reached GitHub would show.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -21,7 +21,7 @@ afterAll(cleanup);
 const { bin: fakeBin, log: ghLog } = fakeGh(scratch, { answer: "exit 1" });
 env.PATH = `${fakeBin}${path.delimiter}${env.PATH}`;
 
-/** Runs the merge command tmb gave, in its folder, as the Human would. */
+/** Runs the merge command tmb gave, in its folder, as the user would. */
 function humanMerges(merge: { dir: string; command: string }): void {
   const result = spawnSync("sh", ["-c", merge.command], {
     cwd: merge.dir,
@@ -34,8 +34,8 @@ function humanMerges(merge: { dir: string; command: string }): void {
 
 const ghCalled = (): boolean => existsSync(ghLog) && readFileSync(ghLog, "utf8").trim() !== "";
 
-describe("a project with no remote ends with a local merge by the Human", () => {
-  test("the close skips the backup push, a passed branch is ready, and the Human's merge makes it merged", async () => {
+describe("a project with no remote ends with a local merge by the user", () => {
+  test("the close skips the backup push, a passed branch is ready, and the user's merge makes it merged", async () => {
     const project = setUpProject("true");
     const issue = tool(project, "issue_create", { title: "Greet the user", body: "## Required outcomes\n- [x] it greets" });
     const client = await connect(project, "claude-code");
@@ -68,9 +68,9 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       const fixed = commitFile(fix.worktree, "src/greet.ts", "export const greet = (name) => 'hi ' + name;\n", "greet by name");
       await callJson<TaskCloseResult>(client, "task_close", { ...closing(fix), role: "worker" });
       expect(await callJson<FeatureBrief>(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ tip: fixed, covered: false });
-      expect(human(["feature", "waive", "feat/greet", "--reason", "The Human read the fix"], project)).toContain(passed.localMerge!.command);
+      expect(human(["feature", "waive", "feat/greet", "--reason", "The user read the fix"], project)).toContain(passed.localMerge!.command);
 
-      // 5. Until the Human merges, it stays ready; after, it is merged and the session start says so.
+      // 5. Until the user merges, it stays ready; after, it is merged and the session start says so.
       const list = async () => (await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/greet");
       expect(await list()).toMatchObject({ state: "approved" });
       humanMerges(passed.localMerge!);
@@ -98,9 +98,9 @@ describe("a project with no remote ends with a local merge by the Human", () => 
         commitFile(task.worktree, file, text, `add ${file}`);
         await callJson<TaskCloseResult>(client, "task_close", { ...closing(task), role: "worker" });
       }
-      human(["feature", "waive", "feat/squash", "--reason", "The Human read it"], project);
+      human(["feature", "waive", "feat/squash", "--reason", "The user read it"], project);
 
-      // The Human squashes the branch into one commit on main: the tip is not on main, its work is.
+      // The user squashes the branch into one commit on main: the tip is not on main, its work is.
       const list = async () => (await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/squash");
       expect(await list()).toMatchObject({ state: "approved" });
       git(project, "merge", "--squash", "feat/squash");
@@ -114,7 +114,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       const part = await callAnswer(client, "task_start", { issue_id: second.id, kind: "code", feature: "feat/part", intent: "Add c", files: ["src"], criteria: ["SC1: x"] });
       commitFile(part.worktree, "src/c.ts", "export const c = 3;\n", "add c");
       await callJson<TaskCloseResult>(client, "task_close", { ...closing(part), role: "worker" });
-      human(["feature", "waive", "feat/part", "--reason", "The Human read it"], project);
+      human(["feature", "waive", "feat/part", "--reason", "The user read it"], project);
       commitFile(project, "src/c.ts", "export const c = 4;\n", "a different c on main");
       expect((await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/part")).toMatchObject({ state: "approved" });
     } finally {
@@ -131,18 +131,18 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       const task = await callAnswer(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/limit", intent: "Add greet", files: ["src"], criteria: ["SC1: x"] });
       commitFile(task.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
       await callJson<TaskCloseResult>(client, "task_close", { ...closing(task), role: "worker" });
-      human(["feature", "waive", "feat/limit", "--reason", "The Human read it"], project);
+      human(["feature", "waive", "feat/limit", "--reason", "The user read it"], project);
       // The list that names the ready branch says how to end it when tmb cannot see its merge.
       expect(tmb(["feature", "list"], project)).toContain("abandons feat/limit with feature_abandon");
 
-      // The Human squashes it onto main, then main changes the same line again: tmb cannot tell.
+      // The user squashes it onto main, then main changes the same line again: tmb cannot tell.
       git(project, "merge", "--squash", "feat/limit");
       git(project, "commit", "-q", "-m", "squash feat/limit");
       commitFile(project, "src/greet.ts", "export const greet = () => 'hello';\n", "greet differently");
       const list = async () => (await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/limit");
       expect(await list()).toMatchObject({ state: "approved" });
 
-      // The Human ends it with the reason saying where the work went; the branch is kept.
+      // The user ends it with the reason saying where the work went; the branch is kept.
       const dropped = await callAnswer(client, "feature_abandon", { feature: "feat/limit", reason: "squashed onto main, then changed there" });
       expect(JSON.stringify(dropped)).toContain("branch -D feat/limit");
       expect(await list()).toMatchObject({ state: "abandoned", abandonReason: "squashed onto main, then changed there" });

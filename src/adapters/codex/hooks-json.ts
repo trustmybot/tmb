@@ -1,6 +1,6 @@
 // Codex's hooks.json, the user's or a project's own: each event holds groups of command hooks, and
 // Codex runs the matching hooks of every file. tmb adds, replaces and removes only its own hooks, the
-// ones that run `tmb hook --host codex <name>`, with `--shared` before the name in the user's file; every other entry is the Human's and stays.
+// ones that run `tmb hook --host codex <name>`, with `--shared` before the name in the user's file; every other entry is not tmb's and stays.
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -15,7 +15,7 @@ import { FILES, HOST_ID } from "./host.ts";
  */
 export const TMB_HOOKS = [
   { hookEvent: "SessionStart", name: "session-start" },
-  // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
+  // Before the main agent's turn: what changed outside its chat, such as the user's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
   { hookEvent: "PreToolUse", name: "pre-tool-use" },
   // A subagent's first turn and the end of each of its turns, with its agent_id and agent_type: they open and end its run.

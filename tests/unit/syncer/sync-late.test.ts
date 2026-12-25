@@ -291,7 +291,7 @@ describe("an open blocker or parent the setting leaves out", () => {
 
 describe("a widening is found against what the last poll kept", () => {
   const items = world({ issues: [issue(1), issue(2, { state: "closed" })], comments: [comment(2, "issues/2", 5), later] });
-  /** As the Human edits config.toml: no settings history. */
+  /** As the user edits config.toml: no settings history. */
   const edit = (from: string, to: string): void => {
     const path = join(withStore((store) => store.folder), "config.toml");
     const text = readFileSync(path, "utf8");

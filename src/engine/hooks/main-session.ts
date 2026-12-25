@@ -41,7 +41,7 @@ function onRecord<T>(projectDir: string, otherwise: T, use: (store: Store) => T)
 /**
  * The folder a starting session was launched in, as its row stores it: relative to the project root, with forward
  * slashes, `.` for the root. Null when the host named none, or one that is not absolute, does not resolve or lies
- * outside the project, so no path of the Human's machine enters the record. Never throws.
+ * outside the project, so no path of the user's machine enters the record. Never throws.
  */
 export function launchFolderOf({ projectDir, folder, folderIsFallback }: Pick<MainSession, "projectDir" | "folder" | "folderIsFallback">): string | null {
   if (folder === undefined || folderIsFallback === true || !path.isAbsolute(folder)) return null;

@@ -1,4 +1,4 @@
-// The tmb-code-graph-knowledge skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-code-graph-knowledge skill's cases. The messages are user-approved: never edit one to make a case pass.
 import type { SkillCases } from "./cases.ts";
 
 type Areas = { areas: { name: string; builtin: boolean }[]; unplaced: { count: number; files: string[] } };

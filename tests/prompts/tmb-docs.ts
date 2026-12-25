@@ -1,4 +1,4 @@
-// The tmb-docs skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-docs skill's cases. The messages are user-approved: never edit one to make a case pass.
 import type { SkillCases } from "./cases.ts";
 
 export default {
@@ -14,5 +14,5 @@ export default {
     { message: "@bro make the loyalty discount 15% instead of 10%", neighbour: "tmb-planning" },
     { message: "@bro my docs task couldn't close, it says one of the files isn't a docs file", neighbour: "tmb-recovery" },
   ],
-  noFunction: "A docs change has no shape a check can read beyond the close itself: whether the prose is good is the Human's call on the pull request.",
+  noFunction: "A docs change has no shape a check can read beyond the close itself: whether the prose is good is the user's call on the pull request.",
 } satisfies SkillCases;

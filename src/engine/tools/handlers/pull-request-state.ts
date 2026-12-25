@@ -134,7 +134,7 @@ function undeliveredCommits(store: Store, feature: Feature, head: string): { dir
  * pull request's end late (as after sync was off) would move the reopened feature back to
  * merged or closed. The record tells the rounds apart: only a pull request linked after the reopen moves
  * the feature to pr_open, so with none since then, the linked pull request ended the previous round.
- * A pull request linked again after the reopen, one the Human reopened on GitHub, counts.
+ * A pull request linked again after the reopen, one the user reopened on GitHub, counts.
  */
 function endsEarlierRound(store: Store, featureId: string): boolean {
   const history = store.history(featureId);
@@ -433,7 +433,7 @@ function refHolds(dir: string, base: string, commit: string | null, from: string
 }
 
 /**
- * In a repo with no remote (trustmybot/tmb#183) the Human merges a ready feature branch, or a ready
+ * In a repo with no remote (trustmybot/tmb#183) the user merges a ready feature branch, or a ready
  * old task, locally. Once the local base branch holds its work, a feature moves to merged and a
  * task to closed. A ready feature branch whose tip no pass or waiver covers is open again. With pull requests off, an in-review old task with a pull request is done once
  * the fetched base branch holds its commit (trustmybot/tmb#458). Never throws; returns one line per

@@ -46,7 +46,7 @@ export const ROLE_RULES_HEADING = "## Rules for this role";
 /**
  * A role from its folder: ROLE.md, parsed, and the reference files beside it. A subagent role's header has
  * a description and the role header's fields, its skills among `skills` (tmb's own unless given); the
- * planner's has its name alone, since it runs as the host's main session, which the Human starts.
+ * planner's has its name alone, since it runs as the host's main session, which the user starts.
  */
 export function parseRoleFolder(
   name: string,

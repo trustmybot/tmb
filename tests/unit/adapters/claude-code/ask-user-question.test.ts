@@ -1,4 +1,4 @@
-// "Ask the Human" on Claude Code: a questionnaire laid out as AskUserQuestion cards, within the
+// "Ask the user" on Claude Code: a questionnaire laid out as AskUserQuestion cards, within the
 // tool's limits, and the tool's answers read back by question (trustmybot/tmb#535).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { askUserQuestion, type AskUserQuestionLayout, inSession } from "../../../../src/adapters/claude-code/ask-user-question.ts";
@@ -164,7 +164,7 @@ describe("reading AskUserQuestion's answers", () => {
   });
 });
 
-describe("the adapter's ask-the-Human part", () => {
+describe("the adapter's ask-the-user part", () => {
   test("is the adapter's own, and tells a Claude Code session by the variable it sets", () => {
     const adapter = new ClaudeCodeAdapter();
     expect((adapter.askHuman.layOut(LONG) as AskUserQuestionLayout).cards).toEqual(layout().cards);

@@ -50,7 +50,7 @@ export type SyncKindInForce = { enabled: boolean; direction: "pull" };
 export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: SyncFilter[] };
 /** `bidirectional` lets `push` name what more is written to the remote; by itself it sends nothing more than `pull`. */
 export type IssueSyncDirection = (typeof SYNC_VALUES)["issues"]["direction"][number];
-/** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type, assignees or priority. */
+/** What `push` sends under `bidirectional`: `fields` is the user's change to a mirrored issue's labels, type, assignees or priority. */
 export type IssueSyncPush = (typeof SYNC_VALUES)["issues"]["push"][number];
 /** `named_only`: no issue comes in by itself, only one a tool names and the open parents and blockers of a held one, as under `ignore`; no key of the file says it. */
 export type SyncIssuesInForce = Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection; push: IssueSyncPush[]; named_only?: true };
@@ -71,9 +71,9 @@ export type SyncSettings = { enabled?: boolean; preset?: SyncPreset; mentions_fr
 export const DEFAULT_ATTRIBUTION = true;
 
 /**
- * Who merges a feature branch's pull request (trustmybot/tmb#570): the Human, by hand on GitHub, or
+ * Who merges a feature branch's pull request (trustmybot/tmb#570): the user, by hand on GitHub, or
  * the planner, once every check passed, at the reviewed
- * commit: a rule the planner reads. Unset is the Human.
+ * commit: a rule the planner reads. Unset is the user.
  */
 export const PR_MERGERS = ["human", "planner"] as const;
 export type PrMerger = (typeof PR_MERGERS)[number];
@@ -81,7 +81,7 @@ export const DEFAULT_PR_MERGER: PrMerger = "human";
 
 /**
  * Whether the agent and skill files tmb writes into the project stay out of git (`private`, what
- * unset means) or show to git so the Human can commit them (`shared`). The record folder and the
+ * unset means) or show to git so the user can commit them (`shared`). The record folder and the
  * config and hooks files tmb made stay out of git under both: they hold paths of one machine.
  */
 export const TMB_FILES_VALUES = ["private", "shared"] as const;
@@ -108,7 +108,7 @@ export const HOST_ROLES = ["planner", "reviewer"] as const satisfies readonly Ro
 export type HostRole = (typeof HOST_ROLES)[number];
 /** The role each host set up in the project takes, by host id. */
 export type HostRoles = Record<string, HostRole>;
-/** How a host is billed, as the Human answers it: `unknown` is an answer too, and a host left out was not asked yet (trustmybot/tmb#838). */
+/** How a host is billed, as the user answers it: `unknown` is an answer too, and a host left out was not asked yet (trustmybot/tmb#838). */
 export const HOST_BILLINGS = [...BILLINGS, "unknown"] as const;
 export type HostBilling = (typeof HOST_BILLINGS)[number];
 /** How each host set up in the project is billed, by host id. It holds no key. */
@@ -156,7 +156,7 @@ void REPO_POLICY_FIELDS_COMPLETE;
  * The model, the effort when one is named, and the local server's base address when a local server
  * serves it, that a role runs on. A model is a full model ID, such as `claude-sonnet-5-5`; the
  * host's adapter offers them, and a host that lists the models it knows has a pair with no server
- * checked against that list (host-models.ts). A name the Human types for a host that lists none,
+ * checked against that list (host-models.ts). A name the user types for a host that lists none,
  * or beside a server, is kept as typed.
  */
 export type RoleModel = { model: string; effort?: string; server?: string };
@@ -234,7 +234,7 @@ export type SettingValues = {
   attribution: boolean;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
   issue_remote: string;
-  /** Who merges a feature branch's pull request; unset, the Human. */
+  /** Who merges a feature branch's pull request; unset, the user. */
   pr_merger: PrMerger;
   /** The test suite a pass or a waiver runs on the tip and the base; unset, none runs. */
   pr_tests: PrTests;

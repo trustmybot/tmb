@@ -165,7 +165,7 @@ export class TaskService {
     if (target !== null) requireFirstCommit(target);
     // The repo named, when it is registered, narrows which open feature branch is meant.
     const wanted = request.repo === undefined ? undefined : resolveRepo(store, projectDir, request.repo).name ?? undefined;
-    // A ready branch the Human already merged locally is merged, and takes no task (trustmybot/tmb#183).
+    // A ready branch the user already merged locally is merged, and takes no task (trustmybot/tmb#183).
     refreshLocalMerges(store, actor, projectDir);
     const feature = featureForTask(store, request.feature, wanted);
     const repo = repoOfRow(store, projectDir, feature);
@@ -301,7 +301,7 @@ export class TaskService {
     const { store } = this;
     const { state = IN_PROGRESS, repo } = validateInput<{ state?: TaskListState; repo?: string }>("task_list", taskListSchema, input);
     const repoName = repo === undefined ? undefined : namedRepoOf(store, this.context?.projectDir, "task_list", repo);
-    // A ready task the Human merged locally moves on first (trustmybot/tmb#183).
+    // A ready task the user merged locally moves on first (trustmybot/tmb#183).
     if (this.context !== undefined) refreshLocalMerges(store, this.actor, this.context.projectDir);
     const listed = store.listTasks(state === "all" ? undefined : state);
     return (repoName === undefined ? listed : listed.filter((task) => task.repo === repoName)).map((task) => ({
@@ -457,7 +457,7 @@ export class TaskService {
       if (actor.kind === "agent" && actor.role === "worker" && (task.state !== IN_PROGRESS || this.callerRunOn(id) === null)) {
         throw new HandlerError("refused", `no open worker run of yours names active task ${id}; a worker abandons only its own active task`);
       }
-      // A ready task the Human will not merge as it is (a squash, say, which tmb cannot see) is ended here too (trustmybot/tmb#183).
+      // A ready task the user will not merge as it is (a squash, say, which tmb cannot see) is ended here too (trustmybot/tmb#183).
       if (task.state !== IN_PROGRESS && task.state !== IN_REVIEW && task.state !== APPROVED && task.state !== FAILED) {
         throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress, in review, approved or failed is abandoned`);
       }

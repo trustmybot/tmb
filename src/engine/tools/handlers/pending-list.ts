@@ -1,4 +1,4 @@
-// Every change of the Human's that waits for its remote or for the Human's answer, across issues: what `tmb sync pending` lists and asks about.
+// Every change of the user's that waits for its remote or for the user's answer, across issues: what `tmb sync pending` lists and asks about.
 import type { PendingChange, Store } from "../../record/index.ts";
 import type { Settings } from "../../workspace/index.ts";
 import type { ShownPendingChange } from "../errors.ts";
@@ -14,7 +14,7 @@ export type PendingIssue = { id: string; title: string; url: string | null; repo
 /** One change to answer. */
 export type PendingItem = { issue: PendingIssue; change: ListedPendingChange };
 
-/** All of them, a repo's after another's. `withhold` leaves out a stranger's words, as for any reader but the Human at a terminal; `settings` are the ones in force, read from the store when left out. */
+/** All of them, a repo's after another's. `withhold` leaves out a stranger's words, as for any reader but the user at a terminal; `settings` are the ones in force, read from the store when left out. */
 export function listPending(store: Store, { withhold, settings }: { withhold: boolean; settings?: Settings }): PendingItem[] {
   const withholder = new TextWithholder(store, settings);
   return store.pendingChanges.outstanding(null).map((pending) => {

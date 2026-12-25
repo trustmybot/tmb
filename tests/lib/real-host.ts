@@ -17,7 +17,7 @@ export function wireCodexInProject(projectDir: string, command: readonly string[
   codex.parts.hooksFile.install(projectDir, command);
 }
 
-/** The log init keeps of files of tmb's the Human edited. */
+/** The log init keeps of files of tmb's the user edited. */
 export function logConflicts(projectDir: string, conflicts: readonly HostFileConflict[]): void {
   writeConflictLog(projectDir, conflicts);
 }

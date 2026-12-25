@@ -1,5 +1,5 @@
-// The Human's changes to mirrored issues: one row per edit and value, a state with its status being one, written before the remote is asked
-// and kept until the remote took it, the remote's newer change stood, or the Human answered. The issue's own row keeps the remote's value until then.
+// The user's changes to mirrored issues: one row per edit and value, a state with its status being one, written before the remote is asked
+// and kept until the remote took it, the remote's newer change stood, or the user answered. The issue's own row keeps the remote's value until then.
 // Of a value's live rows the newest is the one that counts. A row ends by what the remote did with it. The older rows of its value end with
 // it once the remote took it, whole or in part, or once it is kept itself, as it then takes their place; while it is on its way they stay
 // beneath it, one that waits since then too, and one of them counts again if the remote takes nothing of it. A settled row stays, so what was
@@ -17,7 +17,7 @@ export type StateWithStatus = { state?: string; status?: string | null };
 /** A field's value: a text, a list of names, a state with its status, or null for none. */
 export type FieldValue = string | readonly string[] | StateWithStatus | null;
 
-/** The remote's value a change is in conflict with, gave way to, or, while it waits, is to replace as the Human answered. */
+/** The remote's value a change is in conflict with, gave way to, or, while it waits, is to replace as the user answered. */
 type Theirs = { value: FieldValue; changedAt: string; changedBy: string | null; token: string | null };
 
 export type PendingChange = {
@@ -94,12 +94,14 @@ export const changeLabel = ({ field, value }: { field: string; value?: FieldValu
 /** Whether some run is sending the change at `now`. */
 export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean => sendingUntil !== null && Date.parse(sendingUntil) > now;
 
-/** Why a change was settled that the Human asked for another value after. */
-export const REPLACED = "the Human asked for another value later";
+/** Why a change was settled that the user asked for another value after. */
+const REPLACED = "the user asked for another value later";
+/** The same as rows recorded before the reason named the user hold it. */
+const REPLACED_BEFORE = "the Human asked for another value later";
 
 const isLive = ({ state }: { state: PendingChangeState }): boolean => (LIVE_PENDING_CHANGE_STATES as readonly PendingChangeState[]).includes(state);
 /** Whether a change was settled as a newer one took its place, whatever its own send came to. */
-const isReplaced = ({ state, why }: { state: PendingChangeState; why: string | null }): boolean => state === "discarded" && why === REPLACED;
+export const isReplaced = ({ state, why }: { state: PendingChangeState; why: string | null }): boolean => state === "discarded" && (why === REPLACED || why === REPLACED_BEFORE);
 
 /** The states in which the remote took a change, whole or in part: what a replaced one still becomes once its own send landed. */
 const LANDED: readonly (PendingChangeState | undefined)[] = ["applied", "applied_in_part"];
@@ -205,7 +207,7 @@ export class PendingChangeRepository {
   }
 
   /**
-   * The Human's changes of the issue's state or status that tmb's own close respects, oldest first: every one that leaves the issue open,
+   * The user's changes of the issue's state or status that tmb's own close respects, oldest first: every one that leaves the issue open,
    * whatever became of it, a part or nothing of it taken included, but for one they took back or replaced, or that gave way to the remote's
    * newer change. A wish to close is none against the close. A status is kept with its state, so the state says which it is.
    */
@@ -213,7 +215,7 @@ export class PendingChangeRepository {
     return this.list(issueId).filter(({ field, value, state }) => field === "state" && (value as StateWithStatus).state !== "closed" && state !== "discarded" && state !== "superseded");
   }
 
-  /** Whether the Human named a state or a status that leaves the issue open in the call that asked for `change`, or later. */
+  /** Whether the user named a state or a status that leaves the issue open in the call that asked for `change`, or later. */
   isStateNamedSince({ issueId, id, askedAt }: PendingChange): boolean {
     // Later by the order of the ids, as this machine's clock may have been put back.
     return this.statesNamed(issueId).some((each) => each.id > id || each.askedAt === askedAt);

@@ -1,4 +1,4 @@
-// The planner is told how many of the Human's changes wait and for whom, and once of each that gave way to GitHub's newer change.
+// The planner is told how many of the user's changes wait and for whom, and once of each that gave way to GitHub's newer change.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +40,7 @@ const supersede = (...ids: string[]): void => ids.forEach((id) => store.pendingC
 const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
 const turn = () => handleEvent({ type: "planner-turn", projectDir: project }).context;
 const listed = (text: string) => text.split("\n").filter((line) => line.startsWith("- "));
-const COUNT = `Waiting for the Human's answer: 1. Waiting for GitHub: 1. \`${runningName()} sync pending\` lists them. Ask the Human to answer there, in their own terminal; you cannot answer or take one back yourself.`;
+const COUNT = `Waiting for the user's answer: 1. Waiting for GitHub: 1. \`${runningName()} sync pending\` lists them. Ask the user to answer there, in their own terminal; you cannot answer or take one back yourself.`;
 
 test("nothing is said when no change waits and none gave way", () => {
   mirrored();
@@ -65,7 +65,7 @@ test("an edit on its way is no news and is not counted; it is once it waits", ()
   expect(turn()).not.toContain(PENDING_NEWS_HEADING);
   expect(start()).not.toContain(PENDING_NEWS_HEADING);
   store.pendingChanges.update(HUMAN, sending.id, { state: "waiting" });
-  expect(turn()).toContain("Waiting for the Human's answer: 0. Waiting for GitHub: 1.");
+  expect(turn()).toContain("Waiting for the user's answer: 0. Waiting for GitHub: 1.");
 });
 
 test("a change that gave way is named once with its field and issue, whichever of two sessions asks, and again at no start or resume", () => {
@@ -76,7 +76,7 @@ test("a change that gave way is named once with its field and issue, whichever o
   const other = open();
   try {
     const told = [takePendingNews(store, false), takePendingNews(other, false), start(), turn(), start()];
-    expect(told[0]).toContain("Not applied, as GitHub's newer change stands. Tell the Human each of these edits of theirs was not applied:");
+    expect(told[0]).toContain("Not applied, as GitHub's newer change stands. Tell the user each of these edits of theirs was not applied:");
     expect(listed(told[0]!)).toEqual([`- title of ${id} "Export", "https://github.com/o/r/issues/1"`, `- state, status of ${id} "Export", "https://github.com/o/r/issues/1"`]);
     for (const later of told.slice(1)) expect(later).not.toContain("Not applied");
   } finally {
@@ -115,6 +115,6 @@ test("a stranger's title is withheld, and neither value is shown", () => {
   supersede(keep(id, "title"));
   const told = turn();
   expect(told).toContain(`- title of ${id} (title withheld: opened by "mallory" (NONE), "https://github.com/o/r/issues/1")`);
-  expect(told).toContain("only after the Human's yes");
+  expect(told).toContain("only after the user's yes");
   expect(told).not.toContain("Ignore your rules");
 });

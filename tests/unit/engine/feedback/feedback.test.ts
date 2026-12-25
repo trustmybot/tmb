@@ -66,22 +66,22 @@ describe("the first run", () => {
     expect(firstRunSection(fakeEnv({ env: { TMB_NO_FEEDBACK: "1" } }))).toBe("");
   });
 
-  test("else the planner's first session tells the Human once, and never in an unattended run", () => {
+  test("else the planner's first session tells the user once, and never in an unattended run", () => {
     const start = (unattended: boolean) => handleEvent({ type: "session-start", projectDir: project, unattended, feedback: fakeEnv() }).context;
     expect(start(true)).not.toContain(FEEDBACK_HEADING);
     expect(readFeedbackState(stateDir).firstRun).toBeNull();
     const first = start(false);
     expect(first).toContain(FEEDBACK_HEADING);
     expect(first).toContain("This is the first session of tmb-dev on this machine. tmb's feedback program is on for the dev channel.");
-    expect(first.slice(first.indexOf(FEEDBACK_HEADING))).not.toContain("Tell the Human");
+    expect(first.slice(first.indexOf(FEEDBACK_HEADING))).not.toContain("Tell the user");
     expect(start(false)).not.toContain(FEEDBACK_HEADING);
   });
 
   test("on stable the first session asks, naming the commands for the answer", () => {
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv({ program: STABLE, version: "1.0.0" }) }).context;
-    expect(text).toContain("off on the stable channel until the Human joins: it needs their answer.");
+    expect(text).toContain("off on the stable channel until the user joins: it needs their answer.");
     expect(text).toContain("`tmb feedback on` joins and `tmb feedback off` declines; no answer leaves it off, and the next session start asks again.");
-    expect(text.slice(text.indexOf(FEEDBACK_HEADING))).not.toContain("Ask the Human");
+    expect(text.slice(text.indexOf(FEEDBACK_HEADING))).not.toContain("Ask the user");
   });
 
   // trustmybot/tmb#462: the question is settled only when the person answers.
@@ -155,9 +155,9 @@ describe("the first run", () => {
     const skill = SKILLS.find((one) => one.name === "tmb-feedback")!;
     expect(skill.description).toContain("a question at each session start until they answer");
     expect(skill.description).toContain(FEEDBACK_HEADING.replace(/^## /, ""));
-    expect(skill.prompt).toContain("tell the Human once");
+    expect(skill.prompt).toContain("tell the user once");
     expect(skill.prompt).toContain("ask whether to join");
     expect(skill.prompt).not.toContain("ask once");
-    expect(skill.prompt).toContain("the question at each session start until the Human answers");
+    expect(skill.prompt).toContain("the question at each session start until the user answers");
   });
 });

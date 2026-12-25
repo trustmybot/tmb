@@ -1,4 +1,4 @@
-// The mark on GitHub: when tmb records a review's verdict or a Human waiver, it sets a commit
+// The mark on GitHub: when tmb records a review's verdict or a user waiver, it sets a commit
 // status on that exact commit, so the repo's own branch protection can require it before a merge.
 // A mark that could not be sent is recorded as not sent and sent at the next occasion (a review,
 // a waiver, once the syncer reads its pull request, or, with pull requests off, once features are listed
@@ -7,7 +7,7 @@
 import { githubRepoOf, setCommitStatus } from "../../platform/index.ts";
 import type { Actor, ReviewMark, Store } from "../../record/index.ts";
 
-/** The status check's name, the one the Human requires in the base branch's protection. */
+/** The status check's name, the one the user requires in the base branch's protection. */
 export const MARK_CONTEXT = "tmb/review";
 export type MarkKind = "pass" | "fail" | "waiver";
 export type MarkState = "success" | "failure";
@@ -23,9 +23,9 @@ function blockingCount(count: number): string {
   return `${count} blocking finding${count === 1 ? "" : "s"}`;
 }
 
-/** Who waived a review, as a mark names them: the Human, or the role that waived it. */
+/** Who waived a review, as a mark names them: the user, or the role that waived it. */
 export function waivedBy(by: Actor): string {
-  if (by.kind === "human") return "the Human";
+  if (by.kind === "human") return "the user";
   return by.kind === "agent" ? `the ${by.role}` : "tmb";
 }
 

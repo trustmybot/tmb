@@ -121,7 +121,7 @@ describe("each cause", () => {
     const issueId = mergedIssue("## Required outcomes\n\n- [x] done\n- [ ] still owed\n");
     const revision = store.history(issueId).at(-1)!.id;
     expect(causes()).toEqual([[issueId, "outcomes_unmet", revision]]);
-    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${issueId} With outcomes: outcomes_unmet (the work is merged but required outcomes are unmet) at ${revision.slice(0, 12)}; an edit of the issue's body that ticks each met outcome, with its evidence, once the task items that serve it are ticked, or strikes out each one the Human removed, or task_start for the work left`);
+    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${issueId} With outcomes: outcomes_unmet (the work is merged but required outcomes are unmet) at ${revision.slice(0, 12)}; an edit of the issue's body that ticks each met outcome, with its evidence, once the task items that serve it are ticked, or strikes out each one the user removed, or task_start for the work left`);
   });
 
   test("an issue with merged work and no required outcome listed is one outcomes_missing entry", () => {

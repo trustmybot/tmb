@@ -1,4 +1,4 @@
-// `tmb explain`: sets the Human's explanation style (IP-16) or shows it and whether it is the default.
+// `tmb explain`: sets the user's explanation style (IP-16) or shows it and whether it is the default.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

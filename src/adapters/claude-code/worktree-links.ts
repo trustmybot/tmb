@@ -1,5 +1,5 @@
 // The project's shared folders, as Claude Code links them into every worktree it makes, a
-// subagent's included: tmb's entries in the settings' worktree links list, beside the Human's own.
+// subagent's included: tmb's entries in the settings' worktree links list, beside the user's own.
 // A marker file records which entries tmb added, so tmb changes and removes only those.
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -36,7 +36,7 @@ export class WorktreeLinks {
   }
 
   /**
-   * Makes the settings list `folders` among the worktree links, keeping the Human's own entries,
+   * Makes the settings list `folders` among the worktree links, keeping the user's own entries,
    * and takes away tmb's entries the list no longer names; an empty list takes all of tmb's away.
    * Returns what changed, one line each.
    */

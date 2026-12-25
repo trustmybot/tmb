@@ -37,7 +37,7 @@ export type Turn = {
   shown: string;
 };
 
-/** The prompt a step sends, as the Human wrote it in tests/chain/prompts. */
+/** The prompt a step sends, as the user wrote it in tests/chain/prompts. */
 export function prompt(name: string): string {
   return readFileSync(path.join(import.meta.dir, "prompts", `${name}.txt`), "utf8").replace(/\r?\n$/, "");
 }

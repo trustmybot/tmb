@@ -67,7 +67,7 @@ test("a host awaiting its hooks is registered and not supported", () => {
   }
 });
 
-/** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
+/** Runs a step only the user may take, on a terminal where the user types yes; returns what the terminal showed. */
 function human(args: string[], cwd: string): string {
   return humanTmb(args, cwd, env);
 }
@@ -175,7 +175,7 @@ for (const harness of HARNESSES) {
       }
     });
 
-    test("init writes the record, a second init changes nothing, and remove gives back the Human's files and keeps the record", () => {
+    test("init writes the record, a second init changes nothing, and remove gives back the user's files and keeps the record", () => {
       const project = newProject();
       harness.seedHumanFiles(project);
       const gitignore = path.join(project, ".gitignore");

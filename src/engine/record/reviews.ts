@@ -1,9 +1,9 @@
-// Reviews and what stands beside them: the Human's waivers, and the marks tmb set on commits.
+// Reviews and what stands beside them: the user's waivers, and the marks tmb set on commits.
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { PANEL_REPORT, ValueError } from "./values.ts";
 
-/** A Human waiver of a review at one commit, of one task or one feature branch; or one a rebase carried. */
+/** A user waiver of a review at one commit, of one task or one feature branch; or one a rebase carried. */
 export type NewWaiver = { taskId?: string | null; featureId?: string | null; commitSha: string; reason: string; carriedFrom?: string | null; detail?: EntryDetail };
 export type WaiverEntry = {
   id: string;

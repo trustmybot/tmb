@@ -1,6 +1,6 @@
 // A grant or revoke through the tool server rewrites the host's agent files at once, so the
 // role's agent file denies exactly the tmb tools its actions no longer allow; an agent file the
-// Human edited is kept, and a change that changes nothing rewrites nothing. On agy, the files of the
+// user edited is kept, and a change that changes nothing rewrites nothing. On agy, the files of the
 // roles tmb ships that run commands end with the note on running them past the sandbox.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -91,7 +91,7 @@ describe("team_role_permission_set and the agent files", () => {
     expect(readFileSync(workerFile(), "utf8")).toBe(before);
   });
 
-  test("a grant that changes the actions keeps an agent file the Human edited", async () => {
+  test("a grant that changes the actions keeps an agent file the user edited", async () => {
     const edited = `${readFileSync(workerFile(), "utf8")}\nEdited by hand.\n`;
     writeFileSync(workerFile(), edited);
 
