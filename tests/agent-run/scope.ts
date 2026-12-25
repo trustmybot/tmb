@@ -56,8 +56,9 @@ console.log("Tool calls, in order:");
 for (const call of calls) console.log(`  ${call}`);
 if (status !== 0) fail(`claude exited ${status}`);
 
+const isGraphLookup = (call: string): boolean => /^mcp__tmb__code_(graph_|search$)/.test(call);
 // 1-based call numbers, as the log reads.
-const firstGraph = calls.findIndex((call) => call.startsWith("mcp__tmb__graph_")) + 1;
+const firstGraph = calls.findIndex(isGraphLookup) + 1;
 const firstStart = calls.indexOf("mcp__tmb__task_start") + 1;
 if (firstStart === 0) fail("bro never called task_start, so no task was scoped");
 if (firstGraph === 0 || firstGraph > firstStart) fail(`bro started the task (call ${firstStart}) without a code graph lookup before it`);
