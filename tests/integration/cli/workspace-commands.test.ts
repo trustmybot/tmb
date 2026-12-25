@@ -135,6 +135,25 @@ describe("code graph lookups in a workspace", () => {
   });
 });
 
+describe("tmb search in a workspace", () => {
+  test("above the repos it searches issues and says to name a repo for the code; in a repo, or with --repo, it searches that repo's code", () => {
+    createIssue("Every handle is polished");
+    for (const repo of ["api", "tools"]) expect(symbolPaths(repo)).toEqual([`src/${repo}.ts`]);
+    const above = run(["search", "handle"], workspace);
+    expect(above.status).toBe(0);
+    expect(above.stdout).toContain("Every handle is polished");
+    expect(above.stderr).toContain("code were not searched: this workspace has 3 repos (api, notes, tools); name the one this works in with --repo");
+    const alone = run(["search", "handle", "--type", "code"], workspace);
+    expect(alone.status).toBe(1);
+    expect(alone.stderr).toContain("with --repo");
+    const inRepo = tmb(["search", "handle"], path.join(workspace, "api", "src"));
+    expect(inRepo).toContain("src/api.ts:1");
+    expect(inRepo).toContain("Every handle is polished");
+    expect(tmb(["search", "handle", "--type", "code", "--repo", "tools"], path.join(workspace, "api"))).toContain("src/tools.ts:1");
+    expect(run(["search", "handle", "--repo", "web"], workspace).stderr).toContain('no repo "web" in this workspace');
+  });
+});
+
 describe("the dashboard's build with --repo", () => {
   test("indexes only the repo it names", () => {
     const answer = JSON.parse(tmb(["dashboard", "--build-graph", "--repo", "tools"], workspace)) as { repo: string }[];

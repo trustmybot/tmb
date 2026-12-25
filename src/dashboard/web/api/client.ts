@@ -267,9 +267,11 @@ export interface CheckCommand {
 export interface ReviewFinding {
   text: string;
   blocking: boolean;
+  /** Only in a panel reviewer's answer: what it says of another host's finding. */
+  answers?: { review: string; note: string };
 }
 
-/** A review, or a panel reviewer's report, whose `verdict` is `panel`, with the reviewer's run that wrote it; `shared_with` is how many tasks a branch review covered, null for a review of the task itself. */
+/** A review, or a panel reviewer's report or answer, whose `verdict` is `panel`, with the reviewer's run that wrote it; `shared_with` is how many tasks a branch review covered, null for a review of the task itself. */
 export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null; shared_with: number | null };
 
 /** A run's measured tokens: each kind its record holds, and their sum. */

@@ -209,7 +209,7 @@ export class SessionRepository {
       if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
         ...(ending ? { ended_at: nowIso() } : {}),
-        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost, amount: this.prices.amountFor(merged.cost) } : {}),
+        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost, amount: this.prices.amountFor(merged.cost, held.provider) } : {}),
         ...(merged.delta.length > 0 ? { usage_delta: merged.delta } : {}),
       });
       return true;
@@ -229,10 +229,13 @@ export class SessionRepository {
     return this.recordUsage(host, hostSessionId, cost, "again");
   }
 
-  /** Stores the provider a known session's host names for its model, in the host's own word (trustmybot/tmb#838); writes nothing when it names none, or the one the session has. */
+  /** Stores the provider a known session's host names for its model, in the host's own word (trustmybot/tmb#838), with the amount of all its cost at that provider's prices; writes nothing when it names none, or the one the session has. */
   setProvider(host: string, hostSessionId: string, provider: string | null | undefined): void {
-    const held = provider == null ? null : this.sessionOf(host, hostSessionId);
-    if (held !== null && held.provider !== provider) this.log.update(sessionActor(held), "session", held.id, { provider });
+    if (provider == null) return;
+    this.log.transaction(() => {
+      const held = this.sessionOf(host, hostSessionId);
+      if (held !== null && held.provider !== provider) this.log.update(sessionActor(held), "session", held.id, this.prices.providerData(provider, held.cost));
+    });
   }
 
   /** Gives the session the role of the run its main agent claimed; writes nothing when it has it. */

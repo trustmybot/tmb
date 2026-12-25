@@ -299,7 +299,7 @@ flowchart LR
 
 ### Prices are copied once a day
 
-**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
+**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. A model used through OpenRouter also brings the rows of [the ids that fit it there](#whose-prices-make-an-amount). Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
 
 - **What it does first.** It [looks for the split](#an-amount-is-at-list-prices-not-the-bill) of older usage stored as totals only, so that the prices of those models are copied too.
 - **When it starts.** After the session start has given its answer, when a model was used with its usage split or some older usage still waits for that search, the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
@@ -704,7 +704,7 @@ flowchart TD
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
 | Run | One worker or reviewer on one task or one review: start, end, how it ended, its cost |
 | Check run | The checks run on a commit, each command and its result: start and end |
-| Review | A reviewer's verdict on a commit or a feature branch, its findings, and the run that wrote it |
+| Review | A verdict on a commit or a feature branch, a reviewer's or the planner's ruling on a panel review, or a panel reviewer's report or answer; its findings, and the run that wrote it, if any |
 | Gate decision | Each allow and deny the engine gave at a gate, and why |
 | Waiver, review mark, setting change | Each Human waiver, each mark sent to the remote and each change to a setting is its own record, as are a feedback report and an import |
 | Doc | One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |
@@ -776,7 +776,7 @@ A run opens when the gate allows a worker's or the reviewer's start. A created a
 stateDiagram-v2
     [*] --> running: the gate allows the start
     running --> finished: a worker's task left in progress
-    running --> finished: a reviewer recorded a verdict or a panel report
+    running --> finished: a reviewer recorded a verdict, a panel report or an answer
     running --> stopped: any other end
     running --> stopped: the host failed to make the agent
     finished --> [*]
@@ -785,10 +785,10 @@ stateDiagram-v2
 
 | A run ends as | When |
 |---|---|
-| Finished | A worker's task left in progress, or a reviewer recorded a verdict or a [panel](../flows/3_WORKFLOW.md#panel-review) report |
+| Finished | A worker's task left in progress, or a reviewer recorded a verdict, or its report or answer in a [panel](../flows/3_WORKFLOW.md#panel-review) |
 | Stopped | Any other end, or the host failed to make the agent |
 
-- **Example.** A reviewer gives neither a verdict nor a panel report. Its run is stopped.
+- **Example.** A reviewer gives neither a verdict nor a panel report or answer. Its run is stopped.
 - **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and abandoning it ends it stopped; a new run on the task stops the earlier one. Likewise a reviewer's new run on a feature branch, or on a task, stops its host's earlier open reviewer runs there, never another host's; a start that names nothing stops none. In a panel review, `tmb role start` stops them itself before the host starts, so a host that is not logged in and claims no run leaves none open. A stop that names no task and may be the stop of such a run ends no other run.
 - **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch it judges; only when none does, to the oldest run naming nothing.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
@@ -818,7 +818,7 @@ stateDiagram-v2
 
 ### An amount is at list prices, not the bill
 
-**A cost is stored with its amount: what its tokens come to at the vendor's list API prices, in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is never the bill. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
+**A cost is stored with its amount: what its tokens come to at the list API prices of [the vendor that served the model](#whose-prices-make-an-amount), in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is never the bill. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
 
 **Every amount of money names its source**, so that figures of different kinds are not taken for one another (trustmybot/tmb#949):
 
@@ -849,7 +849,7 @@ What holds for tmb's own figure, whichever its source:
 |---|---|
 | `not_split` | The model's usage has no `parts`, so its days and conditions are not known |
 | `before_first_price` | The usage is from before the model's first known price. It is never priced at a later one |
-| `no_price` | No known price fits the model's usage that day |
+| `no_price` | No known price [of the vendor that served the model](#whose-prices-make-an-amount) fits its usage that day |
 
 - **Example.** A model's list price is $3 per million input tokens, and per million cache write tokens $3.75 for five minutes or $6 for an hour. A run used 1,000,000 input tokens and wrote 100,000 cache tokens of an unknown lifetime. Its line says low $3.375 and high $3.60.
 - **Example of an older run.** A run ended on December 10 with 30 input tokens and no `parts`. One transcript of its session holds two requests of 10 and 20 input tokens in that hour. The next copy gives the run one part of 30 tokens on December 10, and its amount. Had the agent been resumed the day after, its later requests would be another run's stretch.
@@ -857,6 +857,26 @@ What holds for tmb's own figure, whichever its source:
 - **Edge case 2.** One count of a model's day has no price. The whole model and day is a gap, not a smaller line.
 - **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount. When its usage has `parts`, it stays so until a [price copy](#prices-are-copied-once-a-day) adds a row for one of its models.
 - **Edge case 4.** Two transcripts fit one older run and split its tokens differently, or two runs fit one transcript or share a request of it. Nothing says which is right, so none of those runs gets a split, and each says `not_split`.
+
+#### Whose prices make an amount
+
+**A run's and a session's tokens are priced with the rows of the vendor that served the model, never with another vendor's** (trustmybot/tmb#1093). The `provider` the host named says which vendor that is, in any case of letters:
+
+| `provider` | The vendor whose rows price it |
+|---|---|
+| `anthropic`, `firstParty` | `anthropic` |
+| `openai` | `openai` |
+| `google`, `gemini` | `google` |
+| `openrouter` | `openrouter` |
+| Any other word, such as a cloud or a name the Human configured | None: `no_price` |
+| NULL | The one vendor with rows of the exact model id. With rows of two, `no_price` |
+
+- **The model's exact id decides.** A vendor with no row of it gives `no_price`.
+- **OpenRouter spells ids its own way**, `anthropic/claude-opus-5.6` where a host writes `claude-opus-5-6`. With no row of the exact id there, the id fits that is the same without its maker's prefix and with each `.` as `-`. When two ids fit, such as two makers' models of one name, it is `no_price`. A variant such as `:free` fits only a model whose own name has it.
+- **The order of the events does not matter.** A cost is priced for the provider held, and a provider stored after the cost computes the amount again, in the event that stores it.
+
+- **Example.** A model costs $3 per million input tokens at Anthropic and $4 at OpenRouter. A run used 1,000,000 with the provider `firstParty`: $3. The same run with `openrouter` is $4, and with a cloud's name `no_price`.
+- **Edge case.** A session changes from `anthropic` to `openrouter` halfway. Its cost is one running total and it holds one provider, so its whole amount is at the prices of the provider held at the end.
 
 ## 6. A check run is one execution of a task's checks on one commit
 
@@ -1654,7 +1674,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` holds only what the host reported the run ran on, exactly as reported: no list of models is consulted and no id is rewritten. It is NULL when the run opens, whatever the start asked for, and set at the run's stop to the model its transcript shows did most of the work: the one with the most output tokens, the first by name on a tie. A stop with no transcript evidence (no cost, a usage source other than `transcript`, or no models) sets nothing, so a run that ended without a transcript keeps it NULL, unless its `host_report` names one; a later stop of a reopened run applies the same rule. A message Claude Code marks `<synthetic>` names no model. Before this rule a start wrote the name it asked for here. The upgrade to version 48 corrected each ended run that held `opus`, `sonnet`, `haiku` or `fable`: `model` became the one its `cost` shows did most of the work, by the same rule whatever its usage source, or NULL when the cost names no exact model. A run still open then was left for its own stop. Both NULL on a run from before version 28 |  |
 | `requested_model` | TEXT | nullable | The model the run's start asked for, such as the Agent call's `model`, often an alias such as `sonnet`. Set when the run opens and never changed; until `model` is set it alone says which model was meant, and the dashboard shows it as "asked: sonnet". NULL where the start named none, and on a run from before version 41, unless the upgrade to version 48 moved the short name its `model` held here, by an `updated` event |  |
 | `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran: the `installed` agent extension whose name is the run's `runner` when it opens. NULL for a shipped role, and on a run from before version 29 |  |
-| `effort` | TEXT | nullable | The effort it ran at. Set when the run opens to the one its start asked for: the start call's own, such as the Agent call's `effort`, else the one its role runs at on that host, the project's `role_models` pair over the role's header. The stop's transcript replaces it when it names one ([how each host's is read](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)). NULL when nothing says: a role on the session's model, a pair with no effort, or a host whose agent files take none, when its transcript names none either |  |
+| `effort` | TEXT | nullable | The effort it ran at. Set when the run opens to the one its start asked for: the start call's own, such as the Agent call's `effort`, else the one its role runs at on that host, the project's `role_models` pair over the role's header. The stop's transcript replaces it when it names one ([how each host's is read](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)). NULL when nothing says: a role on the session's model, a pair with no effort, or a subagent on a host whose agent files take none, when its transcript names none either |  |
 | `effort_source` | TEXT | nullable | Where `effort` came from: `asked`, `transcript` or `backfilled`, checked by the engine. NULL exactly when `effort` is. The upgrade to version 46 marked each effort already there `transcript`, and gave each ended run with none its host and role's effort in the newest `role_models` change made at or before its start, else `medium`, as `backfilled`. A run then open kept NULL |  |
 | `started_at` | TEXT | NOT NULL |  |  |
 | `ended_at` | TEXT | nullable | Never before the latest `lastUsedAt` of its `cost`: usage a host stamps after the time the end was read at moves the end to it |  |
@@ -1690,7 +1710,7 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 ##### How a run was billed and by whom its model was served
 
-**`billing` is the Human's answer and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key (trustmybot/tmb#838).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+**`billing` is the Human's answer and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key (trustmybot/tmb#838).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
 
 - **Example.** The Human answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
 - **Example.** The Human changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.
@@ -1725,7 +1745,7 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 | `task_id` | TEXT | nullable | FK → `tasks.id`, for a review of one task |  |
 | `carried_from` | TEXT | nullable | FK → `reviews.id`. The review a rebase carried over |  |
 | `commit_sha` | TEXT | NOT NULL | The commit it judged |  |
-| `verdict` | TEXT | NOT NULL | `pass`, `fail` or `panel` ([ENUMS.md](../contributing/ENUMS.md)). `panel` is one panel reviewer's report: it names its feature branch and its run, whose host and model say who found what, and it covers no commit |  |
+| `verdict` | TEXT | NOT NULL | `pass`, `fail` or `panel` ([ENUMS.md](../contributing/ENUMS.md)). `panel` is one panel reviewer's report or, as its host's second in one panel, its answer to the others: it names its feature branch and its run, whose host and model say who found what, and it covers no commit |  |
 | `findings` | TEXT | NOT NULL | Default `'[]'`; CHECK `json_valid(findings)` |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |

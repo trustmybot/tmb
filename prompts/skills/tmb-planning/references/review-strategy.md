@@ -1,6 +1,6 @@
 # The review strategy
 
-Read from the tmb-planning skill, Steps 1, 5, 9 and 12. You pick how a change is reviewed while you plan it, before `task_start`, and say why. The Human's explicit ask wins. Standard and deep need no permission. A panel, one reviewer on each host set up and then a last one, needs the Human's yes each time.
+Read from the tmb-planning skill, Steps 1, 5, 9 and 12. You pick how a change is reviewed while you plan it, before `task_start`, and say why. The Human's explicit ask wins. Standard and deep need no permission. A panel, one reviewer on each host set up, each answering the others, and then your ruling, needs the Human's yes each time.
 
 | | Standard review | Deep review |
 |---|---|---|
@@ -23,7 +23,7 @@ These risks call for a deep review:
 Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and name it in the reviewer's start prompt: it replaces the picks in the brief. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
 
 ## Run a panel
-For a change whose miss would cost far more than several reviews. Ask the Human first, naming the branch, the hosts and the cost: one whole review per host, a last one, and another review after any fix. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until the last verdict: open or merge no pull request meanwhile. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one.
+For a change whose miss would cost far more than several reviews. Ask the Human first, naming the branch, the hosts and the cost: one whole review per host, a shorter run per host to answer the others, and another review after any fix. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until your ruling: open or merge no pull request meanwhile. Tell the Human before their yes that a base that moves before the ruling ends the panel without one, and hold every merge into the base until you ruled. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one.
 
 1. Call MCP tool: `issue_note`
    Parameters: issue_id, kind `decision`, body (the Human's yes to this panel: the branch, the commit, the hosts)
@@ -32,9 +32,17 @@ For a change whose miss would cost far more than several reviews. Ask the Human 
    Parameters: feature, review `panel`, approval (the Human's yes, in one line)
    Wait for: `panel`, whose `starts` holds one start per host.
 2. Start every one at once: a start with `startOn` by running its command in the background, one with `startLine` as a reviewer subagent whose prompt is that line alone. Give none of them another's findings, or your own.
-3. When each has ended, call `feature_brief` again with the feature alone. `waitsFor` says what is still missing, and `missing` names each host with no report and why. Start a missing one again, or go on without it once two reported. A run whose host died stays open and holds the panel: once you know it is dead, run its start in `replacements`, which ends it.
-4. `starts` then holds the last reviewer's. Start it: its verdict alone passes or fails the branch. When `waitsFor` says the base moved, there is none to start: merge the base in and start an ordinary review, which gets the reports' blocking findings.
-5. Tell the Human the verdict, which host found each blocking finding, each reported finding the last reviewer showed not to hold with what it ran, and each missing host with why; for one that never started, its command's own output says why. With no verdict, because a finding could be shown neither way, put that finding to the Human.
+3. When each has ended, call `feature_brief` again with the feature alone. `waitsFor` says what is still missing, and `missing` names each host with no report and why. Start a missing report again, or go on without it once two reported: do either before you start an answer, since no report from a later run is taken after. A run whose host died stays open and holds the panel: once you know it is dead, run its start in `replacements`, which ends it.
+4. With the reports in, `starts` holds one `answer` per host that has another's finding to answer, and a missing report's start until an answer begins. Start them as in step 2, then call `feature_brief` again when each has ended; `missingAnswers` names each host with none and why. When `waitsFor` says the base moved, there is nothing to start or rule on: merge the base in and start an ordinary review, which gets the blocking findings.
+5. Rule once the brief's `checklist` is not empty. It has one item per host that owed an answer: read one handed in; one never started, start it, or mark the item done with why the host cannot answer, since no ruling is taken without. After you start an answer, or when a ruling is refused, call `feature_brief` again and mark its list anew: a late answer adds items at the end. Each blocking finding has an item, with who found it and what the others answered; `panel.notes` holds the rest.
+   - Judge from the evidence, not the count of votes.
+   - Run what is still open yourself, in the brief's `projectFolder`, and edit nothing there.
+   - Settle what is clear: one shown to hold blocks, one shown not to hold is a note. "Holds" means that it holds against this branch: a true defect that was on the base already, or that a later commit fixed, does not hold, and the note says so. Mark either done, with a note that opens with "holds" or "does not hold", then what was run. A pass with one that holds is refused; a fail keeps each as blocking, with who found it and the answers.
+   - One shown neither way is not done, so no pass: put it to the Human, with who found it, what the others answered and what was run. Either they accept the risk with a waiver, or you fail the branch, with `blocking` naming the finding and that the Human decided it.
+   Call MCP tool: `feature_review`
+   Parameters: feature, commit (the tip), verdict, blocking (each other finding that blocks, with the hosts that found it; not one marked as holding), notes, checklist (one mark per item)
+   Wait for: the review's id. Your ruling is the branch's verdict.
+6. Tell the Human that the ruling is your own, not an independent verdict. List first each finding where you overruled a host, then every other one, dismissed ones too, with who found it, what the others answered and what was run. Name each missing report or answer with why; for a host that never started, its command's own output says why.
 
 A new tip ends the panel: a fix is then judged by an ordinary review, or by a new panel with a new yes. Blocking findings no verdict settled go on that review's checklist. To drop a panel at the same tip, call `feature_brief` with review `standard` or `deep`.
 

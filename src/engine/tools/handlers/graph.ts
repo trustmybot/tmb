@@ -1,5 +1,6 @@
 // The misses agents report on the code graph's lookups. The lookups themselves are code-graph's
-// tools, served through code-graph-passthrough.ts, which records the misses a lookup finds itself.
+// tools, served through code-graph-passthrough.ts, and tmb's own code_search (code-search.ts); each
+// records the misses it finds itself.
 import { recordMiss } from "../../graph/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
@@ -12,10 +13,10 @@ import { servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "./code-graph
 
 /**
  * The lookups a miss may name: every code-graph read tool tmb serves through the passthrough, so a lookup
- * added there (code_graph_diff among them, which writes only a cache) is reportable with no second edit. The write tools (code_graph_*_set, *_remove) and
+ * added there (code_graph_diff among them, which writes only a cache) is reportable with no second edit, and tmb's own code_search. The write tools (code_graph_*_set, *_remove) and
  * code_graph_feedback are not lookups.
  */
-export const GRAPH_LOOKUPS: readonly string[] = [...new Set([...servedCodeGraphToolNames(), ...Object.keys(WRITING_CODE_GRAPH_TOOLS)])].filter((name) => !/_(set|remove)$/.test(name) && name !== "code_graph_feedback");
+export const GRAPH_LOOKUPS: readonly string[] = [...new Set([...servedCodeGraphToolNames(), ...Object.keys(WRITING_CODE_GRAPH_TOOLS), "code_search"])].filter((name) => !/_(set|remove)$/.test(name) && name !== "code_graph_feedback");
 
 export const graphMissSchema: InputSchema = {
   type: "object",

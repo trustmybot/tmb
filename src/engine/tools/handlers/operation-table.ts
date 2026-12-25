@@ -5,6 +5,7 @@ import { runningName } from "../../platform/index.ts";
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
+import * as codeSearch from "./code-search.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
@@ -195,7 +196,7 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers, whether one covers the tip, and the review's checklist. With review panel and the Human's approval, the planner opens a panel review: one reviewer per host reports, then a last one gives the verdict. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
+      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers, whether one covers the tip, and the review's checklist. With review panel and the Human's approval, the planner opens a panel review: one reviewer per host reports, each answers the others, then the planner rules. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
     // It opens and ends a panel review.
@@ -205,7 +206,7 @@ const DEFINITIONS = {
     title: "Review a feature branch",
     permission: "review.record",
     description:
-      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding, each item of the brief's checklist marked. It counts only for that commit; in a panel review, tmb keeps it as your report unless your part is the last. A finding a panel reported blocks when shown to hold, is a note when shown not to hold, and is not done when neither. Use it when you finish reviewing a feature branch; for the reviewer.",
+      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding, each item of the brief's checklist marked. It counts only for that commit; in a panel review, tmb keeps a reviewer's as its report or its answer. In the verdict that settles it, a panel's finding blocks when shown to hold, is a note when shown not to, and is not done when neither. In an answer, one that holds changes no verdict. Use it when you finish reviewing a feature branch; for the reviewer, and for the planner only to rule on a panel.",
     inputSchema: reviewInputs.reviewRecordSchema,
     run: review.reviewRecord,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -411,6 +412,16 @@ const DEFINITIONS = {
     inputSchema: roles.roleDeleteSchema,
     run: roles.roleDelete,
     annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  code_search: {
+    title: "Search the code by topic",
+    group: "planning",
+    permission: "code_graph.read",
+    description:
+      "Search the code graph by topic: up to three concepts (flows and rules) and areas about it, best match first, and apart from them the files and symbols found. Use it when you have a topic or a question, such as \"how does sync work\" or \"where are permissions checked\"; for a known symbol name or path use code_graph_find, and for issues and decisions issue_search. With area, both lists stay in it and the areas nested in it; when no concept or area there matches, outside names up to three from elsewhere.",
+    inputSchema: codeSearch.codeSearchSchema,
+    run: codeSearch.codeSearch,
+    annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_concept_set: {
     title: "Record a code-graph concept",

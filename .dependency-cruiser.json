@@ -686,13 +686,13 @@
     },
     {
       "name": "src-imports-no-tooling",
-      "comment": "One way: tests/, scripts/ and probe/ use src/; src/ is the product and imports none of them, so the shipped code never depends on tooling.",
+      "comment": "One way: tests/ and scripts/ use src/; src/ is the product and imports none of them, so the shipped code never depends on tooling.",
       "severity": "error",
       "from": {
         "path": "^src/"
       },
       "to": {
-        "path": "^(tests|scripts|probe)/"
+        "path": "^(tests|scripts)/"
       }
     },
     {
@@ -798,10 +798,10 @@
     },
     {
       "name": "tooling-imports-no-tests",
-      "comment": "One way: scripts/ and probe/ are tooling that runs on its own; they import nothing from tests/, so the tests can change without breaking the build or the probes.",
+      "comment": "One way: scripts/ is tooling that runs on its own; it imports nothing from tests/, so the tests can change without breaking the build.",
       "severity": "error",
       "from": {
-        "path": "^(scripts|probe)/"
+        "path": "^scripts/"
       },
       "to": {
         "path": "^tests/"
