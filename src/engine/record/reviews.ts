@@ -45,7 +45,7 @@ export type NewReview = {
   taskId?: string | null;
   featureId?: string | null;
   commitSha: string;
-  /** `pass`, `fail`, or `PANEL_REPORT` for one panel reviewer's report. */
+  /** `pass`, `fail`, or `PANEL_REPORT` for one panel reviewer's report or answer. */
   verdict: string;
   findings?: unknown[];
   /** The reviewer run that wrote it. */
@@ -194,7 +194,7 @@ export class ReviewRepository {
     return rows.map(toReview);
   }
 
-  /** The panel reports of one feature branch, oldest first; each one's host and model are its run's. */
+  /** The panel reports and answers of one feature branch, oldest first; each one's host and model are its run's. */
   listPanelReports(featureId: string): Review[] {
     const rows = this.log.db.query("SELECT * FROM reviews WHERE feature_id = ? AND verdict = ? ORDER BY id").all(featureId, PANEL_REPORT) as ReviewRow[];
     return rows.map(toReview);

@@ -30,7 +30,7 @@ flowchart LR
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
 | `task.start`, `task.abandon`, `code_graph.write` | Start, reopen or abandon a task, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
-| `review.record` | Record a review verdict | | | | ✓ |
+| `review.record` | Record a review verdict | | ✓ only its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review) | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
 | `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts, the doc review's `rules_scan` and `rules_merge`, or the paper review's `paper_scan` and `paper_evaluate`, which write only scratch files; nothing is recorded. A worker's close still runs its doc review, inside `task_close` | | ✓ | | |
 | `record.read`, `code_graph.read` | Read the record, a brief and the code graph: issues, tasks, agent runs, a task's whole trail. `feature_brief` also lets the planner, and no other role, open and end a panel review | ✓ | ✓ | ✓ | ✓ |
@@ -65,7 +65,7 @@ flowchart LR
 - **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing; its `feature_waive` would be refused.
 - **Edge case.** In an unattended run no one can ask, so no review is waived ([ENGINE.md](ENGINE.md#unattended-mode)).
 
-**The cost: none for review.** Only the reviewer's pass or the Human's waiver on a terminal covers a commit; the planner can record neither.
+**The cost: none for review.** Only a pass or the Human's waiver on a terminal covers a commit. The pass is the reviewer's, or the planner's ruling on a panel review the Human said yes to, which tmb takes only once the reviewers' reports and answers are in; the planner can record no other.
 
 ## 4. Roles are data
 
@@ -84,10 +84,10 @@ flowchart LR
 |---|---|
 | The Human's fixed steps, remove, purge, uninstall, freeze, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze and the extension steps are command-line steps with no tool: remove and purge end tmb's work in a project; uninstall removes the program from the machine, with the Codex entry all projects share when it runs that program, and leaves tmb's files in each project and its record alone; a freeze stops the agents' work; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). A waiver has a tool, but only the command line runs it, as the Human (§3) |
 | The roles tmb ships are never deleted | The workflow is built on them |
-| The planner does not grant permissions to its own role, nor one it does not hold | An agent would widen its own reach; the Human grants those with `tmb role grant` |
+| The planner does not grant permissions to its own role, nor one it does not hold, nor `review.record` | An agent would widen its own reach; the Human grants those with `tmb role grant` |
 
 - **Example 1.** `tmb role grant planner project.purge` is refused: it is the Human's alone.
-- **Example 2.** The planner asks to grant itself `review.record`. It is refused, and the message names the command the Human runs instead.
+- **Example 2.** The planner asks to grant the worker `review.record`. The planner holds it for its ruling on a panel review only, so it lends it to no role: the grant is refused, and the message names the command the Human runs instead.
 - **Edge case.** Reading, which every role may do, is never revoked, and the Human's own permissions do not change, so the Human never holds a task, a verdict or the code graph's knowledge.
 
 ## 6. Every close is signed

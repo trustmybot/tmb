@@ -9,9 +9,13 @@ import { type CriterionMark, inItemOrder, markProblems } from "./task-checklist.
 
 /**
  * One item of a review's checklist; `carried` is the text of the finding it carries from the last verdict, absent for an
- * item of this round's own, and `reported` the finding of a panel's report it settles.
+ * item of this round's own, and `reported` the finding of a panel it settles or, with `answers`, the id of the report that
+ * holds it, answers.
  */
-export type ReviewItem = { text: string; carried?: string; reported?: ReportedFinding };
+export type ReviewItem = { text: string; carried?: string; reported?: ReportedFinding; answers?: string };
+
+/** How a panel's answer says what became of a finding. */
+const ANSWER_OPENS = /^(?:holds|does not hold|not shown)\b/iu;
 
 /** The items of a review with no earlier round behind it. */
 export function firstReviewItems(): ReviewItem[] {
@@ -78,6 +82,8 @@ export function checklistFindings(name: string, verdict: Verdict, checklist: rea
   if (noReason.length > 0) problems.push("not done, with no note saying why:", ...noReason.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}`));
   const noProof = marks.filter((mark) => mark.done && mark.note === "" && checklist[mark.item - 1]?.reported !== undefined);
   if (noProof.length > 0) problems.push("done, with no note saying what you ran to show that the finding holds or does not:", ...noProof.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}`));
+  const unclear = marks.filter((mark) => mark.done && mark.note !== "" && checklist[mark.item - 1]?.answers !== undefined && !ANSWER_OPENS.test(mark.note.trim()));
+  if (unclear.length > 0) problems.push('done, with a note that does not open with "holds", "does not hold" or "not shown":', ...unclear.map((mark) => `  ${mark.item}. ${items[mark.item - 1]}`));
   if (problems.length > 0) {
     throw new HandlerError(
       "refused",
@@ -93,9 +99,13 @@ export function checklistFindings(name: string, verdict: Verdict, checklist: rea
     );
   }
   return ordered.flatMap((mark): Finding[] => {
-    const { text, carried, reported } = checklist[mark.item - 1]!;
+    const { text, carried, reported, answers } = checklist[mark.item - 1]!;
     if (reported !== undefined) {
       const found = `Found by ${reported.by}: ${reported.text}`;
+      if (answers !== undefined) {
+        const note = mark.done ? mark.note.trim() : `not answered: ${mark.note.trim()}`;
+        return [{ text: `${found}. Answer: ${note}`, blocking: false, ...(mark.done ? {} : { undone: true as const }), reported, answers: { review: answers, note } }];
+      }
       return [mark.done ? { text: `${found}. What this review ran: ${mark.note}`, blocking: false } : { text: `${found}. Shown neither to hold nor not to hold: ${mark.note}`, blocking: false, undone: true, reported }];
     }
     if (mark.done) return [];

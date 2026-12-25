@@ -111,7 +111,7 @@ flowchart TD
 
 ### Panel review
 
-**In a panel review, one reviewer on each host set up in the project judges the same commit alone, then a last reviewer reproduces what they found. Only the last one's verdict counts.**
+**In a panel review, one reviewer on each host set up in the project judges the same commit alone, then each answers what the others found, and the planner rules. Only the planner's ruling counts.**
 
 ```mermaid
 flowchart TD
@@ -120,18 +120,22 @@ flowchart TD
     C --> D["Each hands in a report: it neither passes nor fails the branch"]
     D --> E{"At least two hosts reported, and no other still running?"}
     E -- no --> C
-    E -- yes --> F["Last reviewer, a fresh run, settles each blocking finding"]
-    F -- "each finding shown to hold, or not to" --> G["Its verdict passes or fails the branch"]
-    F -- "a finding shown neither way" --> H["No pass: the Human decides"]
+    E -- yes --> F["Each host that reported gets a new run, which tries to refute the others' findings"]
+    F --> I{"Every answer in, or its run ended without one?"}
+    I -- no --> F
+    I -- yes --> J["The planner settles each blocking finding"]
+    J -- "each finding shown to hold, or not to" --> G["Its ruling passes or fails the branch"]
+    J -- "a finding shown neither way" --> H["No pass: the Human decides"]
 ```
 
-- **What opens it.** Only the planner, with the Human's yes in words, on a project with at least two hosts set up that tmb has an adapter for, and on a tip tmb made that holds the base, with no task open. An earlier pass or waiver at that tip keeps covering it until the last verdict. tmb stores the yes with the commit and cannot check who gave it. Each panel needs its own yes.
+- **What opens it.** Only the planner, with the Human's yes in words, on a project with at least two hosts set up that tmb has an adapter for, and on a tip tmb made that holds the base, with no task open. An earlier pass or waiver at that tip keeps covering it until the ruling. tmb stores the yes with the commit and cannot check who gave it. Each panel needs its own yes.
 - **A report.** Each reviewer judges the whole branch, from where it leaves the base. tmb's tools show it no other host's report. Its report is stored as `panel` ([ENUMS.md](../contributing/ENUMS.md)): it covers nothing, marks no commit on GitHub and runs no `pr_tests`.
-- **The last reviewer.** It starts once at least two hosts reported and no other still runs, on a host that reported. Its checklist holds each blocking finding with the host and model that found it, and it judges that list, not the whole range again. A finding shown to hold blocks, by a scenario that ran or, for a contradiction in text, by the quoted lines. One shown not to hold is a note. One that can be shown neither way is not done, so the branch does not pass. The verdict keeps each finding with who found it and what was run, and is recorded like any other. After it, the panel takes no more reviewers.
-- **A missing host.** A host whose reviewer never ran, or ended with no report, is named with the reason in the planner's brief and in the last verdict. It stops nothing once two hosts reported. A run whose host died stays open and holds the panel until the planner starts that host's reviewer again, which ends it.
-- **What ends it.** The panel holds at its commit alone: a new tip takes a new yes, or an ordinary review. The planner can also end it at that commit by asking `feature_brief` for a standard or a deep review, which tmb refuses while a reviewer still runs on the branch. A report is kept even when the base moves meanwhile; the last verdict is not, since its tip must hold the base, so the planner's brief then offers no last reviewer. A reported blocking finding that no verdict settled goes on the next reviewer's checklist, at any later tip. It also keeps a tip that an earlier pass or waiver covers waiting for a review; the tip stays covered.
+- **An answer.** Once at least two hosts reported and no other still runs, each host that reported gets one more reviewer run, when another host found anything. Its checklist holds the other hosts' findings, blocking ones and notes, each with the host and model that found it, and none of its own. It judges that list, not the whole range again: it tries to refute each, and its note opens with "holds", "does not hold" or "not shown", then says what it ran or quotes the lines. A new or wider fault goes in as a finding of its own. It is stored as that host's second `panel` review and, like a report, settles nothing; a third is refused. Once an answer run started, no late report is taken.
+- **The ruling.** Once the answers are in, `feature_brief` gives the planner each blocking finding of the reports and the answers as its checklist, with who found it and what the others answered, and the notes in `panel.notes`. The planner judges from the evidence, runs what is still open, and records pass or fail with `feature_review`, with no run of its own. A finding shown to hold blocks, by a scenario that ran or, for a contradiction in text, by the quoted lines. One shown not to hold is a note. One that can be shown neither way is not done, so the branch does not pass. The ruling keeps each finding with who found it and what was run, and names the hosts, their models and their counts. It is recorded, marked and gated like any other verdict; a docs task the planner wrote on the branch does not bar it. The planner records no other verdict, and a reviewer none once the ruling is open. After it, the panel takes no more reviewers.
+- **A missing host.** A host whose reviewer never ran, or ended with no report, is named with the reason in the planner's brief and in the ruling. It stops nothing once two hosts reported. A host whose answer run ended without an answer is named the same way and stops nothing either. A run whose host died stays open and holds the panel until the planner starts that host's reviewer again, which ends it.
+- **What ends it.** The panel holds at its commit alone: a new tip takes a new yes, or an ordinary review. The planner can also end it at that commit by asking `feature_brief` for a standard or a deep review, which tmb refuses while a reviewer still runs on the branch. A report or an answer is kept even when the base moves meanwhile; a ruling is refused, since its tip must hold the base, so the planner's brief then offers no answer and no ruling. A reported blocking finding that no verdict settled goes on the next reviewer's checklist, at any later tip. It also keeps a tip that an earlier pass or waiver covers waiting for a review; the tip stays covered.
 
-- **Example.** Claude Code reports a crash and Antigravity reports the same crash and a slow query. The last reviewer's run shows the crash, and shows the query to be fast. It fails the branch on the crash, naming both hosts, and notes the query with what it ran.
+- **Example.** Claude Code reports a crash and Antigravity reports the same crash and a slow query. Each answers the other: both say the crash holds, and Claude Code measures the query and says that it does not hold. The planner fails the branch on the crash, naming both hosts, and notes the query with who found it and what was run.
 - **Edge case.** Antigravity is not logged in, so its run ends with no report. With two other hosts the panel goes on and names it; with one other host it waits, and the planner starts Antigravity again or ends the panel.
 - **Known limit.** One host counts as one vendor. A host can run another vendor's model, so each report shows its model too.
 

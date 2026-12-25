@@ -8,7 +8,7 @@ import type { StartOn } from "./start-on.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
 
-/** What a reviewer settles a branch with, and all feature_review takes; a review row may also hold PANEL_REPORT, one panel reviewer's report. */
+/** What a reviewer settles a branch with, and all feature_review takes; a review row may also hold PANEL_REPORT, one panel reviewer's report or answer. */
 export const VERDICTS = ["pass", "fail"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 export { PANEL_REPORT };
@@ -16,14 +16,15 @@ export { PANEL_REPORT };
 /** The state of a feature branch once its pull request is linked. */
 export { PR_OPEN };
 
-/** A blocking finding of a panel's report: `by`, the host and the model that found it, and its text. */
+/** A finding of a panel's report or answer: `by`, the host and the model that found it, and its text. */
 export type ReportedFinding = { by: string; text: string };
 
 /**
  * One finding of a verdict; `undone` marks one made from a checklist item a fail left undone, which the next round's checklist
- * carries, and `reported` is the panel's finding such an item could show neither to hold nor not to hold.
+ * carries, and `reported` is the panel's finding such an item could show neither to hold nor not to hold. In a panel's answer,
+ * `answers` is what its host said of the finding `reported`: the report that holds it, and the note.
  */
-export type Finding = { text: string; blocking: boolean; undone?: true; reported?: ReportedFinding };
+export type Finding = { text: string; blocking: boolean; undone?: true; reported?: ReportedFinding; answers?: { review: string; note: string } };
 
 export type ReviewSummary = {
   id: string;
@@ -58,26 +59,42 @@ export type BaseMerge = { commit: string; base: string };
  */
 export type FeatureReviewRange = ReviewRange & { baseMerges: BaseMerge[]; files: string[] };
 
-/** What a reviewer does in a panel: `report` its own findings, or give the `last` verdict on every report. */
-export type PanelPart = "report" | "last";
+/** What a reviewer does in a panel: `report` its own findings, or `answer` those the other hosts reported. */
+export type PanelPart = "report" | "answer";
 
-/** One host's report as the planner sees it; `model` is null while its host has named none. */
+/** One host's report or answer as the planner sees it; `model` is null while its host has named none. */
 export type PanelReportCount = { host: string; model: string | null; blocking: number };
-/** A host of the panel with no report at the tip, and why. */
+/** A host of the panel with no report, or no answer, at the tip, and why. */
 export type MissingReport = { host: string; why: string };
+/** A finding of a report or an answer that does not block, with what each other host answered. */
+export type PanelNote = ReportedFinding & { answers: string[] };
 /** One start of the panel: on another host its command, on the caller's own host the line its subagent's prompt carries. */
 export type PanelStart = { part: PanelPart; startOn: StartOn } | { part: PanelPart; host: string; startLine: string; spawnName?: string };
 
-/** The start that takes the place of `runs`, open runs of a host with no report; `when` says it is only for dead ones. */
+/** The start that takes the place of `runs`, open runs of a host that owes a report or an answer; `when` says it is only for dead ones. */
 export type PanelReplacement = PanelStart & { runs: string[]; when: string };
 
 /**
- * The panel as whoever is no reviewer reads it. `settled` says that its last verdict is recorded, null until then;
- * `waitsFor` what the last reviewer waits for, or that the base moved so none starts, null once one may start and in a settled panel.
+ * The panel as whoever is no reviewer reads it. `settled` says that the planner's ruling is recorded, null until then;
+ * `waitsFor` what that ruling waits for, or that the base moved so none is taken, null once it is open and in a settled panel.
+ * `missingAnswers` is empty until the reports are in, and `notes` until the ruling is open.
  */
-export type PanelStatus = { hosts: string[]; approval: string; at: string; reports: PanelReportCount[]; missing: MissingReport[]; settled: string | null; waitsFor: string | null; starts: PanelStart[]; replacements: PanelReplacement[] };
-/** The panel as a reviewer reads it: its part, and for the last one what each report holds beside the blocking findings of its checklist. */
-export type PanelRole = { part: "report"; means: string } | { part: "last"; means: string; reports: (PanelReportCount & { notes: string[] })[]; missing: MissingReport[] };
+export type PanelStatus = {
+  hosts: string[];
+  approval: string;
+  at: string;
+  reports: PanelReportCount[];
+  missing: MissingReport[];
+  answers: PanelReportCount[];
+  missingAnswers: MissingReport[];
+  notes: PanelNote[];
+  settled: string | null;
+  waitsFor: string | null;
+  starts: PanelStart[];
+  replacements: PanelReplacement[];
+};
+/** The panel as a reviewer reads it: its part, and what that asks of it. */
+export type PanelRole = { part: PanelPart; means: string };
 
 export type FeatureBrief = {
   name: string;
@@ -228,7 +245,7 @@ export const reviewRecordSchema: InputSchema = {
     },
     checklist: {
       type: "array",
-      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why, and for a finding a panel reported: what you ran. One shown neither to hold nor not to hold is not done. A pass needs every item done.",
+      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why, and for a finding a panel reported: what you ran. One shown neither to hold nor not to hold is not done; in a panel's answer the note opens with holds, does not hold or not shown. A pass needs every item done.",
       items: {
         type: "object",
         properties: { item: { type: "integer", minimum: 1 }, done: { type: "boolean" }, note: { type: "string", pattern: NOT_BLANK } },

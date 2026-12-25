@@ -391,15 +391,15 @@ Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `
 |---|---|---|
 | `pass` | tmb | The commit may go on to its pull request |
 | `fail` | tmb | Blocking findings |
-| `panel` | tmb | One panel reviewer's report: its findings, never a verdict on the branch |
+| `panel` | tmb | One panel reviewer's report, or its answer to the other hosts' findings: never a verdict on the branch |
 
-Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`, the two the `feature_review` tool takes, and `PANEL_REPORT` in `src/engine/record/values.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`; one made from a checklist item a fail left undone also holds `undone`, true, and, when that item was a finding a panel reported, `reported`: `by`, the host and model that found it, and its `text`.
+Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`, the two the `feature_review` tool takes, and `PANEL_REPORT` in `src/engine/record/values.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`; one made from a checklist item a fail left undone also holds `undone`, true, and, when that item was a finding a panel reported, `reported`: `by`, the host and model that found it, and its `text`. In a panel's answer, each entry made from a checklist item holds `reported` and `answers`: `review`, the report that holds the finding, and `note`, what the answer says of it.
 
 ### `runs.outcome` — how a run ended
 
 | Value | Meaning |
 |---|---|
-| `finished` | The run did what it was started for: a worker's task left `in_progress`, or a reviewer recorded a verdict or a panel report |
+| `finished` | The run did what it was started for: a worker's task left `in_progress`, or a reviewer recorded a verdict, a panel report or an answer |
 | `stopped` | The run ended any other way, including a reviewer host's session that ended before a verdict |
 
 Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.

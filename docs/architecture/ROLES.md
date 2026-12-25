@@ -52,7 +52,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | The planner | Rule |
 |---|---|
 | **Plans and routes** | Agrees the goal's text with the Human and records it as an issue with its checklist, scopes the work from the code graph, names the feature branch, writes the task spec with the task's checklist, and asks the engine to start the task. |
-| **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. |
+| **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. The one verdict it records is its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), on what the reviewers found and answered. |
 | **Sees to the pull request** | Reads the verdict from the record, never from reply text, and gets the pull request open only once a pass or a waiver covers the work. |
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
 | **Keeps the code graph's knowledge** | Records the flows and rules that span files, and writes, redraws and removes the project's areas without asking the Human. By default only the planner writes or removes an area; a role granted `code_graph.write` may too. |
@@ -96,7 +96,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |
 | **Never edits files** | It also never pushes and never opens a pull request. A verdict is taken (trustmybot/tmb#303) only when the folder under review is clean, ignored files and tmb's own files aside, and its HEAD is the tip the verdict names. Otherwise the verdict is refused and nothing is recorded; the refusal names each dirty file, or the HEAD and the tip. |
 
-- **Edge case 1.** A verdict needs a reviewer run the host started, or one the reviewer host's session opened: at its start, and again on `feature_brief` after a verdict.
+- **Edge case 1.** A reviewer's verdict needs a reviewer run the host started, or one the reviewer host's session opened: at its start, and again on `feature_brief` after a verdict. The planner's ruling on a panel review needs none.
 - **Edge case 2.** A verdict on a tip that has moved is not taken.
 
 ## Each role hands the next a ready environment

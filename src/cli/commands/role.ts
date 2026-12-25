@@ -67,7 +67,8 @@ export class RoleCommand extends RecordCommand {
                             only then
   tmb role start reviewer feature=<name> --review panel --host <id>
                             Run a panel review's reviewer on one of the hosts the panel names, whatever
-                            role_hosts says; feature_brief's panel gives the whole command
+                            role_hosts says, for the report or the answer that host owes now;
+                            feature_brief's panel gives the whole command
 ${JSON_NOTE}`;
   }
 

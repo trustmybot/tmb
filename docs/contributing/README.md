@@ -108,7 +108,7 @@ flowchart LR
 |---|---|---|
 | Standard | A bug fix, a docs change, an established pattern | The planner, without asking |
 | Deep | A long-lived feature branch, a risky change, or any change to tmb's workflow or core design, however small. It adds a doc review and a system review. | The planner, without asking |
-| [Panel](../flows/3_WORKFLOW.md#panel-review) | A release candidate only, which a panel cannot judge yet (planned, trustmybot/tmb#902): one reviewer from each model family | Only with the maintainer's approval |
+| [Panel](../flows/3_WORKFLOW.md#panel-review) | A release candidate only, which a panel cannot judge yet (planned, trustmybot/tmb#902): one reviewer from each model family, each answering the others, then the planner's ruling | Only with the maintainer's approval |
 
 What each review reads, and the risks that call for a deep one, are in [the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md).
 

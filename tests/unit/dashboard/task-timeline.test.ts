@@ -121,6 +121,8 @@ describe("the Timeline section", () => {
     const findings = [{ text: "It drops the last row.", blocking: true }];
     const report = html({ reviews: [review("v1", "11:10", reviewer("r1", "11:00", "11:20"), { verdict: "panel", findings })] });
     for (const text of ["Panel report", "1 finding, 1 blocking", "It drops the last row.", "codex", "opus"]) expect(report).toContain(text);
+    const answered = [{ text: "Found by codex, gpt: slow. Answer: holds: measured", blocking: false, answers: { review: "v0", note: "holds: measured" } }];
+    expect(html({ reviews: [review("v2", "11:10", reviewer("r2", "11:00", "11:20"), { verdict: "panel", findings: answered })] })).toContain("Panel answer");
     const summary = report.slice(0, report.indexOf("</summary>"));
     for (const text of ["Review 1", "passed", "failed"]) expect(summary).not.toContain(text);
   });

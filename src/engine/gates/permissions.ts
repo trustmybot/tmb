@@ -5,7 +5,7 @@
 // role that is neither shipped nor created gets only what every role may do. To add a permission, add
 // it to PERMISSIONS and to the roles that hold it.
 import { HandlerError, runningName } from "../platform/index.ts";
-import { type Actor, HUMAN_ROLE, isRoleName, isShippedRole, type RoleName, type ShippedRole } from "../record/index.ts";
+import { type Actor, HUMAN_ROLE, isRoleName, isShippedRole, PLANNER_ROLE, type RoleName, type ShippedRole } from "../record/index.ts";
 
 export { HUMAN_ROLE, isRoleName, isShippedRole, type RoleName };
 
@@ -98,7 +98,8 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = 
   // The planner closes any task, as a recovery: the close records its reason as a note on the task's issue.
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run", "skill.eval"],
+  // It records a verdict only as its ruling on a panel review: feature_review refuses any other.
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval"],
   worker: ["task.close"],
   reviewer: ["review.record"],
 } satisfies Record<ShippedRole, readonly Permission[]>;
@@ -181,13 +182,14 @@ export function roleChangeRefusal(role: string, permission: string, change: Role
 
 /**
  * Why an agent may not make this grant, or null when it may. No agent grants a permission to its own
- * role, and none grants a permission its own role does not hold, so no agent raises its own reach,
+ * role, and none grants a permission its own role does not hold, or holds for one step only, so no agent raises its own reach,
  * even through a role it created: the Human does that with the command line.
  */
 export function agentGrantRefusal(actor: Actor, role: RoleName, permission: Permission, changes: readonly RolePermissionChange[]): string | null {
   const own = roleOf(actor);
   if (actor.kind !== "agent" || own === null) return null;
   if (own === role) return `an agent does not grant permissions to its own role; the Human grants ${permission} to the ${role} with \`${runningName()} role grant ${role} ${permission}\``;
+  if (own === PLANNER_ROLE && permission === "review.record") return `the planner holds review.record for its ruling on a panel review only, so it does not grant it; the Human grants it with \`${runningName()} role grant ${role} ${permission}\``;
   if (!effectivePermissions(own, changes).has(permission)) return `the ${own} does not hold ${permission}, so it does not grant it; the Human grants it with \`${runningName()} role grant ${role} ${permission}\``;
   return null;
 }

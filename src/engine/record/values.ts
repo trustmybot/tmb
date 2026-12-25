@@ -206,5 +206,5 @@ export function assertOneOf(what: string, list: readonly string[], value: unknow
   if (typeof value !== "string" || !list.includes(value)) throw new ValueError(`${what} must be one of ${list.join(", ")}, got ${JSON.stringify(value)}`);
 }
 
-/** The stored verdict of a panel review's report: one reviewer's findings, which never settle a branch as a pass or a fail does. */
+/** The stored verdict of a panel review's report, and of an answer to the others' reports: one reviewer's findings, which never settle a branch as a pass or a fail does. */
 export const PANEL_REPORT = "panel";
