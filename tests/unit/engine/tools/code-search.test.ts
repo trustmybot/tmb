@@ -1,9 +1,10 @@
 // The search by topic: concepts and areas, each kind ranked by itself, then find's hits, over one repo's graph;
 // what an area narrows and what it says when nothing in it matches; and code_search, its tool.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as graph from "../../../../src/engine/graph/index.ts";
 import { openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
 import { type CodeSearchQuestion, HandlerError, searchCode, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
@@ -211,7 +212,101 @@ describe("a search in an area", () => {
   });
 });
 
+describe("a search in several wordings", () => {
+  const concept = (name: string, body: string) => graphConceptUpsert(store, PLANNER, { name, kind: "rule", body, anchors: ["src/mail/send.ts"] }, context());
+  const conceptNames = (words: string | string[], more: object = {}) => search({ words, types: ["concept"], limit: 10, ...more }).topics!.map(({ name }) => name);
+
+  test("puts a concept both wordings find ahead of those only one finds higher, before the limit is cut", async () => {
+    await concept("Parcel", "Parcel parcel.");
+    await concept("Courier", "Courier courier.");
+    await concept("Handover at the door", "A parcel leaves with the courier once somebody has signed for it.");
+    expect(conceptNames("the parcel").indexOf("Handover at the door")).toBe(1);
+    expect(conceptNames("the courier").indexOf("Handover at the door")).toBe(1);
+    expect(conceptNames(["the parcel", "the courier"])).toEqual(["Handover at the door", "Parcel", "Courier"]);
+    expect(conceptNames(["the parcel", "the courier"], { limit: 1 })).toEqual(["Handover at the door"]);
+  });
+
+  test("merges areas too, and a code hit both wordings find is one hit", () => {
+    expect(search({ words: ["bargain", "receipts for customers"], types: ["area"] }).topics!.map(({ name }) => name)).toEqual(["pricing", "mail"]);
+    const code = search({ words: ["applyDiscount", "discount"], types: ["code"], limit: 50 }).code!;
+    expect(code.filter((hit) => hit.kind === "symbol" && hit.name === "applyDiscount")).toHaveLength(1);
+    expect(code.some((hit) => hit.path === "tests/discount.test.ts")).toBe(true);
+    expect(search({ words: ["applyDiscount", "discount"], types: ["code"], limit: 2 }).code).toEqual(code.slice(0, 2));
+  });
+
+  test("an entry named as any wording leads its kind, and an area so named leads the concepts", async () => {
+    await concept("Parcel", "Boxes.");
+    await concept("Handover", "A box and a crate leave together.");
+    expect(conceptNames(["box and crate", "crate or box", "parcel"])[0]).toBe("Parcel");
+    expect(search({ words: ["who writes to customers", "mail"] }).topics?.[0]).toMatchObject({ kind: "area", name: "mail" });
+    expect(search({ words: ["discount total percent", "percent of a total", "sendReceipt"], types: ["code"] }).code?.[0]).toMatchObject({ name: "sendReceipt" });
+  });
+
+  test("the same wording again, in any case or spacing, changes nothing", () => {
+    for (const words of ["discount", "how does checkout work", "mail"]) {
+      expect(search({ words: [words] })).toEqual(search({ words }));
+      expect(search({ words: [words, ` ${words.toUpperCase()} `, words] })).toEqual(search({ words }));
+    }
+    expect(search({ words: ["cart", "receipt", "receipt"] })).toEqual(search({ words: ["cart", "receipt"] }));
+  });
+
+  test("an area narrows the merged list, and outside names what the wordings find elsewhere", () => {
+    const inside = search({ words: ["discount", "sendReceipt"], area: "pricing" });
+    expect(names(inside.topics)).toEqual(["Loyalty rule", "pricing"]);
+    expect(inside.code!.length).toBeGreaterThan(0);
+    for (const hit of inside.code!) expect(hit.path).toStartWith("src/shop/pricing");
+    const elsewhere = search({ words: ["receipt", "customers"], area: "pricing" });
+    expect(elsewhere).toMatchObject({ topics: [], note: expect.stringContaining("No concept or area in the area pricing matches") });
+    expect(elsewhere.outside).toEqual([{ kind: "concept", name: "Checkout" }, { kind: "area", name: "mail" }]);
+  });
+
+  test("only the types asked for are searched", () => {
+    expect(Object.keys(search({ words: ["discount", "mail"], types: ["code"] }))).toEqual(["code"]);
+    expect(search({ words: ["discount", "mail"], types: ["area"] }).topics!.every(({ kind }) => kind === "area")).toBe(true);
+  });
+
+  test("product code still comes before test code when asked", () => {
+    const lanes = search({ words: ["discount", "applyDiscount"], symbolsOnly: true, productFirst: true }).code!.map((hit) => (hit.kind === "dir" ? "product" : hit.lane));
+    expect(lanes).toContain("test");
+    expect(lanes.lastIndexOf("product")).toBeLessThan(lanes.indexOf("test"));
+  });
+
+  test("the graph's concepts and areas are read once", () => {
+    const reads = [spyOn(graph, "listConcepts"), spyOn(graph, "listAreas"), spyOn(graph, "areasOf")];
+    try {
+      search({ words: ["discount", "coupon", "receipt"] });
+      expect(reads.map((read) => read.mock.calls.length)).toEqual([1, 1, 1]);
+    } finally {
+      for (const read of reads) read.mockRestore();
+    }
+  });
+});
+
 describe("code_search", () => {
+  test("queries and query are one set of wordings, query first, and one wording answers the same in either", async () => {
+    expect(await codeSearch({ queries: ["discount"] })).toEqual(await codeSearch({ query: "discount" }));
+    expect(await codeSearch({ query: "coupon", queries: ["receipt", "Coupon"] })).toEqual(await codeSearch({ queries: ["coupon", "receipt"] }));
+  });
+
+  test("neither query nor queries is refused, and in an area points to its concept list", async () => {
+    expect(await refusal(() => codeSearch({}))).toMatchObject({ code: "invalid_input", message: "code_search needs query or queries" });
+    for (const input of [{ queries: [] }, { queries: [" "] }, { query: "", queries: [" ", ""] }]) {
+      expect((await refusal(() => codeSearch({ area: "pricing", ...input }))).message).toContain("code_graph_concept_list");
+    }
+    expect((await refusal(() => codeSearch({ queries: ["discount", " "] }))).code).toBe("invalid_input");
+  });
+
+  test("records one miss naming every wording, only when none finds anything", async () => {
+    await codeSearch({ queries: ["zzqqxx", "discount"] });
+    expect(misses()).toEqual([]);
+    await codeSearch({ query: "zzqqxx", queries: ["qqzzyy", "ZZQQXX"] });
+    expect(misses()).toEqual([{ lookup: "code_search", query: "zzqqxx; qqzzyy", detail: "" }]);
+  });
+
+  test("its description asks for two or three different wordings in queries", () => {
+    expect(listTools().find(({ name }) => name === "code_search")!.description).toContain("in queries in two or three different wordings");
+  });
+
   test("answers what the engine's function finds, with the graph's freshness and the untrusted note", async () => {
     const { freshness, untrusted, ...answer } = await codeSearch({ query: "discount", area: "shop", limit: 2 });
     expect(answer).toEqual(search({ words: "discount", area: "shop", limit: 2 }));
@@ -237,6 +332,11 @@ describe("code_search", () => {
         ...ofKind("area").slice(3).map(({ name }) => ({ kind: "area" as const, name })),
       ]);
       expect(also).toHaveLength(14);
+      const merged = await codeSearch({ queries: ["parcel", "receipts and parcels"] });
+      const both = search({ words: ["parcel", "receipts and parcels"], limit: 10 }).topics!;
+      expect(both.length).toBeGreaterThan(14);
+      expect([...merged.topics!, ...merged.also!].map(({ name }) => name).sort()).toEqual(both.map(({ name }) => name).sort());
+      expect(merged.topics).toHaveLength(6);
     });
 
     test("a limit given is still the most of each kind", async () => {
