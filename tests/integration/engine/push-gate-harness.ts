@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
+import { gateDecisionsOf } from "../../lib/record-rows.ts";
 
 /** tmb's processes in a scratch folder named by `prefix`, with the push helpers that use them. */
 export function pushGateProcesses(prefix: string) {
@@ -25,7 +26,7 @@ export function pushGateProcesses(prefix: string) {
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
     try {
-      return opened.store.listGateDecisions().filter((decision) => JSON.parse(decision.event).type === "before-push");
+      return gateDecisionsOf(opened.store).filter((decision) => JSON.parse(decision.event).type === "before-push");
     } finally {
       opened.store.close();
     }

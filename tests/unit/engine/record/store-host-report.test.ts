@@ -4,6 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type HostProcess, type HostRunReading, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { PLANNER, dbPath, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { hostReportOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -58,7 +59,7 @@ describe("what a host reported of a run", () => {
     s.setHostReport(TMB, id, reading(), ENDED);
     expect(s.getRun(id)).toMatchObject({ model: "model-a", cost: [{ model: "model-a", ...TOKENS }], usageSource: "host_report", toolCalls: 1, tools: { shell: { calls: 1, resultChars: 4 } }, stopCause: null });
     expect(s.getRun(id)!.amount).not.toBeNull();
-    expect(s.runs.hostReport(id)).toEqual({ ...reading().report, ...ENDED });
+    expect(hostReportOf(s, id)).toEqual({ ...reading().report, ...ENDED });
     const before = peek(snapshot);
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
@@ -152,5 +153,5 @@ test("a v60 record keeps its runs and events, with no host report, and takes one
     expect(events(now)).toEqual(before.events);
   });
   store.setHostReport(TMB, id, reading(), ENDED);
-  expect(store.runs.hostReport(id)?.exitCode).toBe(0);
+  expect(hostReportOf(store, id)?.exitCode).toBe(0);
 });

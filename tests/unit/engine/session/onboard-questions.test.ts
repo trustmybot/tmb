@@ -6,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  defaultAnswer,
   onboardAnswers,
   onboardQuestionnaire,
   type ModelAdvice,
@@ -83,10 +82,9 @@ describe("onboard's questionnaire", () => {
     expect(checks.options.map((option) => option.value)).toEqual(["cargo test", "none"]);
     expect(checks.options[0]).toMatchObject({ recommended: true, reason: "the project already runs it" });
     expect(checks.options[1]!.clears).toBe(true);
-    expect(defaultAnswer(checks)).toEqual(["cargo test"]);
   });
 
-  test("on a second run puts the stored value first, marked, and Enter keeps it", () => {
+  test("on a second run puts the stored value first, marked", () => {
     writeSetting(store, HUMAN, "base_branch", "release");
     writeSetting(store, HUMAN, "checks", ["make check"]);
     writeSetting(store, HUMAN, "shared_folders", []);
@@ -95,13 +93,13 @@ describe("onboard's questionnaire", () => {
     expect(byId("issue_sync").options[0]).toMatchObject({ value: "custom", stored: true });
     const checks = byId("checks");
     expect(checks.options.map((option) => option.value)).toEqual(["make check", "cargo test", "none"]);
-    expect(defaultAnswer(checks)).toEqual(["make check"]);
+    expect(checks.options.filter((option) => option.stored).map((option) => option.value)).toEqual(["make check"]);
     const folders = byId("shared_folders");
     expect(folders.options[0]).toMatchObject({ label: "No shared folders", stored: true });
-    expect(defaultAnswer(folders)).toEqual([]);
+    expect(folders.options[0]!.clears).toBe(true);
   });
 
-  test("a consent question recommends nothing and has no answer Enter takes", () => {
+  test("a consent question recommends nothing", () => {
     const hook = path.join(project, ".git", "hooks", "pre-push");
     writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     const consent = questions().at(-1)!;
@@ -109,7 +107,6 @@ describe("onboard's questionnaire", () => {
     expect(consent.kind).toBe("consent");
     expect(consent.options.map((option) => option.value)).toEqual(["yes", "no"]);
     expect(consent.options.some((option) => option.recommended)).toBe(false);
-    expect(defaultAnswer(consent)).toBeNull();
     expect(consent.leadIn).toContain(hook);
   });
 

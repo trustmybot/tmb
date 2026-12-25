@@ -80,23 +80,6 @@ export function foundSentence(question: Question): string {
   return question.found.length === 0 ? "" : `tmb found: ${question.found.join("; ")}.`;
 }
 
-/**
- * The answer Enter gives: the first option when it is the stored or the recommended one; for a
- * pick-several question the stored options, else the recommended ones, or none of them. Null when the
- * question has no default, as a consent question never has.
- */
-export function defaultAnswer(question: Question): Answer | null {
-  const marked = question.options.filter((option) => option.stored || option.recommended);
-  if (question.kind === "consent") return null;
-  if (question.kind === "pick_one") return question.options[0] !== undefined && marked.includes(question.options[0]) ? question.options[0].value : null;
-  // What is stored comes before what is recommended: Enter on a second run changes nothing.
-  const stored = marked.filter((option) => option.stored);
-  const taken = stored.length > 0 ? stored : marked;
-  if (taken.some((option) => option.clears)) return [];
-  if (taken.length > 0) return taken.map((option) => option.value);
-  return question.options.some((option) => option.clears) ? [] : null;
-}
-
 function optionOf(question: Question, text: string): QuestionOption | undefined {
   const wanted = text.trim().toLowerCase();
   return question.options.find((option) => option.value.toLowerCase() === wanted) ?? question.options.find((option) => option.label.toLowerCase() === wanted);

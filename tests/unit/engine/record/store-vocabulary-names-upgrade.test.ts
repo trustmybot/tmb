@@ -7,6 +7,7 @@ import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
 import { PLANNER, WORKER, dbPath, downgradeVocabularyToV32, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -23,7 +24,8 @@ function writeRecord(s: Store): Written {
   const pending = s.askGateDecision(WORKER, '{"type":"before-agent-start"}');
   const denied = s.askGateDecision(WORKER, '{"type":"before-tool"}');
   s.answerGateDecision(WORKER, denied, "deny", "no task named");
-  const allowed = s.appendGateDecision(PLANNER, { event: "{}", decision: "allow", reason: "at once" });
+  // An older tmb wrote a decision it made at once as one event, never asked.
+  const allowed = s["log"].create(PLANNER, "gate_decision", { event: "{}", decision: "allow", reason: "at once", session_id: null, run_id: null });
   const granted = s.recordRoleChange(PLANNER, { role: "worker", permission: "task.abandon", change: "grant" });
   const revoked = s.recordRoleChange(PLANNER, { role: "worker", permission: "task.abandon", change: "revoke" });
   return { pending, denied, allowed, granted, revoked };
@@ -77,7 +79,7 @@ describe("an upgrade from v32 to the adopted gate decision and permission names"
     });
 
     // The readers see the waiting decision as pending, and it can still be answered once.
-    expect(s.listGateDecisions().map((gate) => gate.decision)).toEqual(["pending", "deny", "allow"]);
+    expect(gateDecisionsOf(s).map((gate) => gate.decision)).toEqual(["pending", "deny", "allow"]);
     expect(s.unansweredGateDecisions("9999-01-01T00:00:00.000Z").map((gate) => gate.id)).toEqual([written.pending]);
 
     expect(s.listRoleChanges().map((change) => [change.permission, change.change])).toEqual([["task.abandon", "grant"], ["task.abandon", "revoke"]]);
@@ -86,7 +88,7 @@ describe("an upgrade from v32 to the adopted gate decision and permission names"
     expect(peek(snapshot)).toEqual(expected);
 
     s.answerGateDecision(WORKER, written.pending, "allow", "the rules allow it");
-    expect(s.listGateDecisions().map((gate) => gate.decision)).toEqual(["allow", "deny", "allow"]);
+    expect(gateDecisionsOf(s).map((gate) => gate.decision)).toEqual(["allow", "deny", "allow"]);
   });
 });
 

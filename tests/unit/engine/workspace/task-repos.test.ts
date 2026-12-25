@@ -9,6 +9,7 @@ import { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "../../../..
 import { git } from "../../../lib/git.ts";
 import { gitRepo } from "../../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
+import { writeImport } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -40,7 +41,7 @@ describe("tasks that name no repo once the project is a workspace", () => {
       const pulled = store.appendTask(PLANNER, { issueId: issue, title: "With a pull request" });
       store.updateTask(PLANNER, pulled, { prUrl: "https://github.com/acme/web/pull/3" });
       const unknown = store.appendTask(PLANNER, { issueId: issue, title: "Nothing shows" });
-      store.recordImport(HUMAN, { source: PLUGIN_IMPORT, repo: "web", detail: { repo: "web", into: null, ids: { tasks: { "7": migrated } } } });
+      writeImport(store, HUMAN, { source: PLUGIN_IMPORT, repo: "web", detail: { repo: "web", into: null, ids: { tasks: { "7": migrated } } } });
       record.set("repos", REPOS);
       return { migrated, branched, pulled, unknown };
     });

@@ -2,6 +2,7 @@
 // through the store the way the engine writes it.
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
+import { writeGateDecision } from "../../lib/record-rows.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
@@ -101,7 +102,7 @@ export function seedRecord(projectDir: string): SeededIds {
         { command: SEED.failedCommand, status: "failed", exitCode: 1, startedAt: "2026-01-01T10:04:20.000Z", endedAt: "2026-01-01T10:04:30.000Z", outputTail: SEED.failedOutput },
       ],
     });
-    store.appendGateDecision(WORKER, { event: "PreToolUse", decision: "deny", reason: SEED.guardReason });
+    writeGateDecision(store, WORKER, { event: "PreToolUse", decision: "deny", reason: SEED.guardReason });
     // An issue and a comment the syncer mirrored from the remote, opened there long before they came in.
     const remote = { remote: "github.com/o/r", remote_updated_at: SEED.mirroredOpened, remote_created_at: SEED.mirroredOpened };
     const mirroredIssueId = store.mirror.createMirrored({ kind: "tmb", source: "syncer", remote: SEED.mirroredAuthor }, "issue", {
