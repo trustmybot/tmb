@@ -19,6 +19,7 @@ import {
   periodLabel,
   periodsChart,
   periodTitle,
+  unboundReviewWords,
   valueBasis,
   valueTip,
   valueWords,
@@ -127,6 +128,7 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
   const overlap = overlapWords(read);
   const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. ${byMeasure(scope.measure, { tokens: 'More or fewer tokens', amount: 'A larger or smaller amount' })} is neither better nor worse. Only a clear change is called at all: with fewer than ${read.minSample} rows behind either value there are ${TOO_FEW}, and where the two values' 95% intervals overlap there is ${NO_CLEAR_DIFFERENCE}.`;
   const notMeasured = notMeasuredWords(read);
+  const unboundReviews = unboundReviewWords(read);
   const leftOut = sessionsLeftOutWords(read.sessionsLeftOut);
   return (
     <div className="min-w-0 space-y-6" data-compare="">
@@ -153,6 +155,11 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
           {notMeasured && (
             <p className="text-xs text-fg-muted" data-not-measured="">
               {notMeasured}
+            </p>
+          )}
+          {unboundReviews && (
+            <p className="text-xs text-fg-muted" data-reviews-left-out="">
+              {unboundReviews}
             </p>
           )}
           {leftOut && (

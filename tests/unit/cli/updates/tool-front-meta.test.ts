@@ -59,4 +59,53 @@ describe("the front forwards a tool call's _meta", () => {
     input.end();
     expect(await front).toBe(0);
   });
+
+  test("onToolCallMeta receives each tools/call's _meta before it is sent on, and a throwing callback does not stop the call", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const answers = new Map<unknown, (answer: Answer) => void>();
+    createInterface({ input: output }).on("line", (line) => {
+      const answer = JSON.parse(line) as Answer;
+      answers.get(answer.id)?.(answer);
+    });
+    const ask = (id: number, method: string, params: Record<string, unknown>) =>
+      new Promise<Answer>((resolve) => {
+        answers.set(id, resolve);
+        input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      });
+    const seenMeta: unknown[] = [];
+    const front = runFront({
+      ownEngine: [process.execPath, ENGINE, "0.0.0-meta"],
+      installedEngine: null,
+      installedVersion: () => null,
+      onWait: () => {},
+      env: { ...process.env },
+      onVersion: () => {},
+      onMoveFailed: () => {},
+      onToolCallMeta: (meta) => {
+        seenMeta.push(meta);
+        if ((meta as { fail?: boolean } | undefined)?.fail) throw new Error("boom");
+      },
+      restartHost: "restart it",
+      reloadTools: "a new chat",
+      program: "tmb",
+      input,
+      output,
+    });
+    ends.push(() => (input.end(), front));
+    await ask(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    expect(seenMeta).toEqual([]);
+
+    const first = await ask(2, "tools/call", { name: "meta", arguments: {}, _meta: { sessionId: "s-1", fail: true } });
+    expect(first.result?.isError).toBeFalsy();
+    expect(JSON.parse(first.result!.content![0]!.text)).toEqual({ sessionId: "s-1", fail: true });
+
+    const second = await ask(3, "tools/call", { name: "meta", arguments: {} });
+    expect(second.result?.isError).toBeFalsy();
+    expect(seenMeta).toEqual([{ sessionId: "s-1", fail: true }, undefined]);
+
+    input.end();
+    expect(await front).toBe(0);
+  });
 });

@@ -50,7 +50,7 @@ const noModelTitle = ({ runs, sessions }: InsightFilterOption) =>
   `${[...(runs > 0 || sessions === 0 ? [counted(runs, 'run')] : []), ...(sessions > 0 ? [counted(sessions, 'main session')] : [])].join(' and ')} whose record names no model. ${NO_MODEL_COUNTS_NO_TOKEN_USE}`;
 
 /** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each; only a role is marked as a main session's. */
-export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
+export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): Array<FacetOption & { count: number }> =>
   ((options as Record<string, InsightFilterOption[] | undefined> | undefined)?.[field.key] ?? [])
     .map((o) => {
       const value = o.value ?? NO_VALUE;

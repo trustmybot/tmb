@@ -6,8 +6,11 @@ import { amountValues, DEFAULT_LABEL_GROUP, type DimensionValues, MIN_SAMPLE, mo
 import type { HeldAmount } from "./amounts.ts";
 import type { Intent } from "./intents.ts";
 
-/** What a run of the pivot was for: a task, its review included, a review of a whole feature branch, or neither. */
-export type RunWork = "task" | "branch_review" | "no_task";
+/** What a run of the pivot was for: a task, its review included, a review of a whole pull request or of work in none yet, or neither. */
+export type RunWork = "task" | "pull_request_review" | "unbound_review" | "no_task";
+
+/** A pull request as Explore names it; its title is null until the syncer reads it. */
+export type PivotPullRequest = { id: string; title: string | null; url: string };
 
 /** An agent run as Explore reads it, each measure null when the record holds none. */
 export type ExploredRun = {
@@ -17,7 +20,8 @@ export type ExploredRun = {
   dimensions: DimensionValues;
   host: string | null;
   repo: string | null;
-  feature: string | null;
+  /** The pull request the run's work belongs to; null while it is in none. */
+  pullRequest: PivotPullRequest | null;
   issue: WorkIssue | null;
   intent: Intent | null;
   work: RunWork;
@@ -50,7 +54,7 @@ const VALUES_OF = {
   effort: (run) => [run.dimensions.effort],
   host: (run) => [run.host],
   repo: (run) => [run.repo],
-  feature: (run) => [run.feature],
+  pull_request: (run) => [run.pullRequest?.id ?? null],
   type: (run) => [run.issue?.type ?? null],
   area: (run) => (areasOf(run.issue).length === 0 ? [null] : areasOf(run.issue)),
   intent: (run) => [run.intent?.id ?? null],
@@ -153,6 +157,8 @@ export type PivotResult = {
   severalAreas: number;
   /** The intents the runs are grouped by, by title; none when no dimension is the intent. */
   intents: Intent[];
+  /** The pull requests the runs are grouped by; none when no dimension is the pull request. */
+  pullRequests: PivotPullRequest[];
   /** The values of the first dimension: weeks in order, else those with most runs first. */
   groups: Array<string | null>;
   /** The values of the second dimension the chart names, in order; none without one, or with several periods. */
@@ -180,6 +186,7 @@ export function pivotOf(db: Database, periods: ReadonlyArray<readonly ExploredRu
     amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
     severalAreas: group === "area" || split === "area" ? runs.filter((run) => areasOf(run.issue).length > 1).length : 0,
     intents: group === "intent" || split === "intent" ? [...new Map(runs.flatMap(({ intent }) => (intent === null ? [] : [[intent.id, intent] as const]))).values()].sort((a, b) => a.title.localeCompare(b.title)) : [],
+    pullRequests: group === "pull_request" || split === "pull_request" ? [...new Map(runs.flatMap(({ pullRequest }) => (pullRequest === null ? [] : [[pullRequest.id, pullRequest] as const]))).values()] : [],
     groups: group === "week" ? groups.sort((a, b) => a!.localeCompare(b!)) : groups,
     splits,
     cells,

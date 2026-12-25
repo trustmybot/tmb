@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { messageOf, runGit, withoutHandOverVariables } from "../../engine/index.ts";
-import { hostFolder, isObject, type JsonObject, readJsonObject } from "../common/index.ts";
+import { hostFolder, isObject, type JsonObject, programCall, readJsonObject } from "../common/index.ts";
 import { HOST_COMMAND, SERVER_KEY, USER_CONFIG_FILE } from "./host.ts";
 
 /** How long one `claude mcp` command may take before tmb stops waiting for it. */
@@ -25,12 +25,19 @@ export function runsCommand(entry: JsonObject | null, command: readonly string[]
   return entry !== null && JSON.stringify(commandOfEntry(entry)) === JSON.stringify(command);
 }
 
-/** Runs `claude <args>` in the project, with no shell; throws naming the command and what it said when it fails. */
+/** Runs `claude <args>` in the project, with no shell unless `claude` is a batch file on Windows; throws naming the command and what it said when it fails. */
 function runClaude(projectDir: string, args: readonly string[]): void {
   const command = `\`${[HOST_COMMAND, ...args].map((word) => (word === "" || /\s/.test(word) ? JSON.stringify(word) : word)).join(" ")}\``;
   const binary = Bun.which(HOST_COMMAND, { PATH: process.env.PATH ?? "" });
   if (!binary) throw new Error(`${command} could not run: no \`${HOST_COMMAND}\` is on the PATH`);
-  const result = spawnSync(binary, args, { cwd: projectDir, encoding: "utf8", timeout: CLAUDE_TIMEOUT_MS, env: withoutHandOverVariables(process.env) });
+  const call = programCall(binary, args);
+  const result = spawnSync(call.file, call.args, {
+    cwd: projectDir,
+    encoding: "utf8",
+    timeout: CLAUDE_TIMEOUT_MS,
+    env: withoutHandOverVariables(process.env),
+    ...(call.verbatim ? { windowsVerbatimArguments: true } : {}),
+  });
   if (result.error) throw new Error(`${command} could not run: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`${command} exited ${result.status}: ${`${result.stderr}\n${result.stdout}`.trim() || "it said nothing"}`);
 }

@@ -22,6 +22,8 @@ const ago = (days: number, minutes = 0) => new Date(NOW - days * 86_400_000 + mi
 const dayBack = (days: number) => ago(days).slice(0, 10);
 const [OLD, NEW, NEWEST] = ["0.1.0-dev.98.gh1", "0.1.0-dev.398.gh651", "0.1.0-dev.400.gh700"];
 
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const prUrlOf = (branch: string) => `https://github.com/o/r/pull/${Number(branch.split("/")[1]) + 1}`;
 type Seeded = { role: "worker" | "reviewer"; model: string; output: number | null; days: number; version: string | null; branch: string; labels: string[] };
 const runs: Seeded[] = [
   // Twelve per role and model, on the old version ten days ago and the new one three days ago.
@@ -45,7 +47,8 @@ beforeAll(async () => {
   const store = opened.store;
   const ids: string[] = [];
   try {
-    const branches = new Map([...new Set(runs.map(({ branch }) => branch))].map((name) => [name, store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: "0123456789abcdef0123456789abcdef01234567" })]));
+    const branches = new Map([...new Set(runs.map(({ branch }) => branch))].map((name) => [name, store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT })]));
+    for (const [name, id] of branches) store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: prUrlOf(name), prHeadCommit: COMMIT });
     for (const { role, model, output, days, branch, labels } of runs) {
       const issueId = store.createIssue(PLANNER, { title: "Work", labels });
       const taskId = store.appendTask(PLANNER, { issueId, title: "Work", state: "in_progress", kind: "code", featureId: branches.get(branch)! });
@@ -115,8 +118,8 @@ describe("the pivot read", () => {
   });
 
   test("past six values of the second dimension the chart takes the median of all the others together", async () => {
-    const { splits, bars, cells } = await pivot("pivot_group=role&pivot_split=feature");
-    expect(splits).toEqual(["feat/0", "feat/1", "feat/2", "feat/3", "feat/4", "feat/5"]);
+    const { splits, bars, cells, pullRequests } = await pivot("pivot_group=role&pivot_split=pull_request");
+    expect(splits.map((id) => pullRequests.find((pull) => pull.id === id)?.url)).toEqual([0, 1, 2, 3, 4, 5].map((n) => prUrlOf(`feat/${n}`)));
     expect(cells).toHaveLength(16);
     const other = bars.find((bar) => bar.other && bar.group === "worker")!;
     expect(other).toMatchObject({ split: null, value: nearestRank(outputs((run) => run.role === "worker" && ["feat/6", "feat/7"].includes(run.branch)), 50), measured: 4 });

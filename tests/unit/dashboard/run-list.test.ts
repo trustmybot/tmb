@@ -9,7 +9,6 @@ const row = (id: string, day: number | null, more: Partial<ListedRun> = {}): Lis
   kind: "run",
   id,
   title: null,
-  feature: null,
   dimensions: { role: "worker", vendor: null, family: null, model: null, effort: null },
   outcome: "finished",
   ending: null,

@@ -53,14 +53,14 @@ export function EscapesToCi({ escapes }: Pick<RemoteFailuresModel, 'escapes'>) {
   );
 }
 
-/** The headline rate, of passed branch reviews, and the task rate below it in small text. */
+/** The headline rate, of passed pull request reviews, and the task rate below it in small text. */
 export function RemoteFailureRates({ model, choice }: { model: RemoteFailuresModel; choice: RemoteFailureChoice }) {
-  const { rate, branches } = model.branchReviews[choice];
+  const { rate, pullRequests } = model.pullRequestReviews[choice];
   return (
     <>
-      <div className="space-y-1.5" data-branch-reviews-passed="">
+      <div className="space-y-1.5" data-pull-request-reviews-passed="">
         <RateTile {...rate} />
-        {branches && <p className="text-xs text-fg-muted">{branches}.</p>}
+        {pullRequests && <p className="text-xs text-fg-muted">{pullRequests}.</p>}
       </div>
       <div role="group" aria-label={model.tasks.title} className="space-y-1.5 text-xs text-fg-muted" data-tasks-past-review="">
         <p>

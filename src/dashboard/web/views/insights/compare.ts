@@ -186,6 +186,10 @@ export function notMeasuredWords({ periods }: Pick<Periods, 'periods'>): string 
   return lines.length === 0 ? null : lines.join(' ');
 }
 
+/** How many reviews of each period the first-pass review rate leaves out as their work is in no pull request yet; null when it leaves out none. */
+export const unboundReviewWords = ({ periods }: Pick<Periods, 'periods'>): string | null =>
+  periods.every((period) => period.notInPullRequest === 0) ? null : `Reviews of work not in a pull request yet, left out of the first-pass review rate: ${periods.map((period, place) => `${exactCount(period.notInPullRequest)} in ${periodLabel(place)}`).join(', ')}.`;
+
 /** Every period's bucket of each day or week number, undefined past the period's end. */
 const alignedRows = ({ periods }: Pick<Periods, 'periods'>): Array<Array<ComparedBucket | undefined>> =>
   Array.from({ length: Math.max(...periods.map(({ buckets }) => buckets.length)) }, (_, i) => periods.map(({ buckets }) => buckets[i]));

@@ -68,8 +68,8 @@ describe("amount per task", () => {
 
 test("a pull request adds up the runs of its tasks, is left out with one not priced, and one with no run is only counted", () => {
   const pull = (id: string, taskIds: string[]) => ({ id, url: `u/${id}`, name: id, mergedOn: "2026-12-11", taskIds });
-  const costs = pullRequestCostsOf([pull("whole", ["t1", "t2"]), pull("partly", ["t3"]), pull("none", ["t9"])], byTask(TASK_RUNS));
-  expect(costs).toMatchObject({ amount: { count: 1, notMeasured: 1, median: 8, tally: { runs: 5, priced: 4 } }, withoutRuns: 1 });
+  const costs = pullRequestCostsOf([pull("whole", ["t1", "t2"]), pull("partly", ["t3"]), pull("none", ["t9"])], byTask(TASK_RUNS), 2);
+  expect(costs).toMatchObject({ amount: { count: 1, notMeasured: 1, median: 8, tally: { runs: 5, priced: 4 } }, withoutRuns: 1, notInPullRequest: 2 });
   expect(costs.pullRequests).toEqual([{ id: "whole", url: "u/whole", name: "whole", mergedOn: "2026-12-11", tasks: 2, amount: pricedAt(8, 3) }]);
 });
 
@@ -99,7 +99,7 @@ const readOf = (runs: readonly CostRun[], roles = ROLES): InsightCost => ({
   amount: usageAmountOf(runs.map(({ amount }) => useOfRun(amount))),
   models: modelCostsOf(runs),
   tasks: taskCostsOf(TASKS, byTask(runs), ISSUES),
-  pullRequests: pullRequestCostsOf([{ id: "p", url: "u", name: "feat/x", mergedOn: "2026-12-11", taskIds: ["t1"] }], byTask(runs)),
+  pullRequests: pullRequestCostsOf([{ id: "p", url: "u", name: "feat/x", mergedOn: "2026-12-11", taskIds: ["t1"] }], byTask(runs), 0),
   rework: reworkCostsOf(runs, new Map([["t3", { reopenedAt: "2026-12-01", failedAt: null }]])),
   roles,
 });

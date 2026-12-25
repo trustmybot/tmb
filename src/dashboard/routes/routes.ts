@@ -8,7 +8,7 @@ import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
@@ -41,6 +41,9 @@ function refusingPeriods<T>(parse: () => T): T {
 
 /** The runs the Runs & Gates reads keep, from the parameters the page's own address names its filters and search by. */
 const runFiltersOf = (req: Request): RunFilters => refusingPeriods(() => parseRunFilters(new URL(req.url).searchParams, tzOffsetOf(req)));
+
+/** The deliveries the Tasks read keeps, from `delivery`, repeated. */
+const deliveriesOf = (req: Request) => refusingPeriods(() => parseDeliveries(new URL(req.url).searchParams.getAll("delivery")));
 
 /** How many rows of the list the page already shows, 0 when it sends none. */
 function offsetOf(req: Request): number {
@@ -140,12 +143,11 @@ export class DashboardRoutes {
         POST: this.write((_, body) => saveTheme(this.store, this.actor, body), { setting: true }),
       },
       "/api/identity": this.read((req) => projectIdentity(this.store, this.machine, param(req, "account")), "none"),
-      "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
+      "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req), deliveriesOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       // The pull requests as the syncer mirrors them: read only, whatever they are tied to.
       "/api/pull-requests": this.read((req) => refreshed(() => q.pullRequests(this.repoOf(req)))),
       "/api/pull-requests/:id": this.read((req) => refreshed(() => q.pullRequestDetail(req.params.id!))),
-      "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
       "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-list": this.read((req) => q.runList({ filters: runFiltersOf(req), sort: parseRunSort(new URL(req.url).searchParams), offset: offsetOf(req) }, this.repoOf(req))),
       "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),

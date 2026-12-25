@@ -225,6 +225,17 @@ export class Updater {
     if (lease) writeJson(file, { ...lease, ...change });
   }
 
+  /** Adds a host session named by a tool call to a running server's lease, once, keeping every other field and any sessions already on disk. */
+  addHostSession(pid: number, session: HostSession): void {
+    const file = path.join(this.leaseDir, `${pid}.json`);
+    const lease = readJson<Lease>(file);
+    if (!lease) return;
+    if (lease.hostSession?.host === session.host && lease.hostSession.id === session.id) return;
+    const existing = Array.isArray(lease.hostSessions) ? lease.hostSessions : [];
+    if (existing.some((held) => held.host === session.host && held.id === session.id)) return;
+    writeJson(file, { ...lease, hostSessions: [...existing, session] });
+  }
+
   endSession(pid: number = process.pid): void {
     rmSync(path.join(this.leaseDir, `${pid}.json`), { force: true });
   }
@@ -254,7 +265,27 @@ export class Updater {
   connections(projectDir: string): ProjectConnections | null {
     if (!this.tracksSessions) return null;
     const leases = this.leases(-1).filter((lease) => path.resolve(lease.project) === path.resolve(projectDir));
-    return { sessions: leases.flatMap((lease) => lease.hostSession ?? []), unnamed: leases.some((lease) => lease.hostSession === undefined) };
+    const sessionsOf = (lease: Lease): HostSession[] => [
+      ...(lease.hostSession === undefined ? [] : [lease.hostSession]),
+      ...(Array.isArray(lease.hostSessions) ? lease.hostSessions : []),
+    ];
+    const seen = new Set<string>();
+    const sessions: HostSession[] = [];
+    let unnamed = false;
+    for (const lease of leases) {
+      const named = sessionsOf(lease);
+      if (named.length === 0) {
+        unnamed = true;
+        continue;
+      }
+      for (const session of named) {
+        const key = `${session.host}\0${session.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        sessions.push(session);
+      }
+    }
+    return { sessions, unnamed };
   }
 
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */

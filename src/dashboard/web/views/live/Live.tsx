@@ -1,4 +1,4 @@
-import { DeviceDesktopIcon, GitBranchIcon, PlayIcon, PulseIcon, TasklistIcon } from '@primer/octicons-react';
+import { DeviceDesktopIcon, GitPullRequestIcon, PlayIcon, PulseIcon, TasklistIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { LiveSession, LiveWork } from '../../api/index.ts';
 import { Badge, inRepo, pageHref, type Stat, StatTiles, useChosenRepo } from '../../shared/index.ts';
@@ -14,7 +14,7 @@ const liveStats = (work: LiveWork, now: number): Stat[] => [
   { label: 'Live Sessions', value: work.sessions.filter((session) => session.live).length, href: pageHref('runs'), icon: DeviceDesktopIcon, iconClass: 'text-fg-muted' },
   { label: 'Runs Running', value: runningCount(work.runs, now), href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
   { label: OPEN_TASKS_LABEL, value: work.tasks.length, href: pageHref('tasks'), icon: TasklistIcon, iconClass: 'text-fg-muted' },
-  { label: 'Open Feature Branches', value: work.open_features, href: pageHref('tasks'), icon: GitBranchIcon, iconClass: 'text-(--fgColor-done)' },
+  { label: 'Tasks not in a pull request yet', value: work.tasks_in_no_pull_request, href: pageHref('tasks', { delivery: 'none' }), icon: GitPullRequestIcon, iconClass: 'text-fg-muted' },
 ];
 
 function SessionCards({ work, sessions, now, children }: { work: LiveWork; sessions: readonly LiveSession[]; now: number; children?: ReactNode }) {

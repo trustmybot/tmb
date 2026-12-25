@@ -37,21 +37,21 @@ export const clearFilterChanges = (): Record<string, null> => Object.fromEntries
 
 /**
  * What a card says when the filters in force, other than the intent, which reaches every card, do not reach its numbers, decided per read from the
- * rows it reads: a closed task, a check run, a feature branch and an issue name no agent run, and a
+ * rows it reads: a closed task, a check run, a pull request and an issue name no agent run, and a
  * gate decision may name none.
  */
 export const IGNORED_FILTERS = {
   throughput: { note: 'The role, vendor, family, model and effort filters do not apply here: a closed task has no one role, model or effort.', all: true },
   checks: { note: 'The role, vendor, family, model and effort filters do not apply here: a check run names no agent run.', all: true },
-  rework: { note: 'The role, vendor, family, model and effort filters do not apply here: a task or a feature branch has no one role, model or effort.', all: true },
+  rework: { note: 'The role, vendor, family, model and effort filters do not apply here: a task or a pull request has no one role, model or effort.', all: true },
   remoteFailures: { note: 'The role, vendor, family, model and effort filters do not apply here: a remote check names no agent run.', all: true },
   rerunTasks: { note: 'The role filter does not apply here: only worker runs are counted.', all: false },
   hostFirstChecks: { note: 'The role filter does not apply here: a task counts by its worker run.', all: false },
-  leadTime: { note: 'The role, vendor, family, model and effort filters do not apply here: a feature branch has no one role, model or effort.', all: true },
+  leadTime: { note: 'The role, vendor, family, model and effort filters do not apply here: a pull request has no one role, model or effort.', all: true },
   waiting: { note: 'The role, vendor, family, model and effort filters do not apply here: what waits on the Human names no agent run.', all: true },
   backlog: { note: 'The role, vendor, family, model and effort filters do not apply here: an issue opened or closed names no agent run.', all: true },
   gateRefusals: { note: 'The role, vendor, family, model and effort filters do not apply here: a gate decision can name no agent run.', all: true },
-  summary: { note: 'The role, vendor, family, model and effort filters reach only the two token measures here: a task, a feature branch and what waits on the Human have no one role, model or effort.', all: false },
+  summary: { note: 'The role, vendor, family, model and effort filters reach only the two token measures here: a task, a pull request and what waits on the Human have no one role, model or effort.', all: false },
   checkPassRate: { note: 'The check pass rate ignores the role, vendor, family, model and effort filters: a check run names no agent run.', all: false },
 } as const;
 

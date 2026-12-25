@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LiveRun, LiveSession } from '../../api/index.ts';
-import { Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, runModelText } from '../../shared/index.ts';
+import { Avatar, Badge, capitalized, ENTITY_LINK, hrefFor, ReviewedDelivery, runModelText } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 import { hostWords, runState } from './runState.ts';
 
@@ -31,7 +31,11 @@ function RunRow({ run, now }: { run: LiveRun; now: number }) {
           <Avatar author={run.role} size="small" />
           <span className="shrink-0">{capitalized(run.role)}</span>
           <span aria-hidden="true" className="font-normal text-fg-muted">·</span>
-          {run.task_id === null ? (
+          {run.delivery ? (
+            <span className="min-w-0 truncate font-normal">
+              <ReviewedDelivery delivery={run.delivery} />
+            </span>
+          ) : run.task_id === null ? (
             <span className="min-w-0 truncate font-normal text-fg-muted">no task</span>
           ) : (
             <a href={hrefFor('task', run.task_id)} className={`${ENTITY_LINK} min-w-0 truncate font-normal`}>
@@ -40,9 +44,9 @@ function RunRow({ run, now }: { run: LiveRun; now: number }) {
           )}
         </span>
         <span className="block break-words text-xs text-fg-muted">{ranOn}</span>
-        {run.feature_id !== null && (
-          <a href={hrefFor('feature', run.feature_id)} className={`${ENTITY_LINK} block truncate font-mono text-xs`} title="Feature branch">
-            {run.feature_name ?? run.feature_id}
+        {run.issue_id !== null && (
+          <a href={hrefFor('issue', run.issue_id)} className={`${ENTITY_LINK} block truncate text-xs`} title="Issue">
+            {run.issue_title || run.issue_id}
           </a>
         )}
       </span>

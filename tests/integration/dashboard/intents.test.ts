@@ -166,7 +166,7 @@ describe("Insights", () => {
     expect([none.runs, none.sessions, none.sessionsLeftOut]).toEqual([2, 1, []]);
   });
 
-  test("the cards of issues and feature branches take it too, which no other filter reaches", async () => {
+  test("the cards of issues and pull requests take it too, which no other filter reaches", async () => {
     const opened = async (query: string) => (await read<InsightFlow>(`insights/flow?${query}`)).backlog.issues;
     expect(await opened("role=nobody")).toBe(6);
     expect(await opened(`intent=${issues.goal}`)).toBe(3);
@@ -204,7 +204,7 @@ describe("Insights", () => {
   });
 
   test("the page keeps the choice in its address and hands it to the reads", () => {
-    const [shown, flow] = render([{ hash: `#/insights/models?intent=${issues.goal}`, texts: ["Intent: Goal", "Main sessions are left out while an intent is chosen"], selectors: ["[data-filter-count]"] }, { hash: `#/insights/flow?intent=${issues.past}`, texts: ["Lead time per feature branch"] }]);
+    const [shown, flow] = render([{ hash: `#/insights/models?intent=${issues.goal}`, texts: ["Intent: Goal", "Main sessions are left out while an intent is chosen"], selectors: ["[data-filter-count]"] }, { hash: `#/insights/flow?intent=${issues.past}`, texts: ["Lead time per pull request"] }]);
     expect(shown!.found["[data-filter-count]"]).toEqual(["1 filter"]);
     expect(shown!.reads.some((url) => url.includes("insights/tokens") && url.includes(`intent=${issues.goal}`))).toBe(true);
     expect(flow!.text).not.toContain("do not apply here");

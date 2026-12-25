@@ -4,6 +4,7 @@ import { Badge } from '../../shared/index.ts';
 import { Button, Label, RelativeTime } from '../../ui/index.ts';
 import { Composer } from './Composer.tsx';
 import { IssueEditor } from './IssueEditor.tsx';
+import { LinkedPullRequests } from './LinkedPullRequests.tsx';
 import { MirroredFrom, openedAt } from './remote.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { CommentCard, Timeline } from './Timeline.tsx';
@@ -40,6 +41,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
             badge={<Label variant="secondary">Author</Label>}
             body={String(issue['body'] ?? '')}
           />
+          <LinkedPullRequests groups={detail.task_groups} />
           <Timeline comments={comments} inForce={inForce} />
           <Composer id={id} open={open} updatedAt={String(issue['updated_at'])} />
         </div>

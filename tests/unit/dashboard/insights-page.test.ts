@@ -790,11 +790,12 @@ const quality: InsightQuality = {
   checksPassed: 1,
   verdicts: { pass: 2, fail: 4 },
   attempts: [
-    { kind: "feature", id: "f1", name: "charts", attempts: 3, passed: true },
-    { kind: "task", id: "t1", name: "Passes first", attempts: 1, passed: true },
-    { kind: "task", id: "t2", name: "Fails once", attempts: 1, passed: false },
+    { kind: "pull_request", id: "p1", name: "Charts", url: "https://github.com/o/r/pull/7", attempts: 3, passed: true },
+    { kind: "task", id: "t1", name: "Passes first", url: null, attempts: 1, passed: true },
+    { kind: "task", id: "t2", name: "Fails once", url: null, attempts: 1, passed: false },
   ],
   notMeasured: 1,
+  notInPullRequest: 2,
   firstChecks: { tasks: 12, passed: 9, failedWork: 1, failedSetup: 2, notMeasured: 1 },
   failingChecks: {
     commands: {
@@ -832,19 +833,20 @@ const quality: InsightQuality = {
   intervals: { firstChecks: { low: 0.47, high: 0.91 }, firstPass: { low: 0.06, high: 0.79 }, checkPass: { low: 0.09, high: 0.91 }, reviewsPassed: { low: 0.1, high: 0.7 } },
   rework: {
     tasks: { passedFirst: { count: 9, total: 12, interval: { low: 0.47, high: 0.91 } }, reopened: { count: 3, total: 13, interval: { low: 0.08, high: 0.5 } } },
-    branches: { passedFirst: { count: 1, total: 4, interval: { low: 0.05, high: 0.7 } }, reopened: { count: 0, total: 4, interval: { low: 0, high: 0.49 } } },
+    pullRequests: { passedFirst: { count: 1, total: 4, interval: { low: 0.05, high: 0.7 } }, reopened: { count: 0, total: 4, interval: { low: 0, high: 0.49 } } },
+    notInPullRequest: 2,
     causes: [{ cause: "reopened", count: 3 }, { cause: "pull_request_fix", count: 1 }],
     tasksReopened: 3,
   },
   remoteFailures: {
-    branchReviews: { failed: { count: 10, total: 55, interval: { low: 0.1, high: 0.3 } }, branches: 14, branchesFailed: 5, failedAfter: { count: 4, total: 55, interval: { low: 0.03, high: 0.17 } }, branchesFailedAfter: 3 },
+    pullRequestReviews: { failed: { count: 10, total: 55, interval: { low: 0.1, high: 0.3 } }, pullRequests: 14, pullRequestsFailed: 5, failedAfter: { count: 4, total: 55, interval: { low: 0.03, high: 0.17 } }, pullRequestsFailedAfter: 3, notInPullRequest: 4 },
     passedReview: { count: 7, total: 12, interval: { low: 0.32, high: 0.81 } },
     escapes: [
       { id: "pull1", url: "https://github.com/o/r/pull/12", name: "feat/charts", verdict: "pass", reviewedAt: "2026-12-20T12:00:00.000Z", checks: [{ id: "c1", name: "lint", url: "https://github.com/o/r/runs/1" }, { id: "c2", name: "test", url: null }] },
       { id: "pull2", url: "https://github.com/o/r/pull/13", name: "https://github.com/o/r/pull/13", verdict: "pass", reviewedAt: "2026-12-19T12:00:00.000Z", checks: [{ id: "c3", name: "build", url: null }] },
     ],
     endings: [{ ending: "fixed", failed: 9, passedReview: 6 }, { ending: "closed", failed: 1, passedReview: 1 }, { ending: "open", failed: 1, passedReview: 0 }, { ending: null, failed: 1, passedReview: 0 }],
-    tasks: { failedAfter: { count: 3, total: 12, interval: { low: 0.09, high: 0.53 } }, reviewedAlone: 1, reviewedWithBranch: 11, withoutReview: 40 },
+    tasks: { failedAfter: { count: 3, total: 12, interval: { low: 0.09, high: 0.53 } }, reviewedAlone: 1, reviewedTogether: 11, withoutReview: 40 },
   },
   taskRuns: {
     amount: unpriced(8),
@@ -855,30 +857,30 @@ const quality: InsightQuality = {
     notMeasured: 1,
   },
   rerunTasks: { tasks: { rows: [{ id: "t1", title: "Dear", runs: 6 }, { id: "t3", title: "Again", runs: 2 }], more: 1 }, rerun: 3, withRuns: 12 },
-  reviewFailures: { reviews: 9, failed: 4, findings: 7, areas: [{ area: "area/engine", findings: 6, reviews: 2 }, { area: "area/dashboard", findings: 4, reviews: 1 }, { area: null, findings: 1, reviews: 1 }], severalAreas: 1, withoutBlocking: 1 },
+  reviewFailures: { reviews: 9, failed: 4, findings: 7, areas: [{ area: "area/engine", findings: 6, reviews: 2 }, { area: "area/dashboard", findings: 4, reviews: 1 }, { area: null, findings: 1, reviews: 1 }], severalAreas: 1, withoutBlocking: 1, notInPullRequest: 3 },
 };
 
 describe("rework", () => {
-  test("tasks and feature branches apart, each rate with its count and interval, and one with nothing to rate named as not measured", () => {
+  test("tasks and pull requests apart, each rate with its count and interval, and one with nothing to rate named as not measured", () => {
     const m = rework.reworkRates(quality);
     expect(m.strips.map((strip: { title: string; items: { label: string }[] }) => [strip.title, strip.items.map((item) => item.label)])).toEqual([
       ["Tasks", ["passed first time", "reopened"]],
-      ["Feature branches", ["passed first time (too few to compare)", "reopened (too few to compare)"]],
+      ["Pull requests", ["passed first time (too few to compare)", "reopened (too few to compare)"]],
     ]);
     expect(m.strips[0].items[0]).toMatchObject({ value: 0.75, interval: { low: 0.47, high: 0.91 }, basis: "9 of 12 tasks · 95% interval 47% to 91%" });
     const unrated = rework.reworkRates({ ...quality, rework: { ...quality.rework, tasks: { ...quality.rework.tasks, passedFirst: { count: 0, total: 0, interval: null } } } });
     expect(unrated.table.rows).toContainEqual(["Tasks", "passed first time", 0, 0, "not measured", "not measured"]);
     expect(unrated.remarks).toContain("Tasks, passed first time: not measured in this period.");
-    expect(m.basis).toBe("13 tasks; 4 feature branches, too few to compare");
+    expect(m.basis).toBe("13 tasks; 4 pull requests, too few to compare");
     expect(m.strips[1].items[1]).toMatchObject({ value: 0 });
   });
 
   test("a reopen rate in a period with no reopening is not measured and draws no 0%", () => {
-    const m = rework.reworkRates({ ...quality, rework: { ...quality.rework, branches: { ...quality.rework.branches, reopened: { count: null, total: 4, interval: null } } } });
+    const m = rework.reworkRates({ ...quality, rework: { ...quality.rework, pullRequests: { ...quality.rework.pullRequests, reopened: { count: null, total: 4, interval: null } } } });
     expect(m.strips[1].items.map((item: { label: string }) => item.label)).toEqual(["passed first time (too few to compare)"]);
     expect(m.strips[1].label).not.toContain("reopened");
-    expect(m.table.rows).toContainEqual(["Feature branches", "reopened", "not measured", 4, "not measured", "not measured"]);
-    expect(m.remarks).toContain("Feature branches, reopened: not measured in this period.");
+    expect(m.table.rows).toContainEqual(["Pull requests", "reopened", "not measured", 4, "not measured", "not measured"]);
+    expect(m.remarks).toContain("Pull requests, reopened: not measured in this period.");
   });
 
   test("the causes of reopening in words, and none where tasks were checked and none went back", () => {
@@ -914,22 +916,22 @@ describe("rework", () => {
     expect(rework.rerunTasks({ ...quality, rerunTasks: { ...none, withRuns: 0 } })).toMatchObject({ empty: true, emptyText: undefined });
   });
 
-  test("why branch reviews fail: blocking findings by area, on how many failed reviews, and what the grouping is", () => {
+  test("why reviews fail: blocking findings by area, on how many failed reviews, and what the grouping is", () => {
     const m = rework.reviewFailures(quality);
     expect(m.items.map((item: { label: string; value: number; basis: string }) => [item.label, item.value, item.basis])).toEqual([
       ["area/engine", 6, "on 2 failed reviews, too few to compare"],
       ["area/dashboard", 4, "on 1 failed review, too few to compare"],
       ["no area label", 1, "on 1 failed review, too few to compare"],
     ]);
-    expect(m).toMatchObject({ empty: false, basis: "4 failed reviews, too few to compare, of 9 feature branch reviews", note: "1 failed review with no blocking finding", label: "7 blocking findings in 4 failed reviews, too few to compare." });
+    expect(m).toMatchObject({ empty: false, basis: "4 failed reviews, too few to compare, of 9 pull request reviews", note: "1 failed review with no blocking finding; 3 reviews of work not in a pull request yet, left out", label: "7 blocking findings in 4 failed reviews, too few to compare." });
     expect(m.remarks).toEqual([
-      "The record stores no category for a finding, so findings are grouped by the area labels of the issues on the reviewed branch.",
-      "1 failed review of a branch in several areas counts under each, so the bars add up to more than 7 findings.",
+      "The record stores no category for a finding, so findings are grouped by the area labels of the issues of the pull request's tasks.",
+      "1 failed review of a pull request in several areas counts under each, so the bars add up to more than 7 findings.",
     ]);
     expect(m.table.rows).toEqual([["area/engine", 6, 2], ["area/dashboard", 4, 1], ["no area label", 1, 1]]);
-    expect(rework.reviewFailures({ ...quality, reviewFailures: { ...quality.reviewFailures, reviews: 30, failed: 12 } }).label).toBe("7 blocking findings in 12 failed reviews; most on branches with area/engine, 6.");
-    const none = { reviews: 5, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 };
-    expect(rework.reviewFailures({ ...quality, reviewFailures: none })).toMatchObject({ empty: true, emptyText: "No feature branch review failed" });
+    expect(rework.reviewFailures({ ...quality, reviewFailures: { ...quality.reviewFailures, reviews: 30, failed: 12 } }).label).toBe("7 blocking findings in 12 failed reviews; most on pull requests with area/engine, 6.");
+    const none = { reviews: 5, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0, notInPullRequest: 0 };
+    expect(rework.reviewFailures({ ...quality, reviewFailures: none })).toMatchObject({ empty: true, emptyText: "No pull request review failed" });
     expect(rework.reviewFailures({ ...quality, reviewFailures: { ...none, failed: 1, withoutBlocking: 1 } }).emptyText).toBe("No failed review names a blocking finding");
     expect(rework.reviewFailures({ ...quality, reviewFailures: { ...none, reviews: 0 } }).emptyText).toBeUndefined();
   });
@@ -937,23 +939,24 @@ describe("rework", () => {
 
 describe("failed remote checks", () => {
   const NONE = { count: 0, total: 0, interval: null };
-  const NO_REVIEWS = { failed: NONE, branches: 0, branchesFailed: 0, failedAfter: NONE, branchesFailedAfter: 0 };
-  const NO_TASKS = { failedAfter: NONE, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 0 };
+  const NO_REVIEWS = { failed: NONE, pullRequests: 0, pullRequestsFailed: 0, failedAfter: NONE, pullRequestsFailedAfter: 0, notInPullRequest: 0 };
+  const NO_TASKS = { failedAfter: NONE, reviewedAlone: 0, reviewedTogether: 0, withoutReview: 0 };
   const ended = (m: Segments) => m.segments.map(({ series, value }) => [series.word, value]);
 
   test("how many failed, the share our review had passed with its denominator in words, and how each ended with the shared word, icon and tone", () => {
     const m = remoteFailures(quality);
+    expect(m.note).toContain("4 reviews of work not in a pull request yet, left out");
     expect(ui.rateWords(m.passedReview)).toBe("7 of 12 failed remote checks had passed our review");
-    expect(m).toMatchObject({ empty: false, basis: "12 failed remote checks", label: "10 of 55 passed branch reviews, on 5 of 14 feature branches, had a failed remote check on the reviewed commit; 12 failed remote checks, 7 of them passed by our review first; 3 of 12 reviewed tasks then failed one" });
+    expect(m).toMatchObject({ empty: false, basis: "12 failed remote checks", label: "10 of 55 passed pull request reviews, on 5 of 14 pull requests, had a failed remote check on the reviewed commit; 12 failed remote checks, 7 of them passed by our review first; 3 of 12 reviewed tasks then failed one" });
     expect(ended(m.endings.all)).toEqual([["fixed", 9], ["still failing", 1], ["closed while failing", 1], ["not known yet", 1]]);
     expect(m.endings.all.segments.map(({ series }: Segments["segments"][number]) => STATUS[series.key])).toEqual(m.endings.all.segments.map(({ series }: Segments["segments"][number]) => expect.objectContaining({ icon: series.icon, tone: series.tone, word: series.word })));
     expect(m.table).toEqual({
       columns: ["Figure", "Count", "Of", "Percent", "95% interval"],
       rows: [
-        ["Passed branch reviews with a failed remote check", 10, 55, "18%", "10% to 30%"],
-        ["Feature branches with such a review", 5, 14, "36%", "none"],
-        ["Passed branch reviews that a remote check then failed", 4, 55, "7%", "3% to 17%"],
-        ["Feature branches with such a review", 3, 14, "21%", "none"],
+        ["Passed pull request reviews with a failed remote check", 10, 55, "18%", "10% to 30%"],
+        ["Pull requests with such a review", 5, 14, "36%", "none"],
+        ["Passed pull request reviews that a remote check then failed", 4, 55, "7%", "3% to 17%"],
+        ["Pull requests with such a review", 3, 14, "21%", "none"],
         ["Tasks that passed our review, then failed a remote check", 3, 12, "25%", "9% to 53%"],
         ["Failed remote checks that our review had passed: fixed", 6, 9, "67%", "none"],
         ["Failed remote checks that our review had passed: still failing", 0, 1, "0%", "none"],
@@ -973,38 +976,38 @@ describe("failed remote checks", () => {
     expect(shown()).toContain('aria-checked="true" tabindex="0" class="min-h-7');
     expect(textOf(shown())).toContain("12 failed remote checks");
     expect(textOf(shown("passed_review"))).toContain("7 failed remote checks our review had passed");
-    for (const words of ["10 of 55 passed branch reviews had a failed remote check on the commit they reviewed", "Feature branches with such a review: 5 of 14."]) expect(textOf(shown())).toContain(words);
-    for (const words of ["4 of 55 passed branch reviews had a remote check fail after they passed the commit", "Feature branches with such a review: 3 of 14."]) expect(textOf(shown("passed_review"))).toContain(words);
+    for (const words of ["10 of 55 passed pull request reviews had a failed remote check on the commit they reviewed", "Pull requests with such a review: 5 of 14."]) expect(textOf(shown())).toContain(words);
+    for (const words of ["4 of 55 passed pull request reviews had a remote check fail after they passed the commit", "Pull requests with such a review: 3 of 14."]) expect(textOf(shown("passed_review"))).toContain(words);
     expect(m.escapes.title).toBe("Escapes to CI: 2 pull requests");
     const escapes = renderToStaticMarkup(createElement(EscapesToCi, { escapes: m.escapes }));
     expect(escapes.match(/data-escape="/g)).toHaveLength(2);
     for (const words of ["feat/charts #12", "https://github.com/o/r/pull/13", "Local review:", "Failed remote checks: lint, test", "Failed remote check: build"]) expect(textOf(escapes)).toContain(words);
     for (const id of ["pull1", "pull2"]) expect(escapes).toContain(`href="#/pulls/${id}"`);
-    const none = remoteFailures({ ...quality, remoteFailures: { branchReviews: NO_REVIEWS, passedReview: { count: 0, total: 1, interval: null }, escapes: [], endings: [{ ending: "open", failed: 1, passedReview: 0 }], tasks: NO_TASKS } });
+    const none = remoteFailures({ ...quality, remoteFailures: { pullRequestReviews: NO_REVIEWS, passedReview: { count: 0, total: 1, interval: null }, escapes: [], endings: [{ ending: "open", failed: 1, passedReview: 0 }], tasks: NO_TASKS } });
     expect(textOf(shown("passed_review", none))).toContain("No failed remote check had passed our review");
     expect(shown("passed_review", none)).not.toContain("data-segment");
   });
 
-  test("the headline is the passed branch reviews with a failed check, with their interval and feature branches, said to be too few on few", () => {
+  test("the headline is the passed pull request reviews with a failed check, with their interval and pull requests, said to be too few on few", () => {
     const m = remoteFailures(quality);
-    const tile = textOf(renderToStaticMarkup(createElement(ui.RateTile, m.branchReviews.all.rate)));
-    for (const words of ["Passed branch reviews with a failed remote check", "18%", "10 of 55 passed branch reviews had a failed remote check on the commit they reviewed", "95% interval 10% to 30%"]) expect(tile).toContain(words);
+    const tile = textOf(renderToStaticMarkup(createElement(ui.RateTile, m.pullRequestReviews.all.rate)));
+    for (const words of ["Passed pull request reviews with a failed remote check", "18%", "10 of 55 passed pull request reviews had a failed remote check on the commit they reviewed", "95% interval 10% to 30%"]) expect(tile).toContain(words);
     expect(tile).not.toContain("too few");
-    expect(m.branchReviews.all.branches).toBe("Feature branches with such a review: 5 of 14");
-    const withReviews = (branchReviews: object) => remoteFailures({ ...quality, remoteFailures: { ...quality.remoteFailures, branchReviews } });
-    expect(withReviews({ failed: { count: 1, total: 9, interval: { low: 0.02, high: 0.44 } }, branches: 2, branchesFailed: 1, failedAfter: NONE, branchesFailedAfter: 0 }).branchReviews.all.rate.few).toBe("too few to compare");
-    expect(withReviews({ failed: { count: 1, total: 10, interval: { low: 0.02, high: 0.4 } }, branches: 2, branchesFailed: 1, failedAfter: NONE, branchesFailedAfter: 0 }).branchReviews.all.rate.few).toBeUndefined();
+    expect(m.pullRequestReviews.all.pullRequests).toBe("Pull requests with such a review: 5 of 14");
+    const withReviews = (pullRequestReviews: object) => remoteFailures({ ...quality, remoteFailures: { ...quality.remoteFailures, pullRequestReviews } });
+    expect(withReviews({ failed: { count: 1, total: 9, interval: { low: 0.02, high: 0.44 } }, pullRequests: 2, pullRequestsFailed: 1, failedAfter: NONE, pullRequestsFailedAfter: 0, notInPullRequest: 0 }).pullRequestReviews.all.rate.few).toBe("too few to compare");
+    expect(withReviews({ failed: { count: 1, total: 10, interval: { low: 0.02, high: 0.4 } }, pullRequests: 2, pullRequestsFailed: 1, failedAfter: NONE, pullRequestsFailedAfter: 0, notInPullRequest: 0 }).pullRequestReviews.all.rate.few).toBeUndefined();
     const none = withReviews(NO_REVIEWS);
-    expect(none.branchReviews.all.branches).toBeUndefined();
-    expect(none.table.rows[0]).toEqual(["Passed branch reviews with a failed remote check", 0, 0, "not measured", "not measured"]);
-    expect(textOf(renderToStaticMarkup(createElement(ui.RateTile, none.branchReviews.all.rate)))).toContain("not measured: no passed branch reviews yet");
+    expect(none.pullRequestReviews.all.pullRequests).toBeUndefined();
+    expect(none.table.rows[0]).toEqual(["Passed pull request reviews with a failed remote check", 0, 0, "not measured", "not measured"]);
+    expect(textOf(renderToStaticMarkup(createElement(ui.RateTile, none.pullRequestReviews.all.rate)))).toContain("not measured: no passed pull request reviews yet");
   });
 
-  test("the card leads with the branch reviews, and the tasks follow in small text", () => {
+  test("the card leads with the pull request reviews, and the tasks follow in small text", () => {
     const html = renderToStaticMarkup(createElement(RemoteFailureRates, { model: remoteFailures(quality), choice: "all" }));
     const [headline, tasks] = html.split("data-tasks-past-review");
     expect(headline).toContain("data-rate-tile");
-    expect(textOf(headline!)).toContain("Feature branches with such a review: 5 of 14.");
+    expect(textOf(headline!)).toContain("Pull requests with such a review: 5 of 14.");
     expect(tasks).not.toContain("data-rate-tile");
     for (const words of ["Tasks that passed our review, then failed a remote check: 25%", "3 of 12 tasks that passed our review", "95% interval 9% to 53%", "40 finished tasks left out"]) expect(textOf(tasks!)).toContain(words);
   });
@@ -1014,10 +1017,10 @@ describe("failed remote checks", () => {
     expect(ui.rateWords(m.tasks)).toBe("3 of 12 tasks that passed our review then had a failed remote check or were reopened for one");
     expect(m.tasks.interval).toBe("95% interval 9% to 53%");
     expect(m.tasksLeftOut).toBe("40 finished tasks left out: no passing review covers them");
-    expect(m.tasksReviewed).toBe("Of 12 counted tasks, 1 passed a review of its own and 11 passed with their feature branch");
+    expect(m.tasksReviewed).toBe("Of 12 counted tasks, 1 passed a review of its own and 11 passed in a review of the whole change they are part of");
     const withTasks = (tasks: object) => remoteFailures({ ...quality, remoteFailures: { ...quality.remoteFailures, tasks } });
     expect(withTasks({ ...quality.remoteFailures.tasks, withoutReview: 1 }).tasksLeftOut).toBe("1 finished task left out: no passing review covers it");
-    expect(withTasks({ failedAfter: { count: 0, total: 2, interval: { low: 0, high: 0.66 } }, reviewedAlone: 2, reviewedWithBranch: 0, withoutReview: 0 })).toMatchObject({ tasks: { few: "too few to compare" }, tasksLeftOut: undefined });
+    expect(withTasks({ failedAfter: { count: 0, total: 2, interval: { low: 0, high: 0.66 } }, reviewedAlone: 2, reviewedTogether: 0, withoutReview: 0 })).toMatchObject({ tasks: { few: "too few to compare" }, tasksLeftOut: undefined });
   });
 
   test("no reviewed task reads as not measured, never 0%", () => {
@@ -1031,7 +1034,7 @@ describe("failed remote checks", () => {
   test("a rate with no remote check result recorded reads as not measured, and a measured zero as 0%", () => {
     const shown = (count: number | null) => {
       const rate = { count, total: 20, interval: count === null ? null : { low: 0, high: 0.16 } };
-      const m = remoteFailures({ ...quality, remoteFailures: { branchReviews: { failed: rate, branches: 4, branchesFailed: 0, failedAfter: rate, branchesFailedAfter: 0 }, passedReview: NONE, escapes: [], endings: [], tasks: { ...NO_TASKS, failedAfter: rate, reviewedAlone: 20 } } });
+      const m = remoteFailures({ ...quality, remoteFailures: { pullRequestReviews: { failed: rate, pullRequests: 4, pullRequestsFailed: 0, failedAfter: rate, pullRequestsFailedAfter: 0, notInPullRequest: 0 }, passedReview: NONE, escapes: [], endings: [], tasks: { ...NO_TASKS, failedAfter: rate, reviewedAlone: 20 } } });
       return { m, text: textOf(renderToStaticMarkup(createElement(RemoteFailureRates, { model: m, choice: "all" }))) };
     };
     const unmeasured = shown(null);
@@ -1045,18 +1048,18 @@ describe("failed remote checks", () => {
     const zero = shown(0);
     expect(zero.m.endings.all.title).toBe("No remote check failed");
     expect(zero.text).toContain("0%");
-    expect(zero.text).toContain("0 of 20 passed branch reviews");
+    expect(zero.text).toContain("0 of 20 passed pull request reviews");
     expect(zero.text).not.toContain("not measured");
   });
 
   test("reviewed tasks with no failed check still show the card, and left-out tasks alone are named on the empty one", () => {
-    const passedOnly = remoteFailures({ ...quality, remoteFailures: { branchReviews: NO_REVIEWS, passedReview: NONE, escapes: [], endings: [], tasks: { failedAfter: { count: 0, total: 11, interval: { low: 0, high: 0.26 } }, reviewedAlone: 0, reviewedWithBranch: 11, withoutReview: 0 } } });
+    const passedOnly = remoteFailures({ ...quality, remoteFailures: { pullRequestReviews: NO_REVIEWS, passedReview: NONE, escapes: [], endings: [], tasks: { failedAfter: { count: 0, total: 11, interval: { low: 0, high: 0.26 } }, reviewedAlone: 0, reviewedTogether: 11, withoutReview: 0 } } });
     expect(passedOnly).toMatchObject({ empty: false, endings: { all: { title: "No remote check failed", segments: [] } } });
-    expect(remoteFailures({ ...quality, remoteFailures: { branchReviews: NO_REVIEWS, passedReview: NONE, escapes: [], endings: [], tasks: { ...NO_TASKS, withoutReview: 5 } } })).toMatchObject({ empty: true, note: expect.stringContaining("5 finished tasks left out") });
+    expect(remoteFailures({ ...quality, remoteFailures: { pullRequestReviews: NO_REVIEWS, passedReview: NONE, escapes: [], endings: [], tasks: { ...NO_TASKS, withoutReview: 5 } } })).toMatchObject({ empty: true, note: expect.stringContaining("5 finished tasks left out") });
   });
 
   test("a period with none recorded says there is no data, never zero", () => {
-    const m = remoteFailures({ ...quality, remoteFailures: { branchReviews: NO_REVIEWS, passedReview: NONE, escapes: [], endings: [], tasks: NO_TASKS } });
+    const m = remoteFailures({ ...quality, remoteFailures: { pullRequestReviews: NO_REVIEWS, passedReview: NONE, escapes: [], endings: [], tasks: NO_TASKS } });
     expect(m.empty).toBe(true);
     const card = createElement(InsightCard, { title: "Failed remote checks", subtitle: "", q: { data: quality, error: null, refetch: () => {} }, scope: { period: { preset: "7" }, filters: filters.NO_FILTERS, today: "2026-12-21" }, model: () => m, children: () => null });
     expect(renderToStaticMarkup(card)).toContain('data-card-state="empty"');
@@ -1185,7 +1188,7 @@ describe("quality", () => {
     expect(m.firstPass).toEqual({ numerator: 1, denominator: 3, few: "too few to compare", interval: "95% interval 6% to 79%" });
     expect(m.checks).toEqual({ numerator: 1, denominator: 2, few: "too few to compare", interval: "95% interval 9% to 91%" });
     expect(m.table.rows).toEqual([["First-pass rate", 1, 3, "33%", "6% to 79%"], ["Check pass rate", 1, 2, "50%", "9% to 91%"]]);
-    expect(m.note).toBe("1 review or check run not measured");
+    expect(m.note).toBe("1 review or check run not measured; 2 reviews of work not in a pull request yet, left out");
     expect(map.qualityRates({ ...quality, checkRuns: 10 }).checks).not.toHaveProperty("few");
     const none = map.qualityRates({ ...quality, firstPassRate: null, reviewed: 0, passedFirst: 0, checkPassRate: null, checkRuns: 0, checksPassed: 0 });
     expect(none.empty).toBe(true);
@@ -1205,9 +1208,9 @@ describe("quality", () => {
 
   test("reviews until the first pass, one bar per reviewed thing, the ones not passed said so", () => {
     const m: Items & Card = map.reviewAttempts(quality);
-    expect(m.items.map((i) => [i.key, i.label, i.value])).toEqual([["feature:f1", "charts", 3], ["task:t1", "Passes first", 1], ["task:t2", "Fails once (no pass yet)", 1]]);
-    expect(m.table.rows).toEqual([["feature branch", "charts", 3, "yes"], ["task", "Passes first", 1, "yes"], ["task", "Fails once", 1, "no"]]);
-    expect(m.label).toBe("1 of 3 reviewed branches and tasks passed on the first review.");
+    expect(m.items.map((i) => [i.key, i.label, i.value])).toEqual([["pull_request:p1", "Charts #7", 3], ["task:t1", "Passes first", 1], ["task:t2", "Fails once (no pass yet)", 1]]);
+    expect(m.table.rows).toEqual([["pull request", "Charts #7", 3, "yes"], ["task", "Passes first", 1, "yes"], ["task", "Fails once", 1, "no"]]);
+    expect(m.label).toBe("1 of 3 reviewed pull requests and tasks passed on the first review.");
   });
 });
 
@@ -1228,8 +1231,8 @@ describe("flow", () => {
   const issueTokensOf = (of: Partial<InsightFlow["issueTokens"]>): InsightFlow["issueTokens"] => ({ ...spread({}), withoutRuns: 0, runsNotMeasured: 0, amount: { ...spread({}), buckets: [], runsNotPriced: 0, tally: unpriced() }, ...of, buckets: of.buckets ?? [] });
   const read = (part: Partial<InsightFlow>): InsightFlow => ({
     ...byDay,
-    leadTime: { branches: { rows: [], more: 0 }, count: 0, lead: { medianMs: null, measured: 0, interval: null }, merge: { medianMs: null, measured: 0, interval: null }, notMeasured: 0, mergeNotRecorded: 0 },
-    waiting: { pullRequests: nothing, tasks: nothing, branches: nothing, issues: nothing, notMeasured: 0 },
+    leadTime: { notInPullRequest: 0, pullRequests: { rows: [], more: 0 }, count: 0, lead: { medianMs: null, measured: 0, interval: null }, merge: { medianMs: null, measured: 0, interval: null }, notMeasured: 0, mergeNotRecorded: 0 },
+    waiting: { pullRequests: nothing, tasks: nothing, work: nothing, issues: nothing, notMeasured: 0 },
     backlog: { buckets: [], milestones: [], issues: 0, notMeasured: 0 },
     issueTokens: issueTokensOf({}),
     statusToday: { held: true, statuses: [] },
@@ -1240,11 +1243,12 @@ describe("flow", () => {
   });
   const HOUR = 3_600_000;
 
-  test("lead time links each branch, and says a merge with no recorded time is not measured, never zero", () => {
+  test("lead time links each pull request, and says a merge with no recorded time is not measured, never zero", () => {
     const m: Items & Card & { medians: { value: string; basis: string }[]; more?: string } = map.leadTimes(
       read({
         leadTime: {
-          branches: { rows: [{ id: "F1", name: "feat/slow", leadMs: 5 * HOUR, mergeMs: null, merged: true }, { id: "F2", name: "feat/quick", leadMs: HOUR, mergeMs: null, merged: false }], more: 1 },
+          notInPullRequest: 3,
+          pullRequests: { rows: [{ id: "P1", name: "Slow", url: "https://github.com/o/r/pull/4", leadMs: 5 * HOUR, mergeMs: null, merged: true }, { id: "P2", name: "Quick", url: "https://github.com/o/r/pull/5", leadMs: HOUR, mergeMs: null, merged: false }], more: 1 },
           count: 4,
           lead: { medianMs: HOUR, measured: 3, interval: null },
           merge: { medianMs: null, measured: 0, interval: null },
@@ -1253,10 +1257,10 @@ describe("flow", () => {
         },
       }),
     );
-    expect(m.items).toMatchObject([{ label: "feat/slow", value: 5 * HOUR, href: "#/tasks?feature=F1", basis: "merged, time not recorded" }, { label: "feat/quick", basis: "not merged" }]);
-    expect(m.medians.map((x) => [x.value, x.basis])).toEqual([["1 h median", "on 3 feature branches, too few to compare"], ["not measured", "on 0 feature branches"]]);
-    expect(m.more).toBe("and 1 more feature branch");
-    expect(m.note).toBe("1 feature branch with no recorded start or opening not measured; 2 merge times not measured: the record holds the time of a merge only when tmb made it");
+    expect(m.items).toMatchObject([{ label: "Slow #4", value: 5 * HOUR, href: "#/pulls/P1", basis: "merged, time not recorded" }, { label: "Quick #5", basis: "not merged" }]);
+    expect(m.medians.map((x) => [x.value, x.basis])).toEqual([["1 h median", "on 3 pull requests, too few to compare"], ["not measured", "on 0 pull requests"]]);
+    expect(m.more).toBe("and 1 more pull request");
+    expect(m.note).toBe("1 pull request with no recorded start or opening not measured; 2 merge times not measured: the record holds the merge but not when it was; 3 tasks started in this period not in a pull request yet, left out");
     expect(map.leadTimes(read({})).empty).toBe(true);
   });
 
@@ -1267,14 +1271,14 @@ describe("flow", () => {
         waiting: {
           pullRequests: {
             rows: [
-              { ...item, kind: "pull_request", id: "https://github.com/o/r/pull/1", name: "https://github.com/o/r/pull/1", url: "https://github.com/o/r/pull/1", reviewed: false },
-              ...[2, 3].map((n) => ({ ...item, kind: "feature" as const, id: "F1", name: "feat/charts", url: `https://github.com/o/r/pull/${n}`, reviewed: true })),
+              { ...item, kind: "pull_request", id: "P1", name: "https://github.com/o/r/pull/1", url: "https://github.com/o/r/pull/1", reviewed: false },
+              ...[2, 3].map((n) => ({ ...item, kind: "pull_request" as const, id: `P${n}`, name: "Charts", url: `https://github.com/o/r/pull/${n}`, reviewed: true })),
             ],
             more: 0,
             count: 3,
           },
           tasks: { rows: [{ ...item, kind: "task", id: "T1", name: "Under review" }], more: 0, count: 1 },
-          branches: nothing,
+          work: nothing,
           issues: { rows: [{ ...item, kind: "issue", id: "I1", name: "Sort me", atLeast: true }], more: 11, count: 12 },
           notMeasured: 0,
         },
@@ -1283,10 +1287,10 @@ describe("flow", () => {
     expect(m.groups.map((g: { key: string; count: number; more?: string }) => [g.key, g.count, g.more])).toEqual([["pull-requests", 3, undefined], ["tasks", 1, undefined], ["issues", 12, "11 more issues left out: the list holds the 1 that have waited longest"]]);
     expect(m.basis).toBe("16 items waiting now");
     const markup = renderToStaticMarkup(createElement(WaitingList, { model: m }));
-    expect(markup).toContain('href="https://github.com/o/r/pull/1"');
+    expect(markup).toContain('href="#/pulls/P1"');
     expect(markup).toContain('href="#/issues/I1"');
     expect(markup).toContain('href="#/tasks/T1"');
-    for (const words of ["at least 26 h", "feat/charts #2", "feat/charts #3", "review passed", "no passed review yet", "11 more issues left out"]) expect(textOf(markup, " ")).toContain(words);
+    for (const words of ["at least 26 h", "Charts #2", "Charts #3", "review passed", "no passed review yet", "11 more issues left out"]) expect(textOf(markup, " ")).toContain(words);
     expect(map.waitingOnHuman(read({}))).toMatchObject({ empty: true, emptyText: "Nothing waits on the Human now" });
   });
 
@@ -1354,7 +1358,7 @@ describe("flow", () => {
     expect(map.issueTokens(read({ issueTokens: issueTokensOf({ notMeasured: 1 }) }))).toMatchObject({ empty: true, emptyText: "Not measured: no closed issue has a measured run" });
   });
 
-  test("lead time says the interval around its median, and none where one branch gives none", () => {
+  test("lead time says the interval around its median, and none where one pull request gives none", () => {
     const of = (interval: { low: number; high: number } | null) => map.leadTimes(read({ leadTime: { ...read({}).leadTime, count: 2, lead: { medianMs: HOUR, measured: 2, interval } } })).medians[0];
     expect(of({ low: HOUR, high: 3 * HOUR }).interval).toBe("95% interval 1 h to 3 h");
     expect(of(null)).not.toHaveProperty("interval");
@@ -1647,8 +1651,8 @@ describe("compare periods", () => {
   });
 
   const output = (date: string, outputTokens: number | null, runs: number, notMeasured = 0) => ({ ...day(date), outputTokens, runs, notMeasured, sessions: 0, sessionsNotMeasured: 0, amount: unpriced(runs + notMeasured) });
-  const period1 = { amount: unpriced(13), from: "2026-11-01", to: "2026-11-03", hasData: true, runs: 12, notMeasured: 1, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-11-01", 10, 6), output("2026-11-02", 20, 6), output("2026-11-03", null, 0, 1)] };
-  const period2 = { amount: unpriced(), from: "2026-12-01", to: "2026-12-02", hasData: false, runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-12-01", 0, 0), output("2026-12-02", 0, 0)] };
+  const period1 = { amount: unpriced(13), from: "2026-11-01", to: "2026-11-03", hasData: true, runs: 12, notMeasured: 1, notInPullRequest: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-11-01", 10, 6), output("2026-11-02", 20, 6), output("2026-11-03", null, 0, 1)] };
+  const period2 = { amount: unpriced(), from: "2026-12-01", to: "2026-12-02", hasData: false, runs: 0, notMeasured: 0, notInPullRequest: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-12-01", 0, 0), output("2026-12-02", 0, 0)] };
   const outputs = { ...measure({ kind: "too_few", before: 12, after: 0 }), key: "outputTokens" };
   const both = { ...byDay, sessionsLeftOut: [], periods: [period1, period2], measures: [outputs] };
   const period3 = { ...period1, from: "2026-11-02", to: "2026-11-02", runs: 14, notMeasured: 0, buckets: [output("2026-11-02", 36, 14)] };
@@ -1734,6 +1738,8 @@ describe("compare periods", () => {
   test("a compared value and the not-measured line name main sessions apart from runs", () => {
     const m = { ...measure({ kind: "too_few", before: 4, after: 3 }), periods: [{ value: 1000, basis: 4, sessions: 0, change: null }, { value: 800, basis: 3, sessions: 2, change: { kind: "too_few", before: 4, after: 3 } }] } as const;
     expect(compare.valueBasis(m.periods[0], m.basis, 10)).toBe("4 measured runs, too few to compare");
+    expect(compare.unboundReviewWords({ periods: [period1, period2] })).toBeNull();
+    expect(compare.unboundReviewWords({ periods: [period1, { ...period2, notInPullRequest: 3 }] })).toBe("Reviews of work not in a pull request yet, left out of the first-pass review rate: 0 in Period 1, 3 in Period 2.");
     expect(compare.valueBasis(m.periods[1], m.basis, 10)).toBe("1 measured run and 2 measured main sessions, too few to compare");
     expect(compare.notMeasuredWords({ periods: [period1, { ...period2, sessionsNotMeasured: 2 }] })).toBe(
       "Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2. Main sessions not measured, left out of every token figure: 0 in Period 1, 2 in Period 2.",
@@ -1804,7 +1810,7 @@ describe("work mix", () => {
     labelGroups: ["area", "theme"],
     taskRuns: tally(25, 6, 9000, 0.9, 1),
     withoutIssue: none,
-    branchReviews: tally(4, 3, 1000, 0.1),
+    pullRequestReviews: { ...tally(4, 3, 1000, 0.1), notInPullRequest: 2 },
     coverage: { labelled: 20, withArea: 20, typed: 22 },
     counted: { severalLabels: 1, severalAreas: 1 },
     labels: [
@@ -1835,27 +1841,27 @@ describe("work mix", () => {
     topIssuesByAmount: { count: 0, share: null },
   };
 
-  test("by label: every group is a tile, no area and branch reviews named and apart, with coverage and what is counted twice in words", () => {
+  test("by label: every group is a tile, no area and pull request reviews named and apart, with coverage and what is counted twice in words", () => {
     const m = workMix.labelTokens(read);
-    expect(m.tiles.map((t: { label: string; value: number; apart: boolean }) => [t.label, t.value, t.apart])).toEqual([["no area", 5000, true], ["dashboard", 3000, false], ["docs", 0, false], ["branch review", 1000, true]]);
+    expect(m.tiles.map((t: { label: string; value: number; apart: boolean }) => [t.label, t.value, t.apart])).toEqual([["no area", 5000, true], ["dashboard", 3000, false], ["docs", 0, false], ["pull request review", 1000, true]]);
     expect(m.tiles[1].basis).toBe("30% of all run tokens, 15 runs on 4 issues, 15 min of run time, no amount, 0 of 15 runs priced");
     expect(m.basis).toBe("25 runs on 6 issues: 20 with an area label, 5 without");
     expect(m.note).toBe("1 run not measured");
     expect(m.apartLabel).toBe("Dashed: in no area, or counted apart");
     expect(m.label).toStartWith("area/dashboard used the most output tokens by area, 3k");
     expect(m.remarks.join(" ")).toContain("1 issue with several area labels is counted under each, so the tiles add up to more than the total.");
-    expect(m.remarks.join(" ")).toContain("Counted apart: 4 reviews of whole feature branches, with 3 issues on them, 1k tokens, 10%.");
+    expect(m.remarks.join(" ")).toContain("Counted apart: 4 reviews of whole pull requests, with 3 issues on them, 1k tokens, 10%.");
     expect(m.table.rows).toHaveLength(4);
     expect(m.table.rows.find((row: string[]) => row[0] === "area/docs")).toEqual(["area/docs", 6, 6, 2, "not measured", "not measured", "not measured", "6 min", 0, "no amount", "0 of 6 runs priced", "not priced"]);
   });
 
-  test("a label opens the tiles of its own issues, each a link to its page; branch reviews open none", () => {
+  test("a label opens the tiles of its own issues, each a link to its page; pull request reviews open none", () => {
     const m = workMix.labelTokens(read);
     expect(m.issuesOf.get("label:area/dashboard").tiles).toMatchObject([{ label: "Tabs", value: 3000, href: "#/issues/i2" }]);
     expect(m.issuesOf.get("label:").tiles.map((t: { label: string }) => t.label)).toEqual(["Charts"]);
     const markup = renderToStaticMarkup(createElement(LabelTiles, { model: m }));
     expect(markup).toMatch(/<g role="button"[^>]*aria-label="dashboard: 3,000/);
-    expect(markup).toMatch(/<g role="img"[^>]*aria-label="branch review: 1,000/);
+    expect(markup).toMatch(/<g role="img"[^>]*aria-label="pull request review: 1,000/);
   });
 
   test("by type: the median per issue with its issues and runs, and too few to compare in words in its place", () => {
@@ -1892,7 +1898,7 @@ describe("work mix", () => {
   });
 
   test("with no runs every card is empty, and with none measured it says that instead of no data", () => {
-    const empty: InsightWorkMix = { ...read, taskRuns: none, branchReviews: none, labels: [], types: [], issues: [], areaByType: { areas: [], types: [], cells: [], steps: [], amountSteps: [] }, coverage: { labelled: 0, withArea: 0, typed: 0 }, topIssues: { count: 0, share: null } };
+    const empty: InsightWorkMix = { ...read, taskRuns: none, pullRequestReviews: { ...none, notInPullRequest: 0 }, labels: [], types: [], issues: [], areaByType: { areas: [], types: [], cells: [], steps: [], amountSteps: [] }, coverage: { labelled: 0, withArea: 0, typed: 0 }, topIssues: { count: 0, share: null } };
     for (const model of [workMix.labelTokens, workMix.typeTokens, workMix.areaByType, workMix.topIssues]) {
       expect(model(empty)).toMatchObject({ empty: true, emptyText: undefined });
       expect(model({ ...empty, taskRuns: tally(2, 1, null, null, 2) })).toMatchObject({ empty: true, emptyText: "No run in this period has its tokens measured" });

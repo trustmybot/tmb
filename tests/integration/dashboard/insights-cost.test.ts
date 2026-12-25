@@ -42,7 +42,7 @@ beforeAll(async () => {
       if (low !== null) amounts.push([id, low]);
       return id;
     };
-    const move = (id: string, hours: number, state: string, cause: "folded" | "reopened") => store.backdated(hoursAgo(hours), () => store.updateTask(PLANNER, id, { state, move: { cause, causeRef: cause === "reopened" ? id : null, note: "more" } }));
+    const move = (id: string, hours: number, state: string, cause: "folded" | "reopened") => store.backdated(hoursAgo(hours), () => store.updateTask(PLANNER, id, { state, ...(state === "done" ? { commitSha: "d".repeat(40) } : {}), move: { cause, causeRef: cause === "reopened" ? id : null, note: "more" } }));
     const merge = (n: number, openedHours: number, mergedHours: number) => {
       store.backdated(hoursAgo(openedHours), () => store.updateFeature(PLANNER, featureId, { state: "pr_open", prUrl: prUrl(n), prHeadCommit: COMMIT }));
       store.backdated(hoursAgo(mergedHours), () => store.updateFeature(PLANNER, featureId, { state: "merged" }));
@@ -62,9 +62,10 @@ beforeAll(async () => {
     run("worker", 80, null, failed);
 
     run("reviewer", 79, 5);
-    // Linked by its commit alone, it delivered nothing, so it carries none of the branch's tasks.
+    // Linked by its commit alone, its commits hold none of the branch's tasks, so it carries none.
     const syncer: Actor = { kind: "tmb", source: "syncer" };
-    store.backdated(hoursAgo(82), () => store.mirror.createMirrored(syncer, "pull_request", { repo_id: store.mirror.repoId(syncer, "."), url: prUrl(9), state: "merged", head_commit: COMMIT, feature_id: featureId, link_source: "commit", remote: "github.com/acme/shop", remote_id: "PR_9" }));
+    const linked = store.backdated(hoursAgo(82), () => store.mirror.createMirrored(syncer, "pull_request", { repo_id: store.mirror.repoId(syncer, "."), url: prUrl(9), state: "merged", head_commit: COMMIT, feature_id: featureId, link_source: "commit", remote: "github.com/acme/shop", remote_id: "PR_9" }));
+    store.pullRequestCommits.recordCommits(syncer, linked, [COMMIT], false);
     merge(1, 78, 77);
   } finally {
     store.close();
@@ -110,7 +111,7 @@ describe("the read", () => {
 
   test("a merged pull request carries the tasks done by its merge", async () => {
     const { pullRequests } = await read();
-    expect(pullRequests).toMatchObject({ withoutRuns: 0, amount: { count: 1, median: 4 }, pullRequests: [{ url: prUrl(1), name: "feat/charts", tasks: 1 }] });
+    expect(pullRequests).toMatchObject({ withoutRuns: 0, amount: { count: 1, median: 4 }, pullRequests: [{ url: prUrl(1), name: prUrl(1), tasks: 1 }] });
   });
 
   test("the model filter and the period narrow every figure", async () => {

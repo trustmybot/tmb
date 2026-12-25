@@ -5,7 +5,7 @@ import { type LinePoint, shortNames } from '../../ui/index.ts';
 import { changeLook, NO_CLEAR_DIFFERENCE } from './compare.ts';
 import { durationWords, exactCount, intervalWords, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW, NOT_MEASURED } from './format.ts';
 import { amountFigure, coverageWords, medianAmountTip, medianTokensTip, usageView } from './measure.ts';
-import type { CardModel } from './mappings.ts';
+import { type CardModel, unboundReviewsNote } from './mappings.ts';
 import { hostName, modelName } from './models.ts';
 import { dayWords } from './period.ts';
 
@@ -29,7 +29,7 @@ const PROMPT_WORDS: Record<Exclude<PromptMeasure, 'amount'>, MeasureWords> = {
   firstPassRate: { name: 'First-time pass rate', basis: { one: 'task', many: 'tasks', few: TOO_FEW }, counts: ['runs', 'tasks'], format: percentWords, exact: percentWords, missing: 'No run in this period began a task that was checked' },
   outputTokens: { name: 'Median output tokens per run', basis: { one: 'measured run', many: 'measured runs', few: TOO_FEW }, counts: ['runs'], format: shortCount, exact: (value) => exactCount(Math.round(value)), missing: 'No run in this period has its tokens measured' },
   durationMs: { name: 'Median run time', basis: { one: 'ended run', many: 'ended runs', few: TOO_FEW }, counts: ['runs'], format: durationWords, exact: durationWords, missing: 'No run in this period has ended' },
-  reviews: { name: 'Average reviews until first pass', basis: { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: TOO_FEW }, counts: ['runs', 'reviewed'], format: twoDecimals, exact: twoDecimals, missing: 'No run in this period began work that was reviewed' },
+  reviews: { name: 'Average reviews until first pass', basis: { one: 'reviewed pull request or task', many: 'reviewed pull requests and tasks', few: TOO_FEW }, counts: ['runs', 'reviewed'], format: twoDecimals, exact: twoDecimals, missing: 'No run in this period began work that was reviewed' },
 };
 
 /** How a measure is named and written, an amount in the currency of `whole`. */
@@ -128,6 +128,7 @@ export function promptPanels(read: InsightPrompts, measure: PromptMeasure): Prom
       ),
     },
     basis: measured.map(basisOf).join('; ') || undefined,
+    ...(measure === 'reviews' ? { note: unboundReviewsNote(read.notInPullRequest) } : {}),
     remarks: unmeasured.map(({ role }) => `${role}: ${missingCell}, as ${words.missing.replace('No run in this period', 'no run of this role')}.`),
     ...(measure === 'amount' ? usageView('amount', read.amount, read.minSample).state : {}),
   };

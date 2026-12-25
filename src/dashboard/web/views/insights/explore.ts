@@ -5,7 +5,7 @@ import { intentName, moneyFormat, NO_INTENT } from '../../shared/index.ts';
 import { addDays, type BarListItem, type Cell, type ChartTable, type ColumnCategory, type OrdinarySeries, OTHER_COLOUR, OTHER_KEY, periodColour, type Series } from '../../ui/index.ts';
 import { periodKey, periodLabel, seriesOfPeriod, valueWords, withPeriodColours } from './compare.ts';
 import { bucketName, exactCount, NOT_MEASURED, NOT_PRICED, measuredWords, percentileBasis, plural, RUNS, sampleWords, TOO_FEW } from './format.ts';
-import type { CardModel } from './mappings.ts';
+import { type CardModel, pullRequestName } from './mappings.ts';
 import { amountState, grouped } from './measure.ts';
 import { hostName, modelName } from './models.ts';
 import { dayWords, localToday } from './period.ts';
@@ -44,7 +44,7 @@ export const PIVOT_DIMENSION_WORDS: Readonly<Record<PivotDimension, string>> = {
   effort: 'Effort',
   host: 'Host',
   repo: 'Repo',
-  feature: 'Feature branch',
+  pull_request: 'Pull request',
   type: 'Issue type',
   area: 'Area label',
   intent: 'Intent',
@@ -94,7 +94,7 @@ function valueTitle({ measure, aggregate }: Pivot): string {
 /** The pivot in words: "Median output tokens by model and role". */
 export const pivotTitle = (pivot: Pivot): string => `${valueTitle(pivot)} by ${[pivot.group, ...(pivot.split === null ? [] : [pivot.split])].map((dimension) => lowered(PIVOT_DIMENSION_WORDS[dimension])).join(' and ')}`;
 
-const WORK_WORDS: Readonly<Record<string, string>> = { task: 'On a task', branch_review: 'Feature branch review', no_task: 'With no task' };
+const WORK_WORDS: Readonly<Record<string, string>> = { task: 'On a task', pull_request_review: 'Review of a pull request', unbound_review: 'Review of work not in a pull request yet', no_task: 'With no task' };
 const LAST_DAY_OF_WEEK = 6;
 /** The record's name for the project folder as a repo. */
 const PROJECT_FOLDER = '.';
@@ -181,7 +181,11 @@ export function pivotModel(read: InsightExplore): PivotModel {
   const written = valueFormat(measure, read.amount, aggregate === 'count');
   const comparing = periods.length > 1;
   const intentNames = new Map(read.intents.map((intent) => [intent.id, intentName(intent)]));
-  const nameOf = (dimension: PivotDimension, value: string | null) => (dimension === 'intent' ? (intentNames.get(value ?? '') ?? NO_INTENT) : dimensionValueName(dimension, value, periods));
+  const pullRequestNames = new Map(read.pullRequests.map(({ id, title, url }) => [id, pullRequestName(title ?? url, url)]));
+  const nameOf = (dimension: PivotDimension, value: string | null) => {
+    if (dimension === 'intent') return intentNames.get(value ?? '') ?? NO_INTENT;
+    return dimensionValueName(dimension, dimension === 'pull_request' ? (pullRequestNames.get(value ?? '') ?? value) : value, periods);
+  };
   const basisOf = (cell: PivotCell) => {
     if (aggregate === 'count') return sampleWords(cell.runs, RUNS, minSample);
     const words = measuredWords(cell.measured, basis, minSample);

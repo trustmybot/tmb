@@ -322,7 +322,7 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
   { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: TOO_FEW } },
   { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: TOO_FEW } },
   { key: "closedTasks", name: "Closed tasks", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: TOO_FEW } },
-  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks", few: TOO_FEW } },
+  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed pull request or task", many: "reviewed pull requests and tasks", few: TOO_FEW } },
   { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs", few: TOO_FEW } },
   { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: TOO_FEW } },
 ];
@@ -337,7 +337,7 @@ export const SUMMARY_MEASURES: readonly SummaryMeasure[] = [
   { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: TOO_FEW } },
   { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: TOO_FEW } },
   { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: TOO_FEW } },
-  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: TOO_FEW } },
+  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "pull request", many: "pull requests", few: TOO_FEW } },
   { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: TOO_FEW }, inAmount: { name: "Amount per closed issue", basis: { one: "closed issue with priced runs", many: "closed issues with priced runs", few: TOO_FEW } } },
   { key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS, inAmount: { name: "Median amount per run", basis: PRICED_RUNS } },
   { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: TOO_FEW } },
@@ -795,17 +795,17 @@ export type PerIssue = { issues: number; median: number | null; q1: number | nul
 export type WorkCell = WorkTally & { area: string | null; type: string | null; step: number | null; amountStep: number | null };
 
 export type WorkMix = {
-  /** Every run's amount: of tasks, with no issue, and of branch reviews. */
+  /** Every run's amount: of tasks, with no issue, and of pull request reviews. */
   amount: UsageAmount;
   labelGroup: string;
   /** Every label group the record holds, the default one always among them. */
   labelGroups: string[];
   /** The runs of tasks, each once. */
   taskRuns: WorkTally;
-  /** The runs with neither a task nor a branch to review. */
+  /** The runs with neither a task nor a review. */
   withoutIssue: WorkTally;
-  /** The reviews of a whole feature branch, in no other group; `issues` are those of the branches' tasks. */
-  branchReviews: WorkTally;
+  /** The reviews of a whole pull request, in no other group; `issues` are those of the tasks judged. `notInPullRequest` of them judged work in no pull request yet. */
+  pullRequestReviews: WorkTally & { notInPullRequest: number };
   /** The task runs whose issue has a label of the group, an area, and a type. */
   coverage: { labelled: number; withArea: number; typed: number };
   /** The issues counted under each of their several labels of the group, and under each of their several areas. */
@@ -848,8 +848,8 @@ export const heatStepOf = (value: number | null, steps: readonly number[]): numb
  * period, so that groups and slots do not change with it. An issue with several labels of a group
  * counts under each; one with none, or no type, under null.
  */
-export function workMixOf(taskRuns: readonly WorkRun[], apart: { withoutIssue: readonly WorkRun[]; branchReviews: readonly WorkRun[]; reviewedIssues: number }, issues: readonly WorkIssue[], labelGroup: string): WorkMix {
-  const everyRun = [...taskRuns, ...apart.withoutIssue, ...apart.branchReviews];
+export function workMixOf(taskRuns: readonly WorkRun[], apart: { withoutIssue: readonly WorkRun[]; pullRequestReviews: readonly WorkRun[]; reviewedIssues: number; notInPullRequest: number }, issues: readonly WorkIssue[], labelGroup: string): WorkMix {
+  const everyRun = [...taskRuns, ...apart.withoutIssue, ...apart.pullRequestReviews];
   const amountOf = (runs: readonly WorkRun[]) => usageAmountOf(runs.map((run) => useOfRun(run.amount)));
   const whole = amountOf(everyRun);
   const total = sumOf(everyRun.map((run) => run.outputTokens));
@@ -918,7 +918,7 @@ export function workMixOf(taskRuns: readonly WorkRun[], apart: { withoutIssue: r
     labelGroups: [...new Set([DEFAULT_LABEL_GROUP, ...issues.flatMap((issue) => issue.labels.flatMap((label) => labelGroupOf(label) ?? []))])].sort((a, b) => Number(b === DEFAULT_LABEL_GROUP) - Number(a === DEFAULT_LABEL_GROUP) || a.localeCompare(b)),
     taskRuns: tally(taskRuns),
     withoutIssue: tally(apart.withoutIssue),
-    branchReviews: { ...tally(apart.branchReviews), issues: apart.reviewedIssues },
+    pullRequestReviews: { ...tally(apart.pullRequestReviews), issues: apart.reviewedIssues, notInPullRequest: apart.notInPullRequest },
     coverage: {
       labelled: taskRuns.filter((run) => labelsOf(labelGroup)(run).length > 0).length,
       withArea: taskRuns.length - (areas.get(null)?.length ?? 0),
@@ -1189,7 +1189,7 @@ export type PromptMeasure = keyof typeof PROMPT_MEASURES;
 
 /**
  * A run as the prompts read counts it, with the tmb version it ran on. `passedFirst` holds whether
- * the task's first check run passed, and `reviews` how many reviews its branch or task took until
+ * the task's first check run passed, and `reviews` how many reviews its pull request or task took until
  * the first pass, each on the role's first run on that work alone, so that work counts once per
  * role, under the version that began it.
  */
