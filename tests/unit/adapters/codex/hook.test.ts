@@ -444,6 +444,94 @@ describe("the session start", () => {
     expect(thirdTurn).toBe("");
   });
 
+  test("12 long failed checks, 30 comments and 8 short failed checks on one head commit stay within 9,500 bytes a turn and tell every comment", () => {
+    const human = { kind: "human" } as const;
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+
+    let issueId = "";
+    let prId = "";
+    withStore((store) => {
+      issueId = store.createIssue(human, { title: "Many checks and comments" });
+      const feature = store.createFeature(PLANNER, { name: "feat/ci-cut", baseBranch: "main", baseCommit: "abc1234" });
+      prId = store.mirror.createMirrored(syncer, "pull_request", {
+        repo_id: store.mirror.repoId(syncer, "."),
+        url: "https://github.com/o/r/pull/27",
+        state: "open",
+        checks: "pending",
+        remote: "github.com/o/r",
+        remote_id: "P27",
+        feature_id: feature,
+        link_source: "tmb",
+      });
+    });
+
+    // Establish plannerToldThrough.
+    adapter.answerHook("session-start", startInput, RUN);
+
+    const commentTags: string[] = [];
+    withStore((store) => {
+      store.mirror.updateMirrored(syncer, "pull_request", prId, { head_commit: "eee5555", checks: "failure" });
+      store.recordFailedChecks(
+        syncer,
+        prId,
+        Array.from({ length: 12 }, (_, n) => ({
+          remoteId: `LONG_CR_${n}`,
+          name: `long-ci-job-${n}`,
+          headCommit: "eee5555",
+          conclusion: "failure",
+          endedAt: null,
+          url: `https://ci.example/runs/long-${n}`,
+          failures: Array.from({ length: 3 }, (_, k) => `长测试失败名称_${n}_${k}_${"测".repeat(70)}`),
+        })),
+      );
+      for (let i = 1; i <= 30; i++) {
+        const tag = `CODEX_CMT_${String(i).padStart(2, "0")}`;
+        commentTags.push(tag);
+        store.mirror.createMirrored(syncer, "comment", {
+          issue_id: issueId,
+          kind: "comment",
+          body: `${tag} ${"评".repeat(70)}`,
+          url: `https://github.com/o/r/issues/27#issuecomment-${i}-${"a".repeat(120)}`,
+          remote: "github.com/o/r",
+          remote_id: `CODEX_C_${i}`,
+          remote_author: "mia",
+          author_association: "MEMBER",
+        });
+      }
+      store.recordFailedChecks(
+        syncer,
+        prId,
+        Array.from({ length: 8 }, (_, n) => ({
+          remoteId: `SHORT_CR_${n}`,
+          name: `short-${n}`,
+          headCommit: "eee5555",
+          conclusion: "failure",
+          endedAt: null,
+          url: null,
+          failures: [],
+        })),
+      );
+    });
+
+    const turns: string[] = [];
+    for (let step = 0; step < 20; step++) {
+      const text = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+      if (text === "") break;
+      turns.push(text);
+    }
+    expect(turns.length).toBeGreaterThan(0);
+    expect(turns[0]).toContain('checks failed: "failure" (20 failed checks)');
+    expect(turns[0]).toContain("failed_check_list");
+    for (const tag of commentTags) {
+      const count = turns.reduce((sum, text) => sum + (text.split(tag).length - 1), 0);
+      expect(count).toBe(1);
+    }
+    expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
+  });
+
   test("with 90 old issues and 19 new ones with long titles, one start and the turns after it tell each new one once and the count of the old ones once", () => {
     const syncer = { kind: "tmb", source: "syncer" } as const;
     const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
