@@ -5,7 +5,7 @@
 // (trustmybot/tmb#256), each counted once by its block's id. The format is Claude Code's own and
 // may change: anything unreadable gives no cost and no count, never an error. Its first user line
 // gives the prompt the subagent started with, which its stop is matched to its run by.
-import { readFileSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import type { ModelUsage } from "../../engine/index.ts";
 import { isObject, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 import { SYNTHETIC_MODEL } from "../../engine/index.ts";
@@ -145,6 +145,37 @@ export function effortOfTranscript(text: string): string | null {
   return last === undefined ? null : named(last.effort);
 }
 
+/** What Claude Code writes for a request whose route it did not record. */
+const UNRECORDED_ROUTE = "unrecorded";
+/** The type of a route line, as its JSON holds it. */
+const ROUTE_TYPE = '"api-request-route"';
+
+/**
+ * Who served the model, in Claude Code's own word: the last route line of a main session's transcript that
+ * names one, null when none does (trustmybot/tmb#838). The line also names a kind of credential, which is
+ * never taken from it. Claude Code writes such a line for each request, so the search starts at the end,
+ * and only a line that holds the type is parsed: a long transcript is megabytes.
+ */
+export function providerOfTranscript(text: string): string | null {
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!;
+    const provider = line.includes(ROUTE_TYPE) ? providerOfLine(line) : null;
+    if (provider !== null) return provider;
+  }
+  return null;
+}
+
+/** The provider one transcript line names; null when it is no route line, or names none. */
+function providerOfLine(line: string): string | null {
+  try {
+    const entry: unknown = JSON.parse(line);
+    return isObject(entry) && entry.type === "api-request-route" && entry.provider !== UNRECORDED_ROUTE ? named(entry.provider) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The tool calls in a transcript's text: each tool_use block once, by its id, under its tool's name,
  * and the characters of the tool_result that answers it. A result whose call is not in the
@@ -172,6 +203,59 @@ export function usageOfTranscriptFile(file: string | undefined): ModelUsage[] | 
     return usageOfTranscript(readFileSync(file, "utf8"));
   } catch {
     return null;
+  }
+}
+
+/** What a main session's transcript says before its next prompt: its tokens per model and the provider of its model, each null when it does not. */
+export type SessionTranscript = { usage: ModelUsage[] | null; provider: string | null };
+
+/** The tokens and the provider in the main session's transcript at `file`, from one read of it. */
+export function sessionTranscriptFile(file: string | undefined): SessionTranscript {
+  if (file === undefined) return { usage: null, provider: null };
+  try {
+    const text = readFileSync(file, "utf8");
+    return { usage: usageOfTranscript(text), provider: providerOfTranscript(text) };
+  } catch {
+    return { usage: null, provider: null };
+  }
+}
+
+/** How much of a main session's transcript a subagent's stop reads at a time, from its end. */
+const TAIL_BYTES = 1_048_576;
+
+/**
+ * The provider the main session's transcript at `file` names, or null when it cannot be read. A subagent's
+ * stop needs nothing else of that file, which is megabytes in a long session, so it is read from its end,
+ * no further than the last line that names one.
+ */
+export function providerOfTranscriptFile(file: string | undefined): string | null {
+  if (file === undefined) return null;
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, "r");
+    let at = fstatSync(fd).size;
+    // The end of a line whose start is not read yet.
+    let rest = Buffer.alloc(0);
+    while (at > 0) {
+      const read = Buffer.alloc(Math.min(at, TAIL_BYTES));
+      at -= read.length;
+      readSync(fd, read, 0, read.length, at);
+      const firstLine = at === 0 ? 0 : read.indexOf("\n") + 1;
+      const part = Buffer.concat([read, rest]);
+      if (at > 0 && firstLine === 0) {
+        rest = part;
+        continue;
+      }
+      const lines = part.subarray(firstLine);
+      const provider = lines.includes(ROUTE_TYPE) ? providerOfTranscript(lines.toString("utf8")) : null;
+      if (provider !== null) return provider;
+      rest = part.subarray(0, firstLine);
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
@@ -206,16 +290,16 @@ export function firstPromptOfTranscript(text: string): string | null {
   return null;
 }
 
-/** What a subagent's stop reads from its transcript: its tokens per model, its effort, its tool calls and the prompt it started with. */
-export type SubagentTranscript = { usage: ModelUsage[] | null; effort: string | null; tools: ToolCounts | null; prompt: string | null };
+/** What a subagent's stop reads from its transcript: its tokens per model, its effort, the provider of its model, its tool calls and the prompt it started with. */
+export type SubagentTranscript = { usage: ModelUsage[] | null; effort: string | null; provider: string | null; tools: ToolCounts | null; prompt: string | null };
 
 /**
- * The tokens, effort, tool calls and first prompt of the transcript at `file`, from one read of the file:
+ * The tokens, effort, provider, tool calls and first prompt of the transcript at `file`, from one read of the file:
  * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path.
  * Each is null when the file cannot be read.
  */
 export function subagentTranscriptFile(file: string | undefined): SubagentTranscript {
-  const unread = { usage: null, effort: null, tools: null, prompt: null };
+  const unread = { usage: null, effort: null, provider: null, tools: null, prompt: null };
   if (file === undefined) return unread;
   let text: string;
   try {
@@ -223,5 +307,5 @@ export function subagentTranscriptFile(file: string | undefined): SubagentTransc
   } catch {
     return unread;
   }
-  return { usage: usageOfTranscript(text), effort: effortOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
+  return { usage: usageOfTranscript(text), effort: effortOfTranscript(text), provider: providerOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }

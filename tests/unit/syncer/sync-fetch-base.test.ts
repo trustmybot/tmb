@@ -40,6 +40,15 @@ describe("fetching the base branch after a poll that records a merge", () => {
     expect(fetchRow()).toBeUndefined();
   });
 
+  test("a failed fetch is kept without the credentials of the address git names", async () => {
+    setBase("dev");
+    const secret = "made-up-secret";
+    const { git } = standInGit(false, `fatal: 'https://ana:${secret}@example.com/o/r.git' does not appear to be a git repository`);
+    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
+    expect(fetchRow()!.lastError).toContain("'https://example.com/o/r.git' does not appear");
+    withStore((store) => expect(JSON.stringify(store["log"].db.query("SELECT * FROM events").all())).not.toContain(secret));
+  });
+
   test("a poll with no merge runs no git", async () => {
     setBase("dev");
     const { git, calls } = standInGit();

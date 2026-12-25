@@ -1,5 +1,5 @@
 // Claude Code's session hooks: start and end as the reviewer, the planner's session start, and UserPromptSubmit.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
@@ -182,6 +182,40 @@ test("the hooks' session_id names the session: opened at its start, named by a s
   expect(read().run).toMatchObject({ sessionId: session!.id });
   hook("session-end", { hook_event_name: "SessionEnd", transcript_path, reason: "exit" });
   expect(read().session).toMatchObject({ id: session!.id, endedAt: expect.any(String), cost: [{ model: "m", inputTokens: 100, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
+});
+
+/** The line Claude Code writes for a main session's request, as 2.1.358 writes it, with a credential to look for. */
+const CREDENTIAL = "credential-of-the-route-line";
+const route = (provider: string) => JSON.stringify({ type: "api-request-route", provider, credential: CREDENTIAL, sessionId: "cc-route" });
+
+/** The files under the project's .tmb folder, its record and any log, that hold `text`. */
+function tmbFilesHolding(text: string): string[] {
+  const folder = path.join(project, ".tmb");
+  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+  return files.filter((file) => readFileSync(file).includes(text));
+}
+
+test.each(["user-prompt-submit", "session-end"])("the main transcript's route line names the session's provider at its %s, and tmb stores its credential nowhere (trustmybot/tmb#838)", (event) => {
+  createRecord();
+  const input = { cwd: project, session_id: "cc-route", transcript_path: path.join(project, "main.jsonl") };
+  const session = () => {
+    const opened = openRecord({}, project);
+    try {
+      return opened.store.sessionOf("claude-code", input.session_id)!;
+    } finally {
+      opened.store.close();
+    }
+  };
+  adapter.answerHook("session-start", JSON.stringify(input), ATTENDED);
+  writeFileSync(input.transcript_path, route("unrecorded"));
+  adapter.answerHook("user-prompt-submit", JSON.stringify(input), ATTENDED);
+  expect(session().provider).toBeNull();
+  writeFileSync(input.transcript_path, [route("unrecorded"), route("anthropic")].join("\n"));
+  adapter.answerHook(event, JSON.stringify(input), ATTENDED);
+  expect(session().provider).toBe("anthropic");
+  // The provider is found the same way, so the search does see the record's rows and events.
+  expect(tmbFilesHolding("anthropic")).not.toEqual([]);
+  expect(tmbFilesHolding(CREDENTIAL)).toEqual([]);
 });
 
 test("the session start records the input's cwd as the folder the session was launched in, relative to the project Claude Code names", () => {

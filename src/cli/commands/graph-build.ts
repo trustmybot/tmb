@@ -1,7 +1,7 @@
 // The build the dashboard starts in a process of its own (`tmb dashboard --build-graph`, in no help):
 // it indexes the base branch into the code graph and prints each repo's outcome as JSON. The Human
 // has no command for it: lookups keep a graph current.
-import { GraphUnusable, HandlerError, hasNoCommit, indexProject, LeftToNewerReader, openProjectStore, projectRootOf, repoOfRow, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { cleanMessageOf, GraphUnusable, HandlerError, hasNoCommit, indexProject, LeftToNewerReader, openProjectStore, projectRootOf, repoOfRow, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { ProjectContext } from "./config.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -45,12 +45,12 @@ export async function buildGraphs(context: ProjectContext, { rebuild, repo: name
           all.push(await indexProject(projectDir, opened.store, { rebuild, repo, installTools: true }));
         } catch (error) {
           if (error instanceof LeftToNewerReader) {
-            all.push({ repo: name, skipped: error.message });
+            all.push({ repo: name, skipped: cleanMessageOf(error) });
             continue;
           }
           // A graph file that cannot be read fails its own repo, never the run.
           failed = true;
-          all.push({ repo: name, error: error instanceof Error ? error.message : String(error) });
+          all.push({ repo: name, error: cleanMessageOf(error) });
         }
       }
       answer(all);
@@ -64,7 +64,7 @@ export async function buildGraphs(context: ProjectContext, { rebuild, repo: name
     return 0;
   } catch (error) {
     if (error instanceof LeftToNewerReader) {
-      answer({ repo: null, skipped: error.message });
+      answer({ repo: null, skipped: cleanMessageOf(error) });
       return 0;
     }
     if (!(error instanceof HandlerError)) throw error;

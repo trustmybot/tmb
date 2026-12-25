@@ -1,7 +1,7 @@
 // The Human's own steps from the permission table run only on a terminal, once the Human types yes there
 // (trustmybot/tmb#179): an agent's shell has no terminal, so it is refused before the record is
 // opened.
-import { HUMAN_YES, humanOnlyStep, humanYesQuestion, isHumanStep, mayTake, notConfirmedRefusal, noTerminalRefusal } from "../../engine/index.ts";
+import { HUMAN_YES, humanOnlyStep, humanYesQuestion, isHumanStep, mayTake, notConfirmedRefusal, noTerminalRefusal, withoutKeys } from "../../engine/index.ts";
 import { uninstallPlan, uninstallPlanLines } from "../commands/index.ts";
 import { HUMAN, isFolderName, projectHome, type Runtime } from "../program/index.ts";
 
@@ -49,7 +49,7 @@ export class HumanGate {
     const terminal = this.runtime.openTerminal();
     let answer: string | null;
     try {
-      answer = await terminal.ask(humanYesQuestion(step, [...argv], folder));
+      answer = await terminal.ask(humanYesQuestion(step, argv.map(withoutKeys), folder));
     } finally {
       terminal.close();
     }

@@ -1,6 +1,6 @@
 // What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
-import { addToForeignHook, foreignHooks, GraphUnusable, HandlerError, indexProject, LeftToNewerReader, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, cleanMessageOf, foreignHooks, GraphUnusable, HandlerError, indexProject, LeftToNewerReader, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
@@ -92,7 +92,7 @@ export abstract class SetupRun {
       out(`Indexed the code graph ${what} at ${stats.commit.slice(0, 12)}: ${stats.files} files, ${stats.symbols} symbols, ${stats.functions} functions; ${stats.notParsed} ${stats.notParsed === 1 ? "file" : "files"} not parsed${notReadSummary(stats.notRead) === "" ? "" : `; ${notReadSummary(stats.notRead)}`}.`);
     } catch (error) {
       // The settings are stored by now, and every lookup indexes the graph itself, so a failed index never fails the run.
-      const message = error instanceof Error ? error.message : String(error);
+      const message = cleanMessageOf(error);
       // Both say themselves what is wrong and what comes next.
       if (error instanceof LeftToNewerReader || error instanceof GraphUnusable) return out(message);
       out(

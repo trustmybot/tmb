@@ -2,6 +2,7 @@
 // reading a worktree's state, folding a task into its feature branch and pushing it. The
 // engine runs these itself so no agent has to follow a git procedure.
 import { spawnSync } from "node:child_process";
+import { withoutCredentials } from "./key-shapes.ts";
 
 export const GIT_TIMEOUT_MS = 60_000;
 /** git asks no one for a password: a call that would, fails. */
@@ -60,9 +61,9 @@ export function runGit(cwd: string, args: readonly string[], env?: Record<string
   return { ok: result.status === 0, stdout: result.stdout.trim(), stderr: result.stderr.trim(), status: result.status };
 }
 
-/** What a failed git command said, in one line. */
+/** What a failed git command said, in one line, with no credentials of a remote's address: it is recorded and printed. */
 export function gitFailure(result: GitResult): string {
-  const said = (result.stderr || result.stdout).replace(/\s+/g, " ").trim();
+  const said = withoutCredentials(result.stderr || result.stdout).replace(/\s+/g, " ").trim();
   return said === "" ? "git failed without saying why" : said;
 }
 

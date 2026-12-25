@@ -13,7 +13,7 @@ import { type KeptBuild, keptBuilds, lateFront, OLDER_FRONT_STAYS } from "./buil
 import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
 import { type HostSession, IS_WINDOWS, isRunning, type Lease, type ProjectConnections, readdirSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
 import type { UpdaterOptions } from "./updater-options.ts";
-import { type Channel, channelOf, type Program, runningProgramOf, takeLock } from "../../engine/index.ts";
+import { type Channel, channelOf, cleanMessageOf, type Program, runningProgramOf, takeLock } from "../../engine/index.ts";
 
 /** What ends the name of a hand-over's file, beside the session's entry. */
 const HAND_OVER_SUFFIX = ".hand-over";
@@ -158,7 +158,7 @@ export class Updater {
       writeJson(this.file("check.json"), { at: new Date().toISOString(), channel: this.channel });
       return outcome;
     } catch (error) {
-      return { outcome: "failed", error: error instanceof Error ? error.message : String(error) };
+      return { outcome: "failed", error: cleanMessageOf(error) };
     }
   }
 
@@ -375,7 +375,7 @@ export class Updater {
         this.verifiedHere = null;
         return { outcome: "applied" as const, version: staged.version };
       } catch (error) {
-        return { outcome: "failed" as const, version: staged.version, reason: error instanceof Error ? error.message : String(error) };
+        return { outcome: "failed" as const, version: staged.version, reason: cleanMessageOf(error) };
       } finally {
         rmSync(next, { force: true });
       }

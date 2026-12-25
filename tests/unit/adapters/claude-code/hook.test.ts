@@ -9,7 +9,7 @@ import type { Store } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
 import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
-import { subagentTranscriptFile, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
@@ -342,6 +342,21 @@ describe("hook subagent-stop", () => {
     expect(reviewerRun()).toMatchObject({ usageSource: "transcript", effort: "high", toolCalls: 1, tools: { Read: { calls: 1, resultChars: 0 } }, cost: [{ model: "claude-opus-5-5", inputTokens: 10, outputTokens: 5 }] });
   });
 
+  test("a stop gives its run the provider the main session's transcript names, which the subagent's own does not (trustmybot/tmb#838)", () => {
+    createRecord();
+    const own = path.join(project, "agent.jsonl");
+    const main = path.join(project, "main.jsonl");
+    writeFileSync(own, JSON.stringify({ type: "assistant", message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 5 } } }));
+    writeFileSync(main, JSON.stringify({ type: "api-request-route", provider: "anthropic", credential: "login", sessionId: "cc-1" }));
+    const stop = (transcript_path: string) => adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "reviewer", agent_transcript_path: own, transcript_path }), ATTENDED);
+    preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" });
+    stop(main);
+    expect(reviewerRun().provider).toBe("anthropic");
+    preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it again" });
+    stop(path.join(project, "missing.jsonl"));
+    expect(reviewerRun().provider).toBeNull();
+  });
+
   test("a stop whose transcript file is missing gives no usage and no tool calls", () => {
     createRecord();
     preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" });
@@ -354,23 +369,29 @@ describe("hook subagent-stop", () => {
     const transcript = path.join(project, "agent.jsonl");
     writeFileSync(transcript, `${JSON.stringify({ type: "user", message: { role: "user", content: "task_id=A" } })}\n`);
     const reads: (string | undefined)[] = [];
-    const usageReads: (string | undefined)[] = [];
+    const sessionReads: (string | undefined)[] = [];
+    const providerReads: (string | undefined)[] = [];
     const hooks = new HookTranslator(
       new SettingsFile(),
       (file) => {
-        usageReads.push(file);
-        return usageOfTranscriptFile(file);
+        sessionReads.push(file);
+        return sessionTranscriptFile(file);
       },
       (file) => {
         reads.push(file);
         return subagentTranscriptFile(file);
       },
+      (file) => {
+        providerReads.push(file);
+        return providerOfTranscriptFile(file);
+      },
     );
-    const input = { hook_event_name: "SubagentStop", cwd: project, agent_type: "worker", agent_transcript_path: transcript };
+    const input = { hook_event_name: "SubagentStop", cwd: project, agent_type: "worker", agent_transcript_path: transcript, transcript_path: path.join(project, "main.jsonl") };
     expect(hooks.answer("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
     expect(hooks.answer("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
     expect(reads).toEqual([transcript, transcript]);
-    expect(usageReads).toEqual([]);
+    expect(providerReads).toEqual([input.transcript_path, input.transcript_path]);
+    expect(sessionReads).toEqual([]);
   });
 
   describe("from a subfolder of the project", () => {

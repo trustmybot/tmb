@@ -3,7 +3,7 @@
 // process at a time does this for a state folder.
 import { existsSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
-import { codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, damagedCodeGraphFiles, isLocked, putCodeGraphInUse, runningProgramOf, takeLock, whyNotLoaded } from "../../engine/index.ts";
+import { cleanMessageOf, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, damagedCodeGraphFiles, isLocked, putCodeGraphInUse, runningProgramOf, takeLock, whyNotLoaded } from "../../engine/index.ts";
 import { CHECK_INTERVAL_MS, compareVersions, isProcessRunning, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, sessionEntries, type UpdaterOptions, writeJson } from "../updates/index.ts";
 import { checkInOwnProcess } from "./check.ts";
 import { discard, LOCAL_PROGRAM, namesIn } from "./link.ts";
@@ -182,7 +182,7 @@ export async function keepingFailure<T>(install: Install, bring: () => Promise<T
     rmSync(failureFile(install), { force: true });
     return brought;
   } catch (error) {
-    keepFailure(install, error instanceof Error ? error.message : String(error));
+    keepFailure(install, cleanMessageOf(error));
     throw error;
   }
 }

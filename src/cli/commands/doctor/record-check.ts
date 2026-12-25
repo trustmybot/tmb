@@ -3,13 +3,13 @@
 // project finding, the one-line error and the record test the other project checks share.
 import { Database } from "bun:sqlite";
 import { existsSync, renameSync, rmSync, statSync } from "node:fs";
-import { configFilePath, defaultSettings, projectDbPath, readSettings, runningName, SCHEMA_VERSION, SettingError, type Settings, SHAPE_WRITER_KEY, Store, unwritableRecord } from "../../../engine/index.ts";
+import { cleanMessageOf, configFilePath, defaultSettings, projectDbPath, readSettings, runningName, SCHEMA_VERSION, SettingError, type Settings, SHAPE_WRITER_KEY, Store, unwritableRecord } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
 export const finding = (check: string, rest: Omit<Finding, "check" | "scope">): Finding => ({ check, scope: "project", ...rest });
 
 export function oneLine(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
+  return cleanMessageOf(error).replace(/\s+/g, " ").trim();
 }
 
 export function holdsRecord(dir: string): boolean {

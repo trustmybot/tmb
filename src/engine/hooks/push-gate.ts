@@ -9,7 +9,7 @@
 import type { Decision } from "./decide.ts";
 import { type Git, SYSTEM_GIT } from "../platform/index.ts";
 import { coveredCommits, lastTipTmbMade, replacedTip } from "../tools/handlers/index.ts";
-import { runningName } from "../platform/index.ts";
+import { runningName, withoutCredentials } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { repoOf } from "../workspace/index.ts";
 import { ABANDONED, type Actor, CLOSED, type Feature, MERGED, type Store, sessionOfActor } from "../record/index.ts";
@@ -170,6 +170,8 @@ function denied(remote: string, why: string): Decision {
  * a repo the record does not register, or registers as exempt, is not judged at all.
  */
 export function judgePush(projectDir: string, remote: string, stdin: string, pushDir: string = projectDir, pusher: Actor = { kind: "human" }): Decision {
+  // git passes an address as it was typed, and what follows records and prints it.
+  remote = withoutCredentials(remote);
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) {
     if (opened.error.failure === "missing") {

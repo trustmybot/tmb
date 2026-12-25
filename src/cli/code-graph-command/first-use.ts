@@ -2,7 +2,7 @@
 // a build that carried one, or an install by a package manager: a call that needs it brings it and
 // runs again; the others run as they are.
 import { spawn } from "node:child_process";
-import { codeGraphInUse, forgetLoadFailure, HANDED_OVER_VARIABLE, runningName, version, withoutHandOverVariables } from "../../engine/index.ts";
+import { codeGraphInUse, forgetLoadFailure, HANDED_OVER_VARIABLE, runningName, version, withoutHandOverVariables, withoutKeys } from "../../engine/index.ts";
 import { isCompiledEntry, startPlacing, startPlacingAlone, Updater, updaterOptions } from "../updates/index.ts";
 import { flawOf, isBringing, recentFailure } from "./bring.ts";
 
@@ -35,7 +35,7 @@ function needsCodeGraph(argv: readonly string[]): boolean {
  */
 export async function answerWithoutCodeGraph(argv: readonly string[], failure: Error, ranAgain: boolean): Promise<number | null> {
   const program = runningName();
-  const say = (text: string) => void process.stderr.write(`${program}: ${text}\n`);
+  const say = (text: string) => void process.stderr.write(withoutKeys(`${program}: ${text}\n`));
   const failedExit = argv[0] === "hook" ? 0 : 1;
   const compiled = isCompiledEntry(Bun.main);
   if (compiled && argv[0] === "--version" && process.env[HANDED_OVER_VARIABLE] === "1") {
