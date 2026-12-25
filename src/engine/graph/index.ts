@@ -64,6 +64,7 @@ export const {
   areasOf,
   baseLanguages,
   callerFilesOf,
+  conceptPage,
   countsOf,
   databaseDiagram,
   databaseOverview,

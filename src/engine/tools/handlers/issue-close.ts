@@ -7,10 +7,17 @@
 // merged, and a task abandoned; so does an edit of its body that settles its outcomes. Merged work
 // alone does not close it (IP-10, record/required-outcomes.ts): its body must list at least one
 // required outcome and none unmet.
-import { type Actor, issueWorkDone, type MirroredRow, outcomeState, type Store } from "../../record/index.ts";
-import { recordableStatus, type RemoteIssueWriter } from "./common.ts";
+import { type Actor, issueWorkDone, type MirroredRow, outcomeState, type Store, type Task } from "../../record/index.ts";
+import { APPROVED, type BeforeSend, FAILED, IN_PROGRESS, IN_REVIEW, recordableStatus, type RemoteIssueWriter } from "./common.ts";
+import { followOwnWrite } from "./mirrored-issue.ts";
 
 export { issueWorkDone };
+
+/** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
+const CLOSE_BLOCKING_TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED] as const;
+
+/** The issue's tasks that keep it from closing in tmb. */
+export const closeBlockingTasks = (store: Store, issueId: string): Task[] => CLOSE_BLOCKING_TASK_STATES.flatMap((state) => store.listTasks(state)).filter((task) => task.issueId === issueId);
 
 /** tmb itself, as the part of it that writes: the actor of a move tmb makes after another one. */
 export type TmbActor = Extract<Actor, { kind: "tmb" }>;
@@ -39,24 +46,27 @@ function closeEvidence(store: Store, issueId: string): CloseEvidence | null {
   return { issueStateEvent, tasks };
 }
 
-function lastCloseIntent(store: Store, issueId: string): string | null {
+function lastCloseIntent(store: Store, issueId: string): { intent: string; madeAt: string } | null {
   const comment = store.listComments(issueId).findLast((comment) =>
     comment.kind === "note" && comment.createdBy.kind === "tmb" &&
     (comment.body.startsWith(CLOSE_INTENT) || comment.body === CLOSE_FINISHED));
-  return comment?.body.startsWith(CLOSE_INTENT) ? comment.body.slice(CLOSE_INTENT.length) : null;
+  return comment?.body.startsWith(CLOSE_INTENT) ? { intent: comment.body.slice(CLOSE_INTENT.length), madeAt: comment.createdAt } : null;
 }
+
+/** Whether a close of tmb's own of a mirrored issue is under way, or failed and may be tried again. */
+export const isCloseOutstanding = (store: Store, issueId: string): boolean => lastCloseIntent(store, issueId) !== null;
 
 function clearCloseIntent(store: Store, actor: TmbActor, issueId: string): void {
   if (lastCloseIntent(store, issueId) !== null) store.appendComment(actor, { issueId, kind: "note", body: CLOSE_FINISHED });
 }
 
-/** Retry only a recorded close whose issue state and delivered tasks still match the original evidence. */
+/** Retry only a recorded close whose issue state and delivered tasks still match the original evidence, and since which the Human named no state that leaves the issue open. */
 export function pendingIssueClose(store: Store, issueId: string): boolean {
-  const intent = lastCloseIntent(store, issueId);
-  if (intent === null) return false;
+  const last = lastCloseIntent(store, issueId);
+  if (last === null) return false;
   let recorded: CloseIntent | null = null;
   try {
-    recorded = JSON.parse(intent) as CloseIntent;
+    recorded = JSON.parse(last.intent) as CloseIntent;
   } catch {
     clearCloseIntent(store, { kind: "tmb", source: "syncer" }, issueId);
     return false;
@@ -65,7 +75,7 @@ export function pendingIssueClose(store: Store, issueId: string): boolean {
   const evidence = closeEvidence(store, issueId);
   if (typeof recorded?.remoteUpdatedAt !== "string" || recorded.remoteUpdatedAt.trim() === "" ||
       issue === null || issue.state !== "open" || evidence === null ||
-      JSON.stringify(evidence) !== JSON.stringify(recorded?.evidence) || outcomeState(issue.body).state !== "settled") {
+      JSON.stringify(evidence) !== JSON.stringify(recorded?.evidence) || outcomeState(issue.body).state !== "settled" || store.pendingChanges.statesNamed(issueId).some(({ askedAt }) => askedAt > last.madeAt)) {
     clearCloseIntent(store, { kind: "tmb", source: "syncer" }, issueId);
     return false;
   }
@@ -116,7 +126,7 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
       const evidence = closeEvidence(store, issueId);
       if (evidence === null) continue;
       const intent = JSON.stringify({ evidence, remoteUpdatedAt: row.remote_updated_at } satisfies CloseIntent);
-      if (lastCloseIntent(store, issueId) !== intent) {
+      if (lastCloseIntent(store, issueId)?.intent !== intent) {
         store.appendComment(actor, { issueId, kind: "note", body: CLOSE_INTENT + intent });
       }
       remote.push(closeOnRemote(store, actor, row, remoteIssues).then((line) => {
@@ -137,8 +147,12 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
 async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, remoteIssues: RemoteIssueWriter): Promise<string> {
   const remote = String(row.remote);
   try {
-    const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: String(row.remote_updated_at) }, { state: "closed" });
+    const named = store.pendingChanges.statesNamed(row.id).at(-1)?.id ?? "";
+    // Called off where the Human names a state that leaves the issue open while the issue is read, right before the close is sent.
+    const beforeSend: BeforeSend = () => (store.pendingChanges.statesNamed(row.id).some(({ id }) => id > named) ? false : []);
+    const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: String(row.remote_updated_at) }, { state: "closed" }, beforeSend);
     if (!answer.ok) return `issue ${row.id} stays open: its work is all on the base branch, but ${remote} did not close it: ${answer.why}`;
+    followOwnWrite(store, actor, row.id, answer);
     if (answer.issue.state !== "closed") return `issue ${row.id} stays open: ${remote} did not close it`;
     // Read again after the wait: a poll may have brought the close in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;

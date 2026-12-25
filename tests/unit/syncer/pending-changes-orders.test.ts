@@ -1,0 +1,1076 @@
+// The rule on a change of the Human's that GitHub did not take at once (docs/architecture/TRAJECTORY.md, "A change the remote did not
+// take yet is kept"), tried in every short order of events, and not only in the orders someone thought of. GitHub is a stand-in that holds
+// one issue: no network, no `gh`.
+//
+// What is right is judged from the test's own small account (`Account`): who set each value on GitHub and when, which of GitHub's values
+// the Human was last shown and as of when, which sends lost their answer, and what the Human asks for now. None of it is read from the
+// guards (`remote_guards`) or anything else the code decides by.
+//
+// A sync of another process can run while a write is on its way, before it lands or after it, whether its answer comes or is lost.
+//
+// Two calls that overlap are tried apart, each pair once from each of four starts: an edit, an answer to a conflict or a sync's send of what
+// waits, and beside it a second edit, a sync or tmb's own move of the status, begun during its read or its send, each with every way it can
+// go. A second edit is over before the older call is, or its read or its send ends only after it.
+//
+// Cut from the space, to keep the test short: a state's orders are of three events and not four, as its second edit and tmb's move beside an
+// edit are among the pairs; a pair is not followed by more events than the syncs that judge it; and a priority, a write of its own, has no
+// pairs, and no sync beside its write. An edit GitHub takes only in part is tried of a state with its status alone, where GitHub drops the
+// status, and with no sync beside it but in the pairs; one of labels or assignees is in pending-changes.test.ts. tmb's move never loses its answer: that it then looks like somebody's change is a limit the design accepts.
+//
+// A body that settles an issue's outcomes is tried beside a state with its status in a play of its own (`SettlingPlay`), where the one rule is
+// that tmb closes the issue against no state the Human named with that body or later.
+//
+// Orders that lead to the same state are run on from there once: two states are the same when GitHub, the record, the kept changes and the
+// account are, with each time replaced by its place among the others, as the code only asks which of two times is later.
+import { Database } from "bun:sqlite";
+import { beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
+import { toIssue } from "../../../src/syncer/github.ts";
+import { type Answer, type Ask, Folder, readDetails, writeIssue } from "../../../src/syncer/index.ts";
+import { moveIssues, runTool, sendPendingChanges } from "../../lib/record.ts";
+import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
+import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
+
+setDefaultTimeout(30_000);
+// Bun keeps 20 prepared statements by default, fewer than an event runs, so most of the time went into preparing them again.
+Database.MAX_QUERY_CACHE_SIZE = 1_000;
+setUpEachTest();
+beforeEach(() => set("sync", { issues: { direction: "bidirectional", push: ["fields"] } }));
+
+const HUMAN = { kind: "human" } as const;
+const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
+const START = Date.parse("2026-12-01T00:00:00Z");
+/** The time between two events, in which GitHub's and this machine's clocks only go forward. */
+const STEP_MS = 60_000;
+/** Longer than the send of a run that was killed is waited for. */
+const KILLED_FOR_MS = 180_000;
+/** How much later than the issue's `updated_at` GitHub dates the event of a change of an issue field, as measured on 2026-12-24. */
+const FIELD_EVENT_DELAY_MS = 2_000;
+const offline: Answer = { sent: false, why: "no_network", said: "no route" };
+const iso = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$/, "Z");
+
+type Values = Record<string, string | null>;
+type PendingChange = ReturnType<Store["pendingChanges"]["list"]>[number];
+
+const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
+const NETWORKS = ["well", "answer lost", "lost on its way", "out of reach"] as const;
+/**
+ * What becomes of the requests of one call: all is well, the write arrives and its answer is lost, the write is lost on its way, GitHub is out
+ * of reach, it takes the state and drops the status, as for an account without triage access, it refuses the write for good or for its rate
+ * limit, or the read, or the run is killed while it reads or while it sends.
+ */
+type Network = (typeof NETWORKS)[number] | "in part" | "refused" | "rate limited" | "read refused" | "killed at the read" | "killed at the send";
+type When = "during the read" | "before it lands" | "after it landed";
+/** How a call goes. `beside` is what another process does meanwhile; `hold` keeps the call's read or send on its way until it is over. */
+type Sending = { network: Network; beside?: { when: When; run: () => Promise<void> }; hold?: { at: "read" | "send"; until: () => Promise<void> }; /** Set once a write of it, of which GitHub drops the status, changed the issue all the same. */ hasMoved?: true };
+/** The ways a send can go, the plain one first, with a whole sync of another process while it is on its way or without. One lost on its way never lands, so a sync during it is always before that. */
+type Way = { name: string; network: Network; sync?: When };
+const SENDS: Way[] = [
+  ...NETWORKS.map((network) => ({ name: network, network })),
+  ...(["well", "answer lost"] as const).flatMap((network) => (["before it lands", "after it landed"] as const).map((sync) => ({ name: `${network}, a sync ${sync}`, network, sync }))),
+  { name: "lost on its way, a sync during it", network: "lost on its way", sync: "before it lands" },
+];
+/** One more way for a write of a state with its status, the one value here GitHub can take a part of. */
+const IN_PART: Way = { name: "in part", network: "in part" };
+const alone = (network: Network): Sending => ({ network });
+
+/** The ways the older of two overlapping calls can go, by when the other one begins. */
+const OLDER: Record<When, Network[]> = {
+  "during the read": ["well", "in part", "answer lost", "refused", "rate limited", "out of reach", "read refused", "killed at the read"],
+  "before it lands": ["well", "in part", "answer lost", "lost on its way", "refused", "rate limited", "killed at the send"],
+  "after it landed": ["well", "answer lost"],
+};
+/** The ways the second edit can go, by what is held of it until the older call is over; null is an edit that ends before that. */
+const NEWER: { hold: "read" | "send" | null; networks: Network[] }[] = [
+  { hold: null, networks: ["well", "in part", "out of reach", "refused", "rate limited", "killed at the read"] },
+  { hold: "read", networks: ["well", "out of reach", "read refused"] },
+  { hold: "send", networks: ["well", "in part", "answer lost", "refused", "rate limited"] },
+];
+
+/**
+ * One value that is changed as one: its fields as GitHub first holds them, the Human's edits, and other people's changes on GitHub.
+ * The orders start where the record holds what GitHub does, and where the first of those changes was made and no sync read it yet.
+ */
+type Unit = { name: string; length: number; first: Values; edits: Values[]; others: Values[] };
+
+const UNITS: Unit[] = [
+  { name: "a title", length: 4, first: { title: "Old" }, edits: [{ title: "New" }, { title: "New 2" }], others: [{ title: "Theirs" }, { title: "Old" }] },
+  {
+    name: "a state with its status",
+    length: 3,
+    first: { state: "open", status: "todo" },
+    edits: [{ state: "closed", status: "done" }, { state: "open", status: "in_progress" }, { state: "closed" }],
+    others: [{ status: "done" }, { status: "todo" }, { state: "open" }, { state: "open", status: "todo" }],
+  },
+  { name: "a priority", length: 3, first: { priority: "high" }, edits: [{ priority: "low" }, { priority: "medium" }], others: [{ priority: "urgent" }, { priority: "high" }] },
+];
+
+const NAMES: Record<string, string> = { todo: "Todo", in_progress: "In progress", done: "Done", low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
+const wordOf = (name: string): string => Object.keys(NAMES).find((word) => NAMES[word] === name)!;
+
+type Theirs = string | null | Values;
+/** A change's value by the fields it names: a state goes with its status. */
+const partsOf = (field: string, value: unknown): Values => (typeof value === "object" && value !== null ? (value as Values) : { [field]: value as string | null });
+
+/** The issue on GitHub: its values, when it was last updated, and its timeline, which names no status. */
+type GitHub = { values: Values; updatedAt: number; timeline: { __typename: string; at: number; to: string | null; by: string }[] };
+
+/** The test's own account of what happened, by field where it says so. */
+type Account = {
+  /** Who set the value GitHub holds, and when. */
+  setBy: Record<string, { who: "me" | "other"; at: number }>;
+  /** Every value GitHub held, and since when. */
+  history: { at: number; values: Values }[];
+  /** GitHub's value the Human was last shown, and the time it was GitHub's. */
+  shown: Record<string, { value: string | null; at: number }>;
+  /** When the record last took the issue from GitHub, by a sync or by GitHub's answer to a call. */
+  recordReadAt: Record<string, number>;
+  /** Each send whose answer never came, by when it was over: what was read before that says nothing of what it did. */
+  unheard: { at: number }[];
+  /** What the Human asks for now; null once it was taken back or settled. */
+  asks: Asked | null;
+  /** The last thing asked for and not taken back or refused, however it ended. */
+  owed: Asked | null;
+  /** When the Human last asked for anything. */
+  askedAt: number;
+  /** When someone last changed the value on GitHub. */
+  othersAt: number;
+  /** The token of the last conflict a call was refused with. */
+  token: string | null;
+};
+
+/** What the account said before a call that may come to nothing. */
+type Earlier = Pick<Account, "asks" | "owed" | "shown">;
+/**
+ * One call for these values; `seenAt` is the time of the GitHub value the Human saw then. `isOver` once its answer said it is neither made nor
+ * kept, `gaveWay` where it said so for a later one, and `isInPart` once GitHub took a part of it, which ends it and all before it.
+ */
+type Asked = { values: Values; at: number; seenAt: number; before: Earlier; isOver?: true; gaveWay?: true; isInPart?: true };
+type World = { now: number; github: GitHub; account: Account };
+type Snapshot = { world: World; issue: Record<string, unknown>; rows: Record<string, Record<string, unknown>[]> };
+/** The tables that hold what the code keeps of a change, whole. */
+const TABLES = ["pending_changes", "remote_guards"];
+/** `plain`: the event this one differs from only in how its write goes, so the two come to the same where that one sent none. */
+type Event = { name: string; run: () => Promise<void>; plain?: string };
+
+/** One issue on the stand-in and in a record, on which the events of an order are played, and which can be put back to an earlier state. */
+class Play {
+  world!: World;
+  readonly wrong: string[] = [];
+  /** Whether the event under way sent a write. */
+  hasSent = false;
+  /** How many calls of the Human's are under way. */
+  private underWay = 0;
+  /** The Human's calls of the event under way, the oldest first. */
+  private calls: Asked[] = [];
+  /** The rows a sync of the event under way sent and GitHub took. */
+  private landed: string[] = [];
+  private readonly db: { query(sql: string): { all(...args: unknown[]): unknown[]; get(...args: unknown[]): unknown; run(...args: unknown[]): unknown } };
+  private issueId = "";
+  /** The states after one sync that a second one left as they should be. */
+  private readonly rests = new Set<string>();
+
+  constructor(private readonly store: Store, private readonly unit: Unit) {
+    this.db = (store as unknown as { log: { db: Play["db"] } }).log.db;
+  }
+
+  /** Keeps every write of the test in one transaction that is never committed, and its rollback journals in memory, so no event waits for the disk. */
+  holdOpen(): void {
+    this.db.query("PRAGMA temp_store = MEMORY").run();
+    this.db.query("BEGIN").run();
+  }
+
+  async begin(): Promise<void> {
+    const { first } = this.unit;
+    const each = <T>(value: T) => Object.fromEntries(Object.keys(first).map((field) => [field, value]));
+    this.world = {
+      now: START,
+      github: { values: { title: "Old", state: "open", status: "todo", priority: "high", ...first }, updatedAt: START, timeline: [] },
+      account: {
+        setBy: each({ who: "other" as const, at: START }),
+        history: [{ at: START, values: { ...first } }],
+        shown: Object.fromEntries(Object.entries(first).map(([field, value]) => [field, { value, at: START }])),
+        recordReadAt: each(START),
+        unheard: [],
+        asks: null,
+        owed: null,
+        askedAt: 0,
+        othersAt: 0,
+        token: null,
+      },
+    };
+    await this.at(() => this.poll());
+    this.issueId = String(this.store.mirror.findMirrored("issue", "I1")!.id);
+  }
+
+  snapshot(): Snapshot {
+    return {
+      world: structuredClone(this.world),
+      issue: this.db.query("SELECT * FROM issues WHERE id = ?").get(this.issueId) as Record<string, unknown>,
+      rows: Object.fromEntries(TABLES.map((table) => [table, this.db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all() as Record<string, unknown>[]])),
+    };
+  }
+
+  restore({ world, issue, rows }: Snapshot): void {
+    this.world = structuredClone(world);
+    this.wrong.length = 0;
+    const columns = Object.keys(issue);
+    this.db.query(`UPDATE issues SET ${columns.map((column) => `"${column}" = ?`).join(", ")} WHERE id = ?`).run(...columns.map((column) => issue[column]), this.issueId);
+    for (const table of TABLES) {
+      this.db.query(`DELETE FROM ${table}`).run();
+      for (const row of rows[table]!) this.db.query(`INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
+    }
+  }
+
+  /** Runs one event a step later than what came before it. */
+  async at(run: () => Promise<void>): Promise<void> {
+    this.world.now += STEP_MS;
+    setSystemTime(new Date(this.world.now));
+    this.hasSent = false;
+    this.calls = [];
+    this.landed = [];
+    await run();
+    for (const [at, { values, gaveWay }] of this.calls.entries()) {
+      if (gaveWay && this.calls.slice(at + 1).every(({ isOver }) => isOver)) this.wrong.push(`the change to ${JSON.stringify(values)} gave way to a later one, which came to nothing itself`);
+    }
+    for (const id of this.landed) {
+      const { value, state, why } = this.store.pendingChanges.get(id)!;
+      if (state !== "applied") this.wrong.push(`a sync's send of ${JSON.stringify(value)} landed, and its row says ${state} (${why})`);
+    }
+  }
+
+  // --- GitHub ---------------------------------------------------------------------------
+
+  private tick(): number {
+    this.world.now += 1_000;
+    setSystemTime(new Date(this.world.now));
+    return this.world.now;
+  }
+
+  private raw(): Record<string, unknown> {
+    const { values, updatedAt } = this.world.github;
+    return {
+      node_id: "I1", number: 1, html_url: `https://${REMOTE}/issues/1`, title: values.title, body: "", state: values.state, state_reason: null, status: { name: NAMES[values.status!] },
+      issue_field_values: [{ issue_field_id: 7, issue_field_name: "Priority", data_type: "single_select", single_select_option: { name: NAMES[values.priority!] } }],
+      labels: [], assignees: [], milestone: null, user: { login: "ann" }, author_association: "OWNER", created_at: iso(START), updated_at: iso(updatedAt),
+    };
+  }
+
+  private async answerTo(request: Parameters<Ask>[0], network: Network): ReturnType<Ask> {
+    if (network === "out of reach") return offline;
+    if (network === "read refused") return { sent: true, status: 404, headers: {}, body: JSON.stringify({ message: "Not Found" }) };
+    if (request.graphql !== undefined) {
+      const node = ({ __typename, at, to, by }: GitHub["timeline"][number]) => ({ __typename, createdAt: iso(at), actor: { login: by }, ...(__typename.startsWith("IssueField") ? { issueField: { name: "Priority" }, newValue: to } : {}) });
+      const items = (ofField: boolean) => ({ nodes: this.world.github.timeline.filter(({ __typename }) => __typename.startsWith("IssueField") === ofField).slice(-30).map(node) });
+      return ok({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: items(false), fieldTimeline: items(true) }] } });
+    }
+    if (request.path.startsWith("orgs/")) return ok([{ id: 7, name: "Priority", options: ["Urgent", "High", "Medium", "Low"].map((name) => ({ name })) }]);
+    return ok(this.raw());
+  }
+
+  /** The writer of one call. `sender` is who makes it, and `kill` ends the run that does: a sync sends what waits, a call of the Human's what it asks for, and tmb a status of its own. */
+  private writer(sender: "sync" | "human" | "tmb", sending: Sending, kill: () => void = () => {}): RemoteIssueWriter {
+    const { network, beside, hold } = sending;
+    let isRead = false;
+    const besides = async (when: When) => {
+      if (beside?.when !== when) return;
+      this.tick();
+      await beside.run();
+      this.tick();
+    };
+    /** What this call's requests wait for: a run that is killed never hears of them. */
+    const underWay = async (at: "read" | "send") => {
+      if (hold?.at === at) await hold.until();
+      if (network === `killed at the ${at}`) await new Promise(() => kill());
+    };
+    return (target, edit, beforeSend) =>
+      writeIssue({
+        target,
+        edit,
+        beforeSend,
+        ask: async (request) => {
+          const answer = await this.answerTo(request, network);
+          if (!isRead) {
+            isRead = true;
+            await besides("during the read");
+            await underWay("read");
+          }
+          return answer;
+        },
+        send: async ({ method, fields }) => {
+          const priority = (fields.issue_field_values as { value: string }[] | undefined)?.[0]?.value;
+          const values: Values = method === "POST" ? { priority: wordOf(priority!) } : { ...(fields as Values), ...(fields.status === undefined ? {} : { status: wordOf(String(fields.status)) }) };
+          if (sender !== "tmb") this.judgeSend(values, sender);
+          this.hasSent = true;
+          await besides("before it lands");
+          if (sender === "sync" && network === "well") this.landed.push(...this.live().filter(({ state, sendingUntil }) => state === "waiting" && sendingUntil !== null).map(({ id }) => id));
+          if (network === "well" || network === "answer lost") this.change(sender === "tmb" ? "tmb" : "me", values);
+          if (network === "in part") {
+            const { updatedAt, values: held } = this.world.github;
+            // With no status asked for there is none to drop, so GitHub sets its own.
+            this.change("me", values.status === undefined ? values : { ...values, status: held.status! });
+            if (this.world.github.updatedAt !== updatedAt) sending.hasMoved = true;
+          }
+          await besides("after it landed");
+          if (network === "killed at the send") this.world.account.unheard.push({ at: this.tick() });
+          await underWay("send");
+          if (network === "refused") return { sent: true, status: 422, headers: {}, body: JSON.stringify({ message: "no" }) };
+          if (network === "rate limited") return { sent: true, status: 429, headers: { "retry-after": "1" }, body: JSON.stringify({ message: "API rate limit exceeded" }) };
+          if (network !== "well" && network !== "in part") {
+            this.world.account.unheard.push({ at: this.tick() });
+            return offline;
+          }
+          return ok(method === "POST" ? this.raw().issue_field_values : this.raw());
+        },
+      });
+  }
+
+  /** Someone sets these values on GitHub, a second later; one it holds already is no change. GitHub sets the status itself where the Human's write closes or reopens the issue and names none. */
+  private change(who: "me" | "other" | "tmb", given: Values): void {
+    const { github, account } = this.world;
+    const values: Values = who !== "other" && given.state !== undefined && given.status === undefined ? { ...given, status: given.state === "closed" ? "done" : "todo" } : given;
+    const changed = Object.entries(values).filter(([field, value]) => github.values[field] !== value);
+    if (changed.length === 0) return;
+    const at = this.tick();
+    const by = who === "other" ? "bo" : "me";
+    if (who === "other") account.othersAt = at;
+    github.updatedAt = at;
+    for (const [field, value] of changed) {
+      // tmb's own status in place of one someone set and the Human never saw still hides theirs.
+      const hidesTheirs = who === "tmb" && account.setBy[field]!.who === "other" && account.shown[field]!.value !== github.values[field];
+      github.values[field] = value;
+      account.setBy[field] = { who: who === "other" || hidesTheirs ? "other" : "me", at };
+      if (field === "title") github.timeline.push({ __typename: "RenamedTitleEvent", at, to: value, by });
+      if (field === "state") github.timeline.push({ __typename: value === "open" ? "ReopenedEvent" : "ClosedEvent", at, to: value, by });
+      if (field === "priority") github.timeline.push({ __typename: "IssueFieldChangedEvent", at: at + FIELD_EVENT_DELAY_MS, to: NAMES[value!]!, by });
+    }
+    account.history.push({ at, values: Object.fromEntries(Object.keys(this.unit.first).map((field) => [field, github.values[field]!])) });
+  }
+
+  // --- the rules --------------------------------------------------------------------------
+
+  /**
+   * Judges a write as it leaves, whatever becomes of it. It replaces the whole value, a status with its state, whichever of the two it
+   * carries. A value set again after a send whose answer never came is a new one, though it reads the same.
+   */
+  private judgeSend(values: Values, sender: "sync" | "human"): void {
+    const { github, account } = this.world;
+    const { asks } = account;
+    for (const [field, value] of Object.entries(values)) {
+      if (asks === null || asks.values[field] !== value) this.wrong.push(`sent ${field} ${JSON.stringify(value)}, which the Human ${asks === null ? "does not ask for any more" : `replaced by ${JSON.stringify(asks.values[field])}`}`);
+    }
+    for (const field of Object.keys(this.unit.first)) {
+      const set = account.setBy[field]!;
+      const shown = account.shown[field]!;
+      if (set.who === "me") continue;
+      const over = `sent ${JSON.stringify(values)} over the ${field} ${JSON.stringify(github.values[field])}, which someone set`;
+      if (shown.value !== github.values[field]) this.wrong.push(`${over}, while the Human was last shown ${JSON.stringify(shown.value)}`);
+      else if (account.unheard.some((sent) => sent.at > shown.at && sent.at < set.at)) this.wrong.push(`${over} again after a send whose answer never came, and the Human was not shown it since`);
+    }
+    if (sender === "sync" && this.live().some(({ state }) => state === "conflict")) this.wrong.push(`a sync sent ${JSON.stringify(values)}, which waits for the Human's answer`);
+  }
+
+  /** Judges what is left once GitHub is in reach and two syncs ran. */
+  async judgeRest(): Promise<void> {
+    // Past the time in which the send of a run that was killed may still arrive.
+    this.world.now += KILLED_FOR_MS;
+    await this.at(() => this.poll());
+    const synced = this.key();
+    if (this.wrong.length === 0 && this.rests.has(synced)) return;
+    await this.at(() => this.poll());
+    this.judgeRows();
+    if (this.wrong.length === 0) this.rests.add(synced);
+  }
+
+  private judgeRows(): void {
+    const { github, account } = this.world;
+    const rows = this.store.pendingChanges.list(this.issueId);
+    for (const { field, value, state, why, theirs, sendingUntil } of rows) {
+      if (state === "waiting" || sendingUntil !== null) this.wrong.push(`the change of its ${field} to ${JSON.stringify(value)} still waits, or is marked as being sent, with GitHub in reach`);
+      if ((state === "conflict" || state === "superseded" || state === "discarded") && !why && theirs === null) this.wrong.push(`the ${state} change of its ${field} does not say what happened`);
+    }
+    const record = this.record();
+    for (const [field, value] of Object.entries(record)) if (value !== github.values[field]) this.wrong.push(`the record says the ${field} is ${JSON.stringify(value)}, and GitHub holds ${JSON.stringify(github.values[field])}`);
+    const { owed } = account;
+    if (owed === null) return;
+    const told = this.told(owed);
+    if (told === "superseded" && !this.wasHeldSince(owed.values, owed.at) && account.othersAt <= owed.seenAt) this.wrong.push(`the change to ${JSON.stringify(owed.values)} gave way, and nobody else changed the value since the Human saw it`);
+    if (told !== "conflict" && told !== "superseded" && !this.wasHeldSince(owed.values, owed.at)) this.wrong.push(`the change to ${JSON.stringify(owed.values)} was never made, and no row says so (${told ?? "there is none"})`);
+  }
+
+  /** What the row of this call says became of it. */
+  private told({ values, at }: Asked): string | undefined {
+    const askedAt = new Date(at).toISOString();
+    return this.store.pendingChanges.list(this.issueId).find((row) => row.askedAt === askedAt && Object.entries(values).every(([part, asked]) => partsOf(row.field, row.value)[part] === asked))?.state;
+  }
+
+  /** Whether GitHub held these values, all at once, at any time from `since` on. */
+  private wasHeldSince(wanted: Values, since: number): boolean {
+    const { history } = this.world.account;
+    return history.some(({ values }, at) => Object.entries(wanted).every(([field, value]) => values[field] === value) && (history[at + 1]?.at ?? Infinity) > since);
+  }
+
+  // --- the events ---------------------------------------------------------------------------
+
+  private live(): PendingChange[] {
+    return this.store.pendingChanges.live(this.issueId);
+  }
+
+  private record(): Values {
+    return this.db.query(`SELECT ${Object.keys(this.unit.first).join(", ")} FROM issues WHERE id = ?`).get(this.issueId) as Values;
+  }
+
+  /** The Human looks at the issue as the record has it, before acting on it: a value read later than the one last shown is the one shown now. */
+  private look(): void {
+    const { account } = this.world;
+    for (const [field, value] of Object.entries(this.record())) if (account.recordReadAt[field]! > account.shown[field]!.at) account.shown[field] = { value, at: account.recordReadAt[field]! };
+  }
+
+  /** What is still asked for is what a live row says, as the Human is shown those. */
+  private settleAsks(): void {
+    if (this.underWay === 0 && this.live().length === 0) this.world.account.asks = null;
+  }
+
+  private async poll(sending: Sending = alone("well")): Promise<void> {
+    await this.sync(sending);
+    if (this.issueId !== "") this.settleAsks();
+  }
+
+  private async sync(sending: Sending): Promise<void> {
+    const { account } = this.world;
+    const began = new Date().toISOString();
+    const folder = new Folder(this.store, ".", false, settings(), () => began);
+    const changes = { issues: [toIssue(this.raw(), REMOTE)], comments: [], pullRequests: [], milestones: [] };
+    const ids = folder.wanted(changes as never).beforeFold.map(({ remoteId }) => remoteId);
+    const details = ids.length === 0 ? new Map() : (await readDetails({ repo: REPO, ask: (request) => this.answerTo(request, sending.network), ids, now: new Date() })).found;
+    folder.fold(changes, details);
+    for (const field of Object.keys(this.unit.first)) account.recordReadAt[field] = this.world.now;
+    await sendPendingChanges(this.store, REMOTE, this.writer("sync", sending));
+  }
+
+  /** The first of the edits that asks for neither what the Human asks for now nor what the record shows. */
+  private otherEdit(): Values {
+    const [asked, record] = [this.world.account.asks?.values, this.record()];
+    return this.unit.edits.find((values) => JSON.stringify(values) !== JSON.stringify(asked) && Object.entries(values).some(([field, value]) => record[field] !== value))!;
+  }
+
+  /** tmb sets the status itself, as when a task starts. */
+  private async move(network: Network = "well"): Promise<void> {
+    const before = this.record().status;
+    await moveIssues(this.store, LIFECYCLE, [this.issueId], "in_progress", this.writer("tmb", alone(network)));
+    if (this.record().status !== before) this.world.account.recordReadAt.status = this.world.now;
+  }
+
+  /**
+   * The Human's call: what it asks for, what the answer shows, and that it names each change it drops. A change that is refused and not kept
+   * is asked for no more, so what was asked for before it is again, unless a second edit took its place meanwhile; that one is judged by what
+   * the Human was shown when it was asked for.
+   */
+  private async call(input: Record<string, unknown>, sending: Sending, asked?: Asked): Promise<void> {
+    const { account } = this.world;
+    const before = this.live();
+    let said: string;
+    this.underWay += 1;
+    try {
+      const answer = (await new Promise<unknown>((resolve, reject) => {
+        runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: this.writer("human", sending, () => resolve(null)) }).then(resolve, reject);
+      })) as { changed: string[]; issue: Values; dropped?: string } | null;
+      if (answer === null) return;
+      const { changed, issue, dropped = "" } = answer;
+      said = dropped;
+      if (changed.length > 0 && asked !== undefined && this.told(asked) !== "applied") this.wrong.push(`the change to ${JSON.stringify(asked.values)} is answered as made, and its row says ${this.told(asked)}`);
+      // An answer that names a field as changed says GitHub took it, and shows the whole value as GitHub answered it.
+      if (changed.length > 0) {
+        for (const field of Object.keys(this.unit.first)) {
+          account.shown[field] = { value: issue[field]!, at: this.world.now };
+          account.recordReadAt[field] = this.world.now;
+        }
+      }
+    } catch (error) {
+      const { conflicts, message } = error as Error & { conflicts?: { field: string; theirs: Theirs; token: string }[] };
+      const isInPart = message.includes("did not take the status");
+      if (conflicts === undefined && !isInPart && !message.includes("was not changed")) throw error;
+      said = message;
+      if (isInPart) for (const field of Object.keys(this.unit.first)) account.recordReadAt[field] = this.world.now;
+      if (isInPart && asked !== undefined && this.isTakenInPart(asked, sending)) this.endInPart(asked, before, message);
+      else if (conflicts === undefined && asked !== undefined) {
+        asked.isOver = true;
+        if (message.includes("is not kept: another change")) asked.gaveWay = true;
+        while (account.asks?.isOver) Object.assign(account, account.asks.before);
+        if (account.asks?.isInPart) account.asks = account.owed = null;
+        if (message.includes("is not kept: another change") && account.askedAt <= asked.at) this.wrong.push(`the change to ${JSON.stringify(asked.values)} is refused for a later one, and there is none: ${JSON.stringify(message)}`);
+      }
+      for (const { field, theirs, token } of conflicts ?? []) {
+        this.show(field, theirs, this.world.now);
+        account.token = token;
+      }
+    } finally {
+      this.underWay -= 1;
+    }
+    for (const { id, value } of before) {
+      const names = typeof value === "object" && value !== null ? Object.keys(value).join(", ") : Object.keys(this.unit.first).join(", ");
+      const { state, why } = this.store.pendingChanges.get(id)!;
+      if (state === "discarded" && why?.startsWith("the Human kept") && !said.includes(`Your earlier change to its ${names} is dropped, as you asked.`)) this.wrong.push(`the call drops the change to ${JSON.stringify(value)}, and its answer does not say so: ${JSON.stringify(said)}`);
+    }
+    this.settleAsks();
+  }
+
+  /**
+   * Whether GitHub took a part of a call whose status it dropped: the issue changed, or holds a part of what was asked for, from before
+   * even, that the change asked for before it would undo.
+   */
+  private isTakenInPart({ values, before }: Asked, { hasMoved }: Sending): boolean {
+    let earlier = before.asks;
+    while (earlier?.isOver) earlier = earlier.before.asks;
+    const isUndone = ([field, value]: [string, string | null]) => this.world.github.values[field] === value && earlier?.values[field] !== undefined && earlier.values[field] !== value;
+    return hasMoved === true || Object.entries(values).some(isUndone);
+  }
+
+  /** GitHub took a part of the last thing the Human asked for, so nothing asked for before is asked for any more, and the refusal says so of each change that ended with it. */
+  private endInPart(asked: Asked, before: readonly PendingChange[], message: string): void {
+    const { account, github } = this.world;
+    for (const { id, value, field } of before) {
+      const { state, why } = this.store.pendingChanges.get(id)!;
+      if (state === "waiting" || state === "conflict") this.wrong.push(`the change to ${JSON.stringify(value)} is live after GitHub took a part of a later one`);
+      // A later edit that waits by now took their place itself.
+      if (this.calls.at(-1) === asked && state === "discarded" && field === "state" && !/earlier change to its [^.]* is over/.test(message)) this.wrong.push(`the change to ${JSON.stringify(value)} ended (${why}), and the refusal does not say so: ${JSON.stringify(message)}`);
+    }
+    if (!message.includes(`it holds ${github.values.status}`) || !message.includes(github.values.state!)) this.wrong.push(`the refusal does not say what GitHub holds: ${JSON.stringify(message)}`);
+    asked.isInPart = true;
+    // A later edit may have been made meanwhile, which is then what is asked for.
+    if (account.asks === asked) account.asks = null;
+    if (account.owed === asked) account.owed = null;
+  }
+
+  /** The Human is shown this value of GitHub's, both of a state and its status. */
+  private show(field: string, theirs: Theirs, at: number): void {
+    const parts = partsOf(field, theirs);
+    if (!Object.keys(this.unit.first).every((part) => part in parts)) this.wrong.push(`the conflict shows only ${JSON.stringify(theirs)}`);
+    for (const [part, value] of Object.entries(parts)) this.world.account.shown[part] = { value, at };
+  }
+
+  /** The Human asks for these values: a call that asks for what the issue shows is no edit, and takes an earlier one back. */
+  private asking(values: Values, shown: Account["shown"]): Asked | undefined {
+    const { account } = this.world;
+    const { asks, owed } = account;
+    const record = this.record();
+    const seenAt = Math.min(...Object.values(account.shown).map(({ at }) => at));
+    const ask = Object.entries(values).every(([field, value]) => record[field] === value) ? null : { values, at: this.world.now, seenAt, before: { asks, owed, shown } };
+    account.asks = account.owed = ask;
+    if (ask !== null) this.calls.push(ask);
+    account.askedAt = this.world.now;
+    return ask ?? undefined;
+  }
+
+  private async edit(values: Values, sending: Sending): Promise<void> {
+    const { shown } = structuredClone(this.world.account);
+    this.look();
+    await this.call("status" in values ? { status: values.status } : values, sending, this.asking(values, shown));
+  }
+
+  /** The token goes under the name `status` as well as `state`: the two are one value. */
+  private async answer(token: string, sending: Sending, name = this.live()[0]!.field): Promise<void> {
+    const [{ field, value }] = this.live() as [PendingChange];
+    const values = partsOf(field, value as Theirs);
+    const { shown } = structuredClone(this.world.account);
+    await this.call({ ...values, replace_remote: { [name]: token } }, sending, this.asking(values, shown));
+  }
+
+  /** The Human answers a conflict off the list, which shows its value as a sync, or the refusal, last read it. */
+  private async answerListed({ field, theirs }: PendingChange, sending: Sending): Promise<void> {
+    const { account } = this.world;
+    this.show(field, theirs!.value as Theirs, Math.max(...Object.keys(this.unit.first).flatMap((part) => [account.shown[part]!.at, account.recordReadAt[part]!])));
+    await this.answer(theirs!.token!, sending);
+  }
+
+  private async takeBack(): Promise<void> {
+    const { account } = this.world;
+    account.asks = account.owed = null;
+    await this.call({ take_remote: this.live().map(({ field }) => field) }, alone("well"));
+  }
+
+  /** Someone's first change on GitHub, which no sync has read. */
+  async changeUnread(): Promise<void> {
+    this.change("other", this.unit.others[0]!);
+  }
+
+  /** The events that can come next. */
+  events(): Event[] {
+    const { edits, others } = this.unit;
+    const { github, account } = this.world;
+    const said = (values: Values) => Object.entries(values).map(([field, value]) => `${field} ${value}`).join(", ");
+    const events: Event[] = [];
+    const add = (name: string, run: () => Promise<void>) => void events.push({ name, run });
+    /** One event for each way its write can go; out of reach, it cannot read the issue either. */
+    const addEach = (what: string, sends: typeof SENDS, run: (sending: Sending) => Promise<void>) => void events.push(...sends.map((way) => ({ name: `${what} (${way.name})`, run: () => run({ network: way.network, ...(way.sync === undefined ? {} : { beside: { when: way.sync, run: () => this.sync(alone("well")) } }) }), ...(way.name === "well" || way.network === "out of reach" ? {} : { plain: `${what} (well)` }) })));
+    const ways = "status" in this.unit.first ? [...SENDS, IN_PART] : "priority" in this.unit.first ? SENDS.filter(({ sync }) => sync === undefined) : SENDS;
+    for (const values of edits) addEach(`the Human sets ${said(values)}`, "state" in values && !("status" in values) ? SENDS : ways, (sending) => this.edit(values, sending));
+    const isWaiting = this.live().some(({ state }) => state === "waiting");
+    addEach("a sync", ways.filter(({ network }) => network === "well" || (isWaiting && (network === "answer lost" || network === "in part"))), (sending) => this.poll(sending));
+    for (const values of others) {
+      if (Object.entries(values).some(([field, value]) => github.values[field] !== value)) add(`someone sets ${said(values)} on GitHub`, async () => this.change("other", values));
+    }
+    const live = this.live();
+    if (isWaiting && "status" in this.unit.first && github.values.status !== "in_progress") add("tmb moves the status to in_progress", () => this.move());
+    if (live.length > 0) add("the Human takes it back", () => this.takeBack());
+    const [conflict] = live.filter(({ state, theirs }) => state === "conflict" && theirs?.token);
+    if (conflict !== undefined) {
+      const { field, theirs } = conflict;
+      const token = theirs!.token!;
+      addEach("the Human answers with the token listed", ways, (sending) => this.answerListed(conflict, sending));
+      if (account.token !== null && account.token !== token) add("the Human answers with the token of the last refusal", () => this.answer(account.token!, alone("well"), field === "state" ? "status" : field));
+    }
+    return events;
+  }
+
+  /** What a second process does while an edit, or an answer to a conflict, is on its way: each kind, at each moment, with each way for the two of them to go. */
+  overlaps(): Event[] {
+    const [conflict] = this.live().filter(({ state }) => state === "conflict");
+    const human = (sending: Sending) => (conflict === undefined ? this.edit(this.otherEdit(), sending) : this.answerListed(conflict, sending));
+    const events: Event[] = [];
+    this.addOverlaps(events, conflict === undefined ? "an edit" : "an answer", human, () => true);
+    if (this.live().some(({ state }) => state === "waiting")) this.addOverlaps(events, "a sync's send", (sending) => this.sync(sending), (network) => !network.startsWith("killed"));
+    return events;
+  }
+
+  private addOverlaps(events: Event[], call: string, older: (sending: Sending) => Promise<void>, goes: (network: Network) => boolean): void {
+    const can = (network: Network) => network !== "in part" || "status" in this.unit.first;
+    for (const when of Object.keys(OLDER) as When[]) {
+      for (const network of OLDER[when].filter((each) => goes(each) && can(each))) {
+        const add = (what: string, run: () => Promise<void>, after?: () => Promise<void>) =>
+          void events.push({ name: `${call} (${network}), and ${what} ${when}`, run: async () => (await older({ network, beside: { when, run } }), await after?.()) });
+        add("a sync", () => this.sync(alone("well")));
+        if ("status" in this.unit.first) for (const way of ["well", "out of reach", "refused"] as const) add(`tmb's move (${way})`, () => this.move(way));
+        for (const { hold, networks } of NEWER) {
+          for (const way of networks.filter(can)) {
+            if (hold === null) add(`a second edit (${way})`, () => this.edit(this.otherEdit(), alone(way)));
+            else this.addHeld(add, hold, way);
+          }
+        }
+      }
+    }
+  }
+
+  /** A second edit whose read or send is still on its way when the older call is over. */
+  private addHeld(add: (what: string, run: () => Promise<void>, after: () => Promise<void>) => void, at: "read" | "send", network: Network): void {
+    let release = (): void => {};
+    let done: Promise<void> = Promise.resolve();
+    const run = async () => {
+      const isReleased = new Promise<void>((resolve) => (release = resolve));
+      await new Promise<void>((begun) => {
+        done = this.edit(this.otherEdit(), { network, hold: { at, until: () => (begun(), isReleased) } });
+        void done.then(begun, begun);
+      });
+    };
+    add(`a second edit (${network}) whose ${at} ends after it, begun`, run, async () => {
+      this.tick();
+      release();
+      await done;
+      this.settleAsks();
+    });
+  }
+
+  /** Brings the issue to where a change of the Human's waits, or is in conflict with someone's. */
+  async keepOne(isConflict: boolean): Promise<void> {
+    await this.edit(this.unit.edits[0]!, alone("out of reach"));
+    if (!isConflict) return;
+    this.world.now -= STEP_MS;
+    this.change("other", this.unit.others[0]!);
+    this.world.now += STEP_MS;
+    await this.at(() => this.poll());
+  }
+
+  // --- the state ------------------------------------------------------------------------------
+
+  /**
+   * The state as one text, equal for two that no later event can tell apart. When a change was asked for, when GitHub last changed, when the
+   * record read it and what the timeline says tell two states apart only for a value with no guard, as no guarded one is judged by a time,
+   * and a guard goes only with a read or an answer that brings the record up to GitHub.
+   */
+  key(): string {
+    const { github, account } = this.world;
+    const fields = Object.keys(this.unit.first);
+    const isGuarded = fields.some((field) => this.store.remoteGuards.get(this.issueId, field) !== null);
+    const time = (at: string | null) => (at === null ? null : `@${Date.parse(at)}`);
+    const readAt = String(this.store.mirror.rowOf("issue", this.issueId)!.remote_updated_at);
+    const live = this.live();
+    const oldest = Math.min(Date.parse(readAt), ...live.flatMap(({ baseUpdatedAt }) => (baseUpdatedAt === null ? [] : [Date.parse(baseUpdatedAt)])));
+    const { owed } = account;
+    const isUnheard = (from: number, to: number) => account.unheard.some(({ at }) => at > from && at < to);
+    const state = {
+      github: isGuarded ? [github.values] : [github.values, `@${github.updatedAt}`, github.timeline.filter(({ at }) => at > oldest).map(({ __typename, at, to, by }) => [__typename, `@${at}`, to, by])],
+      record: [this.record(), ...(isGuarded ? [] : [time(readAt)])],
+      rows: live.map((row) => [row.value, row.base, row.state, row.why !== null, row.theirs?.token, time(row.sendingUntil), ...(isGuarded ? [] : [time(row.baseUpdatedAt), time(row.askedAt)])]),
+      // When a guard was set tells nothing more, as every sync to come reads the issue after it.
+      guards: fields.map((field) => this.store.remoteGuards.get(this.issueId, field)).map((guard) => guard && [guard.sent, guard.read]),
+      // Of the account's times, only what a send now, or after a later change, is judged by.
+      account: fields.map((field) => {
+        const { who, at: setAt } = account.setBy[field]!;
+        const { value, at: shownAt } = account.shown[field]!;
+        const read = account.recordReadAt[field]!;
+        const judged = (since: number) => [who === "other" && isUnheard(since, setAt), isUnheard(since, Infinity)];
+        return [who, value, judged(shownAt), read > shownAt && judged(read)];
+      }),
+      asks: account.asks?.values,
+      owed: owed === null || this.wasHeldSince(owed.values, owed.at) ? null : [owed.values, this.told(owed), account.othersAt > owed.seenAt],
+      token: account.token,
+    };
+    const text = JSON.stringify(state);
+    const times = [...new Set(text.match(/@\d+/g))].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+    return text.replace(/@\d+/g, (at) => `@${times.indexOf(at)}`);
+  }
+}
+
+type Found = { orders: number; run: number; states: number; failures: { order: string[]; wrong: string[] }[] };
+
+/** Runs every order of events up to `length`, the shorter first, and judges each. */
+async function runOrders(play: Play, length: number, stopAfter: number): Promise<Found> {
+  play.holdOpen();
+  await play.begin();
+  const starts = [{ key: play.key(), at: play.snapshot(), order: [] as string[] }];
+  await play.at(() => play.changeUnread());
+  starts.push({ key: play.key(), at: play.snapshot(), order: ["(someone's change is not read yet)"] });
+  const failures: Found["failures"] = [];
+  let run = 0;
+  /** By state, the states each event that can come next leads to. */
+  const leadsTo = new Map<string, string[]>();
+  const seen = new Set(starts.map(({ key }) => key));
+  let level = starts;
+  for (let depth = 1; depth <= length && failures.length < stopAfter; depth++) {
+    const next: typeof level = [];
+    for (const { key: from, at, order } of level) {
+      play.restore(at);
+      const events = play.events();
+      const reached: string[] = [];
+      /** By event that sent no write, the state it led to. */
+      const unsent = new Map<string, string>();
+      for (let which = 0; which < events.length && failures.length < stopAfter; which++) {
+        const { plain } = events[which]!;
+        const same = plain === undefined ? undefined : unsent.get(plain);
+        if (same !== undefined) {
+          reached.push(same);
+          continue;
+        }
+        play.restore(at);
+        const event = play.events()[which]!;
+        await play.at(event.run);
+        run += 1;
+        const key = play.key();
+        reached.push(key);
+        if (!play.hasSent) unsent.set(event.name, key);
+        if (play.wrong.length === 0 && seen.has(key)) continue;
+        const after = play.snapshot();
+        if (play.wrong.length === 0) await play.judgeRest();
+        if (play.wrong.length > 0) failures.push({ order: [...order, event.name], wrong: [...play.wrong] });
+        else next.push((seen.add(key), { key, at: after, order: [...order, event.name] }));
+      }
+      leadsTo.set(from, reached);
+    }
+    level = next;
+  }
+  let ways = new Map(starts.map(({ key }) => [key, 1]));
+  let orders = 0;
+  for (let depth = 1; depth <= length; depth++) {
+    const next = new Map<string, number>();
+    for (const [key, many] of ways) for (const to of leadsTo.get(key) ?? []) next.set(to, (next.get(to) ?? 0) + many);
+    ways = next;
+    for (const many of ways.values()) orders += many;
+  }
+  return { orders, run, states: seen.size, failures };
+}
+
+const told = ({ order, wrong }: Found["failures"][number]): string => [...order.map((event) => `- ${event}`), ...wrong.map((each) => `=> ${each}`)].join("\n");
+
+test.each(UNITS)("every short order of events on $name keeps the rule", async (unit) => {
+  try {
+    const { orders, run, states, failures } = await runOrders(new Play(openedStore(), unit), unit.length, 5);
+    console.log(`${unit.name}: ${orders} orders of up to ${unit.length} events, run as ${run} events over ${states} states`);
+    expect(failures.map(told)).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
+}, 120_000);
+
+test.each(UNITS.slice(0, 2))("an edit of $name with a second call beside it, however each goes, loses neither unsaid", async (unit) => {
+  try {
+    const play = new Play(openedStore(), unit);
+    play.holdOpen();
+    await play.begin();
+    const [fresh, failures] = [play.snapshot(), [] as string[]];
+    let run = 0;
+    for (const [start, reach] of [["", null], ["someone's change is not read yet", () => play.changeUnread()], ["an earlier change waits", () => play.keepOne(false)], ["an earlier change is in conflict", () => play.keepOne(true)]] as const) {
+      play.restore(fresh);
+      if (reach !== null) await play.at(reach);
+      const at = play.snapshot();
+      for (const which of play.overlaps().keys()) {
+        play.restore(at);
+        const event = play.overlaps()[which]!;
+        await play.at(event.run);
+        run += 1;
+        if (play.wrong.length === 0) await play.judgeRest();
+        if (play.wrong.length > 0) failures.push(told({ order: [start, event.name], wrong: [...play.wrong] }));
+      }
+    }
+    console.log(`${unit.name}: ${run} overlaps, ${failures.length} wrong`);
+    expect(failures).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
+}, 120_000);
+
+// --- a body that settles the outcomes, beside a state with its status ---------------------------
+
+const OPEN_OUTCOME = "## Required outcomes\n- [ ] first";
+const TICKED = "## Required outcomes\n- [x] first";
+const TICKED_AGAIN = `${TICKED} and checked twice`;
+/** One call's name for the state, or its body: `seq` orders the calls, one call's two being equal. `isKept` while it is still to be sent or answered. */
+type Named = { seq: number; isKept: boolean; isTakenBack?: true };
+type Settling = {
+  now: number;
+  github: { body: string; state: string; status: string; updatedAt: number };
+  seq: number;
+  bodies: { seq: number; text: string }[];
+  states: Named[];
+  /** The call after which someone last changed the state or status on GitHub. */
+  othersSeq: number;
+  /** Whether a close of tmb's own was sent and not taken. */
+  hasCloseFailed: boolean;
+};
+type Write = "body" | "close";
+/** How the writes of one run go, and what the Human does meanwhile: while the body or tmb's close is read, or while the body is on its way. */
+type Run = { network: Network; close?: Network; beside?: { of: Write; at: "read" | "send" | "landed"; run: () => Promise<void> } };
+
+/**
+ * An issue whose work is merged and whose one outcome is open. The one rule judged: tmb never closes it against a state or a status the
+ * Human named in the call that asked for the body GitHub holds, or later, unless they took it back or someone changed it on GitHub since.
+ */
+class SettlingPlay {
+  world!: Settling;
+  readonly wrong: string[] = [];
+  closes = 0;
+  private readonly db: { query(sql: string): { all(...args: unknown[]): unknown[]; run(...args: unknown[]): unknown } };
+  private issueId = "";
+
+  constructor(private readonly store: Store, private readonly first: "open" | "closed") {
+    this.db = (store as unknown as { log: { db: SettlingPlay["db"] } }).log.db;
+  }
+
+  async begin(): Promise<void> {
+    this.db.query("PRAGMA temp_store = MEMORY").run();
+    this.db.query("BEGIN").run();
+    const isOpen = this.first === "open";
+    this.world = { now: START, github: { body: OPEN_OUTCOME, state: this.first, status: isOpen ? "todo" : "done", updatedAt: START }, seq: 0, bodies: [], states: [], othersSeq: 0, hasCloseFailed: false };
+    await this.at(() => this.sync({ network: "well" }));
+    this.issueId = String(this.store.mirror.findMirrored("issue", "I1")!.id);
+    const featureId = this.store.createFeature(HUMAN, { name: "feat/fix", baseBranch: "main", baseCommit: "0".repeat(40) });
+    this.store.updateFeature(HUMAN, featureId, { state: "merged", prUrl: `https://${REMOTE}/pull/9` });
+    const taskId = this.store.appendTask(HUMAN, { issueId: this.issueId, title: "do it", state: "in_progress", featureId });
+    this.store.updateTask(HUMAN, taskId, { state: "done", move: { cause: "merged", causeRef: null } });
+  }
+
+  async at(run: () => Promise<void>, after = STEP_MS): Promise<void> {
+    this.tick(after);
+    await run();
+    const isPending = this.store.pendingChanges.outstanding(this.issueId, Infinity).some(({ field }) => field === "state");
+    if (!isPending) for (const named of this.world.states) named.isKept = false;
+  }
+
+  /** Runs `each`, then puts the record and GitHub back. */
+  async trial(each: () => Promise<void>): Promise<void> {
+    const world = structuredClone(this.world);
+    this.db.query("SAVEPOINT trial").run();
+    try {
+      await each();
+    } finally {
+      this.db.query("ROLLBACK TO trial").run();
+      this.db.query("RELEASE trial").run();
+      this.world = world;
+      setSystemTime(new Date(world.now));
+    }
+  }
+
+  private tick(by = 1_000): number {
+    this.world.now += by;
+    setSystemTime(new Date(this.world.now));
+    return this.world.now;
+  }
+
+  private raw(): Record<string, unknown> {
+    const { body, state, status, updatedAt } = this.world.github;
+    return {
+      node_id: "I1", number: 1, html_url: `https://${REMOTE}/issues/1`, title: "Old", body, state, state_reason: null, status: { name: NAMES[status] }, issue_field_values: [],
+      labels: [], assignees: [], milestone: null, user: { login: "ann" }, author_association: "OWNER", created_at: iso(START), updated_at: iso(updatedAt),
+    };
+  }
+
+  private change(values: Partial<Pick<Settling["github"], "body" | "state" | "status">>): void {
+    const { github } = this.world;
+    const own = values.state !== undefined && values.state !== github.state && values.status === undefined ? { status: values.state === "closed" ? "done" : "todo" } : {};
+    Object.assign(github, own, values, { updatedAt: this.tick() });
+  }
+
+  private judgeClose(): void {
+    const { github, bodies, states, othersSeq } = this.world;
+    this.closes += 1;
+    const settled = bodies.findLast(({ text }) => text === github.body);
+    const wish = states.findLast(({ isTakenBack }) => !isTakenBack);
+    if (settled !== undefined && wish !== undefined && wish.seq >= settled.seq && othersSeq < wish.seq) this.wrong.push("tmb closes the issue against a state the Human named with the body or later");
+  }
+
+  private writer({ network, close = network, beside }: Run): RemoteIssueWriter {
+    const besides = async (of: Write, at: "read" | "send" | "landed") => {
+      if (beside?.of !== of || beside.at !== at) return;
+      const { run } = beside;
+      beside = undefined;
+      this.tick();
+      await run();
+      this.tick();
+    };
+    return (target, edit, beforeSend) => {
+      const of: Write = target.base === undefined ? "close" : "body";
+      const goes = of === "close" ? close : network;
+      let isRead = false;
+      return writeIssue({
+        target,
+        edit,
+        beforeSend,
+        ask: async (request) => {
+          if (of === "close" && goes !== "well") this.world.hasCloseFailed = true;
+          if (goes === "out of reach") return offline;
+          if (request.graphql !== undefined) return ok({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: [] }, fieldTimeline: { nodes: [] } }] } });
+          const answer = ok(this.raw());
+          if (!isRead) await besides(of, "read");
+          isRead = true;
+          return answer;
+        },
+        send: async ({ fields }) => {
+          await besides(of, "send");
+          if (goes === "refused") return { sent: true, status: 422, headers: {}, body: JSON.stringify({ message: "no" }) };
+          if (goes === "lost on its way") return offline;
+          if (of === "close") this.judgeClose();
+          const { status, ...others } = fields as Record<string, string>;
+          this.change({ ...others, ...(status === undefined ? {} : { status: goes === "in part" ? this.world.github.status : wordOf(status) }) });
+          await besides(of, "landed");
+          return goes === "answer lost" ? offline : ok(this.raw());
+        },
+      });
+    };
+  }
+
+  private async sync(run: Run): Promise<void> {
+    if (run.network === "out of reach") return;
+    const began = new Date().toISOString();
+    const folder = new Folder(this.store, ".", false, settings(), () => began);
+    folder.fold({ issues: [toIssue(this.raw(), REMOTE)], comments: [], pullRequests: [], milestones: [] });
+    const writer = this.writer(run);
+    await folder.closeSettledIssues(writer);
+    await sendPendingChanges(this.store, REMOTE, writer);
+  }
+
+  /** The Human's call. A state the issue shows is no edit and takes an earlier one back, and is their last word on it all the same. One tmb refuses whole, as it is sending the state just then, named nothing: they are told to try again. */
+  private async call(input: { body?: string; status?: string; take_remote?: string[] }, run: Run): Promise<void> {
+    const { world } = this;
+    const seq = ++world.seq;
+    const before = structuredClone({ bodies: world.bodies, states: world.states });
+    const isShown = input.status === this.store.getIssue(this.issueId)!.status;
+    if (input.take_remote !== undefined || isShown) for (const named of world.states) if (named.isKept) named.isTakenBack = true;
+    if (input.body !== undefined) world.bodies.push({ seq, text: input.body });
+    if (input.status !== undefined) world.states.push({ seq, isKept: true });
+    try {
+      await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: this.writer(run) });
+    } catch (error) {
+      if (!/was not changed|did not take/.test((error as Error).message)) throw error;
+      if (/is being sent to GitHub now\. Try again/.test((error as Error).message)) Object.assign(world, before);
+    }
+  }
+
+  events(): Event[] {
+    const events: Event[] = [];
+    const add = (name: string, run: () => Promise<void>) => void events.push({ name, run });
+    const { github } = this.world;
+    const pending = this.store.pendingChanges.outstanding(this.issueId, Infinity);
+    const isPending = (field: string) => pending.some((change) => change.field === field);
+    const reopen = (network: Network) => () => this.call({ status: "in_progress" }, { network });
+    for (const network of ["well", "answer lost", "lost on its way", "out of reach"] as const) add(`the Human ticks the outcome (${network})`, () => this.call({ body: TICKED }, { network }));
+    add("the Human ticks it in other words (out of reach)", () => this.call({ body: TICKED_AGAIN }, { network: "out of reach" }));
+    for (const network of ["well", "in part", "answer lost", "out of reach"] as const) add(`the Human ticks it and sets in_progress (${network})`, () => this.call({ body: TICKED, status: "in_progress" }, { network }));
+    for (const network of ["well", "in part", "answer lost", "out of reach", "refused"] as const) add(`the Human sets in_progress (${network})`, reopen(network));
+    if (isPending("state")) add("the Human takes the state back", () => this.call({ take_remote: ["state"] }, { network: "well" }));
+    add("someone sets the status on GitHub", async () => {
+      this.world.othersSeq = ++this.world.seq;
+      this.change({ status: github.status === "todo" ? "in_progress" : "todo" });
+    });
+    const runs: [string, Run][] = [["", { network: "well" }], [", whose close is refused", { network: "well", close: "refused" }], [", whose close is out of reach", { network: "well", close: "out of reach" }]];
+    if (pending.length > 0) runs.push([" (answer lost)", { network: "answer lost" }], [" (in part)", { network: "in part" }]);
+    for (const [how, run] of runs) add(`a sync${how}`, () => this.sync(run));
+    for (const network of ["well", "in part", "out of reach"] as const) {
+      for (const [of, at] of [["body", "read"], ["body", "send"], ["body", "landed"], ["close", "read"]] as const) {
+        const run: Run = { network: "well", beside: { of, at, run: reopen(network) } };
+        const when = `, and during its ${of} (${at}) the Human sets in_progress (${network})`;
+        if (isPending("body")) add(`a sync${when}`, () => this.sync(run));
+        else if (github.body === OPEN_OUTCOME) add(`the Human ticks the outcome${when}`, () => this.call({ body: TICKED }, run));
+      }
+    }
+    return events;
+  }
+
+  /** Two syncs with all in reach; where the Human named no state, and nobody else did, the settled issue is closed. */
+  async judgeRest(): Promise<void> {
+    await this.at(() => this.sync({ network: "well" }), KILLED_FOR_MS);
+    await this.at(() => this.sync({ network: "well" }));
+    const { github, states, othersSeq, hasCloseFailed } = this.world;
+    if (github.body !== OPEN_OUTCOME && this.first === "open" && states.length === 0 && othersSeq === 0 && !hasCloseFailed && github.state !== "closed") this.wrong.push("the outcomes are settled, nobody named a state, and the issue stays open");
+  }
+
+  /** The state as one text, each time and each id by its place among the others. */
+  key(): string {
+    const { now, ...world } = this.world;
+    const all = (sql: string) => this.db.query(sql).all();
+    const text = JSON.stringify([
+      { ...world, github: { ...world.github, updatedAt: iso(world.github.updatedAt) } },
+      all("SELECT body, state, status, remote_updated_at FROM issues"),
+      all("SELECT id, field, value, base, base_updated_at, asked_at, state, why, theirs, theirs_changed_at, token, sending_until FROM pending_changes ORDER BY id"),
+      all("SELECT field, set_at, sent, read FROM remote_guards ORDER BY field"),
+      all("SELECT body, created_at FROM comments ORDER BY id DESC LIMIT 1"),
+      all("SELECT max(id) AS id FROM events WHERE json_extract(data, '$.state') IS NOT NULL AND record_kind = 'issue'"),
+    ]);
+    const placed = (found: string, at: string[]) => `#${at.indexOf(found)}`;
+    const times = [...new Set(text.match(/\d{4}-\d\d-\d\dT[\d:.]+Z/g))].sort((a, b) => Date.parse(a) - Date.parse(b));
+    const ids = [...new Set(text.match(/\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b/g))].sort();
+    return text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (at) => placed(at, times)).replace(/\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b/g, (id) => placed(id, ids));
+  }
+}
+
+test.each(["open", "closed"] as const)("in every short order, a body that settles the outcomes of an issue that was %s closes it against no state the Human named with it or later", async (first) => {
+  // A closed issue is read too, so one can be where the orders start.
+  set("sync", { issues: { state: "all", direction: "bidirectional", push: ["fields"] } });
+  try {
+    const play = new SettlingPlay(openedStore(), first);
+    await play.begin();
+    const failures: string[] = [];
+    let run = 0;
+    /** By state, the most events that were tried on from it. */
+    const tried = new Map<string, number>();
+    const follow = async (order: string[], left: number): Promise<void> => {
+      for (const which of play.events().keys()) {
+        await play.trial(async () => {
+          const event = play.events()[which]!;
+          await play.at(event.run);
+          run += 1;
+          const key = play.key();
+          if (play.wrong.length === 0 && (tried.get(key) ?? -1) >= left - 1) return;
+          if (play.wrong.length === 0 && !tried.has(key)) await play.trial(() => play.judgeRest());
+          tried.set(key, left - 1);
+          if (play.wrong.length > 0) failures.push(told({ order: [...order, event.name], wrong: play.wrong.splice(0) }));
+          else if (left > 1 && failures.length < 5) await follow([...order, event.name], left - 1);
+        });
+      }
+    };
+    await follow([], 3);
+    console.log(`an issue that was ${first}: ${run} events over ${tried.size} states, ${play.closes} closes`);
+    expect(failures).toEqual([]);
+    expect(play.closes).toBeGreaterThan(0);
+  } finally {
+    setSystemTime();
+  }
+}, 120_000);

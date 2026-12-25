@@ -52,6 +52,7 @@ A vocabulary is owned in one of three places:
 | `release` | `releases` |
 | `passed_check` | `passed_checks` |
 | `account` | `accounts` |
+| `pending_change` | `pending_changes` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -60,7 +61,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 | `accounts_named` | The remote accounts that made earlier events of the record, by event id, learned later by a backfill. It changes no row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#events)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
@@ -174,6 +175,21 @@ The engine checks it.
 | `closed` | GitHub | Closed: a mirrored one on the remote, a local one by the Human |
 
 The engine checks it.
+
+### `pending_changes.state` — a change that waits for the remote
+
+| Value | Meaning |
+|---|---|
+| `sending` | On its way in the Human's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
+| `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
+| `conflict` | The remote holds another value, or refused this one on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the Human settles it |
+| `applied` | The remote took it, or already held the value; or it is the state the issue showed already, named [while tmb may still close the issue](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept) |
+| `applied_in_part` | The remote took only a part of it, in the call that asked for it: the state without its status, or some names of a list |
+| `refused` | The remote took none of it, or did not say, in the call that asked for it, and trying again would not change that |
+| `superseded` | The remote's own change is the newer one, so its value stands |
+| `discarded` | The Human kept the remote's value, took the change back or asked for another value later |
+
+Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).
 
 ### `pull_requests.state` — a pull request on the remote
 
@@ -607,6 +623,8 @@ Schema enforces via `CHECK`.
 | `reads_field` | Code reads a field |
 | `writes_field` | Code writes a field |
 | `uses_type` | Code names a type, or the value of a `typeof`, in a type (TypeScript and TSX); it runs nothing |
+| `implements` | A method written in a Rust `impl Trait for Type`, to the trait; it uses nothing |
+| `re_exports` | A file gives out what another module defines, to that symbol or, for a star export, that module's file; it uses nothing |
 | `bundles` | Declared by the package; it documents no meaning, and none of its languages makes it |
 | `covers` | Declared by the package; it documents no meaning, and none of its languages makes it |
 
@@ -621,7 +639,7 @@ Owned by the `@trustmybot/code-graph` package (its `EdgeType`); how each is prov
 | `dirs.summary_source` | `readme`, `none` |
 | `files.summary_source` | `header` (a parsed file), `heading` (a file not parsed), `none` |
 | `files.language_type` | `programming`, `data`, `markup`, `prose`: Linguist's types, null for a file with no language |
-| `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`, `setting`: the node labels ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#node-labels)) |
+| `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`, `setting`, `selector`: the node labels ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#node-labels)) |
 | `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_stats`, `code_graph_unresolved`, `code_graph_duplicates`, `code_graph_dead`, `code_graph_impact`, `code_graph_tests_for`, `code_graph_path`, `code_graph_edges`, `code_graph_diff`: every read lookup tmb serves |
 
 Symbol and edge kinds are the one contract every language of the code graph meets (`NODE_LABELS` and `EdgeType` in the @trustmybot/code-graph package's `src/languages/contract.ts`).

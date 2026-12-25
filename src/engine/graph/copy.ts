@@ -13,7 +13,7 @@ import { keepFromChildren, type Program, programName, programStateDir, runningNa
  * The code-graph versions a tmb that is no dev build takes, checked with Bun.semver. As in npm, a
  * prerelease satisfies it only when the range names one of the same major, minor and patch.
  */
-export const CODE_GRAPH_RANGE = ">=0.1.0-dev.30.gh101 <0.2.0";
+export const CODE_GRAPH_RANGE = ">=0.1.0-dev.40.gh111 <0.2.0";
 
 /** The range `program` takes its code-graph from; null for tmb-dev and tmb-local, which take any version. */
 export function codeGraphRangeOf(program: Program): string | null {

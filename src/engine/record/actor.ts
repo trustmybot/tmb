@@ -68,6 +68,8 @@ export type Actor = { kind: "human" } | { kind: "agent"; role: string; host: str
 
 /** The Human as the caller of a tool or a write. */
 export const HUMAN: Actor = { kind: "human" };
+/** The syncer, as the one who writes an event: a poll, a `remotes` row a sync_state write needs, or what became of a waiting change. */
+export const SYNCER = { kind: "tmb", source: "syncer" } as const satisfies Actor;
 
 export class ActorError extends Error {
   override name = "ActorError";
