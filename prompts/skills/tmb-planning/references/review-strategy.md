@@ -7,30 +7,39 @@ Read from the tmb-planning skill, Steps 1, 5, 9 and 12. You pick how a change is
 | For | A bug fix, a docs change, an established pattern | A long-lived feature branch, any change to the workflow or the core design whatever its size, or a risk below |
 | tmb-code-review, by the reviewer | The diff and its direct callers | The whole branch, callers at any depth, how the tasks meet; start the reviewer at high effort where the host lets you |
 | tmb-doc-review, by you | The automatic check of the changed lines | The rules the change touches, on every page that states one, before the reviewer starts |
+| Tests tmb runs, as the project's `pr_tests` names them | Its `command` | That, then `deep`; a panel then runs `panel` too |
 | tmb-system-review | None | Always: you start it without asking, an independent one included, on the tip once the code review passes, or earlier when a risk can change the plan |
 
-The worker's checks at each close are the same in both. A Full system review, across the whole system, runs only when the user asks.
+The project's own commands decide what each part runs, and a part it does not set adds none. Under every strategy, write one end-to-end example per outcome of the issue at planning, and run it before the pull request. The worker's checks at each close are the same in both. A Full system review, across the whole system, runs only when the user asks.
 
 ## Pick
-Give the pick and its reason to `task_start` as `review` and `review_reason`; the reviewer's brief shows them. A pull request gets the strictest review picked for any of its tasks. Judge from evidence; no scores or thresholds.
+Give the pick and its reason to `task_start` as `review` and `review_reason`; the reviewer's brief shows them. A pull request gets the strictest review picked for any of its tasks, or the one you opened when that is stricter. Judge from evidence; no scores or thresholds.
 
 These risks call for a deep review:
 - **At planning:** a new core architecture or subsystem, an unfamiliar domain, a critical unverified assumption, a dependency of uncertain feasibility, an expensive or hard-to-reverse choice, or a conflict with approved requirements. Where practical, make the first task the cheapest experiment that could disprove the assumption, and expand only on its evidence.
 - **After a close:** a product check failing while unit tests pass, a benchmark missing an agreed condition, repeated tasks with little measurable gain, cost growing without product value, scope growing past the approved problem, an accepted assumption contradicted, or a local defect that points to a systemic cause. A routine defect with a clear local fix is none, and neither is work blocked by an external dependency: record the blocker.
 - **Before you recommend delivery:** an untested critical assumption, a conclusion resting only on component tests, a known limitation affecting the intended use, an open finding of an earlier review, the reviewer's note that the change calls for a deep review, or a later change that invalidates earlier evidence.
 
+## Open the review
+Every review, standard, deep or panel, opens with your `feature_brief` call with `review`: the strictest one picked for the branch's tasks, or the one you changed it to. Open it anew at each new tip.
+- **tmb remembers it.** The standard or deep you last asked for stays the branch's at every later tip, also when its tests refused the opening: the brief's `review`, the start and the pass go by the stricter of it and the tasks' picks. Asking for standard again takes a raise back, never a task's pick.
+- **The tests run once, before any reviewer starts.** tmb runs that strategy's suites in order, at the tip and at its base, which can take many minutes: wait for it. When the call gives up first, make it again: it joins the run still going on, and a clean run is not repeated.
+- **A new failure starts no reviewer.** The refusal names the tests. When one looks flaky, open the review again, which runs the tip's tests anew; otherwise fix them in a task on the branch, then open it again.
+- **Every brief shows the results** in `tests`, one per suite with the strategy that adds it. `noCleanResult` names the strategies whose tests did not run or failed, and `noTestsSet` those the project sets none for. A result with `noTest` came from a report that held no test, so it shows nothing: tell the user. Look yourself at a test in `failingSkippedOnBase`: the base skipped it, so nothing says whether the branch broke it. A reviewer does not run the tests again, and a pass reuses the results.
+- **Reading runs nothing.** Without `review`, the call only reads the brief; while the tests have no clean result it gives no start and says to open the review.
+
 ## Change the pick
-Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and name it in the reviewer's start prompt: it replaces the picks in the brief. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
+Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and open the review again under it: at the same tip only the tests it adds run. The brief then shows a stricter one in `review.opened`, and the reviewer goes by the brief. A lower one takes back only a raise of yours: a task's stricter pick stays, whatever the reviewer's prompt says. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
 
 ## Run a panel
-For a change whose miss would cost far more than several reviews. Ask the user first, naming the branch, the hosts and the cost: one whole review per host, a shorter run per host to answer the others, and another review after any fix. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until your ruling: open or merge no pull request meanwhile. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one.
+For a change whose miss would cost far more than several reviews. Ask the user first, naming the branch, the hosts and the cost: one whole review per host, a shorter run per host to answer the others, and another review after any fix. When `pr_tests` has no `panel` part, tell the user before their yes which tests will run, or that none will, and that this setting names them. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until your ruling: open or merge no pull request meanwhile. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one.
 
 1. Call MCP tool: `issue_note`
    Parameters: issue_id, kind `decision`, body (the user's yes to this panel: the branch, the commit, the hosts)
    Wait for: the decision on the issue
    Call MCP tool: `feature_brief`
    Parameters: feature, review `panel`, approval (the user's yes, in one line)
-   Wait for: `panel`, whose `starts` holds one start per host.
+   Wait for: `panel`, whose `starts` holds one start per host. The review's tests run first ("Open the review"): a refusal opens no panel.
 2. Start every one at once: a start with `startOn` by running its command in the background, one with `startLine` as a reviewer subagent whose prompt is that line alone. Give none of them another's findings, or your own.
 3. When each has ended, call `feature_brief` again with the feature alone. `waitsFor` says what is still missing, and `missing` names each host with no report and why. Start a missing report again, or go on without it once two reported: do either before you start an answer, since no report from a later run is taken after. A run whose host died stays open and holds the panel: once you know it is dead, run its start in `replacements`, which ends it.
 4. With the reports in, `starts` holds one `answer` per host that has another's finding to answer, and a missing report's start until an answer begins. Start them as in step 2, then call `feature_brief` again when each has ended; `missingAnswers` names each host with none and why. `baseMoved` stops nothing: go on, and do what it says once you ruled, since a new tip ends the panel.

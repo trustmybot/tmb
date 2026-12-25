@@ -8,6 +8,7 @@ import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syn
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { billingOf, configFilePath, configFileText, hostsWithNoBilling, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
+import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -344,7 +345,7 @@ describe("settingLines", () => {
       "attribution: true (not set)",
       "issue remote: origin (not set)",
       "pull request merger: human (not set)",
-      "pull request tests: (not set; a pass or a waiver runs no tests)",
+      "pull request tests: (not set; a review's opening, a pass or a waiver runs no tests)",
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
       "host billing: unknown for each host (not set)",
@@ -366,7 +367,7 @@ describe("settingLines", () => {
       "attribution: true (not set)",
       "issue remote: origin (not set)",
       "pull request merger: human (not set)",
-      "pull request tests: (not set; a pass or a waiver runs no tests)",
+      "pull request tests: (not set; a review's opening, a pass or a waiver runs no tests)",
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
       "host billing: unknown for each host (not set)",
@@ -540,7 +541,7 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     expect(validateSetting("repos", { web: { base_branch: "main", pr_tests: tests } })).toEqual({ web: { base_branch: "main", pr_tests: tests } });
     for (const [given, keyPath, says] of [
       [{ command: "bun test" }, ["repos", "web", "pr_tests", "report"], "the repo web's pr_tests' report must be a non-empty text"],
-      [{ ...tests, format: "junit" }, ["repos", "web", "pr_tests", "format"], "the repo web's pr_tests takes command and report, not format"],
+      [{ ...tests, format: "junit" }, ["repos", "web", "pr_tests", "format"], "the repo web's pr_tests takes command, report, deep and panel, not format"],
       [{ ...tests, report: "../out.xml" }, ["repos", "web", "pr_tests", "report"], "relative to the checkout and inside it"],
       [{ ...tests, report: "/tmp/out.xml" }, ["repos", "web", "pr_tests", "report"], "relative to the checkout and inside it"],
       [{ ...tests, command: " " }, ["repos", "web", "pr_tests", "command"], "the repo web's pr_tests' command must be a non-empty text"],
@@ -559,6 +560,35 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     // The project-wide key's refusals are as before.
     expect(() => validateSetting("pr_tests", { command: "bun test" })).toThrow("pr_tests' report must be a non-empty text");
     expect(settingLines({ ...NO_SETTINGS, repos: { web: { base_branch: "main", pr_tests: tests } } })).toContain('repos: web on main, pull request tests "bun test --reporter=junit", report out/report.xml');
+  });
+
+  test("pr_tests takes a deep and a panel part, with its own command and report or with a part alone", () => {
+    const [own, deep, panel] = ["own", "deep", "panel"].map((name) => ({ command: `test:${name}`, report: `${name}.xml` })) as [TestSuite, TestSuite, TestSuite];
+    for (const given of [{ ...own, deep }, { ...own, deep, panel }, { panel }] as PrTests[]) expect(validateSetting("pr_tests", given)).toEqual(given);
+    for (const [given, keyPath, says] of [
+      [{}, ["pr_tests", "command"], "pr_tests' command must be a non-empty text"],
+      [{ command: "x", deep }, ["pr_tests", "report"], "pr_tests' report must be a non-empty text"],
+      [{ report: "x.xml", deep }, ["pr_tests", "command"], "pr_tests' command must be a non-empty text"],
+      [{ ...own, deep: {} }, ["pr_tests", "deep", "command"], "pr_tests.deep's command must be a non-empty text"],
+      [{ ...own, deep: "x" }, ["pr_tests", "deep"], "pr_tests.deep must be a table of command and report"],
+      [{ ...own, panel: { ...panel, deep } }, ["pr_tests", "panel", "deep"], "pr_tests.panel takes command and report, not deep"],
+      [{ ...own, panel: { ...panel, report: "../x.xml" } }, ["pr_tests", "panel", "report"], "pr_tests.panel's report is a path relative to the checkout"],
+    ] as const) {
+      let caught: unknown;
+      try {
+        validateSetting("pr_tests", given);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(SettingError);
+      expect((caught as SettingError).message).toContain(says);
+      expect((caught as SettingError).keyPath).toEqual([...keyPath]);
+    }
+    expect(() => validateSetting("repos", { web: { base_branch: "main", pr_tests: { deep: { command: "x" } } } })).toThrow("the repo web's pr_tests.deep's report must be a non-empty text");
+    expect(settingLines({ ...NO_SETTINGS, pr_tests: { ...own, deep, panel } })).toContain('pull request tests: "test:own", report own.xml, deep "test:deep", report deep.xml, panel "test:panel", report panel.xml');
+    expect(settingLines({ ...NO_SETTINGS, repos: { web: { base_branch: "main", pr_tests: { panel } } } })).toContain('repos: web on main, pull request tests panel "test:panel", report panel.xml');
+    // A repo's own wins whole.
+    expect(prTestsOf({ ...NO_SETTINGS, pr_tests: { ...own, deep }, repos: { web: { base_branch: "main", pr_tests: { panel } } } }, "web")).toEqual({ panel });
   });
 
   test("per-repo pr_tests: a repo's own wins, a repo with none uses the project-wide one, and with neither set it is null", () => {

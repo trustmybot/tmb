@@ -89,10 +89,18 @@ export type TmbFiles = (typeof TMB_FILES_VALUES)[number];
 export const DEFAULT_TMB_FILES: TmbFiles = "private";
 
 /**
- * The project's full test suite, compared between a feature branch's tip and its base when a pass or a waiver is recorded:
- * `command` runs it and writes a JUnit XML report at `report`, a path relative to the checkout.
+ * Tests compared between a feature branch's tip and its base: `command` runs them and writes a JUnit XML report at `report`,
+ * a path relative to the checkout. `{base}` and `{tip}` in `command` stand for the two commits compared.
  */
-export type PrTests = { command: string; report: string };
+export type TestSuite = { command: string; report: string };
+/** The parts of `pr_tests` a stricter review strategy adds, each to those before it. */
+export const PR_TESTS_PARTS = ["deep", "panel"] as const;
+export type PrTestsPart = (typeof PR_TESTS_PARTS)[number];
+/**
+ * The project's tests of a review, run when it opens, and when a pass or a waiver is recorded with no result kept: its own command
+ * and report under every strategy, and a part a deep or a panel review adds. One without its own holds a part.
+ */
+export type PrTests = Partial<TestSuite> & Partial<Record<PrTestsPart, TestSuite>>;
 
 /** A GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (trustmybot/tmb#411). */
 export const ACCOUNT_PATTERN = "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$";

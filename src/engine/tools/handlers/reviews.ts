@@ -10,7 +10,7 @@ import { runGit } from "../../platform/index.ts";
 import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Panel, Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge } from "./common.ts";
+import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge, PANEL_REVIEW, type AskedReview } from "./common.ts";
 import { lifecycleActor } from "./issue-close.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
@@ -18,9 +18,10 @@ import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
-import { behindBase, checksOf, docReviewOf, featureBriefOf, heldBaseOf, openReviewWorktree, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
-import { ordinaryItemsOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen, settlePanel } from "./panel-review.ts";
+import { behindBase, checksOf, docReviewOf, featureBriefOf, heldBaseOf, mergeBaseOf, openReviewWorktree, reviewPicksOf, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
+import { LOWEST_REVIEW, pathsAt, type ReviewSuite, reviewTestsAt, stricterReview, suitesOfReview } from "./review-tests.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -33,13 +34,14 @@ import {
   type PanelPart,
   type ReviewRecordInput,
   type ReviewRecordResult,
+  type ReviewTests,
   reviewRecordSchema,
   summaryOf,
   type WaiveResult,
 } from "./review-inputs.ts";
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
-import { graphFault, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
+import { graphFault, readSettings, repoOfRow, sharedFoldersOf, type TestSuite } from "../../workspace/index.ts";
 import { PANEL_REPORT, panelAt, PLANNER_ROLE } from "../../record/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
@@ -51,15 +53,82 @@ export class FeatureReviewService {
   ) {}
 
   /**
-   * `blockedBy` is the refusal of a repo whose code graph cannot be built: the brief shows the branch
-   * with it and hands out no review.
+   * Keeps the standard or deep review that the planner's or the user's call asks for as the branch's, in place of the one
+   * before. It comes before the review's tests and the checks they wait for, so a refused opening leaves it, and no
+   * later brief or pass goes by less. A call that asks wrongly, or on a branch that takes no review, keeps nothing.
+   */
+  keepOpened(input: unknown): void {
+    const { store, actor } = this;
+    const { feature: name, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
+    const feature = this.requireFeature(name);
+    const { review } = asked;
+    if (review === undefined || review === PANEL_REVIEW || !opensReviews(actor) || !takesReview(feature)) return;
+    panelChangeOf(store, this.context.projectDir, actor, feature, featureTip(featureDir(store, this.context.projectDir, feature), feature), asked);
+    if (review !== feature.openedReview) store.updateFeature(actor, feature.id, { openedReview: review });
+  }
+
+  /**
+   * Runs the review's tests when the call opens a review, which only the planner's or the user's with a `review` does,
+   * and one of its suites has no clean result at the tip yet. The suites are those of the stricter of the review asked for
+   * and the branch's own (reviewPicksOf). The call's checks are made before the suites run and again after them. Refuses when a test
+   * regressed, so brief(), which reads the results, hands out no start. Returns whether the tests ran.
+   */
+  async openReview(input: unknown): Promise<boolean> {
+    const { store, actor } = this;
+    const { projectDir } = this.context;
+    const { feature: name, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
+    const named = this.requireFeature(name);
+    const { review } = asked;
+    // A branch that takes no review is the brief's to show, or to refuse a panel on.
+    if (review === undefined || !opensReviews(actor) || !takesReview(named)) return false;
+    const read = () => {
+      const feature = this.requireOpenFeature(name, `it takes no review, so ${REVIEW_NOT_OPENED.notDone}`);
+      const dir = featureDir(store, projectDir, feature);
+      const tip = featureTip(dir, feature);
+      panelChangeOf(store, projectDir, actor, feature, tip, asked);
+      return { feature, dir, tip };
+    };
+    const checked = () => {
+      const { feature, dir, tip } = read();
+      // A panel goes on at its own commit, against the base that commit holds, wherever the base went since.
+      if (review === PANEL_REVIEW && panelAt(feature, tip) !== null) return { feature, dir, tip, base: heldBaseOf(store, dir, feature, tip, REVIEW_NOT_OPENED.notDone) };
+      refuseReviewWithOpenTasks(store, feature, REVIEW_NOT_OPENED.notDone, "opens the review again");
+      requireTipTmbMade(store, dir, feature, tip, REVIEW_NOT_OPENED);
+      return { feature, dir, tip, base: requireTipHoldsBase(store, dir, feature, tip, REVIEW_NOT_OPENED.notDone) };
+    };
+    const now = read();
+    const strategy = stricterReview(review, reviewPicksOf(store, now.feature).value);
+    if (reviewTestsAt(store, now.dir, now.feature, strategy, now.tip, mergeBaseOf(store, now.dir, now.feature, now.tip)).open) return false;
+    const before = checked();
+    await this.runPrTests(suitesOfReview(store, before.feature, strategy), before.feature, before.dir, before.tip, before.base, REVIEW_NOT_OPENED);
+    const after = checked();
+    if (after.tip !== before.tip || after.base !== before.base) {
+      const what = after.tip !== before.tip ? tipMoved(before.feature, before.tip, after.tip) : baseMoved(before.feature, before.base, after.base);
+      throw new HandlerError("refused", `${what} while its tests ran, so ${REVIEW_NOT_OPENED.notDone}. The planner opens the review again`);
+    }
+    return true;
+  }
+
+  /**
+   * Reads the brief, and runs no test: openReview does, before. `blockedBy` is the refusal of a repo whose code
+   * graph cannot be built: the brief shows the branch with it and hands out no review.
    */
   brief(input: unknown, blockedBy?: string): FeatureBrief {
     const { store, actor } = this;
     const { feature, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
     const named = this.requireFeature(feature);
     const brief = featureBriefOf(store, this.context.projectDir, named);
-    const found = settlePanel(store, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
+    const change = panelChangeOf(store, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
+    const featureRepo = featureDir(store, this.context.projectDir, named);
+    const testsOf = (strategy: AskedReview) => reviewTestsAt(store, featureRepo, named, strategy, brief.tip, brief.mergeBase);
+    // A reviewer opens nothing, so what it asks for counts for no tests: its brief goes by the recorded strategy.
+    const strategy = asked.review !== undefined && opensReviews(actor) ? stricterReview(asked.review, brief.review.value) : brief.review.value;
+    // Only openReview's clean result opens a review, so none is opened by a call that ran past it.
+    if (asked.review !== undefined && opensReviews(actor) && takesReview(named) && blockedBy === undefined && !testsOf(strategy).open) {
+      throw new HandlerError("refused", `the tests of ${named.name} have no clean result at ${brief.tip}, so ${REVIEW_NOT_OPENED.notDone}. The planner opens the review again`);
+    }
+    if (change !== undefined) store.updateFeature(actor, named.id, { panel: change });
+    const found = change === undefined ? named : store.getFeature(named.id)!;
     // The panel ended, so its reviewers' folders have done their work; the branch's ordinary review opens its own below.
     if (named.panel !== null && found.panel === null) removeReviewWorktree(store, this.context.projectDir, found);
     const panel = takesReview(found) ? panelAt(found, brief.tip) : null;
@@ -68,7 +137,12 @@ export class FeatureReviewService {
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, dir, panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
-    if (panel !== null) return this.panelBrief(found, brief, panel);
+    const { open, tests } = testsOf(panel === null ? strategy : PANEL_REVIEW);
+    if (panel !== null) return this.panelBrief(found, open ? brief : unopened(brief), panel, open, tests);
+    if (!open && takesReview(found)) {
+      const range = reviewRangeOf(featureRepo, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
+      return { ...unopened(brief), ...checksOf(store, found, brief.tip), tests, reviewRange: range, ...NOTHING_TO_REVIEW };
+    }
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
@@ -82,29 +156,34 @@ export class FeatureReviewService {
     const start =
       hostStart === null
         ? spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }
-        : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, asked.review ?? brief.review.value) };
-    return { ...brief, ...checksOf(store, found, brief.tip), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+        : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) };
+    return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 
   /**
    * The brief at a tip that holds a panel, which judges the whole branch: the reviewer's own part, in its own
-   * worktree, or for anyone else the panel as it stands, the starts to make and, once it is open, the ruling's checklist.
+   * worktree, or for anyone else the panel as it stands, the starts to make and, once it is open, the ruling's checklist. While its
+   * `tests` have no clean result, with `open` false, no reviewer starts or gets its part, and the ruling, which runs them, goes on.
    */
-  private panelBrief(found: Feature, brief: ReturnType<typeof featureBriefOf>, panel: Panel): FeatureBrief {
+  private panelBrief(found: Feature, brief: UnopenedBrief, panel: Panel, open: boolean, tests: ReviewTests): FeatureBrief {
     const { store, actor, context } = this;
     const dir = featureDir(store, context.projectDir, found);
     const state = panelStateOf(store, found, panel);
     const sharedFor = (judges: keyof typeof PANEL_RANGE_WHY) => {
       const reviewRange = { ...reviewRangeOf(dir, [], brief.mergeBase, brief.tip, brief.base), why: PANEL_RANGE_WHY[judges] };
-      return { ...brief, ...checksOf(store, found, brief.tip), reviewRange, ...docReviewOf(store, dir, reviewRange, brief.mergeBase, context) };
+      return { ...brief, ...checksOf(store, found, brief.tip), tests, reviewRange, ...docReviewOf(store, dir, reviewRange, brief.mergeBase, context) };
     };
     if (actor.kind !== "agent" || actor.role !== "reviewer") {
-      const status = panelStatusOf(store, dir, state, actor.kind === "agent" ? panelStartsOf(store, actor, context, state) : undefined);
-      const open = rulingOpen(state);
-      const review = open ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
-      return { ...sharedFor(open ? "checklist" : "range"), panel: status, checklist: open ? numbered(rulingItemsOf(state)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+      const status = panelStatusOf(store, dir, state, actor.kind === "agent" && open ? panelStartsOf(store, actor, context, state) : undefined);
+      const ruling = rulingOpen(state);
+      const review = ruling ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
+      return { ...sharedFor(ruling ? "checklist" : "range"), panel: status, checklist: ruling ? numbered(rulingItemsOf(state)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
     }
     const part = partOf(state, actor.host);
+    // An earlier verdict names what the hosts of its panel found, so a panel reviewer's brief holds none, nor whether one covers the tip.
+    const waived = brief.coveredBy === "waiver";
+    const apart: Partial<FeatureBrief> = { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null };
+    if (!open) return { ...sharedFor("range"), ...apart, ...NOTHING_TO_REVIEW };
     const review = openReviewWorktree(store, context.projectDir, found, brief.tip, actor.host);
     if (isReviewerHost(store, actor.host)) {
       ensureHostReviewerRun(store, actor.host, actor.session);
@@ -112,9 +191,6 @@ export class FeatureReviewService {
       const run = panelRunOf(store, found, actor.host);
       if (run?.featureId === null) store.setRunFeature(actor, run.id, found.id);
     }
-    // An earlier verdict names what the hosts of its panel found, so a panel reviewer's brief holds none, nor whether one covers the tip.
-    const waived = brief.coveredBy === "waiver";
-    const apart: Partial<FeatureBrief> = { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null };
     return { ...sharedFor(part === "report" ? "range" : "checklist"), ...apart, panel: panelRoleOf(part), checklist: numbered(panelItemsOf(store, state, part, actor.host)), worktree: review.worktree, projectFolder: review.projectFolder, ...staleNote(review) };
   }
 
@@ -187,9 +263,13 @@ export class FeatureReviewService {
       return { feature, dir, tip, base, run, marked, part, panel: state };
     };
     let state = checked();
-    if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
+    // A ruling settles a panel; any other verdict is on the branch's own strategy, whose tests ran when the review was opened.
+    const suitesOf = () => suitesOfReview(store, state.feature, state.panel === null ? reviewPicksOf(store, state.feature).value : PANEL_REVIEW);
+    const suites = suitesOf();
+    if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(suites, state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
       const compared = state.base;
       state = checked(state);
+      requireSameSuites(suites, suitesOf(), PASS_NOT_RECORDED);
       if (state.base !== compared) {
         throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base!)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
       }
@@ -251,20 +331,22 @@ export class FeatureReviewService {
       const dir = featureDir(store, this.context.projectDir, feature);
       const commit = featureTip(dir, feature);
       requireTipTmbMade(store, dir, feature, commit, WAIVER_NOT_RECORDED);
-      // The suite compares the tip with the base it holds.
-      const base = prTestsOf(readSettings(store), feature.repo) === null ? null : requireTipHoldsBase(store, dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
+      // A waived review drops what its strategy adds, so only the tests every review runs count; they compare the tip with the base it holds.
+      const suites = suitesOfReview(store, feature, LOWEST_REVIEW);
+      const base = suites.length === 0 ? null : requireTipHoldsBase(store, dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
       const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED).map((task) => task.id);
-      return { feature, dir, commit, base, open };
+      return { feature, dir, commit, suites, base, open };
     };
     const before = checked();
     const { feature, dir, commit } = before;
-    if (before.base !== null && (await this.runPrTests(feature, dir, commit, before.base, WAIVER_NOT_RECORDED))) {
+    if (before.base !== null && (await this.runPrTests(before.suites, feature, dir, commit, before.base, WAIVER_NOT_RECORDED))) {
       const after = checked();
+      requireSameSuites(before.suites, after.suites, WAIVER_NOT_RECORDED);
       const started = after.open.filter((id) => !before.open.includes(id));
       if (after.commit !== commit || after.base !== before.base || started.length > 0) {
         const what =
           after.commit !== commit
-            ? `the feature branch ${feature.name} moved from ${commit} to ${after.commit}`
+            ? tipMoved(feature, commit, after.commit)
             : after.base !== before.base
               ? baseMoved(feature, before.base, after.base!)
               : `task ${started.join(", ")} opened on ${feature.name}`;
@@ -286,48 +368,54 @@ export class FeatureReviewService {
   }
 
   /**
-   * The pr_tests gate, before a pass or a waiver of `tip` is recorded: the project's full test suite
+   * The pr_tests gate, before a review of `tip` opens and before a pass or a waiver of it is recorded: each of `suites`, in order,
    * runs in throwaway worktrees at the tip and at the base commit it holds (the outcomes kept for
-   * either reused), and a test that fails on the tip and passed on the base, or is new, refuses the
-   * record. A report tmb cannot read refuses too. Returns false when no pr_tests is set.
+   * either reused), and a test that fails on the tip and passed on the base, or is new, refuses
+   * the call, so no later suite runs. A report tmb cannot read refuses too. Returns false when there is no suite.
    */
-  private async runPrTests(feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
-    const prTests = prTestsOf(readSettings(this.store), feature.repo);
-    if (prTests === null) return false;
+  private async runPrTests(suites: readonly ReviewSuite[], feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
+    for (const suite of suites) await this.runSuite(suite, feature, dir, tip, base, refusal);
+    return suites.length > 0;
+  }
+
+  /** Compares one suite at the tip and at the base, and refuses the call when a test regressed. */
+  private async runSuite(suite: ReviewSuite, feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<void> {
+    const setting = suite.strategy === LOWEST_REVIEW ? "pr_tests" : `pr_tests.${suite.strategy}`;
+    // A part's own failure is named by its key; the setting's own command needs no word, as every review runs it.
+    const which = suite.strategy === LOWEST_REVIEW ? "" : ` (${setting}, which a ${suite.strategy} review adds)`;
     const shared = sharedFoldersOf(readSettings(this.store), feature.repo);
-    const runAt = async (commit: string): Promise<SuiteRun> => {
+    const limitMs = this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS;
+    const runAt = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
       const added = addDetachedWorktree(dir, worktree, commit, shared);
       if ("problem" in added) return { problem: `git could not add a worktree at ${commit}: ${added.problem}` };
       try {
-        return await runTestSuite(prTests, added.projectFolder, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables);
+        return await runTestSuite(named, added.projectFolder, limitMs, this.context.hostCheckVariables);
       } finally {
         removeDetachedWorktree(dir, worktree, shared);
       }
     };
-    const fileExistsAtTip = (file: string): boolean => runGit(dir, ["cat-file", "-e", `${tip}:./${file}`]).ok;
-    const compared = await comparePrTests(prTests, tip, base, this.store.folder, runAt, fileExistsAtTip);
+    const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs);
     if ("problem" in compared) {
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: tmb cannot compare the tests of ${feature.name}, since at ${compared.commit} ${compared.problem}\nFix the pr_tests command or report, or ask the user to.`,
+        `${refusal.notDone}: tmb cannot compare the tests of ${feature.name}${which}, since at ${compared.commit} ${compared.problem}\nThe planner fixes it in a task on ${feature.name}, or asks the user when the ${setting} command or report is what is wrong.`,
       );
     }
     if (compared.regressions.length > 0) {
       const count = compared.regressions.length;
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on the tip ${tip} of ${feature.name} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there: ${regressionsText(compared.regressions)}. The planner fixes them in a task on ${feature.name}.`,
+        `${refusal.notDone}: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on the tip ${tip} of ${feature.name} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there${which}: ${regressionsText(compared.regressions)}. ${TRY_FLAKY} The planner fixes them in a task on ${feature.name}.`,
       );
     }
     if (compared.missing.length > 0) {
       const count = compared.missing.length;
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report): ${regressionsText(compared.missing)}. The planner fixes them in a task on ${feature.name}; the user can unset pr_tests to get past this gate.`,
+        `${refusal.notDone}: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report)${which}: ${regressionsText(compared.missing)}. ${TRY_FLAKY} The planner fixes them in a task on ${feature.name}; the user can unset ${setting} to get past this gate.`,
       );
     }
-    return true;
   }
 
   private requireFeature(name: string): Feature {
@@ -347,6 +435,11 @@ export class FeatureReviewService {
   }
 }
 
+/** A brief that hands out no start line, as while the review's tests have no clean result. */
+type UnopenedBrief = Omit<ReturnType<typeof featureBriefOf>, "reviewLine"> & { reviewLine?: string };
+const unopened = ({ reviewLine: _, ...brief }: ReturnType<typeof featureBriefOf>): UnopenedBrief => brief;
+const NOTHING_TO_REVIEW = { checklist: [], worktree: null, projectFolder: null } satisfies Partial<FeatureBrief>;
+
 /** Why a panel's reviewRange is the whole branch, for a part that judges that range and for one that judges its checklist. */
 const PANEL_RANGE_WHY = {
   range: "A panel review judges the whole branch, so this review reads from where the branch leaves its base branch to the tip.",
@@ -361,6 +454,15 @@ const PART_NEXT: Record<PanelPart, string> = {
 
 /** The brief's note of the shared folders left unlinked in the review worktree, when there is one. */
 const staleNote = (review: { notLinkedStale?: string } | null): Pick<FeatureBrief, "notLinkedStale"> => (review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale });
+
+/** What a refusal for a new failure says before who fixes it: a refused result is not kept, so an opening runs the tip's tests again. */
+const TRY_FLAKY = "A failure that looks flaky can be tried by opening the review again, which runs the tests at the tip again.";
+
+/** The planner's opening of a review, as a check of the call or its tests refuse it. */
+const REVIEW_NOT_OPENED: TipRefusal = {
+  notDone: "the review was not opened",
+  remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then opens the review again",
+};
 
 /** The Human's waiver of a tip tmb did not make: the planner settles the commit first. */
 const WAIVER_NOT_RECORDED: TipRefusal = {
@@ -396,24 +498,40 @@ function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): v
   );
 }
 
+/** How a refusal says the tip of `feature` moved while its tests ran. */
+const tipMoved = (feature: Feature, from: string, to: string): string => `the feature branch ${feature.name} moved from ${from} to ${to}`;
+
+/** Refuses the call when the suites it takes now are not `ran`, those it ran: the setting, or the review the planner opened, changed meanwhile. */
+function requireSameSuites(ran: readonly ReviewSuite[], now: readonly ReviewSuite[], { notDone }: TipRefusal): void {
+  if (!Bun.deepEquals(ran, now)) throw new HandlerError("refused", `the setting pr_tests changed, or the review the planner opened, while its tests ran, so ${notDone}. Make the call again: it runs the tests that count now`);
+}
+
 /** How a refusal says the base of `feature` moved, when the suite compared the tip with `from`. */
 function baseMoved(feature: Feature, from: string, to: string): string {
   return `the base branch ${feature.baseBranch} moved from ${from} to ${to}`;
 }
 
 // The operations as the operation table and the command line call them.
-export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => new FeatureReviewService(store, actor, context).brief(input);
+export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => {
+  const service = new FeatureReviewService(store, actor, context);
+  service.keepOpened(input);
+  return service.brief(input);
+};
 
-/** feature_brief as its tool runs it: the reviewer is refused a branch of a repo whose code graph cannot be built, and with `from` the answer is the rest of the brief's list alone. */
+/** feature_brief as its tool runs it: the planner's call with a review runs the review's tests first, the reviewer is refused a branch of a repo whose code graph cannot be built, and with `from` the answer is the rest of the brief's list alone. */
 export async function featureBriefOnGraph(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<FeatureBrief | BriefList> {
   const { from, ...asked } = validateInput<{ feature: string; from?: number } & PanelRequest>("feature_brief", featureBriefSchema, input);
   const { feature } = asked;
   if (from !== undefined && (asked.review !== undefined || asked.approval !== undefined)) throw new HandlerError("invalid_input", "from reads on in the brief's list, so it goes with feature alone");
   const found = store.findFeature(feature);
   // An ended branch takes no review, and an unknown one is refused by the brief itself.
-  const fault = found === null || !takesReview(found) ? null : await graphFault(context.projectDir, store, repoOfRow(store, context.projectDir, found));
+  const graphFaultNow = async () => (found === null || !takesReview(found) ? null : await graphFault(context.projectDir, store, repoOfRow(store, context.projectDir, found)));
+  let fault = await graphFaultNow();
   if (fault !== null && actor.kind === "agent" && actor.role === "reviewer") throw fault;
-  const brief = new FeatureReviewService(store, actor, context).brief(asked, fault?.message);
+  const service = new FeatureReviewService(store, actor, context);
+  service.keepOpened(asked);
+  if (fault === null && (await service.openReview(asked))) fault = await graphFaultNow();
+  const brief = service.brief(asked, fault?.message);
   return from === undefined ? brief : briefListOf(brief, from);
 }
 export const reviewRecord = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<ReviewRecordResult> => new FeatureReviewService(store, actor, context).record(input);
