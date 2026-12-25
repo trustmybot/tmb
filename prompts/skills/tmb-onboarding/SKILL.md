@@ -1,6 +1,6 @@
 ---
 name: tmb-onboarding
-description: Sets up a project for tmb - applies the base branch, the checks and the shared folders you recommend, and gets the Human's own answers for their GitHub login, for issue sync, for which issue lists to use, the remote's or tmb's, and for how each host is billed. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync, the issue lists question or how a host is billed is not answered yet, and when the Human asks to change the base branch, the checks, the shared folders or issue sync ("use main instead", "run lint on close"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
+description: Sets up a project for tmb - applies the base branch, the checks and the shared folders you recommend, and gets the Human's own answers for their GitHub login, for issue sync, for which issue lists to use, the remote's or tmb's, and for how each host is billed. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync, the issue lists question or how a host is billed is not answered yet, and when the Human asks to change the base branch, the checks, the shared folders, issue sync or how tmb updates itself ("use main instead", "run lint on close", "ask me before you update"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
 metadata:
   mcp-server: tmb
 ---

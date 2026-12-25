@@ -207,6 +207,8 @@ The mode is one value per machine for each channel's program. The Human tells th
 - **Edge case 3.** A session's tool server is older than the installed build. It never puts its own newer build in that one's place: what it kept is dropped, and the installed program looks for itself.
 - **Edge case 4.** The process of a look ends half-way. Its claim holds nothing back, and the next look comes an interval later.
 - **Edge case 5.** A host has no event for a prompt, as Antigravity. In mode `notify` its planner tells of the build at the next session start.
+- **Edge case 6.** Another tmb installs a build while a look is under way. The look installs nothing and keeps no failure: the other's outcome stands.
+- **Edge case 7.** tmb's state folder cannot be written. No look can claim its interval, so prompts and tool calls start none.
 
 ### An update installs at once
 
@@ -233,6 +235,7 @@ flowchart TD
 - **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. It always runs the installed build, in every project (see "Hot update").
 - **Edge case 1.** A tmb run from source never updates itself.
 - **Edge case 2.** Each install deletes the old builds no running session uses, right after the swap. While a running session's entry cannot be read, it deletes none, as that session may use any of them. What is left, such as the build of a session that ended since, goes with the next install; `tmb doctor` lists it and deletes it on the Human's yes.
+- **Edge case 3.** On Windows a running program cannot be replaced, so an install renames it to `<program>.old`, or to `<program>.<n>.old` while a session still runs from an earlier one. A later look deletes each once no session runs from it.
 
 ### Hot update
 

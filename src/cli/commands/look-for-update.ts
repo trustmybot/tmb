@@ -46,7 +46,7 @@ export class LookForUpdateCommand extends ParsedCommand<void> {
     return 0;
   }
 
-  private async look(updater: Updater): Promise<LookOutcome> {
+  private async look(updater: Updater): Promise<LookOutcome | null> {
     const checked = await updater.check();
     // Read once the download is over: the Human may have changed it meanwhile.
     if (readUpdateMode(updater.options.stateDir).mode !== "auto") return checked;

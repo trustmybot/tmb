@@ -29,11 +29,15 @@ function placedBy({ status, stdout, stderr, error }: Ended): PlacedCodeGraph {
 type ApplyOptions = NonNullable<Parameters<Updater["apply"]>[0]>;
 
 /** Swaps the kept build in, and has the program just installed bring the newest code-graph it takes. A failure of that never undoes or fails the update. */
-export function applyUpdate(updater: Updater, options: ApplyOptions = {}, env: NodeJS.ProcessEnv = process.env): ReturnType<Updater["apply"]> & { codeGraph: PlacedCodeGraph } {
+export function applyUpdate(updater: Updater, options: ApplyOptions = {}, env: NodeJS.ProcessEnv = process.env): ReturnType<Updater["apply"]> & { codeGraph: PlacedCodeGraph; byAnother: boolean } {
   const applied = updater.apply(options);
-  if (applied.outcome !== "applied") return { ...applied, codeGraph: { done: null, problem: null } };
+  if (applied.outcome !== "applied") {
+    // The other's install also drops the kept build, so there may be none left to wait with.
+    const byAnother = applied.outcome === "waiting" || (applied.outcome === "none" && updater.installedByAnother);
+    return { ...applied, codeGraph: { done: null, problem: null }, byAnother };
+  }
   const ended = spawnSync(updater.options.target!, [PLACE_CODE_GRAPH, "--newest"], { encoding: "utf8", timeout: PLACE_TIMEOUT_MS, env: withoutHandOverVariables(env), windowsHide: true });
-  return { ...applied, codeGraph: placedBy({ ...ended, stdout: ended.stdout ?? "", stderr: ended.stderr ?? "" }) };
+  return { ...applied, codeGraph: placedBy({ ...ended, stdout: ended.stdout ?? "", stderr: ended.stderr ?? "" }), byAnother: false };
 }
 
 /** Has the program installed at `file` put its code-graph in place, the newest it takes with `newest`, in a process that outlives this one and that nobody waits for. */
@@ -75,8 +79,9 @@ export function startPlacing(file: string, env: NodeJS.ProcessEnv, onEnd: (probl
   (child.stderr as unknown as { unref?: () => void }).unref?.();
 }
 
-/** What a look for an update came to once `applyUpdate` ran. */
-export function installOutcome({ outcome, version, reason, codeGraph }: ReturnType<typeof applyUpdate>): LookOutcome {
+/** What a look for an update came to once `applyUpdate` ran; null when another tmb installs a build, or did meanwhile, and so keeps its own outcome. */
+export function installOutcome({ outcome, version, reason, codeGraph, byAnother }: ReturnType<typeof applyUpdate>): LookOutcome | null {
+  if (byAnother) return null;
   if (outcome === "applied") return { outcome: "installed", version, ...codeGraphError(codeGraph.problem) };
   return { outcome: "failed", version, error: `${version ?? "the newer build"} was not installed: ${reason ?? "it is no longer kept"}` };
 }

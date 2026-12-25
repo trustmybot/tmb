@@ -3,7 +3,7 @@
 // run an older build, which cannot tell what replaces the installed one.
 import type { ActivityProbe } from "../../engine/index.ts";
 import { startAlone } from "./installed-code-graph.ts";
-import { LOOK_INTERVAL_MS } from "./release-channel.ts";
+import { isLookIntervalOver } from "./release-channel.ts";
 import { readUpdateMode } from "./update-mode.ts";
 import type { Updater } from "./updater.ts";
 
@@ -13,10 +13,10 @@ export const LOOK_FOR_UPDATE = "look-for-update";
 /** How often a front asks whether a look is due: a few small files are read each time. */
 const TICK_MS = 30_000;
 
-/** Has the installed program look for a newer build when one is due, waiting for nothing. Never throws. */
+/** Has the installed program look for a newer build when one is due and can claim its interval, waiting for nothing. Never throws. */
 export function startLookWhenDue(updater: Updater, env: NodeJS.ProcessEnv): void {
   try {
-    if (updater.lookDue()) startAlone(updater.options.target!, [LOOK_FOR_UPDATE], env);
+    if (updater.lookDue() && updater.canClaimLook()) startAlone(updater.options.target!, [LOOK_FOR_UPDATE], env);
   } catch {
     // The next prompt or tick asks again.
   }
@@ -37,7 +37,7 @@ export function followUpdates(updater: Updater, env: NodeJS.ProcessEnv, probe: A
     try {
       const at = now();
       // An installed program that cannot start, or knows no such command, claims nothing: it is not started at every tick.
-      if (at - startedAt < LOOK_INTERVAL_MS[updater.channel] || !updater.lookDue(at) || !updater.inUse(probe, at)) return;
+      if (!isLookIntervalOver(startedAt, at, updater.channel) || !updater.lookDue(at) || !updater.inUse(probe, at)) return;
       startedAt = at;
       start();
     } catch {

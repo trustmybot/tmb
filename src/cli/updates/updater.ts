@@ -7,10 +7,10 @@
 // state folder and lock; the rest of updating lives beside it in updates/.
 
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { deletableBuilds, type KeptBuild, keptBuilds, lateFront, OLDER_FRONT_STAYS } from "./builds.ts";
-import { assetName, checksumOf, compareVersions, fetchBuild, fetchText, LOOK_INTERVAL_MS, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
+import { assetName, checksumOf, compareVersions, fetchBuild, fetchText, isLookIntervalOver, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
 import { type HostSession, IS_WINDOWS, isRunning, type Lease, type ProjectConnections, readdirSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
 import { readUpdateMode } from "./update-mode.ts";
 import { stampOf, type UpdaterOptions } from "./updater-options.ts";
@@ -32,6 +32,9 @@ function sessionsOf(lease: Lease): HostSession[] {
   return [...(lease.hostSession === undefined || lease.hostSession === null ? [] : [lease.hostSession]), ...(Array.isArray(lease.hostSessions) ? lease.hostSessions : [])];
 }
 
+/** What differs in a test of the swap on Windows. */
+export type SwapPorts = { isWindows?: boolean; remove?: (file: string) => void };
+
 export class Updater {
   readonly program: Program;
   /** The kept build this process downloaded and verified itself, which `apply({ trustVerified: true })` need not hash again. */
@@ -39,9 +42,17 @@ export class Updater {
   /** What tells the installed file apart as this process found it: once another tmb installed one, this process replaces nothing. */
   private readonly foundInstalled: string | null;
 
-  constructor(readonly options: UpdaterOptions) {
+  constructor(
+    readonly options: UpdaterOptions,
+    private readonly swapPorts: SwapPorts = {},
+  ) {
     this.foundInstalled = options.target === null ? null : stampOf(options.target);
     this.program = options.program ?? runningProgramOf(options.target, options.version);
+  }
+
+  /** Whether another tmb installed a build since this process started. */
+  get installedByAnother(): boolean {
+    return this.options.target !== null && stampOf(this.options.target) !== this.foundInstalled;
   }
 
   /** The channel this program updates from; a pinned one, or tmb-local, reports its version's, and never updates. */
@@ -141,10 +152,22 @@ export class Updater {
     return !isLocked(lock) || this.isLeftLook(lock);
   }
 
-  /** A start in the future, as after the clock was put back, holds nothing back. */
   private intervalOver(now: number): boolean {
-    const age = now - Date.parse(readJson<{ at: string }>(this.file("check.json"))?.at ?? "");
-    return !(age >= 0 && age < LOOK_INTERVAL_MS[this.channel]);
+    return isLookIntervalOver(Date.parse(readJson<{ at: string }>(this.file("check.json"))?.at ?? ""), now, this.channel);
+  }
+
+  /** Whether the state folder can be written. Where it cannot, no look claims its interval, so a look would stay due for ever. */
+  canClaimLook(): boolean {
+    // Named as `writeJson` names the claim's own, so doctor finds one a crash left.
+    const trial = this.file(`check.json.${process.pid}.tmp`);
+    try {
+      mkdirSync(this.options.stateDir, { recursive: true });
+      writeFileSync(trial, "{}\n");
+      rmSync(trial, { force: true });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private isLeftLook(lock: string): boolean {
@@ -224,9 +247,10 @@ export class Updater {
 
   /**
    * Keeps what the last look came to, its install included, for `tmb doctor`. A failure joins the one before it
-   * unless a day passed between them, as when no session was in use.
+   * unless a day passed between them, as when no session was in use. Null, when another tmb did the install, keeps that one's.
    */
-  keepOutcome(result: LookOutcome, now: number = Date.now()): void {
+  keepOutcome(result: LookOutcome | null, now: number = Date.now()): void {
+    if (result === null) return;
     try {
       const at = new Date(now).toISOString();
       const last = readJson<LastLook>(this.file("last-check.json"));
@@ -436,7 +460,7 @@ export class Updater {
     const except = options.except ?? process.pid;
     const verified = options.trustVerified === true && this.verifiedHere !== null && this.verifiedHere.file === staged.file && this.verifiedHere.sha256 === staged.sha256;
     const swapped = this.withLock(() => {
-      if (stampOf(target) !== this.foundInstalled) {
+      if (this.installedByAnother) {
         // The installed file is no longer this build's, so what this build kept replaces nothing: it could take the newer one back.
         if (this.staged() !== null) this.discardStaged();
         return { outcome: "waiting" as const, version: staged.version, reason: "another tmb installed a build meanwhile" };
@@ -455,17 +479,13 @@ export class Updater {
         if (!IS_WINDOWS) chmodSync(next, 0o755);
         // A session still on this build keeps running it, from the kept copy.
         if (this.leases(except).some((lease) => lease.build === this.options.version)) this.keepInstalled(this.options.version);
-        const old = `${target}.old`;
-        const movedAside = IS_WINDOWS && existsSync(target);
-        if (movedAside) {
-          // A running .exe cannot be replaced on Windows, but it can be renamed out of the way.
-          rmSync(old, { force: true });
-          renameSync(target, old);
-        }
+        // A running .exe cannot be replaced on Windows, but it can be renamed out of the way.
+        const old = (this.swapPorts.isWindows ?? IS_WINDOWS) && existsSync(target) ? this.freeAsideName(target) : null;
+        if (old !== null) renameSync(target, old);
         try {
           renameSync(next, target);
         } catch (error) {
-          if (movedAside) renameSync(old, target);
+          if (old !== null) renameSync(old, target);
           throw error;
         }
         this.discardStaged();
@@ -492,18 +512,38 @@ export class Updater {
     }
   }
 
-  /** Removes what an earlier swap left: the old Windows executable once it no longer runs, and copies of ended swaps. */
+  private removeFile(file: string): void {
+    (this.swapPorts.remove ?? ((leftover) => rmSync(leftover, { force: true })))(file);
+  }
+
+  /** Where the installed file is moved aside: `<target>.old`, or `<target>.<n>.old` while sessions still run from the ones before. */
+  private freeAsideName(target: string): string {
+    for (let n = 0; ; n++) {
+      const name = n === 0 ? `${target}.old` : `${target}.${n}.old`;
+      if (!existsSync(name)) return name;
+      try {
+        this.removeFile(name);
+        return name;
+      } catch {
+        // A session still runs from it.
+      }
+    }
+  }
+
+  /** Removes what an earlier swap left: each old Windows executable once it no longer runs, and copies of ended swaps. */
   tidy(): void {
     const target = this.options.target;
     if (!target) return;
     const base = path.basename(target);
-    const copies = (readdirSafe(path.dirname(target)))
+    const siblings = readdirSafe(path.dirname(target));
+    const movedAside = siblings.filter((entry) => entry.startsWith(base) && /^(\.\d+)?\.old$/.test(entry.slice(base.length)));
+    const copies = siblings
       .map((entry) => ({ entry, pid: entry.startsWith(`${base}.`) && entry.endsWith(".new") ? Number(entry.slice(base.length + 1, -4)) : NaN }))
       .filter(({ pid }) => Number.isInteger(pid) && pid !== process.pid && !isRunning(pid))
-      .map(({ entry }) => path.join(path.dirname(target), entry));
-    for (const leftover of [`${target}.old`, ...copies]) {
+      .map(({ entry }) => entry);
+    for (const leftover of [...movedAside, ...copies]) {
       try {
-        if (statSync(leftover, { throwIfNoEntry: false })) rmSync(leftover, { force: true });
+        this.removeFile(path.join(path.dirname(target), leftover));
       } catch {
         // Still running on Windows: removed after a later start.
       }

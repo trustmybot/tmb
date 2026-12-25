@@ -13,6 +13,11 @@ const HOUR_MS = 60 * 60 * 1000;
  * per interval, however many sessions are open. rc's look reads GitHub's API, which answers one address 60 times an hour.
  */
 export const LOOK_INTERVAL_MS: Readonly<Record<Channel, number>> = { dev: 2 * 60 * 1000, rc: HOUR_MS, stable: HOUR_MS };
+/** Whether the interval of a look started at `startedAt` is over. A start in the future, as after the clock was put back, or one that is not a time holds nothing back. */
+export function isLookIntervalOver(startedAt: number, now: number, channel: Channel): boolean {
+  const age = now - startedAt;
+  return !(age >= 0 && age < LOOK_INTERVAL_MS[channel]);
+}
 export const FETCH_TIMEOUT_MS = 15_000;
 export const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 export const RC_TAG = /^v(\d+\.\d+\.\d+-rc\.\d+)$/;

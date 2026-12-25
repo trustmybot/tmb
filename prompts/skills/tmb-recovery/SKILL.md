@@ -45,7 +45,7 @@ Find the row, and call its tool.
 Never end a run that is still working: a silent run is a judgment, not a timeout.
 
 ### Step 4: Abandon what nobody will finish
-A task in progress holds back tmb's updates, so end it rather than leave it.
+A task in progress keeps its issue from closing and its feature branch from being abandoned, so end it rather than leave it.
 Call MCP tool: `task_abandon`
 Parameters: id, reason
 For a feature branch nobody will merge, or whose work reached the base branch another way:

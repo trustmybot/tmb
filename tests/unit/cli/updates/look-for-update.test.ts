@@ -282,6 +282,85 @@ describe("a build older than the installed one", () => {
   });
 });
 
+describe("a look beaten to the install by another tmb", () => {
+  /** Has another tmb install the build once the look's own check is over. */
+  async function lookBeatenBy(other: () => void): Promise<void> {
+    const realCheck = Updater.prototype.check;
+    Updater.prototype.check = async function (this: Updater, options) {
+      const checked = await realCheck.call(this, options);
+      other();
+      return checked;
+    };
+    try {
+      await look();
+    } finally {
+      Updater.prototype.check = realCheck;
+    }
+  }
+
+  test.each<[string, () => void]>([
+    ["and its kept build dropped with it", () => expect(updater().apply().outcome).toBe("applied")],
+    ["from a build kept elsewhere", () => install(BUILD)],
+  ])("records no failure over the other's outcome, %s", async (_, installs) => {
+    await lookBeatenBy(() => {
+      installs();
+      updater().keepOutcome({ outcome: "installed", version: NEXT });
+    });
+    expect(installed()).toBe(BUILD);
+    expect(readState("last-check.json")).toMatchObject({ outcome: "installed", version: NEXT });
+    expect(updateFindings().map(({ summary }) => summary).join()).not.toContain("failed");
+  });
+
+  test("records none either while the other still installs", async () => {
+    await lookBeatenBy(() => writeFileSync(path.join(stateDir, "update.lock"), String(process.ppid)));
+    expect(existsSync(path.join(stateDir, "last-check.json"))).toBe(false);
+  });
+
+  test("a kept build that is gone with nothing installed is still a failure", async () => {
+    await lookBeatenBy(() => rmSync(path.join(stateDir, "staged"), { recursive: true }));
+    expect(readState("last-check.json")).toMatchObject({ outcome: "failed", error: expect.stringContaining("no longer kept") });
+  });
+});
+
+describe("installs on Windows, simulated", () => {
+  test("a second and a third succeed while sessions run from the files moved aside before; each goes once it is free", async () => {
+    const running = new Set<string>();
+    const remove = (file: string) => {
+      if (running.has(file)) throw Object.assign(new Error(`EPERM: operation not permitted, unlink '${file}'`), { code: "EPERM" });
+      rmSync(file, { force: true });
+    };
+    const options = { target, stateDir, releasesUrl: url(), releasesApi: `${url()}/api`, enabled: true };
+    const aside = () => readdirSync(path.dirname(target)).filter((name) => name !== "tmb-dev").sort();
+    const versions = [version, "999.0.0-dev.1", "999.0.0-dev.2", "999.0.0-dev.3", "999.0.0-dev.4"];
+    const installNext = async (from: number) => {
+      install(`build ${versions[from]}`);
+      published = versions[from + 1]!;
+      const tmb = new Updater({ ...options, version: versions[from]! }, { isWindows: true, remove });
+      await tmb.check();
+      expect(tmb.apply()).toEqual({ outcome: "applied", version: published });
+      expect(installed()).toBe(BUILD);
+    };
+    await installNext(0);
+    running.add(`${target}.old`);
+    await installNext(1);
+    running.add(`${target}.1.old`);
+    await installNext(2);
+    expect(aside()).toEqual(["tmb-dev.1.old", "tmb-dev.2.old", "tmb-dev.old"]);
+    expect(readFileSync(`${target}.old`, "utf8")).toBe(`build ${version}`);
+    // The first session ended: its file's name is free again.
+    running.delete(`${target}.old`);
+    await installNext(3);
+    expect(readFileSync(`${target}.old`, "utf8")).toBe(`build ${versions[3]}`);
+    const tidied = new Updater({ ...options, version }, { isWindows: true, remove });
+    tidied.tidy();
+    expect(aside()).toEqual(["tmb-dev.1.old"]);
+    running.clear();
+    tidied.tidy();
+    expect(aside()).toEqual([]);
+    expect(installed()).toBe(BUILD);
+  });
+});
+
 describe("old builds after an install", () => {
   test("go when no running session uses them; those in use stay", async () => {
     const unused = keepBuild("0.0.1-dev.1");
@@ -369,6 +448,17 @@ describe("the timer of an open session", () => {
     expect(one.started()).toBe(1);
   });
 
+  test("a clock put back stops no looks", async () => {
+    const one = front();
+    try {
+      expect(one.started()).toBe(1);
+      now -= HOUR;
+      await until(() => one.started() === 2);
+    } finally {
+      one.stop();
+    }
+  });
+
   test("starts none once every session was inactive for 30 minutes, and goes on once a front hears from its host", async () => {
     heard(process.pid, 30);
     for (const probe of [cannotTell, () => new Date(now - 30 * MINUTE)]) {
@@ -443,6 +533,27 @@ describe.skipIf(process.platform === "win32")("a prompt", () => {
     } finally {
       writeFileSync(release, "");
     }
+  });
+
+  test.skipIf(process.getuid?.() === 0)("and a tool call start no look while the state folder cannot be written", async () => {
+    const log = path.join(scratch, "started.log");
+    install(`#!/bin/sh\necho "$*" >>'${log}'\n`);
+    mkdirSync(stateDir);
+    chmodSync(stateDir, 0o555);
+    const toolCall = () => hook("pre-tool-use", "PreToolUse", { input: { tool_name: "Bash", tool_input: { command: "ls" } } });
+    try {
+      expect(updater().lookDue()).toBe(true);
+      await prompt();
+      await toolCall();
+      await Bun.sleep(300);
+      expect(existsSync(log)).toBe(false);
+    } finally {
+      chmodSync(stateDir, 0o755);
+    }
+    await toolCall();
+    for (const stop = Date.now() + 10_000; !existsSync(log) && Date.now() < stop; ) await Bun.sleep(20);
+    expect(readFileSync(log, "utf8")).toBe("look-for-update\n");
+    expect(readdirSync(stateDir)).toEqual([]);
   });
 
   test("in mode notify has the planner, and no one else, tell the Human of a kept build, once", async () => {
