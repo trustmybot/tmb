@@ -425,7 +425,6 @@ export type PanelRequest = { review?: string; approval?: string };
  * `closed` is why the branch takes no review now, when it takes none.
  */
 export function settlePanel(store: Store, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Feature {
-  if (approval !== undefined && review !== PANEL_REVIEW) throw new HandlerError("invalid_input", `approval is the user's yes to a panel review, so it goes with review ${JSON.stringify(PANEL_REVIEW)}`);
   const holds = takesReview(feature) && panelAt(feature, tip) !== null;
   if (review === undefined || (review === PANEL_REVIEW) === holds) return feature;
   const settles = actor.kind !== "agent" || actor.role === PLANNER_ROLE;
@@ -456,7 +455,7 @@ function newPanel(store: Store, projectDir: string, feature: Feature, tip: strin
   refuseReviewWithOpenTasks(store, feature, PANEL_NOT_OPENED.notDone, "asks for the panel again");
   requireTipTmbMade(store, dir, feature, tip, PANEL_NOT_OPENED);
   requireTipHoldsBase(store, dir, feature, tip, PANEL_NOT_OPENED.notDone);
-  if (approval === undefined) {
+  if (approval === undefined || approval.trim() === "") {
     throw refused(`a panel review of ${feature.name} runs a reviewer on every host set up, and again to answer what the others found, so it opens only once the user said yes to it: ask the user first, then call feature_brief again with review ${JSON.stringify(PANEL_REVIEW)} and approval, their yes in one line`);
   }
   const hosts = panelHosts(store);
