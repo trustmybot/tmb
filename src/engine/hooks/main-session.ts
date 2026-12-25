@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { plannerTurnOn } from "../session/index.ts";
+import { plannerTurnOn, textSize, type TextUnit } from "../session/index.ts";
 import { billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
 import { decideClaimed, decideOn, startLineInRecord, startLineRole } from "./decide.ts";
@@ -18,8 +18,8 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
-/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. */
-export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; updateNotice?: () => string | null };
+/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
+export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
 /** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838). */
 export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null };
 
@@ -256,7 +256,11 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     if (ownText(store, session) !== null) return "";
     // A session a person started as one of tmb's agents, with no line that names its work, is no planner's either.
     const asSubagent = [...SUBAGENT_ROLES, ...store.listRoles()].some((role) => role.name === prompt.runner);
-    return [(asSubagent ? null : prompt.updateNotice?.()) ?? "", plannerTurnOn(store, session.host)].filter((text) => text !== "").join("\n\n");
+    const unit = prompt.budgetUnit ?? "characters";
+    const notice = (asSubagent ? null : prompt.updateNotice?.()) ?? "";
+    const remaining = prompt.budget === undefined ? undefined : notice === "" ? prompt.budget : Math.max(0, prompt.budget - textSize(notice, unit) - 2);
+    const turn = remaining !== undefined && remaining <= 0 ? "" : plannerTurnOn(store, session.host, remaining, unit);
+    return [notice, turn].filter((text) => text !== "").join("\n\n");
   });
 }
 
