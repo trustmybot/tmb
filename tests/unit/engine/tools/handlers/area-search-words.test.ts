@@ -67,6 +67,12 @@ describe("code_graph_area_set's asked_as", () => {
     expect(await set(BILLING)).toMatchObject({ askedAs: "" });
   });
 
+  test("holds at most 25 words, and a longer one is refused with its count", async () => {
+    const words = (count: number) => Array.from({ length: count }, (_, i) => `word${i}`).join(", ");
+    expect(await set({ ...BILLING, asked_as: words(25) })).toMatchObject({ askedAs: words(25) });
+    expect(await refusal({ ...BILLING, asked_as: words(26) })).toContain("asked_as has 26 words, and at most 25 are taken");
+  });
+
   test("is where a purpose with the mark in it is sent, and nothing is written", async () => {
     await set({ ...BILLING, asked_as: WORDS });
     for (const purpose of ["Bills. Also asked as: charge", "Bills, also asked as: charge, and more"]) expect(await refusal({ ...BILLING, purpose })).toContain("give those words in asked_as");

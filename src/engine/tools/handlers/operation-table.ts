@@ -418,7 +418,7 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.read",
     description:
-      "Search the code graph by topic: up to three concepts (flows and rules) and up to three areas about it, each kind best match first, the kind with an entry named exactly as the query leading, and apart from them the files and symbols found. Use it when you have a topic or a question, such as \"how does sync work\" or \"where are permissions checked\"; for a known symbol name or path use code_graph_find, and for issues and decisions issue_search. With area, both lists stay in it and the areas nested in it; when no concept or area there matches, outside names up to three of each from elsewhere.",
+      "Search the code graph by topic: up to ten concepts (flows and rules) and ten areas about it, best match first, the kind with an entry named as the query leading, three of each whole and the rest by name in also, and apart from them the files and symbols found. Use it when you have a topic or a question, such as \"how does sync work\"; for a known symbol name or path use code_graph_find, and for issues and decisions issue_search. With area, both lists stay in it and the areas nested in it; when no concept or area there matches, outside names up to three of each from elsewhere.",
     inputSchema: codeSearch.codeSearchSchema,
     run: codeSearch.codeSearch,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -428,9 +428,19 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.write",
     description:
-      "Record a flow or rule in the code graph, anchored to the files and symbols carrying it out and optionally its design page, all on the base. Use it when you learn a flow or rule that spans files, so later sessions find it.",
+      "Record a flow or rule in the code graph, anchored to the files and symbols carrying it out and optionally its design page, all on the base; asked_as and questions hold the everyday words it is searched by. Use it when you learn what the code does and no concept says it, so later sessions find it.",
     inputSchema: graphConcepts.graphConceptUpsertSchema,
     run: graphConcepts.graphConceptUpsert,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  code_graph_concept_remove: {
+    title: "Remove a code-graph concept",
+    group: "planning",
+    permission: "code_graph.write",
+    description:
+      "Remove a concept by name. Use it when the code no longer does what the concept says, or it was recorded under a wrong name.",
+    inputSchema: graphConcepts.graphConceptRemoveSchema,
+    run: graphConcepts.graphConceptRemove,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_concept_list: {
@@ -438,7 +448,7 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.read",
     description:
-      "List the code graph's concepts, the flows and rules that span files, or read one by name, with anchors, design page and whether they still exist. Use it when you are about to change a file, with its path, to learn which flows and rules pass through it, and before recording a concept. Survey a folder or an area with names_only; with gaps, list the files no concept anchors. Page with limit and offset.",
+      "List the code graph's concepts, the flows and rules the code carries out, or read one by name, with search words (askedAs, empty when it has none), anchors, design page and whether they still exist. Use it when you are about to change a file, with its path, to learn which flows and rules pass through it, and before recording a concept. Survey a folder or an area with names_only; with gaps, list the files no concept anchors. Page with limit and offset.",
     inputSchema: graphConcepts.graphConceptsSchema,
     run: graphConcepts.graphConcepts,
     annotations: { readOnlyHint: true, openWorldHint: false },

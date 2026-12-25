@@ -12,6 +12,7 @@ import fieldTerms from "../../../prompts/rules/field-terms/RULE.md" with { type:
 import sayWhatTmbLacks from "../../../prompts/rules/say-what-tmb-lacks/RULE.md" with { type: "text" };
 import codebaseUpkeep from "../../../prompts/skills/tmb-codebase-upkeep/SKILL.md" with { type: "text" };
 import codeReview from "../../../prompts/skills/tmb-code-review/SKILL.md" with { type: "text" };
+import codeGraphTestsAndDatabases from "../../../prompts/skills/tmb-code-graph-knowledge/references/tests-and-databases.md" with { type: "text" };
 import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
 import docReviewAudit from "../../../prompts/skills/tmb-doc-review/references/audit.md" with { type: "text" };
 import docReviewModels from "../../../prompts/skills/tmb-doc-review/references/models.md" with { type: "text" };
@@ -88,7 +89,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-planning", main: planning, references: { "references/acceptance.md": planningAcceptance, "references/review-strategy.md": planningReviewStrategy, "references/rework-cause.md": planningReworkCause } },
   { name: "tmb-docs", main: docs, references: {} },
   { name: "tmb-recovery", main: recovery, references: {} },
-  { name: "tmb-code-graph-knowledge", main: codeGraphKnowledge, references: {} },
+  { name: "tmb-code-graph-knowledge", main: codeGraphKnowledge, references: { "references/tests-and-databases.md": codeGraphTestsAndDatabases } },
   { name: "tmb-feedback", main: feedback, references: {} },
   { name: "tmb-onboarding", main: onboarding, references: {} },
   { name: "tmb-programming", main: programming, references: {} },

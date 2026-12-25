@@ -18,7 +18,7 @@ describe("code_graph_feedback's lookup", () => {
   });
 
   test("write tools and code_graph_feedback itself are refused", () => {
-    for (const lookup of ["code_graph_area_set", "code_graph_area_remove", "code_graph_concept_set", "code_graph_database_remove", "code_graph_feedback"]) {
+    for (const lookup of ["code_graph_area_set", "code_graph_area_remove", "code_graph_concept_set", "code_graph_concept_remove", "code_graph_database_remove", "code_graph_feedback"]) {
       expect(() => accepts(lookup)).toThrow();
     }
   });

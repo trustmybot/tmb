@@ -74,6 +74,19 @@ export function joinAskedAs(shown: string, askedAs: string): string | null {
   return splitAskedAs(joined).askedAs === words ? joined : null;
 }
 
+const ENDS_A_PART = /[.!?,]["'”’)\]`]*$/;
+const SENTENCE_MARK = /[.!?](["'”’)\]`]*)\s+/g;
+
+/** The search words and the questions as the one sentence `joinAskedAs` takes: a mark that ends a sentence before the last becomes a comma. */
+export const asOneSentence = (parts: readonly string[]): string =>
+  parts
+    .map((part) => part.trim())
+    .reduce((all, part) => `${all}${ENDS_A_PART.test(all) ? "" : ","} ${part}`)
+    .replace(SENTENCE_MARK, "$1, ");
+
+/** How many words `text` has as a person counts them: a hyphenated word is one, and a mark alone is none. */
+export const wordCount = (text: string): number => text.split(/[\s,]+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+
 /** The most words of a query that are searched, so that a long pasted text costs no more than a sentence. */
 export const SEARCHED_WORDS_MAX = 12;
 

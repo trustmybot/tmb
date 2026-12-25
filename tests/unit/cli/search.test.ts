@@ -127,6 +127,17 @@ describe("tmb search in a project with a code graph", () => {
     expect((await search("discount", "--limit", "0")).code).toBe(1);
   });
 
+  test("shows three of each kind, and with a higher --limit every one whole", async () => {
+    for (const n of [1, 2, 3, 4, 5]) {
+      const input = { name: `Parcel rule ${n}`, kind: "rule", body: `Parcels go ${n}.`, anchors: ["src/mail.sh"] };
+      await runTool("code_graph_concept_set", record.store, PLANNER, input, { projectDir: record.dir });
+    }
+    const shown = async (...args: string[]) => (await search("parcel", "--type", "concept", ...args)).out.match(/ {2}Parcels go \d\./g);
+    expect(await shown()).toHaveLength(3);
+    expect(await shown("--limit", "5")).toHaveLength(5);
+    expect(Object.keys(JSON.parse((await search("parcel", "--type", "concept", "--json")).out) as object)).toEqual(["topics"]);
+  });
+
   test("--json gives what code_search answers, and leaves out what was not searched", async () => {
     const answer = (await runTool("code_search", record.store, PLANNER, { query: "discount" }, { projectDir: record.dir })) as { topics: unknown; code: unknown };
     const found = JSON.parse((await search("discount", "--json")).out) as Record<string, unknown>;

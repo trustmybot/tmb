@@ -5,9 +5,9 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
-import { type CodeSearchAnswer, type CodeSearchQuestion, HandlerError, searchCode, writeSetting } from "../../../../src/engine/index.ts";
+import { type CodeSearchQuestion, HandlerError, searchCode, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { featureStart, type GraphAnswer, graphAreaUpsert, graphConceptUpsert, runTool } from "../../../../src/engine/tools/handlers/index.ts";
+import { type CodeSearchToolAnswer, featureStart, type GraphAnswer, graphAreaUpsert, graphConceptUpsert, runTool } from "../../../../src/engine/tools/handlers/index.ts";
 import { listTools } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
@@ -31,7 +31,7 @@ let project: string;
 let store: Store;
 
 const context = () => ({ projectDir: project });
-const codeSearch = (input: Record<string, unknown>, actor: Actor = PLANNER) => runTool("code_search", store, actor, input, context()) as Promise<GraphAnswer<CodeSearchAnswer>>;
+const codeSearch = (input: Record<string, unknown>, actor: Actor = PLANNER) => runTool("code_search", store, actor, input, context()) as Promise<GraphAnswer<CodeSearchToolAnswer>>;
 const names = (found: { name: string }[] | undefined) => (found ?? []).map(({ name }) => name).sort();
 
 function withGraph<T>(use: (db: ReturnType<typeof openGraphDb>) => T): T {
@@ -67,8 +67,8 @@ beforeEach(async () => {
   await area("shop", "The cart and what it costs.", "src/shop/**");
   await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", { parent: "shop", asked_as: "bargain, tariff" });
   await area("mail", "Messages to customers.", "src/mail/**");
-  const concept = (name: string, kind: string, body: string, anchors: string[]) => graphConceptUpsert(store, PLANNER, { name, kind, body, anchors }, context());
-  await concept("Loyalty rule", "rule", "A discount never makes a total negative. Also asked as: why is my coupon refused?", ["src/shop/pricing/discount.ts#applyDiscount"]);
+  const concept = (name: string, kind: string, body: string, anchors: string[], more: object = {}) => graphConceptUpsert(store, PLANNER, { name, kind, body, anchors, ...more }, context());
+  await concept("Loyalty rule", "rule", "A discount never makes a total negative.", ["src/shop/pricing/discount.ts#applyDiscount"], { asked_as: "voucher", questions: ["Why is my coupon refused?"] });
   await concept("Checkout", "flow", "The cart is summed, then a receipt goes out by mail.", ["src/shop/cart.ts#cartTotal", "src/mail/send.ts"]);
 });
 
@@ -217,6 +217,35 @@ describe("code_search", () => {
     expect(answer).toEqual(search({ words: "discount", area: "shop", limit: 2 }));
     expect(freshness).toMatchObject({ baseBranch: "main", commit: git(project, "rev-parse", "main") });
     expect(untrusted).toBe(UNTRUSTED_NOTE);
+  });
+
+  describe("with many concepts and areas about the topic", () => {
+    beforeEach(async () => {
+      for (let n = 1; n <= 11; n++) {
+        await graphAreaUpsert(store, PLANNER, { name: `parcel ${n}`, purpose: "Parcels.", include: ["src/mail/**"] }, context());
+        await graphConceptUpsert(store, PLANNER, { name: `Parcel rule ${n}`, kind: "rule", body: "Parcels.", anchors: ["src/mail/send.ts#sendReceipt", "src/shop/cart.ts"] }, context());
+      }
+    });
+
+    test("answers ten of each, the first three whole and the others by name in also, in the order they rank", async () => {
+      const { topics, also } = await codeSearch({ query: "parcel" });
+      const ranked = search({ words: "parcel", limit: 10 }).topics!;
+      const ofKind = (kind: string) => ranked.filter((topic) => topic.kind === kind);
+      expect(topics).toEqual([...ofKind("concept").slice(0, 3), ...ofKind("area").slice(0, 3)]);
+      expect(also).toEqual([
+        ...ofKind("concept").slice(3).map(({ name }) => ({ kind: "concept" as const, name, path: "src/mail/send.ts" })),
+        ...ofKind("area").slice(3).map(({ name }) => ({ kind: "area" as const, name })),
+      ]);
+      expect(also).toHaveLength(14);
+    });
+
+    test("a limit given is still the most of each kind", async () => {
+      expect((await codeSearch({ query: "parcel", limit: 4 })).also).toHaveLength(2);
+      const few = await codeSearch({ query: "parcel", limit: 2 });
+      expect(few.topics).toHaveLength(4);
+      expect(few).not.toHaveProperty("also");
+      expect((await codeSearch({ query: "parcel", limit: 11, types: ["area"] })).also).toHaveLength(8);
+    });
   });
 
   test("reads a feature branch's code when one is named", async () => {

@@ -15,6 +15,9 @@ export const SEARCHED_KINDS = ["concept", "area", "code"] as const;
 export type SearchedKind = (typeof SEARCHED_KINDS)[number];
 
 const TOPICS_DEFAULT = 3;
+/** The concepts, and the areas, an agent is answered when it gives no limit; the first `WHOLE_MAX` of each whole. */
+const AGENT_TOPICS_DEFAULT = 10;
+const WHOLE_MAX = 3;
 const OUTSIDE_MAX = 3;
 const CODE_DEFAULT = 10;
 /** The most hits find returns, whatever it is asked for. */
@@ -28,6 +31,8 @@ export type CodeSearchQuestion = {
   types?: readonly SearchedKind[];
   /** The most concepts, the most areas and the most code hits. */
   limit?: number;
+  /** The most concepts and the most areas when no limit is given. */
+  topicsDefault?: number;
   /** Of the code, only functions, types and other symbols, no file or folder. */
   symbolsOnly?: boolean;
   /** Product code before test code, each in find's order. */
@@ -123,7 +128,7 @@ function findCode(db: Database, layer: string, { words, area, limit = CODE_DEFAU
 
 /** What `question` finds in one layer of a repo's code graph. Only reads. */
 export function searchCode(db: Database, layer: string, question: CodeSearchQuestion): CodeSearchAnswer {
-  const { words, types = SEARCHED_KINDS, limit = TOPICS_DEFAULT } = question;
+  const { words, types = SEARCHED_KINDS, topicsDefault = TOPICS_DEFAULT, limit = topicsDefault } = question;
   const area = question.area?.trim();
   if (words.trim() === "") throw area === undefined ? new HandlerError("invalid_input", "a search needs words") : areaWithoutWords(area);
   const areas = listAreas(db);
@@ -157,7 +162,7 @@ export const codeSearchSchema: InputSchema = {
     query: { type: "string", description: "A topic or a question, in plain words.", pattern: NOT_BLANK },
     area: AREA,
     types: { type: "array", description: "What to look for; all when left out.", items: { type: "string", enum: SEARCHED_KINDS }, minItems: 1 },
-    limit: { type: "integer", description: `The most concepts and the most areas, ${TOPICS_DEFAULT} of each when left out, and the most code hits, ${CODE_DEFAULT} when left out.`, minimum: 1, maximum: LIMIT_MAX },
+    limit: { type: "integer", description: `The most concepts and the most areas, ${AGENT_TOPICS_DEFAULT} of each when left out, and the most code hits, ${CODE_DEFAULT} when left out.`, minimum: 1, maximum: LIMIT_MAX },
     task_id: TASK_ID,
     feature: FEATURE,
     repo: REPO,
@@ -172,12 +177,30 @@ function areaWithoutWords(area: string): HandlerError {
   return new HandlerError("invalid_input", `a search in an area needs words; to list the concepts of ${area}, call code_graph_concept_list with area ${JSON.stringify(area)}`);
 }
 
-export async function codeSearch(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<CodeSearchAnswer>> {
+/** What code_search finds, every topic whole: for `tmb search`, whose reader is shown each one. */
+export async function searchWhole(store: Store, actor: Actor, input: unknown, context: OperationContext, topicsDefault = TOPICS_DEFAULT): Promise<GraphAnswer<CodeSearchAnswer>> {
   if (isObject(input) && typeof input.area === "string" && (input.query === undefined || (typeof input.query === "string" && input.query.trim() === ""))) throw areaWithoutWords(input.area);
   const { query, area, types, limit, task_id, feature, repo } = validateInput<CodeSearchInput>("code_search", codeSearchSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
-    const answer = searchCode(view.db, view.layer, { words: query, area, types, limit });
+    const answer = searchCode(view.db, view.layer, { words: query, area, types, limit, topicsDefault });
     if ((answer.topics ?? []).length === 0 && (answer.code ?? []).length === 0) miss("code_search", query, area === undefined ? undefined : `in the area ${area}`);
     return answer;
   });
+}
+
+/** A topic past the first of its kind: its name, and for a concept the file of its first step. */
+export type TopicNamed = { kind: "concept"; name: string; path?: string } | { kind: "area"; name: string };
+
+/** code_search's answer: the first concepts and areas whole in `topics`, the others by name in `also`, in the same order; left out when there are none. */
+export type CodeSearchToolAnswer = CodeSearchAnswer & { also?: TopicNamed[] };
+
+const topicNamed = (topic: TopicFound): TopicNamed => (topic.kind === "area" ? { kind: topic.kind, name: topic.name } : { kind: topic.kind, name: topic.name, path: topic.steps[0]?.path });
+
+export async function codeSearch(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<CodeSearchToolAnswer>> {
+  const { topics, ...rest } = await searchWhole(store, actor, input, context, AGENT_TOPICS_DEFAULT);
+  if (topics === undefined) return rest;
+  const whole = SEARCHED_KINDS.flatMap((kind) => topics.filter((topic) => topic.kind === kind).slice(0, WHOLE_MAX));
+  const also = topics.filter((topic) => !whole.includes(topic)).map(topicNamed);
+  const { freshness, ...found } = rest;
+  return { freshness, topics: topics.filter((topic) => whole.includes(topic)), ...(also.length === 0 ? {} : { also }), ...found };
 }

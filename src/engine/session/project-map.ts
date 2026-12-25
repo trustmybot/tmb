@@ -66,8 +66,8 @@ function graphFlagLine(db: ReturnType<typeof openGraphDb>): string | null {
 /**
  * The one line on the areas the last index flagged: files in no area, and areas marked broken or
  * for review, then the concepts the re-check marked broken; null when every file is placed and
- * nothing is marked. The planner redraws areas itself (trustmybot/tmb#465) and rewrites a broken
- * concept's anchors (trustmybot/tmb#310).
+ * nothing is marked. The planner redraws areas itself (trustmybot/tmb#465) and rewrites or
+ * removes a broken concept (trustmybot/tmb#310).
  */
 export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | null {
   const parts: string[] = [];
@@ -78,7 +78,7 @@ export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | n
   if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them.`);
   if (brokenConcepts.length > 0) {
     sentences.push(
-      `Concepts broken for review: ${brokenConcepts.map(oneLineText).join(", ")}. Rewrite their anchors with code_graph_concept_set; code_graph_concept_list shows why each broke.`,
+      `Concepts broken for review: ${brokenConcepts.map(oneLineText).join(", ")}. Rewrite each from the current code with code_graph_concept_set, or remove it with code_graph_concept_remove; code_graph_concept_list shows why each broke.`,
     );
   }
   return sentences.length === 0 ? null : sentences.join(" ");

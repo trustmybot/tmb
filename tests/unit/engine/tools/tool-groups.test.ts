@@ -13,6 +13,7 @@ const PLANNING = [
   "code_graph_area_remove",
   "code_graph_area_list",
   "code_graph_concept_set",
+  "code_graph_concept_remove",
   "code_graph_concept_list",
   "code_graph_database_set",
   "code_graph_database_remove",

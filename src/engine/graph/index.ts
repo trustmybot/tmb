@@ -95,6 +95,7 @@ export const {
   projectMap,
   recordMiss,
   removeArea,
+  removeConcept,
   removeDatabase,
   scope,
   symbolAreaFilter,
