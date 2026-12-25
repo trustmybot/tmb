@@ -25,6 +25,7 @@ const ORDERS = Number(process.env.ORDERS ?? 400);
 const SEED = Number(process.env.SEED ?? 1);
 /** Orders with one outcome that showed a wrong end while the rule was being built, played beside the first ones. */
 const FOUND = process.env.ORDERS === undefined ? [409, 489, 626, 2051, 2098, 2426, 2692, 3985, 6964, 20614, 21656, 36020, 38749, 40212, 42361, 50677, 56605, 56662, 61373, 78935, 96820, 107686] : [];
+const FOUND_WITH_TWO = process.env.ORDERS === undefined ? [20407, 37214, 106498, 108474] : [];
 const HUMAN = { kind: "human" } as const;
 const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
 const START = Date.parse("2026-12-01T00:00:00Z");
@@ -265,6 +266,7 @@ class Play {
       const isClose = target.base === undefined;
       const goes = run.network;
       let isRead = false;
+      let held: BodyAsk[] = [];
       return writeIssue({
         target,
         edit,
@@ -275,8 +277,9 @@ class Play {
           if (request.graphql !== undefined) return ok({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: [] }, fieldTimeline: { nodes: [] } }] } });
           const answer = ok(this.raw());
           this.answers(this.world.github.body);
-          // Read to be there already, by the call that asks for it alone: nothing is sent, so nothing can refuse it.
-          if (!isClose && Object.values(edit).filter((value) => value !== undefined).length === 1) for (const ask of this.world.bodies) if (ask.isLive && ask.text === edit.body && ask.text === this.world.github.body) ask.may = true;
+          // Read to be there already. Asked for alone nothing is sent, so nothing can refuse it; else it is not sent with the rest.
+          held = isClose ? [] : this.world.bodies.filter((ask) => ask.isLive && ask.text === edit.body && ask.text === this.world.github.body);
+          if (Object.values(edit).filter((value) => value !== undefined).length === 1) for (const ask of held) ask.may = true;
           if (!isRead) await this.besides(run, "read");
           isRead = true;
           return answer;
@@ -286,8 +289,7 @@ class Play {
           const asked = this.world.bodies.findLast(({ text, isRefused }) => text === fields.body && !isRefused);
           const isState = !isClose && (fields.state ?? fields.status) !== undefined;
           const could = asked?.may;
-          // One that is there already is not sent with the rest.
-          for (const ask of this.world.bodies) if (ask.isLive && ask.text === edit.body && ask.text === this.world.github.body) ask.may = true;
+          for (const ask of held) ask.may = true;
           // Judged here: what comes once the close is on its way, nothing can hold.
           const fault = isClose ? await this.faultOfClose() : [];
           if (asked !== undefined) Object.assign(asked, { may: true, isSending: true });
@@ -507,6 +509,18 @@ test("a wish that held the close and was taken back lets the next sync close the
   expect([play.world.github.state, play.wrong]).toEqual(["closed", []]);
 });
 
+test("a wish to close that a later status took the place of ends no wish to keep the issue open once that status is taken back", async () => {
+  const play = await played(openedStore(), () => 0, "open", async (each) => {
+    await each.at(() => each.merge({ network: "well" }));
+    await each.at(() => each.call({ body: TICKED, status: "in_progress" }, { network: "well" }));
+    await each.at(() => each.call({ status: "done" }, { network: "out of reach" }));
+    await each.at(() => each.call({ status: "in_review" }, { network: "out of reach" }));
+    await each.at(() => each.call({ take_remote: ["state"] }, { network: "well" }));
+    await each.at(() => each.sync({ network: "well" }));
+  });
+  expect([play.world.github.state, play.wrong]).toEqual(["open", []]);
+});
+
 describe("while the Human still asks for a body that leaves an outcome open, tmb closes no issue by itself", () => {
   const well = { network: "well" } as const;
   const UNTICK = { body: OPEN };
@@ -579,7 +593,7 @@ describe("while the Human still asks for a body that leaves an outcome open, tmb
   });
 });
 
-test.each([["one outcome", ONE, FOUND], ["two outcomes", TWO, []]] as const)(`with %s, in ${ORDERS} random orders from seed ${SEED} on, tmb closes a finished issue, and never against a wish that it stays open`, async (outcomes, texts, found) => {
+test.each([["one outcome", ONE, FOUND], ["two outcomes", TWO, FOUND_WITH_TWO]] as const)(`with %s, in ${ORDERS} random orders from seed ${SEED} on, tmb closes a finished issue, and never against a wish that it stays open`, async (outcomes, texts, found) => {
   const store = openedStore();
   const db = dbOf(store);
   for (const pragma of ["temp_store = MEMORY", "cache_size = -200000", "cache_spill = OFF"]) db.query(`PRAGMA ${pragma}`).run();

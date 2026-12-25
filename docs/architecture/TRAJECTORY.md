@@ -559,7 +559,7 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 | Such a wish is | It holds the close back |
 |---|---|
 | `sending`, `waiting`, `conflict`, `applied`, `applied_in_part`, `refused` | Yes: the Human asked for it, whatever GitHub did with it |
-| `discarded`, as replaced | Yes, a reopening too that a later status took the place of; no longer once they take that one back |
+| `discarded`, as replaced | Yes, a reopening too that a later status took the place of; no longer once they take that one back, which ends a replaced wish to close as well |
 | `discarded`, as taken back, or `superseded` | No: they gave it up, or GitHub's newer change stands |
 
 A wish to close holds nothing back, whatever became of it, and ends the ones before it. Once no wish holds an issue open any more, the next sync closes it.

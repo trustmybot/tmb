@@ -83,17 +83,16 @@ export function isKeptOpen(store: Store, issueId: string): boolean {
     return wasClosed || (theirs?.value as StateWithStatus | null | undefined)?.state === "closed" || isAfterMerge(store, issueId, { asked, askedAt });
   };
   let isWished = false;
-  // One a later change took the place of counts on in that one, until the Human takes that back.
-  let isReplacedWished = false;
+  // One a later change took the place of, a wish to close too, counts on in that one, until the Human takes that back; null while there is none.
+  let isReplacedWished: boolean | null = null;
   for (const change of store.pendingChanges.list(issueId).filter(({ field, id, askedAt }) => field === "state" && (askedBy(store, id) > settled.order || askedAt === settled.asked?.askedAt))) {
-    if (change.state === "discarded" && change.why !== REPLACED) isReplacedWished = false;
-    else if (change.state === "superseded") continue;
-    else if ((change.value as StateWithStatus).state === "closed") isWished = isReplacedWished = false;
-    else if (!holds(change)) continue;
-    else if (change.state === "discarded") isReplacedWished = true;
-    else isWished = true;
+    const isClose = (change.value as StateWithStatus).state === "closed";
+    if (change.state === "discarded" && change.why !== REPLACED) isReplacedWished = null;
+    else if (change.state === "superseded" || (!isClose && !holds(change))) continue;
+    else if (change.state === "discarded") isReplacedWished = !isClose;
+    else [isWished, isReplacedWished] = [!isClose, null];
   }
-  return isWished || isReplacedWished;
+  return isReplacedWished ?? isWished;
 }
 
 /** Whether a change asks to close the issue, and the Human did not take it back nor did it give way. */
