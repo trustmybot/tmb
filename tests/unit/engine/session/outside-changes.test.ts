@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, OUTSIDE_CHANGES_HEADING, plannerRole, takeOutsideChanges, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, emptySyncRow, type Store } from "../../../../src/engine/record/index.ts";
+import { textSize, type TextUnit } from "../../../../src/engine/session/fit.ts";
+import { markOutsideChangesTold, readOutsideChanges } from "../../../../src/engine/session/outside-changes.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -1434,5 +1436,528 @@ describe("in a workspace, each repo's own account and merger (trustmybot/tmb#104
     const told = takeOutsideChanges(store);
     expect(lineOf(told, "pull request #1")).toContain("review requested from the account's team \"core\"");
     expect(told).not.toContain("/pull/2");
+  });
+});
+
+describe("cutting outside changes to a budget", () => {
+  const listed = (text: string) => text.split("\n").filter((line) => line.startsWith("- "));
+
+  test("a failed check named by a checks-failed line before a cut is not told a second time by itself", () => {
+    const feature = store.createFeature({ kind: "agent", role: "planner", host: "test" }, { name: "feat/ci", baseBranch: "main", baseCommit: "abc1234" });
+    const repo = store.mirror.repoId(SYNCER, ".");
+    const pr = store.mirror.createMirrored(SYNCER, "pull_request", {
+      repo_id: repo,
+      url: "https://github.com/o/r/pull/51",
+      state: "open",
+      checks: "pending",
+      remote: "github.com/o/r",
+      remote_id: "P51",
+      feature_id: feature,
+      link_source: "tmb",
+    });
+    const issue = store.createIssue(HUMAN, { title: "Follow-up" });
+    takeOutsideChanges(store);
+
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: "bbb2222", checks: "failure" });
+    store.recordFailedChecks(SYNCER, pr, [
+      { remoteId: "CR1", name: "lint", headCommit: "bbb2222", conclusion: "failure", endedAt: null, url: "https://ci.example/1" },
+    ]);
+    store.appendComment(HUMAN, { issueId: issue, kind: "note", body: "After checks failed" });
+    const checkId = store.listFailedChecks(pr)[0]!.id;
+
+    // Fit only the first line (checks-failed), cutting before the user's note.
+    const full = takeOutsideChanges(store, 20, undefined);
+    // Reset by creating a fresh sequence on a second PR to test the exact cut.
+    expect(listed(full)).toHaveLength(2);
+    expect(full).toContain(`failed check ${checkId}`);
+
+    const pr2 = store.mirror.createMirrored(SYNCER, "pull_request", {
+      repo_id: repo,
+      url: "https://github.com/o/r/pull/52",
+      state: "open",
+      checks: "pending",
+      remote: "github.com/o/r",
+      remote_id: "P52",
+      feature_id: feature,
+      link_source: "tmb",
+    });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr2, { head_commit: "ccc3333", checks: "failure" });
+    store.recordFailedChecks(SYNCER, pr2, [
+      { remoteId: "CR2", name: "unit", headCommit: "ccc3333", conclusion: "failure", endedAt: null, url: "https://ci.example/2" },
+    ]);
+    store.appendComment(HUMAN, { issueId: issue, kind: "note", body: "Second note after cut" });
+    const checkId2 = store.listFailedChecks(pr2)[0]!.id;
+
+    // Budget fits header + first line (checks-failed), not the second line (note).
+    const first = takeOutsideChanges(store, 20, 1_650, "bytes");
+    expect(listed(first)).toHaveLength(1);
+    expect(first).toContain(`checks failed: "failure"`);
+    expect(first).toContain(`failed check ${checkId2}`);
+
+    const second = takeOutsideChanges(store, 20, 5_000, "bytes");
+    expect(listed(second)).toHaveLength(1);
+    expect(second).toContain("Second note after cut");
+    expect(second).not.toContain(`failed check ${checkId2}`);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("an interleaved failed check on the head commit is not told twice when a cut falls before an older-commit failure", () => {
+    const feature = store.createFeature({ kind: "agent", role: "planner", host: "test" }, { name: "feat/ci2", baseBranch: "main", baseCommit: "abc1234" });
+    const repo = store.mirror.repoId(SYNCER, ".");
+    const pr = store.mirror.createMirrored(SYNCER, "pull_request", {
+      repo_id: repo,
+      url: "https://github.com/o/r/pull/53",
+      state: "open",
+      checks: "pending",
+      remote: "github.com/o/r",
+      remote_id: "P53",
+      feature_id: feature,
+      link_source: "tmb",
+    });
+    takeOutsideChanges(store);
+
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: "bbb2222", checks: "failure" });
+    store.recordFailedChecks(SYNCER, pr, [
+      { remoteId: "CR_OLD", name: "old-job", headCommit: "aaa1111", conclusion: "failure", endedAt: null, url: null },
+      { remoteId: "CR_HEAD", name: "head-job", headCommit: "bbb2222", conclusion: "failure", endedAt: null, url: null },
+    ]);
+    const [oldCheck, headCheck] = store.listFailedChecks(pr);
+
+    // Cut right after the checks-failed line (before oldCheck).
+    const first = takeOutsideChanges(store, 20, 1_650, "bytes");
+    expect(listed(first)).toHaveLength(1);
+    expect(first).toContain('checks failed: "failure"');
+
+    const second = takeOutsideChanges(store, 20, 5_000, "bytes");
+    const combined = [first, second];
+    const headCount = combined.reduce((sum, text) => sum + (text.split(`failed check ${headCheck!.id}`).length - 1), 0);
+    const oldCount = combined.reduce((sum, text) => sum + (text.split(`failed check ${oldCheck!.id}`).length - 1), 0);
+    expect(headCount).toBe(1);
+    expect(oldCount).toBe(1);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a review thread marked resolved before a cut is not told a second time by its sibling comment", () => {
+    const repo = store.mirror.repoId(SYNCER, ".");
+    const pr = store.mirror.createMirrored(SYNCER, "pull_request", {
+      repo_id: repo,
+      url: "https://github.com/o/r/pull/54",
+      state: "open",
+      remote: "github.com/o/r",
+      remote_id: "P54",
+    });
+    const firstComment = store.mirror.createMirrored(SYNCER, "comment", {
+      pull_request_id: pr,
+      kind: "comment",
+      body: "First review comment",
+      review_comment: 1,
+      url: "https://github.com/o/r/pull/54#discussion_r100",
+      thread_resolved: 0,
+      remote: "github.com/o/r",
+      remote_id: "C100",
+    });
+    const replyComment = store.mirror.createMirrored(SYNCER, "comment", {
+      pull_request_id: pr,
+      kind: "comment",
+      body: "Reply review comment",
+      review_comment: 1,
+      reply_to: "100",
+      url: "https://github.com/o/r/pull/54#discussion_r101",
+      thread_resolved: 0,
+      remote: "github.com/o/r",
+      remote_id: "C101",
+    });
+    const issue = store.createIssue(HUMAN, { title: "After thread" });
+    takeOutsideChanges(store);
+
+    store.mirror.updateMirrored(SYNCER, "comment", firstComment, { thread_resolved: 1, thread_resolved_by: "mia" });
+    store.mirror.updateMirrored(SYNCER, "comment", replyComment, { thread_resolved: 1, thread_resolved_by: "mia" });
+    store.appendComment(HUMAN, { issueId: issue, kind: "note", body: "Note after thread resolved" });
+
+    // Cut right after the resolved-thread line, before the note.
+    const first = takeOutsideChanges(store, 20, 1_450, "bytes");
+    expect(listed(first)).toHaveLength(1);
+    expect(first).toContain('review thread resolved by "mia"');
+
+    const second = takeOutsideChanges(store, 20, 5_000, "bytes");
+    expect(listed(second)).toHaveLength(1);
+    expect(second).toContain("Note after thread resolved");
+    expect(second).not.toContain("review thread resolved");
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a review thread whose comments' marks fall on both sides of a cut is told resolved once, and one reopened and resolved again is told each time", () => {
+    const repo = store.mirror.repoId(SYNCER, ".");
+    const pr = store.mirror.createMirrored(SYNCER, "pull_request", {
+      repo_id: repo,
+      url: "https://github.com/o/r/pull/55",
+      state: "open",
+      remote: "github.com/o/r",
+      remote_id: "P55",
+    });
+    const commentA = store.mirror.createMirrored(SYNCER, "comment", {
+      pull_request_id: pr,
+      kind: "comment",
+      body: "Root review comment",
+      review_comment: 1,
+      url: "https://github.com/o/r/pull/55#discussion_r200",
+      thread_resolved: 0,
+      remote: "github.com/o/r",
+      remote_id: "C200",
+    });
+    const commentB = store.mirror.createMirrored(SYNCER, "comment", {
+      pull_request_id: pr,
+      kind: "comment",
+      body: "Reply review comment",
+      review_comment: 1,
+      reply_to: "200",
+      url: "https://github.com/o/r/pull/55#discussion_r201",
+      thread_resolved: 0,
+      remote: "github.com/o/r",
+      remote_id: "C201",
+    });
+    const issue = store.createIssue(HUMAN, { title: "Between thread marks" });
+    takeOutsideChanges(store);
+
+    // Comment A marked resolved, 19 other changes follow, then comment B of the same thread is marked resolved.
+    store.mirror.updateMirrored(SYNCER, "comment", commentA, { thread_resolved: 1, thread_resolved_by: "mia" });
+    for (let i = 1; i <= 19; i++) {
+      store.appendComment(HUMAN, { issueId: issue, kind: "note", body: `Intervening note ${i} ${"n".repeat(40)}` });
+    }
+    store.mirror.updateMirrored(SYNCER, "comment", commentB, { thread_resolved: 1, thread_resolved_by: "mia" });
+
+    const texts: string[] = [];
+    for (let step = 0; step < 10; step++) {
+      const text = takeOutsideChanges(store, 20, 2_400, "bytes");
+      if (text === "") break;
+      expect(textSize(text, "bytes")).toBeLessThanOrEqual(2_400);
+      texts.push(text);
+    }
+    const resolvedCount = texts.reduce((sum, text) => sum + (text.split("review thread resolved").length - 1), 0);
+    expect(resolvedCount).toBe(1);
+
+    // Reopen across a cut (A reopened, notes, B reopened), then resolve again (A resolved, notes, B resolved).
+    store.mirror.updateMirrored(SYNCER, "comment", commentA, { thread_resolved: 0 });
+    for (let i = 1; i <= 5; i++) store.appendComment(HUMAN, { issueId: issue, kind: "note", body: `Reopen gap ${i} ${"r".repeat(40)}` });
+    store.mirror.updateMirrored(SYNCER, "comment", commentB, { thread_resolved: 0 });
+    store.mirror.updateMirrored(SYNCER, "comment", commentA, { thread_resolved: 1, thread_resolved_by: "bob" });
+    for (let i = 1; i <= 5; i++) store.appendComment(HUMAN, { issueId: issue, kind: "note", body: `Resolve gap ${i} ${"s".repeat(40)}` });
+    store.mirror.updateMirrored(SYNCER, "comment", commentB, { thread_resolved: 1, thread_resolved_by: "bob" });
+
+    const secondPass: string[] = [];
+    for (let step = 0; step < 15; step++) {
+      const text = takeOutsideChanges(store, 20, 2_000, "bytes");
+      if (text === "") break;
+      expect(textSize(text, "bytes")).toBeLessThanOrEqual(2_000);
+      secondPass.push(text);
+    }
+    const reopenedCount = secondPass.reduce((sum, text) => sum + (text.split("review thread no longer resolved").length - 1), 0);
+    const resolvedAgainCount = secondPass.reduce((sum, text) => sum + (text.split("review thread resolved").length - 1), 0);
+    expect(reopenedCount).toBe(1);
+    expect(resolvedAgainCount).toBe(1);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a shortened first item says 'cut to fit' only when something was cut from it", () => {
+    const feature = store.createFeature(PLANNER, { name: "feat/short", baseBranch: "main", baseCommit: "abc1234" });
+    const repo = store.mirror.repoId(SYNCER, ".");
+    const pr = store.mirror.createMirrored(SYNCER, "pull_request", {
+      repo_id: repo,
+      url: "https://github.com/o/r/pull/56",
+      state: "open",
+      checks: "pending",
+      remote: "github.com/o/r",
+      remote_id: "P56",
+      feature_id: feature,
+      link_source: "tmb",
+    });
+    const issue = store.createIssue(HUMAN, { title: "After checks" });
+    takeOutsideChanges(store);
+
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: "ddd4444", checks: "failure" });
+    store.appendComment(HUMAN, { issueId: issue, kind: "note", body: "Note before checks" });
+    store.recordFailedChecks(
+      SYNCER,
+      pr,
+      Array.from({ length: 6 }, (_, n) => ({
+        remoteId: `SHORT_CR_${n}`,
+        name: `long-ci-job-${n}`,
+        headCommit: "ddd4444",
+        conclusion: "failure",
+        endedAt: null,
+        url: `https://ci.example/runs/${n}`,
+        failures: Array.from({ length: 3 }, (_, k) => `failing_test_${n}_${k}_${"x".repeat(120)}`),
+      })),
+    );
+
+    // Budget is smaller than the full checks-failed line (which names 6 long checks),
+    // but large enough for the counted checks-failed line (which replaces it because those checks are after the cut).
+    const { text } = readOutsideChanges(store, 20).fit(2_200, "bytes", true);
+    expect(textSize(text, "bytes")).toBeLessThanOrEqual(2_200);
+    expect(text).toContain('checks failed: "failure" (6 failed checks)');
+    expect(text).toContain("failed_check_list");
+    expect(text).not.toContain("cut to fit");
+  });
+
+  test("a session start cut between a checks-failed line and a later failed check counts the failed checks, and every note and the later check are told once", () => {
+    const feature = store.createFeature(PLANNER, { name: "feat/start-cut", baseBranch: "main", baseCommit: "abc1234" });
+    const pr = store.mirror.createMirrored(SYNCER, "pull_request", {
+      repo_id: store.mirror.repoId(SYNCER, "."),
+      url: "https://github.com/o/r/pull/58",
+      state: "open",
+      checks: "pending",
+      remote: "github.com/o/r",
+      remote_id: "P58",
+      feature_id: feature,
+      link_source: "tmb",
+    });
+    const issue = store.createIssue(HUMAN, { title: "Cut at the start" });
+    takeOutsideChanges(store);
+    const failed = (name: string) => ({ remoteId: name, name, headCommit: "fff6666", conclusion: "failure", endedAt: null, url: null, failures: [] });
+    const tags = Array.from({ length: 18 }, (_, n) => `START_NOTE_${String(n).padStart(2, "0")}`);
+    store.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: "fff6666", checks: "failure" });
+    store.recordFailedChecks(SYNCER, pr, [failed("early-check")]);
+    for (const tag of tags) store.appendComment(HUMAN, { issueId: issue, kind: "note", body: `${tag} ${"n".repeat(70)}` });
+    store.recordFailedChecks(SYNCER, pr, [failed("late-check")]);
+
+    const budget = 4_000;
+    const start = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
+    expect(textSize(start)).toBeLessThanOrEqual(budget);
+    expect(start).toContain('checks failed: "failure" (2 failed checks)');
+    expect(start).toContain(tags[0]!);
+    expect(start).not.toContain(tags.at(-1)!);
+    const all = `${start}\n${takeOutsideChanges(store)}`;
+    for (const tag of tags) expect(all.split(tag)).toHaveLength(2);
+    expect(all.split('"late-check"')).toHaveLength(2);
+  });
+
+  test("seeded property test: every cut text stays within budget, tells every change once, and always ends", () => {
+    // Deterministic Mulberry32 PRNG with a fixed seed.
+    let state = 0x5eeda11;
+    const next = (): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const int = (min: number, max: number): number => min + Math.floor(next() * (max - min + 1));
+
+    for (let trial = 0; trial < 20; trial++) {
+      const dir = mkdtempSync(path.join(tmpdir(), `tmb-outside-prop-${trial}-`));
+      const opened = openCopiedProjectStore(dir);
+      if (!opened.ok) throw opened.error;
+      const s = opened.store;
+      try {
+        const feature = s.createFeature(PLANNER, { name: `feat/prop-${trial}`, baseBranch: "main", baseCommit: "abc1234" });
+        const repo = s.mirror.repoId(SYNCER, ".");
+        const pr = s.mirror.createMirrored(SYNCER, "pull_request", {
+          repo_id: repo,
+          url: `https://github.com/o/r/pull/${100 + trial}`,
+          state: "open",
+          checks: "pending",
+          remote: "github.com/o/r",
+          remote_id: `P_PROP_${trial}`,
+          feature_id: feature,
+          link_source: "tmb",
+        });
+        const issue = s.mirror.createMirrored(SYNCER, "issue", {
+          title: `Prop issue ${trial}`,
+          state: "open",
+          remote: "github.com/o/r",
+          remote_id: `PROP_I_${trial}`,
+          remote_url: `https://github.com/o/r/issues/${100 + trial}`,
+        });
+        const threadComments: [string, string][] = [];
+        for (let t = 0; t < 2; t++) {
+          const rootNum = 1000 + trial * 10 + t * 5;
+          const root = s.mirror.createMirrored(SYNCER, "comment", {
+            pull_request_id: pr,
+            kind: "comment",
+            body: `Root ${t}`,
+            review_comment: 1,
+            url: `https://github.com/o/r/pull/${100 + trial}#discussion_r${rootNum}`,
+            thread_resolved: 0,
+            remote: "github.com/o/r",
+            remote_id: `PROP_R_${trial}_${t}_0`,
+          });
+          const reply = s.mirror.createMirrored(SYNCER, "comment", {
+            pull_request_id: pr,
+            kind: "comment",
+            body: `Reply ${t}`,
+            review_comment: 1,
+            reply_to: String(rootNum),
+            url: `https://github.com/o/r/pull/${100 + trial}#discussion_r${rootNum + 1}`,
+            thread_resolved: 0,
+            remote: "github.com/o/r",
+            remote_id: `PROP_R_${trial}_${t}_1`,
+          });
+          threadComments[t] = [root, reply];
+        }
+        takeOutsideChanges(s);
+
+        const expectedMarkers: string[] = [];
+        const failedCheckIds: { id: string; head: string }[] = [];
+        const headsFailed: string[] = [];
+        const threadLastState: (boolean | undefined)[] = [undefined, undefined];
+        const threadPendingSibling: (boolean | null)[] = [null, null];
+        const expectedStates: boolean[][] = [[], []];
+        let expectedOldIssues = 0;
+        let headIndex = 0;
+        let currentHead = `head_${trial}_0`;
+        let checkSeq = 0;
+        let commentSeq = 0;
+
+        // Always start some trials with checks-failed + long checks so rebuild/cut paths are heavily exercised.
+        if (trial % 2 === 0) {
+          s.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: currentHead, checks: "failure" });
+          headsFailed.push(currentHead);
+          const longCount = int(8, 12);
+          s.recordFailedChecks(
+            SYNCER,
+            pr,
+            Array.from({ length: longCount }, () => {
+              const idSeq = checkSeq++;
+              return {
+                remoteId: `PROP_FC_${trial}_${idSeq}`,
+                name: `long-job-${idSeq}`,
+                headCommit: currentHead,
+                conclusion: "failure",
+                endedAt: null,
+                url: `https://ci.example/${trial}/${idSeq}`,
+                failures: Array.from({ length: 3 }, (_, k) => `long_test_${idSeq}_${k}_${"z".repeat(120)}`),
+              };
+            }),
+          );
+          for (const fc of s.listFailedChecks(pr, currentHead)) failedCheckIds.push({ id: fc.id, head: currentHead });
+        }
+
+        const ops = int(18, 36);
+        for (let op = 0; op < ops; op++) {
+          const kind = int(0, 7);
+          if (kind === 0) {
+            const tag = `NOTE_${trial}_${String(commentSeq++).padStart(3, "0")}`;
+            s.appendComment(HUMAN, { issueId: issue, kind: "note", body: `${tag} ${"a".repeat(int(10, 70))}` });
+            expectedMarkers.push(tag);
+          } else if (kind === 1) {
+            const tag = `CMT_${trial}_${String(commentSeq++).padStart(3, "0")}`;
+            s.mirror.createMirrored(SYNCER, "comment", {
+              issue_id: issue,
+              kind: "comment",
+              body: `${tag} ${"b".repeat(int(10, 70))}`,
+              remote: "github.com/o/r",
+              remote_id: `PROP_CMT_${trial}_${commentSeq}`,
+              remote_author: "mia",
+              author_association: "MEMBER",
+            });
+            expectedMarkers.push(tag);
+          } else if (kind === 2) {
+            headIndex++;
+            currentHead = `head_${trial}_${headIndex}`;
+            s.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: currentHead, checks: "failure" });
+            headsFailed.push(currentHead);
+          } else if (kind === 3 || kind === 4) {
+            const isLong = kind === 3;
+            const idSeq = checkSeq++;
+            s.recordFailedChecks(SYNCER, pr, [
+              {
+                remoteId: `PROP_FC_${trial}_${idSeq}`,
+                name: isLong ? `long-job-${idSeq}` : `short-${idSeq}`,
+                headCommit: currentHead,
+                conclusion: "failure",
+                endedAt: null,
+                url: isLong ? `https://ci.example/${trial}/${idSeq}` : null,
+                failures: isLong ? Array.from({ length: 3 }, (_, k) => `fail_${idSeq}_${k}_${"w".repeat(100)}`) : [],
+              },
+            ]);
+            const recorded = s.listFailedChecks(pr, currentHead).at(-1)!;
+            failedCheckIds.push({ id: recorded.id, head: currentHead });
+          } else if (kind === 5) {
+            const t = int(0, 1);
+            const [root, reply] = threadComments[t]!;
+            if (threadPendingSibling[t] !== null) {
+              const target = threadPendingSibling[t]!;
+              s.mirror.updateMirrored(SYNCER, "comment", reply, { thread_resolved: target ? 1 : 0, ...(target ? { thread_resolved_by: "mia" } : {}) });
+              threadPendingSibling[t] = null;
+            } else {
+              const nextResolved = threadLastState[t] === undefined ? true : !threadLastState[t];
+              s.mirror.updateMirrored(SYNCER, "comment", root, { thread_resolved: nextResolved ? 1 : 0, ...(nextResolved ? { thread_resolved_by: "mia" } : {}) });
+              expectedStates[t]!.push(nextResolved);
+              threadLastState[t] = nextResolved;
+              // Half the time mark the sibling later so a cut can fall between them.
+              if (int(0, 1) === 0) {
+                threadPendingSibling[t] = nextResolved;
+              } else {
+                s.mirror.updateMirrored(SYNCER, "comment", reply, { thread_resolved: nextResolved ? 1 : 0, ...(nextResolved ? { thread_resolved_by: "mia" } : {}) });
+              }
+            }
+          } else if (kind === 6) {
+            expectedOldIssues++;
+            s.mirror.createMirrored(SYNCER, "issue", {
+              title: `Old issue ${trial}_${op}`,
+              state: "open",
+              remote: "github.com/o/r",
+              remote_id: `PROP_OLD_${trial}_${op}`,
+              remote_url: `https://github.com/o/r/issues/old-${trial}-${op}`,
+              past: true,
+            });
+          } else {
+            // Quiet event: reactions on an issue produce no line.
+            s.mirror.updateMirrored(SYNCER, "issue", issue, { reactions: op + 1 });
+          }
+        }
+
+        // Drain all outside changes using random budgets that hold at least one item.
+        const texts: string[] = [];
+        let steps = 0;
+        const maxSteps = 200;
+        while (steps < maxSteps) {
+          steps++;
+          const unit: TextUnit = int(0, 1) === 0 ? "bytes" : "characters";
+          const budget = int(2_000, 6_500);
+          const { text, through } = readOutsideChanges(s, 100).fit(budget, unit, true);
+          expect(textSize(text, unit)).toBeLessThanOrEqual(budget);
+          if (through === null) {
+            expect(text).toBe("");
+            break;
+          }
+          markOutsideChangesTold(s, through);
+          if (text !== "") texts.push(text);
+        }
+        expect(steps).toBeLessThan(maxSteps);
+        expect(readOutsideChanges(s, 100).fit().text).toBe("");
+
+        // Every note and comment is told exactly once.
+        for (const marker of expectedMarkers) {
+          const count = texts.reduce((sum, text) => sum + (text.split(marker).length - 1), 0);
+          expect(count).toBe(1);
+        }
+
+        // Every failed check is told once by its id, or its own head commit's checks-failed line counts it or was cut short.
+        const allLines = texts.flatMap((text) => listed(text));
+        const checksLines = allLines.filter((line) => line.includes('checks failed: "failure"'));
+        expect(checksLines).toHaveLength(headsFailed.length);
+        for (const { id, head } of failedCheckIds) {
+          const mentions = allLines.filter((line) => line.includes(`failed check ${id}`)).length;
+          const headLine = checksLines[headsFailed.indexOf(head)] ?? "";
+          expect(mentions).toBeLessThanOrEqual(1);
+          expect(mentions === 1 || /\(\d+ failed checks?\)|and \d+ earlier|cut to fit/.test(headLine)).toBe(true);
+        }
+
+        // Every thread's changes of state are told once each, in order.
+        const statesTold = threadComments.map((ids) => allLines.filter((line) => line.includes("review thread") && ids.some((id) => line.includes(id))).map((line) => line.includes("review thread resolved")));
+        expect(statesTold).toEqual(expectedStates);
+
+        // Every old issue is counted once.
+        const oldTold = allLines.reduce((sum, line) => {
+          const match = /A whole read of the remote brought in (\d+) issues?/.exec(line);
+          return sum + (match === null ? 0 : Number(match[1]));
+        }, 0);
+        expect(oldTold).toBe(expectedOldIssues);
+      } finally {
+        s.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
   });
 });

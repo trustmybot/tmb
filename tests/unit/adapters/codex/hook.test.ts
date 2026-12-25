@@ -2,12 +2,13 @@
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { LOCAL_RUN, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
+import { HOOK_TEXT_CAP_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
@@ -102,7 +103,7 @@ describe("the session start", () => {
     expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ endedAt: null, launchFolder: null });
   });
 
-  test("in a local session, gives the planner's local instruction at the very start of the output, inside the first 5,000 characters even in a project with 20 issues, 14 folders and 10 issues added since the last start, at startup, resume and compaction", () => {
+  test("in a local session, fits Codex's byte budget with the planner's local instruction first, then the whole role and what was left out, at startup, resume and compaction", () => {
     const localRun = { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } };
     const human = { kind: "human" } as const;
     const record = openRecord({}, project);
@@ -125,6 +126,19 @@ describe("the session start", () => {
     // Baseline start so subsequent issues are "added since the last start".
     adapter.answerHook("session-start", sessionStart(), localRun);
 
+    const roleOf = (name: "planner" | "reviewer"): string => {
+      const file = readFileSync(path.join(REPO_ROOT, "prompts", "roles", name, "ROLE.md"), "utf8");
+      return file.slice(file.indexOf("\n---\n", 3) + 5).trim();
+    };
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+    expect(wholeRole).toStartWith(roleOf("planner"));
     const endSentence = "Leave out each optional input of a tool that you do not need.";
     for (const source of ["startup", "resume", "compact"]) {
       withStore((store) => {
@@ -132,16 +146,17 @@ describe("the session start", () => {
       });
       const input = JSON.stringify({ ...JSON.parse(sessionStart()), source });
       const localText = adapter.answerHook("session-start", input, localRun) as string;
-      // Large enough that Codex's 5,000-character head + 5,000-character tail window cuts the middle.
-      expect(localText.length).toBeGreaterThan(10_000);
-      const head = localText.slice(0, 5_000);
-      expect(head).toStartWith("tmb's tools are named ");
-      expect(head).toContain("mcp__tmb__issue_create");
-      expect(head).toContain("mcp__tmb__code_graph_find");
-      expect(head).toContain('pass role "planner"');
-      expect(head).toContain(LOCAL_RUN.plannerStartNote);
-      expect(head).toContain(endSentence);
+      expect(Buffer.byteLength(localText, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+      expect(Buffer.byteLength(localText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+      expect(localText).toStartWith("tmb's tools are named ");
+      expect(localText).toContain("mcp__tmb__issue_create");
+      expect(localText).toContain("mcp__tmb__code_graph_find");
+      expect(localText).toContain('pass role "planner"');
+      expect(localText).toContain(LOCAL_RUN.plannerStartNote);
+      expect(localText).toContain(endSentence);
+      expect(localText).toContain(wholeRole);
       expect(localText.indexOf(endSentence)).toBeLessThan(localText.indexOf("# You are bro"));
+      expect(localText).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(localText).not.toContain(START_SUBAGENT_NOTE);
       expect(localText).not.toContain("spawn_agent");
     }
@@ -153,6 +168,488 @@ describe("the session start", () => {
     expect(hostedText).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
     expect(hostedText.indexOf("# You are bro")).toBeLessThan(hostedText.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
     expect(hostedText).not.toContain(LOCAL_RUN.plannerStartNote);
+  });
+
+  test("with many issues including Chinese and emoji titles, fits Codex's 10,000-byte limit with the whole planner role, the subagent note and what was left out, at startup, resume and compaction", () => {
+    const human = { kind: "human" } as const;
+    withStore((store) => {
+      for (let i = 1; i <= 40; i++) {
+        const title = i % 2 === 0 ? `修复会话启动截断问题 ${i} 🚀🔧 中文标题测试` : `Issue ${i} with enough detail to exceed Codex's hook text cap in a busy project`;
+        store.createIssue(human, { title });
+      }
+    });
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+
+    for (const source of ["startup", "resume", "compact"]) {
+      const input = JSON.stringify({ ...JSON.parse(sessionStart()), source });
+      const text = adapter.answerHook("session-start", input, RUN) as string;
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+      expect(text).toContain(wholeRole);
+      expect(text).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+      expect(text.indexOf(wholeRole)).toBeLessThan(text.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
+      expect(text).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(text).not.toContain("\uFFFD");
+      expect(text.isWellFormed()).toBe(true);
+    }
+  });
+
+  test("as a reviewer host, fits the same byte budget and keeps the whole reviewer role", () => {
+    const reviewerProject = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-reviewer-")));
+    try {
+      openRecord({ host_roles: { codex: "reviewer" } }, reviewerProject).close();
+      const file = readFileSync(path.join(REPO_ROOT, "prompts", "roles", "reviewer", "ROLE.md"), "utf8");
+      const reviewerBody = file.slice(file.indexOf("\n---\n", 3) + 5).trim();
+      const input = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: reviewerProject });
+      const text = adapter.answerHook("session-start", input, { ...RUN, refresh: () => "中文🚀".repeat(2_000) }) as string;
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+      expect(text).toContain(reviewerBody);
+      expect(text).toMatch(/…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(text.isWellFormed()).toBe(true);
+    } finally {
+      rmSync(reviewerProject, { recursive: true, force: true });
+    }
+  });
+
+  test("hosted and local, with 1 and 40 open issues, keeps the refreshed files and doctor lines at resume and delivers an outside note exactly once within 10,000 bytes", () => {
+    const human = { kind: "human" } as const;
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+
+    for (const mode of ["hosted", "local"] as const) {
+      for (const issueCount of [1, 40]) {
+        const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `tmb-codex-spill-${mode}-${issueCount}-`)));
+        try {
+          const opened = openRecord({}, dir);
+          let firstIssueId = "";
+          try {
+            for (let i = 1; i <= issueCount; i++) {
+              const id = opened.store.createIssue(human, { title: `Open issue ${i} in ${mode} mode with enough text to fill the state` });
+              if (i === 1) firstIssueId = id;
+            }
+          } finally {
+            opened.store.close();
+          }
+          const runBase = mode === "local" ? { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } } : { unattended: false };
+          const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "startup" });
+          const resumeInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "resume" });
+          const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: dir });
+
+          // First start establishes plannerToldThrough.
+          adapter.answerHook("session-start", startInput, runBase);
+
+          // Add a note outside the chat after the first start.
+          const noteBody = `Dashboard note added outside chat (${mode}, ${issueCount})`;
+          withRecordAt(dir, (store) => store.appendComment(human, { issueId: firstIssueId, kind: "note", body: noteBody }));
+
+          const refreshedLine = "Refreshed Codex host files after tmb update.";
+          const doctorLine = "2 things need a look; run tmb doctor.";
+          const resumed = adapter.answerHook("session-start", resumeInput, {
+            ...runBase,
+            refresh: () => refreshedLine,
+            doctor: () => doctorLine,
+          }) as string;
+          const firstTurn = adapter.answerHook("user-prompt-submit", promptInput, runBase) as string;
+          const secondTurn = adapter.answerHook("user-prompt-submit", promptInput, runBase) as string;
+
+          expect(Buffer.byteLength(resumed, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+          expect(Buffer.byteLength(firstTurn, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+          expect(Buffer.byteLength(secondTurn, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+          expect(resumed).toContain(wholeRole);
+          if (mode === "hosted") expect(resumed).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+          else expect(resumed).toContain(LOCAL_RUN.plannerStartNote);
+          expect(resumed).toContain(refreshedLine);
+          expect(resumed).toContain(doctorLine);
+
+          const occurrences = [resumed, firstTurn].filter((text) => text.includes(noteBody)).length;
+          expect(occurrences).toBe(1);
+          expect(secondTurn).not.toContain(noteBody);
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      }
+    }
+  });
+
+  test("with 3 and 40 edits that gave way to GitHub, names each exactly once over session start and turns, only marking what was sent, within 10,000 bytes", () => {
+    const human = { kind: "human" } as const;
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+
+    for (const editCount of [3, 40]) {
+      const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `tmb-codex-pending-${editCount}-`)));
+      try {
+        const opened = openRecord({}, dir);
+        const issueIds: string[] = [];
+        const changeEventIds = new Map<string, string>();
+        try {
+          for (let i = 1; i <= editCount; i++) {
+            const issueId = opened.store.mirror.createMirrored(syncer, "issue", {
+              title: `Mirrored issue ${i} with a descriptive title`,
+              state: "open",
+              remote: "github.com/o/r",
+              remote_id: `I${i}`,
+              remote_url: `https://github.com/o/r/issues/${i}`,
+            });
+            issueIds.push(issueId);
+            const change = opened.store.pendingChanges.keep(human, {
+              issueId,
+              field: "title",
+              value: `Mine ${i}`,
+              base: `Old ${i}`,
+              baseUpdatedAt: null,
+              askedAt: new Date().toISOString(),
+              state: "waiting",
+              why: null,
+              theirs: null,
+            });
+            opened.store.pendingChanges.update(syncer, change.id, { state: "superseded", why: "GitHub's change is newer" });
+            const supersededEvent = opened.store.history(change.id).find((event) => event.data.state === "superseded")!;
+            changeEventIds.set(issueId, supersededEvent.id);
+          }
+        } finally {
+          opened.store.close();
+        }
+
+        const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "startup" });
+        const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: dir });
+
+        const texts: string[] = [];
+        const startText = adapter.answerHook("session-start", startInput, RUN) as string;
+        expect(Buffer.byteLength(startText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+        expect(startText).toContain(wholeRole);
+        expect(startText).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+        texts.push(startText);
+
+        const expectedLine = (issueId: string, index: number) => `- title of ${issueId} "Mirrored issue ${index} with a descriptive title", "https://github.com/o/r/issues/${index}"`;
+
+        // Every edit marked as told after session start must appear whole in startText.
+        const toldAfterStart = withRecordAt(dir, (store) => store.pendingToldThrough());
+        for (const [index, issueId] of issueIds.entries()) {
+          const eventId = changeEventIds.get(issueId)!;
+          if (toldAfterStart !== null && eventId <= toldAfterStart) {
+            expect(startText).toContain(expectedLine(issueId, index + 1));
+          }
+        }
+
+        // Drain remaining turns (with safety bound).
+        for (let step = 0; step < 20; step++) {
+          const turnText = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+          expect(Buffer.byteLength(turnText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+          const toldNow = withRecordAt(dir, (store) => store.pendingToldThrough());
+          if (turnText === "") break;
+          texts.push(turnText);
+          // Every edit newly marked as told must appear whole in one of the sent texts so far.
+          for (const [index, issueId] of issueIds.entries()) {
+            const eventId = changeEventIds.get(issueId)!;
+            if (toldNow !== null && eventId <= toldNow) {
+              expect(texts.some((text) => text.includes(expectedLine(issueId, index + 1)))).toBe(true);
+            }
+          }
+        }
+
+        // Each of the editCount edits is named whole exactly once across session start + turns.
+        for (const [index, issueId] of issueIds.entries()) {
+          const line = expectedLine(issueId, index + 1);
+          const count = texts.reduce((sum, text) => sum + (text.split(line).length - 1), 0);
+          expect(count).toBe(1);
+        }
+
+        // One more turn repeats nothing.
+        expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("an oversized outside change (10 failed checks with 3 long Chinese failure names each) and a user's note after it are both told within two turns, each at most 10,000 bytes", () => {
+    const human = { kind: "human" } as const;
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+
+    let issueId = "";
+    let prId = "";
+    withStore((store) => {
+      issueId = store.createIssue(human, { title: "Ship feature" });
+      const feature = store.createFeature(PLANNER, { name: "feat/ci", baseBranch: "main", baseCommit: "abc1234" });
+      prId = store.mirror.createMirrored(syncer, "pull_request", {
+        repo_id: store.mirror.repoId(syncer, "."),
+        url: "https://github.com/o/r/pull/26",
+        state: "open",
+        checks: "pending",
+        remote: "github.com/o/r",
+        remote_id: "P26",
+        feature_id: feature,
+        link_source: "tmb",
+      });
+    });
+
+    // Establish plannerToldThrough.
+    adapter.answerHook("session-start", startInput, RUN);
+
+    const noteBody = "Please prioritize fixing the flaky check first";
+    withStore((store) => {
+      store.mirror.updateMirrored(syncer, "pull_request", prId, { head_commit: "aaa1111", checks: "failure" });
+      store.recordFailedChecks(
+        syncer,
+        prId,
+        Array.from({ length: 10 }, (_, n) => ({
+          remoteId: `CR${n}`,
+          name: `ci-job-${n}`,
+          headCommit: "aaa1111",
+          conclusion: "failure",
+          endedAt: null,
+          url: `https://ci.example/runs/${n}`,
+          failures: Array.from({ length: 3 }, (_, k) => `测试失败详情_${n}_${k}_${"测".repeat(70)}`),
+        })),
+      );
+      store.appendComment(human, { issueId, kind: "note", body: noteBody });
+    });
+
+    const firstTurn = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+    const secondTurn = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+    const thirdTurn = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+
+    expect(Buffer.byteLength(firstTurn, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+    expect(Buffer.byteLength(secondTurn, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+    expect(firstTurn).toContain("pull request #26 https://github.com/o/r/pull/26");
+    expect(firstTurn).toContain('checks failed: "failure"');
+    expect(firstTurn).toContain("failed_check_list");
+    expect(firstTurn).toContain("cut to fit");
+    const both = [firstTurn, secondTurn];
+    expect(both.filter((text) => text.includes(noteBody))).toHaveLength(1);
+    expect(thirdTurn).toBe("");
+  });
+
+  test("12 long failed checks, 30 comments and 8 short failed checks on one head commit stay within 9,500 bytes a turn and tell every comment", () => {
+    const human = { kind: "human" } as const;
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+
+    let issueId = "";
+    let prId = "";
+    withStore((store) => {
+      issueId = store.createIssue(human, { title: "Many checks and comments" });
+      const feature = store.createFeature(PLANNER, { name: "feat/ci-cut", baseBranch: "main", baseCommit: "abc1234" });
+      prId = store.mirror.createMirrored(syncer, "pull_request", {
+        repo_id: store.mirror.repoId(syncer, "."),
+        url: "https://github.com/o/r/pull/27",
+        state: "open",
+        checks: "pending",
+        remote: "github.com/o/r",
+        remote_id: "P27",
+        feature_id: feature,
+        link_source: "tmb",
+      });
+    });
+
+    // Establish plannerToldThrough.
+    adapter.answerHook("session-start", startInput, RUN);
+
+    const commentTags: string[] = [];
+    withStore((store) => {
+      store.mirror.updateMirrored(syncer, "pull_request", prId, { head_commit: "eee5555", checks: "failure" });
+      store.recordFailedChecks(
+        syncer,
+        prId,
+        Array.from({ length: 12 }, (_, n) => ({
+          remoteId: `LONG_CR_${n}`,
+          name: `long-ci-job-${n}`,
+          headCommit: "eee5555",
+          conclusion: "failure",
+          endedAt: null,
+          url: `https://ci.example/runs/long-${n}`,
+          failures: Array.from({ length: 3 }, (_, k) => `长测试失败名称_${n}_${k}_${"测".repeat(70)}`),
+        })),
+      );
+      for (let i = 1; i <= 30; i++) {
+        const tag = `CODEX_CMT_${String(i).padStart(2, "0")}`;
+        commentTags.push(tag);
+        store.mirror.createMirrored(syncer, "comment", {
+          issue_id: issueId,
+          kind: "comment",
+          body: `${tag} ${"评".repeat(70)}`,
+          url: `https://github.com/o/r/issues/27#issuecomment-${i}-${"a".repeat(120)}`,
+          remote: "github.com/o/r",
+          remote_id: `CODEX_C_${i}`,
+          remote_author: "mia",
+          author_association: "MEMBER",
+        });
+      }
+      store.recordFailedChecks(
+        syncer,
+        prId,
+        Array.from({ length: 8 }, (_, n) => ({
+          remoteId: `SHORT_CR_${n}`,
+          name: `short-${n}`,
+          headCommit: "eee5555",
+          conclusion: "failure",
+          endedAt: null,
+          url: null,
+          failures: [],
+        })),
+      );
+    });
+
+    const turns: string[] = [];
+    for (let step = 0; step < 20; step++) {
+      const text = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+      if (text === "") break;
+      turns.push(text);
+    }
+    expect(turns.length).toBeGreaterThan(0);
+    expect(turns[0]).toContain('checks failed: "failure" (20 failed checks)');
+    expect(turns[0]).toContain("failed_check_list");
+    for (const tag of commentTags) {
+      const count = turns.reduce((sum, text) => sum + (text.split(tag).length - 1), 0);
+      expect(count).toBe(1);
+    }
+    expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
+  });
+
+  test("with 90 old issues and 19 new ones with long titles, one start and the turns after it tell each new one once and the count of the old ones once", () => {
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const resumeInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "resume" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+
+    // Establish plannerToldThrough.
+    adapter.answerHook("session-start", startInput, RUN);
+
+    const newIssueIds: string[] = [];
+    withStore((store) => {
+      for (let i = 1; i <= 90; i++) {
+        store.mirror.createMirrored(syncer, "issue", {
+          title: `Old issue ${i}`,
+          state: "open",
+          remote: "github.com/o/r",
+          remote_id: `OLD${i}`,
+          remote_url: `https://github.com/o/r/issues/old-${i}`,
+          past: true,
+        });
+      }
+      for (let i = 1; i <= 19; i++) {
+        const id = store.mirror.createMirrored(syncer, "issue", {
+          title: `新问题_${i}_${"长标题内容".repeat(20)}`,
+          state: "open",
+          remote: "github.com/o/r",
+          remote_id: `NEW${i}`,
+          remote_url: `https://github.com/o/r/issues/new-${i}-${"a".repeat(240)}`,
+          remote_author: "mia",
+          author_association: "MEMBER",
+        });
+        newIssueIds.push(id);
+      }
+    });
+
+    const texts: string[] = [];
+    const resumed = adapter.answerHook("session-start", resumeInput, RUN) as string;
+    expect(Buffer.byteLength(resumed, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+    texts.push(resumed);
+
+    for (let step = 0; step < 20; step++) {
+      const turnText = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+      expect(Buffer.byteLength(turnText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+      if (turnText === "") break;
+      texts.push(turnText);
+    }
+
+    const oldCount = texts.reduce((sum, text) => sum + (text.split("A whole read of the remote brought in 90 issues").length - 1), 0);
+    expect(oldCount).toBe(1);
+    for (const id of newIssueIds) {
+      const count = texts.reduce((sum, text) => sum + (text.split(`- ${id} `).length - 1), 0);
+      expect(count).toBe(1);
+    }
+    expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
+  });
+
+  test("hosted and local, with a freeze, refreshed files, doctor and 10 edits that gave way to GitHub, holds the freeze line and the planner's attribution lines within 10,000 bytes with the whole role", () => {
+    const human = { kind: "human" } as const;
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+
+    for (const mode of ["hosted", "local"] as const) {
+      const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `tmb-codex-freeze-attr-${mode}-`)));
+      try {
+        const opened = openRecord({}, dir);
+        try {
+          opened.store.recordFreeze(human, { reason: "release freeze" });
+          for (let i = 1; i <= 10; i++) {
+            const issueId = opened.store.mirror.createMirrored(syncer, "issue", {
+              title: `Mirrored issue ${i} with a descriptive title`,
+              state: "open",
+              remote: "github.com/o/r",
+              remote_id: `I${i}`,
+              remote_url: `https://github.com/o/r/issues/${i}`,
+            });
+            const change = opened.store.pendingChanges.keep(human, {
+              issueId,
+              field: "title",
+              value: `Mine ${i}`,
+              base: `Old ${i}`,
+              baseUpdatedAt: null,
+              askedAt: new Date().toISOString(),
+              state: "waiting",
+              why: null,
+              theirs: null,
+            });
+            opened.store.pendingChanges.update(syncer, change.id, { state: "superseded", why: "GitHub's change is newer" });
+          }
+        } finally {
+          opened.store.close();
+        }
+
+        const runBase = {
+          unattended: false,
+          refresh: () => "Refreshed Codex host files after tmb update.",
+          doctor: () => "2 things need a look; run tmb doctor.",
+          ...(mode === "local" ? { localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } } : {}),
+        };
+        const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "startup" });
+        const text = adapter.answerHook("session-start", startInput, runBase) as string;
+
+        expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+        expect(text).toContain(wholeRole);
+        expect(text).toContain("release freeze");
+        expect(text).toContain("## Attribution lines");
+        expect(text).toContain("Powered by [Trust My Bot]");
+        expect(text).toContain(mode === "local" ? "Posted by gpt-oss via [Trust My Bot]" : "Posted by Codex via [Trust My Bot]");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
   });
 });
 
