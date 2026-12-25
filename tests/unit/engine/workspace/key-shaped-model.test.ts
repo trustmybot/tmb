@@ -41,6 +41,8 @@ const KEY = KEYS[1]!;
 const PRIVATE_HEADER = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
 const PRIVATE_BODY = "Ab1c".repeat(16);
 const PRIVATE_KEY = `${PRIVATE_HEADER}\n${PRIVATE_BODY}\n${PRIVATE_BODY}\n${PRIVATE_HEADER.replace("BEGIN", "END")}`;
+/** The same key as an encrypted one is written: two more lines and an empty one, right after its header. */
+const ENCRYPTED_PRIVATE_KEY = `${PRIVATE_HEADER}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n${PRIVATE_BODY}\n${PRIVATE_BODY}\n${PRIVATE_HEADER.replace("BEGIN", "END")}`;
 /** A piece every made key holds, which a clipped copy would still hold. */
 const PIECE = "Ab1cAb1c";
 
@@ -450,7 +452,7 @@ describe("the shape of a key in a setting", () => {
     ["on one line", PRIVATE_KEY.replaceAll("\n", " ")],
     ["with its line ends escaped", PRIVATE_KEY.replaceAll("\n", "\\n")],
     ["with Windows line ends", PRIVATE_KEY.replaceAll("\n", "\r\n")],
-    ["encrypted", PRIVATE_KEY.replace("\n", `\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n`)],
+    ["encrypted", ENCRYPTED_PRIVATE_KEY],
   ])("is known for a private key %s", (_, key) => {
     expect(hasKeyShape(`KEY='${key}'`)).toBe(true);
   });
@@ -485,7 +487,7 @@ describe("a private key in a text that is cleaned", () => {
     ["whole, its line ends escaped", PRIVATE_KEY.replaceAll("\n", "\\n")],
     ["whole, with Windows line ends", PRIVATE_KEY.replaceAll("\n", "\r\n")],
     ["whole, each line quoted", PRIVATE_KEY.replaceAll("\n", "\n> ")],
-    ["whole, encrypted", PRIVATE_KEY.replace("\n", `\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n`)],
+    ["whole, encrypted", ENCRYPTED_PRIVATE_KEY],
     ["cut after a line", `${PRIVATE_HEADER}\n${PRIVATE_BODY}`],
     ["cut within a line", `${PRIVATE_HEADER}\n${PRIVATE_BODY}\n${PIECE}`],
     ["cut within its first line", `${PRIVATE_HEADER}\n${PIECE}`],
