@@ -35,6 +35,12 @@ export function roleStartOf(env: NodeJS.ProcessEnv): RoleStart | undefined {
   };
 }
 
+/** Whether a process's environment is a local role start's: it holds the variable carrying a local start's model. */
+export function inLocalRoleStart(env: NodeJS.ProcessEnv): boolean {
+  const model = env[MODEL_VARIABLE];
+  return model !== undefined && model !== "";
+}
+
 /** The project folder tmb resolved for the start a process's environment names; undefined when it names no start, or a start with no folder. */
 export function roleStartProjectOf(env: NodeJS.ProcessEnv): string | undefined {
   const projectDir = env[PROJECT_VARIABLE];

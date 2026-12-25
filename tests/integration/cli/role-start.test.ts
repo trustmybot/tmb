@@ -879,4 +879,56 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
       expect(run).toMatchObject({ role: "worker", host: "codex", requestedModel: "qwen3:8b", model: "qwen3:8b", effort: "low", provider: "local" });
     });
   });
+
+  test.skipIf(!POSIX)("refuses `tmb role start` inside a local role's session before anything is checked or recorded, and works without that environment", () => {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    const host = HOSTS[0]!;
+    settings({ worker: host.id });
+    const told = path.join(project, "told.json");
+    const baseEnv = withReplayingHost(project, host.program, { host: host.id, output: readFileSync(hostRunFile(host.id), "utf8"), hooks: [host.start, host.stop], exitCode: 0, told }, process.env);
+    const localEnv = { ...baseEnv, ...roleStartEnvironment({ line: `task_id=${task}`, id: "outer-local-start", requestedModel: "gpt-oss:20b", effort: "medium" }, project) };
+
+    const refused = roleStart(["worker", `task_id=${task}`], localEnv);
+    expect({ status: refused.status, stdout: refused.stdout }).toEqual({ status: 1, stdout: "" });
+    expect(refused.stderr.trim()).toBe("tmb role start: a role on a local model starts no other role; start it from the planner's session");
+    expect(existsSync(told)).toBe(false);
+    expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+
+    const allowed = roleStart(["worker", `task_id=${task}`], baseEnv);
+    expect({ status: allowed.status, stdout: allowed.stdout, stderr: allowed.stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+    expect(existsSync(told)).toBe(true);
+    expect(withStore((store) => store.listTaskRuns(task))).toHaveLength(1);
+  });
+
+  test("refuses inside a local role's environment before reading the record or checking the server", async () => {
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-record-")));
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      let fetched = false;
+      const starter = new RoleStarter(
+        { out: (line) => out.push(line), err: (line) => err.push(line) },
+        [],
+        {
+          env: roleStartEnvironment({ line: "task_id=01MAB0000000000000000000AB", id: "local-1", requestedModel: "gpt-oss:20b" }),
+          stdin: {},
+          readStdin: async () => "",
+          once: () => {},
+          fetch: async () => {
+            fetched = true;
+            return new Response("ok");
+          },
+        },
+      );
+      const code = await starter.start(emptyDir, { role: "worker", prompt: "task_id=01MAB0000000000000000000AB", host: LOCAL_HOST, server: serverUrl(), model: "qwen3:8b" });
+      expect({ code, out, err, fetched }).toEqual({
+        code: 1,
+        out: [],
+        err: ["tmb role start: a role on a local model starts no other role; start it from the planner's session"],
+        fetched: false,
+      });
+    } finally {
+      rmSync(emptyDir, { recursive: true, force: true });
+    }
+  });
 });

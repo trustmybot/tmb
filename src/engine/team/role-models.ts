@@ -2,7 +2,7 @@
 // adapter names the pairs it offers and writes each role's pair into the host's role definitions.
 // The engine names no host and no model: it stores what it is given.
 import type { Permission } from "../gates/index.ts";
-import { type HostRoleModels, type RoleModel, SESSION_MODEL, SettingError } from "../workspace/index.ts";
+import { type HostRoleModels, type RoleModel, SESSION_MODEL, SettingError, validateServerUrl } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -90,24 +90,37 @@ export function roleCommandOf(id: string): RoleCommand | null {
 
 /** An effort's name: a word, so a model's name that holds a colon followed by a number is kept whole. */
 const EFFORT_NAME = /^[A-Za-z][A-Za-z-]*$/;
+/** The separator between a model (with optional effort) and its local server, as `roleModelText` writes it. */
+const SERVER_SEPARATOR = " at ";
+const HTTP_SCHEME = /^https?:\/\//i;
 
 /**
- * Reads `<model>` or `<model>:<effort>` as a pair, or the session word as the session's pair. Names
- * are kept as typed. Throws SettingError for an empty model or effort, or an effort on the session.
+ * Reads `<model>`, `<model>:<effort>`, `<model> at <server>` or `<model>:<effort> at <server>` as a pair,
+ * or the session word as the session's pair, matching `roleModelText`. Names are kept as typed; a model
+ * whose part after the last colon is no effort word keeps that colon. Throws SettingError for an empty
+ * model or effort, an invalid server address, or an effort or server on the session.
  */
 export function parseRoleModel(text: string): RoleModel {
   const typed = text.trim();
-  if (typed.toLowerCase() === SESSION_MODEL) return { ...SESSION_ROLE_MODEL };
-  const at = typed.lastIndexOf(":");
-  const effort = at === -1 ? "" : typed.slice(at + 1).trim();
+  const sep = typed.lastIndexOf(SERVER_SEPARATOR);
+  const after = sep === -1 ? "" : typed.slice(sep + SERVER_SEPARATOR.length).trim();
+  const hasServer = sep !== -1 && HTTP_SCHEME.test(after);
+  const server = hasServer ? validateServerUrl("a model's server", after) : undefined;
+  const base = hasServer ? typed.slice(0, sep).trim() : typed;
+  if (base.toLowerCase() === SESSION_MODEL) {
+    if (server !== undefined) throw new SettingError(`${SESSION_MODEL} takes no server: the role runs on the session's own, got ${JSON.stringify(text)}`);
+    return { ...SESSION_ROLE_MODEL };
+  }
+  const at = base.lastIndexOf(":");
+  const effort = at === -1 ? "" : base.slice(at + 1).trim();
   if (at !== -1 && (effort === "" || EFFORT_NAME.test(effort))) {
-    const model = typed.slice(0, at).trim();
+    const model = base.slice(0, at).trim();
     if (model === "" || effort === "") throw new SettingError(`a model is given as <model> or <model>:<effort>, got ${JSON.stringify(text)}`);
     if (model.toLowerCase() === SESSION_MODEL) throw new SettingError(`${SESSION_MODEL} takes no effort: the role runs on the session's own, got ${JSON.stringify(text)}`);
-    return { model, effort };
+    return server === undefined ? { model, effort } : { model, effort, server };
   }
-  if (typed === "") throw new SettingError(`a model is given as <model> or <model>:<effort>, got ${JSON.stringify(text)}`);
-  return { model: typed };
+  if (base === "") throw new SettingError(`a model is given as <model> or <model>:<effort>, got ${JSON.stringify(text)}`);
+  return server === undefined ? { model: base } : { model: base, server };
 }
 
 /** Whether two pairs name the same model, effort and server. */

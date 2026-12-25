@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, hostStartPlan, type HostStartPlan, type LocalServerFetch, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
+import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, hostStartPlan, type HostStartPlan, inLocalRoleStart, type LocalServerFetch, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -36,6 +36,10 @@ export class RoleStarter {
 
   /** Runs the role to its end; resolves to the host's exit code. */
   async start(cwd: string, request: RoleStartRequest): Promise<number> {
+    if (inLocalRoleStart(this.ports.env)) {
+      this.error("a role on a local model starts no other role; start it from the planner's session");
+      return NOT_STARTED;
+    }
     const projectDir = projectRootOf(cwd);
     const plan = this.planOf(projectDir, request, false);
     if (plan === null) return NOT_STARTED;
