@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostRunReading, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -48,6 +48,8 @@ export type HostRunReader = {
 export type HookRun = {
   /** The role tmb started this host for, from the environment; absent in a session a person or a planner opened. */
   start?: RoleStart;
+  /** The local server, model and optional effort of a local planner session, from the environment; absent otherwise. */
+  localSession?: LocalSession;
   /** No one can answer in the run. */
   unattended: boolean;
   /** The feedback program's environment, so a first session can tell the Human about it once. */
@@ -206,6 +208,12 @@ export interface HostAdapter {
    * `projectDir`, the folder tmb resolved for the start; a caller that resolved none leaves it out.
    */
   roleCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
+  /**
+   * "Start an interactive local planner": this host's own interactive session as `role` on a local
+   * server, with optional opening `prompt` (empty when none was given), in `folder` for the project
+   * in `projectDir`. Absent when the host does not support starting an interactive local planner yet.
+   */
+  interactiveCommand?(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
   /** Reads the output of one run of `roleCommand`. */
   runReader(): HostRunReader;
   /**

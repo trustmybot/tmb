@@ -118,6 +118,7 @@ export const ROLE_RUN = {
   mcpConfig: "--mcp-config",
   strictMcpConfig: "--strict-mcp-config",
   tools: "--tools",
+  appendSystemPrompt: "--append-system-prompt",
   disableSlashCommands: "--disable-slash-commands",
   disallowedTools: "--disallowedTools",
   output: ["--output-format", "stream-json", "--verbose"],
@@ -138,6 +139,10 @@ export const LOCAL_RUN = {
   authToken: "tmb-local",
   /** The context length the docs tell the user to give the server, for `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. */
   autoCompactWindow: 64_000,
+  /** Claude Code's built-in tools for an interactive planner running on a local model (trustmybot/tmb#1117). */
+  plannerBuiltInTools: ["Read", "Edit", "Write", "Bash", "Skill"] as readonly string[],
+  /** Environment variable that trims Claude Code's default system prompt for a local interactive planner. */
+  simpleSystemPromptVar: "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT",
   /**
    * Environment variables removed from the started process and blanked in the inline `--settings`'s
    * `env`. Both are needed: removing them from the process environment stops inherited values, and

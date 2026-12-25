@@ -205,11 +205,12 @@ export function sessionStartContext(
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
   activity?: ActivityProbe,
-  main: Pick<MainSession, "folder" | "folderIsFallback" | "start"> & MainPrompt = {},
+  main: Pick<MainSession, "folder" | "folderIsFallback" | "start" | "localSession"> & MainPrompt = {},
 ): string {
-  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start }, { prompt: main.prompt, requestedModel: main.requestedModel });
+  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start, localSession: main.localSession }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity }).context(texts);
+  const effectiveTexts = main.localSession === undefined ? texts : { ...texts, model: main.localSession.model };
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity }).context(effectiveTexts);
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */

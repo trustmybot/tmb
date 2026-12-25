@@ -88,6 +88,18 @@ export function roleCommandOf(id: string): RoleCommand | null {
   return roleCommands.get(id) ?? null;
 }
 
+const interactiveCommands = new Map<string, RoleCommand>();
+
+/** Records how host `id` runs an interactive local session as a role; a later call for the same id replaces it. */
+export function registerInteractiveCommand(id: string, command: RoleCommand): void {
+  interactiveCommands.set(id, command);
+}
+
+/** How host `id` runs an interactive local session as a role, or null while no adapter registered it. */
+export function interactiveCommandOf(id: string): RoleCommand | null {
+  return interactiveCommands.get(id) ?? null;
+}
+
 /** An effort's name: a word, so a model's name that holds a colon followed by a number is kept whole. */
 const EFFORT_NAME = /^[A-Za-z][A-Za-z-]*$/;
 /** The separator between a model (with optional effort) and its local server, as `roleModelText` writes it. */

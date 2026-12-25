@@ -4,10 +4,10 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
-import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
+import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
 import { plannerTurnOn } from "../session/index.ts";
 import { billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
-import { MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
+import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
 import { decideClaimed, decideOn, startLineInRecord, startLineRole } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
@@ -17,7 +17,7 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
  * The main session an event came from: its host, the host's own id for it, the folder it works in, and the start its environment names,
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
-export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart };
+export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
 /** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. */
 export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; updateNotice?: () => string | null };
 /** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838). */
@@ -163,6 +163,7 @@ function openOwnSession(store: Store, session: MainSession): void {
   try {
     if (host === undefined || hostSessionId === undefined) return;
     store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), billing: billingOf(store, host), ...startedIn(store, session) });
+    if (session.localSession !== undefined) saveProvider(store, session, LOCAL_PROVIDER);
   } catch {
     // The claim below opens the row itself.
   }
@@ -207,6 +208,16 @@ function saveProvider(store: Store, { host, hostSessionId }: MainSession, provid
   }
 }
 
+/** Relabels every usage entry under the local planner session's model when running in one. */
+function localCostOf(cost: ModelUsage[] | null | undefined, localSession?: LocalSession): ModelUsage[] | null | undefined {
+  return cost == null || localSession === undefined ? cost : costUnderModel(cost, localSession.model);
+}
+
+/** Uses `local` as the provider when running in a local planner session, whatever the host's transcript said. */
+function localProviderOf(provider: string | null | undefined, localSession?: LocalSession): string | null | undefined {
+  return localSession === undefined ? provider : LOCAL_PROVIDER;
+}
+
 /**
  * Saves a main session's tokens so far. With `idle`, the host says the main agent's turn ended with nothing
  * left running, the only end a host with no session end event gives: the session's row ends now, again
@@ -214,9 +225,11 @@ function saveProvider(store: Store, { host, hostSessionId }: MainSession, provid
  */
 export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null | undefined, idle = false): void {
   const { projectDir, host, hostSessionId } = session;
+  const recordedCost = localCostOf(cost, session.localSession);
   onRecord(projectDir, undefined, (store) => {
-    if (!idle) return saveTurnUsage(store, session, cost);
-    if (host !== undefined && hostSessionId !== undefined) store.endSessionTurn(host, hostSessionId, runOf(store, session) === null ? cost : null);
+    if (session.localSession !== undefined) saveProvider(store, session, LOCAL_PROVIDER);
+    if (!idle) return saveTurnUsage(store, session, recordedCost);
+    if (host !== undefined && hostSessionId !== undefined) store.endSessionTurn(host, hostSessionId, runOf(store, session) === null ? recordedCost : null);
   });
 }
 
@@ -237,9 +250,9 @@ export function sessionInUse(session: MainSession): void {
 export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string {
   return onRecord(session.projectDir, "", (store) => {
     const { claimed } = judged(store, session, prompt);
-    saveProvider(store, session, prompt.provider);
+    saveProvider(store, session, localProviderOf(prompt.provider, session.localSession));
     if (claimed) return ownText(store, session) ?? "";
-    saveTurnUsage(store, session, prompt.cost);
+    saveTurnUsage(store, session, localCostOf(prompt.cost, session.localSession));
     if (ownText(store, session) !== null) return "";
     // A session a person started as one of tmb's agents, with no line that names its work, is no planner's either.
     const asSubagent = [...SUBAGENT_ROLES, ...store.listRoles()].some((role) => role.name === prompt.runner);
@@ -289,8 +302,8 @@ export function mainSessionEnd(session: MainSession & { host: string }, reading:
     } catch {
       // A session's end must never fail the host; the run stays open, and an open run is a finding.
     }
-    saveProvider(store, session, reading.provider);
+    saveProvider(store, session, localProviderOf(reading.provider, session.localSession));
     // The session stays without an end when this fails, which a later start or resume of it clears.
-    if (hostSessionId !== undefined) store.endSession(host, hostSessionId, claimed ? null : reading.cost);
+    if (hostSessionId !== undefined) store.endSession(host, hostSessionId, claimed ? null : localCostOf(reading.cost, session.localSession));
   });
 }

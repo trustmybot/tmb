@@ -602,12 +602,12 @@ describe("roleCommand", () => {
     }
 
     /** Verifies no two variadic list flags sit adjacent in `argv` and `--allowedTools` is last. */
-    function expectSafeListFlags(argv: readonly string[]): void {
+    function expectSafeListFlags(argv: readonly string[], lastFlag = "--allowedTools"): void {
       const flags = argv.filter((arg) => arg.startsWith("--") || arg === "-p");
       for (let i = 0; i < flags.length - 1; i++) {
         expect(LIST_FLAGS.has(flags[i]!) && LIST_FLAGS.has(flags[i + 1]!)).toBe(false);
       }
-      expect(flags.at(-1)).toBe("--allowedTools");
+      expect(flags.at(-1)).toBe(lastFlag);
     }
 
     test("leaves a role with no server with no env", () => {
@@ -783,6 +783,70 @@ describe("roleCommand", () => {
 
       const noCaps = adapter.roleCommand({ ...designer, capabilities: [] }, "agent=designer", project, project);
       expect(flagValue(noCaps.argv, "--tools")).toBe("");
+    });
+
+    test("interactiveCommand opens interactive claude for a local planner with simple system prompt, Skill tool, planner instruction and no -p/--agent/output/permissions", () => {
+      adapter.setup(project, BINARY);
+      const planner = { name: "planner", model: "gpt-oss:20b", effort: "medium", server: SERVER };
+      const { argv, env } = adapter.interactiveCommand!(planner, "fix the login bug", project, project);
+
+      expectSafeListFlags(argv, "--disallowedTools");
+      expect(argv[1]).toBe("fix the login bug");
+      expect(argv).not.toContain("-p");
+      expect(argv).not.toContain("--agent");
+      expect(argv).not.toContain("--output-format");
+      expect(argv).not.toContain("--verbose");
+      expect(argv).not.toContain("--permission-mode");
+      expect(argv).not.toContain("--allowedTools");
+      expect(argv).not.toContain("--disable-slash-commands");
+      expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
+      expect(flagValue(argv, "--effort")).toBe("medium");
+      expect(argv).toContain("--strict-mcp-config");
+      expect(flagValue(argv, "--tools")).toBe("Read,Edit,Write,Bash,Skill");
+      const appended = flagValue(argv, "--append-system-prompt");
+      expect(appended).toContain('pass role "planner"');
+      expect(appended).toContain("startOn");
+      expect(appended).not.toMatch(/without asking/i);
+
+      expect(env).toEqual({
+        ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
+        ANTHROPIC_BASE_URL: SERVER,
+        ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+        ANTHROPIC_API_KEY: "",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+        CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "1",
+      });
+
+      const parsedSettings = JSON.parse(flagValue(argv, "--settings")!) as { customHeadersHelper?: unknown; modelOverrides?: unknown; env?: unknown };
+      expect(parsedSettings).toEqual({
+        modelOverrides: { [LOCAL_RUN.model]: "gpt-oss:20b" },
+        customHeadersHelper: "",
+        env: {
+          ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""])),
+          ANTHROPIC_BASE_URL: SERVER,
+          ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+          ANTHROPIC_API_KEY: "",
+          CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+          CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "1",
+        },
+      });
+      expect(JSON.parse(flagValue(argv, "--mcp-config")!)).toEqual({
+        mcpServers: { tmb: { command: BINARY[0], args: ["mcp", "--host", "claude-code"] } },
+      });
+
+      const disallowed = new Set(flagValue(argv, "--disallowedTools")!.split(","));
+      for (const kept of ["issue_create", "task_start", "task_brief", "feature_brief", "code_graph_scope", "code_graph_find", "settings_get"]) {
+        expect(disallowed.has(`mcp__tmb__${kept}`)).toBe(false);
+      }
+      for (const hidden of ["settings_set", "settings_questions", "doc", "rules_scan", "paper_scan", "skill_eval", "feedback_draft", "code_graph_map"]) {
+        expect(disallowed.has(`mcp__tmb__${hidden}`)).toBe(true);
+      }
+
+      // With no opening words and no effort, neither is passed.
+      const bare = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "", project, project);
+      expect(bare.argv[0]).toBe("claude");
+      expect(bare.argv[1]).toBe("--model");
+      expect(bare.argv).not.toContain("--effort");
     });
   });
 });

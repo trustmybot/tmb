@@ -49,7 +49,7 @@ export function roleList(store: Store, actor: Actor, input: unknown, context?: O
   validateInput("team_role_list", roleListSchema, input);
   const changes = changesInForce(store);
   const created = store.listRoles().map(({ name }): RoleView => {
-    const start = context === undefined ? null : hostStartOf(store, actor, name, context.tmbCommand);
+    const start = context === undefined ? null : hostStartOf(store, actor, name, context.tmbCommand, context.localSession);
     return { ...viewOf(store, name, changes), ...(start === null ? {} : { startOn: { ...start(agentStartLine(name), context!.projectDir), instructions: AGENT_INSTRUCTIONS } }) };
   });
   return [...Object.keys(DEFAULT_ROLES).map((role) => viewOf(store, role, changes)), ...created];

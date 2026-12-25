@@ -4,7 +4,7 @@ import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
-import type { ModelAdvice } from "../../team/index.ts";
+import type { LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
 import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -45,6 +45,8 @@ export type OperationContext = {
   hostCheckVariables?: readonly string[];
   spawnName?: SpawnNamer;
   tmbCommand?: readonly string[];
+  /** The local server, model and optional effort of a local planner session, when the tool server runs in one. */
+  localSession?: LocalSession;
   activity?: ActivityProbe;
   toolCatalog?: ToolCatalog;
 };

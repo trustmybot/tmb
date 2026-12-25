@@ -176,19 +176,21 @@ function localDisallowedTmbTools(role: RoleRun): string[] {
     .flatMap((tool) => tmbToolNames(tool, { kind: "project" }));
 }
 
-function localRoleCommand(
+/** Shared environment, inline settings, MCP entry, disallowed tools and instruction for a Claude Code run on a local model server. */
+function localSetup(
   role: RoleRun & { readonly server: string },
-  prompt: string,
   workspaceOutside: boolean,
   projectDir: string | undefined,
   settings: SettingsFile,
   toolServer: ToolServer,
-): HostCommand {
+  extraEnv: Readonly<Record<string, string>> = {},
+) {
   const localEnv: Record<string, string> = {
     ANTHROPIC_BASE_URL: role.server,
     ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
     ANTHROPIC_API_KEY: "",
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(LOCAL_RUN.autoCompactWindow),
+    ...extraEnv,
   };
   const env: Record<string, string | undefined> = {
     ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
@@ -205,9 +207,21 @@ function localRoleCommand(
     },
   };
   const entry = projectDir === undefined ? null : toolServerEntry(toolServer, projectDir);
-  const builtInTools = localBuiltInTools(role.capabilities);
   const disallowed = localDisallowedTmbTools(role);
   const instruction = localRoleInstruction(role.name, (tool) => tmbToolNames(tool, { kind: "project" })[0]!);
+  return { env, inlineSettings, entry, disallowed, instruction };
+}
+
+function localRoleCommand(
+  role: RoleRun & { readonly server: string },
+  prompt: string,
+  workspaceOutside: boolean,
+  projectDir: string | undefined,
+  settings: SettingsFile,
+  toolServer: ToolServer,
+): HostCommand {
+  const { env, inlineSettings, entry, disallowed, instruction } = localSetup(role, workspaceOutside, projectDir, settings, toolServer);
+  const builtInTools = localBuiltInTools(role.capabilities);
   const localPrompt = `${prompt}\n\n${instruction}`;
 
   // List flags (--add-dir, --mcp-config, --tools, --disallowedTools, --allowedTools) take every
@@ -232,6 +246,50 @@ function localRoleCommand(
     ...(disallowed.length === 0 ? [] : [ROLE_RUN.disallowedTools, disallowed.join(",")]),
     ...ROLE_RUN.output,
     ...ROLE_RUN.permissions,
+  ];
+  return { argv, env };
+}
+
+/**
+ * Interactive `claude` for a local planner session (trustmybot/tmb#1117): shares the local server
+ * environment, credential scrubbing, `modelOverrides` and strict MCP wiring of `localRoleCommand`,
+ * adds `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=1` and `--append-system-prompt`, keeps `Skill` beside
+ * `Read,Edit,Write,Bash`, and leaves out `-p`, `--agent`, output format, permission mode and
+ * `--disable-slash-commands`.
+ */
+export function interactiveCommand(
+  role: RoleRun,
+  prompt: string,
+  _folder?: string,
+  projectDir?: string,
+  parts: { settings?: SettingsFile; toolServer?: ToolServer } = {},
+): HostCommand {
+  if (role.server === undefined) throw new Error("interactiveCommand requires a local server");
+  const { env, inlineSettings, entry, disallowed, instruction } = localSetup(
+    role as RoleRun & { readonly server: string },
+    false,
+    projectDir,
+    parts.settings ?? new SettingsFile(),
+    parts.toolServer ?? new ToolServer(),
+    { [LOCAL_RUN.simpleSystemPromptVar]: "1" },
+  );
+  // List flags (--mcp-config, --tools, --disallowedTools) are separated by non-list flags, with
+  // --disallowedTools last so it never consumes a positional prompt.
+  const argv = [
+    HOST_COMMAND,
+    ...(prompt.trim() === "" ? [] : [prompt]),
+    ROLE_RUN.model,
+    LOCAL_RUN.model,
+    ...(role.effort === undefined ? [] : [ROLE_RUN.effort, role.effort]),
+    ROLE_RUN.settings,
+    JSON.stringify(inlineSettings),
+    ...(entry === null ? [] : [ROLE_RUN.mcpConfig, JSON.stringify({ mcpServers: { [SERVER_KEY]: entry } })]),
+    ROLE_RUN.strictMcpConfig,
+    ROLE_RUN.tools,
+    LOCAL_RUN.plannerBuiltInTools.join(","),
+    ROLE_RUN.appendSystemPrompt,
+    instruction,
+    ...(disallowed.length === 0 ? [] : [ROLE_RUN.disallowedTools, disallowed.join(",")]),
   ];
   return { argv, env };
 }

@@ -2,7 +2,7 @@
 // briefs, and team_role_list for a role the project created, carry the tmb command that runs the role there, in place of the hints for starting a subagent
 // (ADAPTERS.md, "A worker or reviewer on another host"). role-start.ts says what that command runs.
 import { runningName } from "../../platform/index.ts";
-import { roleCommandOf, shellWord } from "../../team/index.ts";
+import { type LocalSession, roleCommandOf, shellWord } from "../../team/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { hostsSetUp, readSettings, roleHostRefusal } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -42,13 +42,43 @@ export function roleHostOf(store: Store, role: string, host: string, namedBy = "
  * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
  * server (a subagent runs on its session's own server, so a local model starts through `tmb role start`).
+ * In a local planner session (`localSession` given), always gives `startOn` on the caller's own host
+ * with `--server`, `--model` and optional `--effort` from the role's own local `role_models` pair on
+ * that host when it has a server, else from `localSession`, so `role_hosts` never sends a role to a
+ * hosted model.
  * Null when the role runs as the caller's own subagent, when the caller is already that role, or when
  * the caller is no agent. Refuses a host that is not set up or has no adapter.
  * `tmbCommand` runs this tmb; its name when not given.
  */
-export function hostStartOf(store: Store, actor: Actor, role: string, tmbCommand: readonly string[] = [runningName()]): HostStart | null {
+export function hostStartOf(
+  store: Store,
+  actor: Actor,
+  role: string,
+  tmbCommand: readonly string[] = [runningName()],
+  localSession?: LocalSession,
+): HostStart | null {
   if (actor.kind !== "agent") return null;
   const settings = readSettings(store);
+  if (localSession !== undefined) {
+    if (actor.role === role) return null;
+    roleHostOf(store, role, actor.host);
+    const configured = settings.role_models?.[actor.host]?.[role];
+    const pair: LocalSession =
+      configured?.server !== undefined
+        ? { server: configured.server, model: configured.model, ...(configured.effort === undefined ? {} : { effort: configured.effort }) }
+        : localSession;
+    const localFlags = [
+      "--host",
+      actor.host,
+      "--server",
+      pair.server,
+      "--model",
+      pair.model,
+      ...(pair.effort === undefined ? [] : ["--effort", pair.effort]),
+    ];
+    return (startLine, folder, review) =>
+      startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...localFlags], tmbCommand);
+  }
   const named = settings.role_hosts?.[role];
   if (named !== undefined && named !== actor.host) {
     roleHostOf(store, role, named);

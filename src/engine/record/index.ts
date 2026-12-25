@@ -141,4 +141,4 @@ export { CHECKS_PASSED } from "./failed-check-work.ts";
 export { IN_REVIEW, ISSUE_STATES } from "./values.ts";
 export { SYNTHETIC_MODEL } from "./usage.ts";
 export { BUSY_TIMEOUT_MS } from "./open.ts";
-export { LOCAL_PROVIDER } from "./runs.ts";
+export { costUnderModel, LOCAL_PROVIDER } from "./runs.ts";

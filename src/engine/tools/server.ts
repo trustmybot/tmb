@@ -4,7 +4,7 @@ import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Too
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../session/index.ts";
-import type { ModelAdvice } from "../team/index.ts";
+import type { LocalSession, ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
@@ -195,6 +195,8 @@ export class ToolSession {
     private readonly readRemoteIssue?: RemoteIssueReader,
     /** The command that runs this tmb, for a start of a role on another host. */
     private readonly tmbCommand?: readonly string[],
+    /** The local server, model and optional effort of a local planner session, when the server runs in one. */
+    private readonly localSession?: LocalSession,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -279,6 +281,7 @@ export class ToolSession {
         hostCheckVariables: this.hostCheckVariables,
         spawnName: this.spawnName,
         tmbCommand: this.tmbCommand,
+        localSession: this.localSession,
         activity: this.activity,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
@@ -448,6 +451,8 @@ export async function serveTools(options: {
   spawnName?: SpawnNamer;
   /** The command that runs this tmb, for a start of a role on another host; its name alone when not given. */
   tmbCommand?: readonly string[];
+  /** The local server, model and optional effort of a local planner session, when the server runs in one. */
+  localSession?: LocalSession;
   /** When a host's agent last did something, which the adapters read; no host can tell when not given. */
   activity?: ActivityProbe;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
@@ -475,6 +480,7 @@ export async function serveTools(options: {
     options.remoteLists,
     options.readRemoteIssue,
     options.tmbCommand,
+    options.localSession,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));
