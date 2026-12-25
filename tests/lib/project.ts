@@ -38,11 +38,20 @@ export function commitOne(dir: string, file: string, text: string): string {
   return git(dir, "rev-parse", "HEAD");
 }
 
+/**
+ * Makes `dir` a repo with git's background maintenance off, also for the git calls tmb makes in it: it
+ * writes and removes files in `.git/objects` after a commit has returned, while a test copies or removes the repo.
+ */
+function initRepo(dir: string, ...options: string[]): void {
+  git(dir, "init", "-q", ...options);
+  git(dir, "config", "maintenance.auto", "false");
+}
+
 /** A new repo with no commit in a new folder `name` under `root`; returns its path. */
 export function newRepoIn(root: string, name: string): string {
   const dir = path.join(root, name);
   mkdirSync(dir);
-  git(dir, "init", "-q");
+  initRepo(dir);
   return dir;
 }
 
@@ -63,7 +72,7 @@ export const OWN_IDENTITY = { "user.name": TEST_AUTHOR.name, "user.email": TEST_
  */
 export function gitRepo(dir: string, files: Record<string, string>, branch = "main", config: Record<string, string> = {}): string {
   const make = (folder: string): string => {
-    git(folder, "init", "-q", "-b", branch);
+    initRepo(folder, "-b", branch);
     for (const [key, value] of Object.entries(config)) git(folder, "config", key, value);
     return commitFiles(folder, files);
   };
@@ -75,5 +84,5 @@ export function gitRepo(dir: string, files: Record<string, string>, branch = "ma
 /** A new repo in `dir` on `branch`, with no commit yet, copied as gitRepo's is. */
 export function emptyRepo(dir: string, branch = "main"): void {
   mkdirSync(dir, { recursive: true });
-  copyMade(JSON.stringify(["empty repo", branch]), dir, (folder) => void git(folder, "init", "-q", "-b", branch));
+  copyMade(JSON.stringify(["empty repo", branch]), dir, (folder) => initRepo(folder, "-b", branch));
 }
