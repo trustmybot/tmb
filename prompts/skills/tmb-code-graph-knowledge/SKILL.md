@@ -31,11 +31,12 @@ Call MCP tool: `code_graph_concept_list`
 Parameters: path (the folder), limit 200; then no path, names_only `true`
 Wait for: the concepts already there, and every name in use, since a write replaces the entry of that name. A full page is not the end: read on with offset. A file one of them names may still do things no concept says.
 Go through every file of the folder: its opening comment and exported names first, then the bodies that decide an outcome, a limit or what happens on a failure. Write down each thing the code does that someone could ask about or be told to change.
-- Every file with a job of its own is told by a concept, small helpers others rely on included. Leave out re-exports, plain types, constants, input schemas, settings and assets.
+- Every file with a job of its own is told by a concept: product code, small helpers others rely on, and the prompts, CI workflows and scripts that decide what happens. Leave out re-exports, plain types, constants, input schemas, settings, assets and docs.
+- Of test code, only what other tests run on gets a concept: runners, stand-ins, shared helpers, rules a linter enforces. Leave out ordinary tests, fixtures and test cases: `code_graph_tests_for` finds them from the code they test.
 - Two things people would ask about in one question are one concept. Split what would bring two different people.
-- Expect one to one and a half concepts for each file: a large file gives several, some small files share one. More finds nothing more and is more to keep true.
+- Expect one to one and a half concepts for each file of product code: a large file gives several, some small files share one. More finds nothing more and is more to keep true.
 
-A project of more than about 100 files is shared out: one subagent for each 10,000 to 15,000 lines, by folder, with this skill, its folders and its areas. Each writes the concepts whose work is done in its folders, and leaves an entry of someone else's alone. Where a flow crosses folders, each tells its own half and names it for that half, such as "Refund request" and "Refund at the bank". One that may not write hands you its entries.
+A project of more than about 100 files is shared out: one subagent for each 10,000 to 15,000 lines, by folder, with this skill, its folders and its areas. Each writes the concepts whose work is done in its folders, and leaves an entry of someone else's alone. Where a flow crosses folders, each tells its own half and names it for that half, such as "Refund request" and "Refund at the bank". One that may not write hands you its entries in a file.
 
 ### Step 3: Write the concepts
 Call MCP tool: `code_graph_concept_set`
@@ -43,22 +44,24 @@ Parameters:
 - name: two to five plain words for what it does, not a file's name. Settle it first; a wrong one goes with `code_graph_concept_remove`.
 - kind: `flow` for something that moves through steps, `rule` for what must always hold.
 - body: two to four sentences, only what you read in the code. The first says what it does and when; the others what decides the outcome, the limits, and what happens when it fails. Write "all", "each", "only" or "never" once you have read every branch and caller it speaks of; else say what you saw.
-- anchors: first the symbol where the work is done (`path#Name`, from the path and the qualified name `code_graph_find` gives), then the others someone must read to change it, at most six, in any folder. What only calls it stays out. Each must be on the base branch.
+- anchors: first the symbol where the work is done (`path#Name`, from the path and the qualified name `code_graph_find` gives), then the others someone must read to change it, at most six, in any folder. What only calls it stays out. Each must be on the base branch. Work inside a nested function is anchored to the function around it, work in a style sheet to the file; the body then names the part.
 - design_page, when a doc describes it.
 - search_terms and questions (below).
 Wait for: the concept as written. A concept that already says it is written again under its own name, with what is missing.
+An answer with `replaced` shows the entry that had this name. When it told something else, another writer's work is gone: write yours under a new name, then the entry in `replaced` again under the old one.
 
-**search_terms**, for areas and concepts: at most 25 words, words and short phrases with commas between them, the likeliest first. Take everyday verbs for what it does, everyday nouns for what it handles, the short forms people type (PR, DB), the symptom when it goes wrong, and the change someone would be asked to make. Add what the name and the text lack, leave out what would fit most other entries, and claim nothing the code does not do.
+**search_terms**, for areas and concepts: at most 25 words, words and short phrases with commas between them, the likeliest first. Take everyday verbs for what it does, everyday nouns for what it handles, the short forms people type (PR, DB), the symptom when it goes wrong, and the change someone would be asked to make. Add what the name and the text lack, leave out what would fit most other entries, and claim nothing the code does not do. When the 25 words are full, a new one takes the place of the word that says least beyond the name, the text and the questions.
 
 **questions**, for concepts: two whole questions of at most 15 words, as a user of the product would ask a colleague. One asks how it behaves, the other what it prevents or why it went wrong. No name from the code.
 
 ### Step 4: Check that nothing is missed
 Call MCP tool: `code_graph_concept_list`
-Parameters: path (the folder), gaps `files`
+Parameters: path (the folder), gaps `files`, skip_areas `["tests"]` when the folder holds product code
 Wait for: the files no concept is anchored in. Each that Step 2 does not leave out gets its concept (Step 3).
+A file leaves this list with its first concept, whatever else it does. So for each file of more than about 300 lines, compare its concepts (`code_graph_concept_list` with its path) with what you wrote down in Step 2.
 Call MCP tool: `code_search`
 Parameters: query (for each entry you wrote: a question or a symptom of someone who has never read it), types `["concept"]`, or `["area"]` for an area
-Wait for: the entry in the answer, `topics` or `also`. Not being first is fine; not being there is a miss.
+Wait for: the entry in the answer, `topics` or `also`. Not being first is fine; not being there is a miss, unless an entry that is there leads to the same files.
 On a miss, find what kind of word the entry lacks and add that, not the query itself. Then try a new query once; the same query again proves nothing. Still a miss: leave it and go on.
 
 ### Step 5: Have another agent read them
@@ -66,8 +69,9 @@ In one project 244 of 962 concepts had to be corrected here, though their writer
 - the concepts' names, or the folder their first anchors are in;
 - read the code at the anchors, and the branches and callers each claim speaks of; look first at "all", "each", "every", "only", "never" and "always";
 - for each concept: true, or the wrong claim with the file and line that shows it, and the smallest change to the text that makes it true; the same for a search word or a question that claims what the code does not do;
-- two concepts that one question would bring someone to for the same reason: name the pair.
-Then write the corrections (Step 3), keep the better one of each pair and add to it what only the other says.
+- two concepts whose first anchor is the same, or that would be changed together for one request: name the pair. A command and the rule behind it, or a page and the read that fills it, are two when each can be changed alone;
+- for more than a few corrections: a file with one row each, the name and the whole corrected fields, ready to write.
+Then write the corrections (Step 3). Of each pair keep the one anchored where the work is done, add what only the other says, its anchors included, and remove the other. After that run the first call of Step 4 again: a file may have lost its only concept.
 Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
