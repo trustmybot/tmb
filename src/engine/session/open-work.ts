@@ -4,6 +4,7 @@
 // branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3),
 // and to the open feature branches it waits on, derived from issue links (IP-13).
 import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
+import { shownSource } from "../team/index.ts";
 import { type LoginsByRepo, loginsByRepo, readSettings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { oneLineText } from "./project-map.ts";
@@ -122,6 +123,6 @@ function reviewState(store: Store, feature: Feature, commit: string): string {
 function brokenExtensions(store: Store): string {
   const broken = store.listExtensions({ state: "broken" });
   if (broken.length === 0) return "";
-  const lines = broken.map((extension) => `- ${extension.kind} ${extension.name} (source ${extension.source ?? "written in the project"})`);
+  const lines = broken.map((extension) => `- ${extension.kind} ${extension.name} (source ${shownSource(extension) ?? "written in the project"})`);
   return `\n\nBroken extensions (each landed, but its wiring failed):\n\n${lines.join("\n")}`;
 }

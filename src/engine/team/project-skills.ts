@@ -51,7 +51,7 @@ function rolesOf(extension: Extension): string[] {
 }
 
 /** An extension's source with no credentials: a row an older tmb wrote may hold the address as it was typed. */
-const shownSource = ({ source }: Extension): string | null => (source === null ? null : withoutCredentials(source));
+export const shownSource = ({ source }: Pick<Extension, "source">): string | null => (source === null ? null : withoutCredentials(source));
 
 export function viewOf(extension: Extension): ProjectSkill {
   return { id: extension.id, name: extension.name, source: shownSource(extension), state: extension.state, roles: rolesOf(extension) };

@@ -255,4 +255,12 @@ describe("history", () => {
     ]);
     expect(refusal(() => history(store, HUMAN, { id: "01KA0000000000000000000000" })).code).toBe("not_found");
   });
+
+  test("of an extension leaves the credentials out of the source an older tmb recorded with them", () => {
+    const recorded = (address: string) => ({ kind: "skill" as const, name: "pdf-forms", source: `${address}#pdf@abc`, attachments: [{ roles: ["worker"] }] });
+    const { id } = store.recordExtensionInstall(recorded("https://ana:made-up-secret@example.com/o/r.git"), HUMAN);
+    const events = history(store, HUMAN, { id });
+    expect(events[0]!.data).toMatchObject({ ...recorded("https://example.com/o/r.git"), state: "installed" });
+    expect(JSON.stringify(events)).not.toContain("made-up-secret");
+  });
 });
