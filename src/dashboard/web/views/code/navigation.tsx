@@ -38,7 +38,7 @@ export function Breadcrumb({ path, last }: { path: string; last?: ReactNode }) {
     <nav aria-label="Path" className="flex flex-wrap items-center gap-1 text-sm">
       {repo !== null && (
         <span className="flex items-center gap-1">
-          <a className={LINK} href={hrefWith({ repo: null, dir: null, file: null, fn: null }, 'code')}>
+          <a className={LINK} href={hrefWith({ repo: null, dir: null, file: null, fn: null, area: null }, 'code')}>
             All repos
           </a>
           <span className="text-fg-muted">/</span>

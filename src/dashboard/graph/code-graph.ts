@@ -14,17 +14,22 @@ import {
   databaseOverview,
   diagramMermaid,
   FUNCTION_KINDS,
+  HandlerError,
   languageCounts,
   listAreas,
   listConcepts,
   NODE_LABELS,
+  SEARCHED_KINDS,
+  type SearchedKind,
+  searchCode,
+  similarNames,
   symbolCard,
   UnknownDatabaseError,
   unplacedFiles,
 } from "../../engine/index.ts";
-import { areaTopic, conceptTopic, rankByTopic, topicWords } from "../../topic-search.ts";
+import { topicWords } from "../../topic-search.ts";
 import { HttpError } from "../http/index.ts";
-import type { AreasResult, ConceptsResult, DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchHit, SearchResult, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
+import type { AreasResult, ConceptsResult, DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, Found, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchResult, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 // Functions, not constants: a tmb whose code-graph did not load still loads this file, so it reads none of code-graph's values before a call.
 const kindList = (): string[] => [...FUNCTION_KINDS];
@@ -36,8 +41,10 @@ const edgeKinds = (): string[] => [...callKinds(), "imports"];
 const drawnKinds = (): string[] => [...kindList(), NODE_LABELS.type];
 
 export const SEARCH_MAX = 30;
-/** The most concepts, and the most areas, a search lists before its link to them all. */
+/** The most concepts, and the most areas, a search lists before its link to the view that shows them all. */
 const TOPIC_MAX = 5;
+const NOTHING_FOUND = { first: [], mayHaveMore: false };
+const foundOf = <T>(first: T[]): Found<T> => ({ first, mayHaveMore: first.length === TOPIC_MAX });
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
@@ -342,43 +349,42 @@ export class CodeGraphView {
     };
   }
 
-  /** What `query`, a topic or a name, finds: the concepts and the areas about it, and the functions and types named by it. */
-  search(query: string): SearchResult {
-    const words = topicWords(query);
-    if (words.length === 0) return { concepts: { first: [], total: 0 }, areas: { first: [], total: 0 }, hits: [] };
-    const concepts = rankByTopic(query, this.conceptTexts(), conceptTopic);
-    const areas = rankByTopic(query, listAreas(this.db), ({ name, purpose, include }) => areaTopic({ name, purpose, include: include.map((pattern) => ({ pattern })) }));
-    return {
-      concepts: { first: concepts.slice(0, TOPIC_MAX).map(({ name, kind, body }) => ({ name, kind, body })), total: concepts.length },
-      areas: { first: areas.slice(0, TOPIC_MAX).map(({ name, purpose }) => ({ name, purpose })), total: areas.length },
-      hits: this.namedBy(words),
-    };
+  /** What `words`, a topic or a name, finds by tmb's own search, in the whole project or in one area; an unknown area is a 404 with the closest names. */
+  search(words: string, area?: string): SearchResult {
+    try {
+      return this.found(words, area);
+    } catch (error) {
+      if (area === undefined || !(error instanceof HandlerError) || error.code !== "not_found") throw error;
+      const names = listAreas(this.db).map(({ name }) => name);
+      const similar = similarNames(area, names);
+      throw new HttpError(404, error.code, error.message, { areas: similar.length > 0 ? similar : names });
+    }
   }
 
-  /** Functions and types whose name holds any of `words`: product code first, then those that hold the most words, named ones first. */
-  private namedBy(words: readonly string[]): SearchHit[] {
+  private found(words: string, area: string | undefined): SearchResult {
     const { db, layer } = this;
-    const patterns = words.map((word) => `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    const rows = db
-      .query(
-        `SELECT * FROM (
-           SELECT ${SYMBOL_COLUMNS}, f.lane = 'test' AS is_test,
-                  (SELECT count(*) FROM json_each(?) w WHERE s.qualified_name LIKE w.value ESCAPE '\\' OR s.name LIKE w.value ESCAPE '\\') AS words
-             FROM symbols s JOIN files f ON f.layer = s.layer AND f.path = s.path
-            WHERE s.layer = ? AND s.kind IN (${drawnKinds().map(() => "?").join(", ")}))
-          WHERE words > 0
-          ORDER BY is_test, words DESC, unnamed, name COLLATE NOCASE IN (SELECT value FROM json_each(?)) DESC, length(qualified_name), path LIMIT ?`,
-      )
-      .all(JSON.stringify(patterns), layer, ...drawnKinds(), JSON.stringify(words), SEARCH_MAX) as SymbolRow[];
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.unnamed === 1 ? r.qualified_name : r.name,
-      qualifiedName: r.qualified_name,
-      kind: r.kind,
-      path: r.path,
-      line: r.start_line,
-      unnamed: r.unnamed === 1,
-    }));
+    if (topicWords(words).length === 0) {
+      // The engine refuses a search of no words before it looks at the area, so the area is asked for by its name.
+      if (area !== undefined) searchCode(db, layer, { words: area, area, types: ["area"] });
+      return { concepts: NOTHING_FOUND, areas: NOTHING_FOUND, hits: [] };
+    }
+    const topics = (type: SearchedKind) => searchCode(db, layer, { words, area, types: [type], limit: TOPIC_MAX }).topics ?? [];
+    const concepts = topics("concept").flatMap((topic) => (topic.kind === "concept" ? [{ name: topic.name, kind: topic.conceptKind, body: topic.text }] : []));
+    const areas = topics("area").flatMap((topic) => (topic.kind === "area" ? [{ name: topic.name, purpose: topic.purpose }] : []));
+    // With no topic in the area, one question for every kind makes the engine say so and name the topics outside it.
+    const isTopicless = area !== undefined && concepts.length === 0 && areas.length === 0;
+    const { code = [], note, outside } = searchCode(db, layer, { words, area, types: isTopicless ? SEARCHED_KINDS : ["code"], limit: SEARCH_MAX, symbolsOnly: true, productFirst: true });
+    return {
+      concepts: foundOf(concepts),
+      areas: foundOf(areas),
+      hits: code.flatMap((hit) => {
+        if (hit.kind !== "symbol") return [];
+        const { name, qualifiedName, symbolKind: kind, path, line } = hit;
+        const id = this.idOf(path, qualifiedName, kind);
+        return id === null ? [] : [{ id, name, qualifiedName, kind, path, line }];
+      }),
+      ...(isTopicless && note !== undefined ? { note, outside: outside ?? [] } : {}),
+    };
   }
 
   /** Those of `paths` that the graph holds as a file or as a folder, in one query. */
@@ -427,30 +433,25 @@ export class CodeGraphView {
     };
   }
 
-  /** The project's flows and rules, each with its steps in the order stored and the main areas they touch. */
-  private conceptTexts() {
+  /** The project's flows and rules, each with its steps in the order stored and the main areas they touch, and whether the graph holds its design page. */
+  concepts(): ConceptsResult {
     const concepts = listConcepts(this.db);
     const areasByPath = areasOf(this.db, concepts.flatMap((c) => c.anchors.map((a) => a.path)));
-    return concepts.map((c) => {
+    const pages = this.held("files", concepts.flatMap(({ designPage }) => (designPage === null ? [] : [designPage.split("#", 1)[0]!])));
+    const entries = concepts.map((c) => {
       const [page, heading] = c.designPage?.split("#", 2) ?? [];
       return {
         name: c.name,
         kind: c.kind,
         body: c.body,
-        designPage: page === undefined ? null : { path: page, heading: heading ?? null },
+        designPage: page === undefined ? null : { path: page, heading: heading ?? null, present: pages.has(page) },
         status: c.status,
         statusReason: c.statusReason,
         steps: c.anchors.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
         areas: [...new Set(c.anchors.flatMap((a) => (a.present ? (areasByPath.get(a.path)?.slice(0, 1) ?? []) : [])))],
       };
     });
-  }
-
-  /** The project's flows and rules, and whether the graph holds each one's design page. */
-  concepts(): ConceptsResult {
-    const concepts = this.conceptTexts();
-    const pages = this.held("files", concepts.flatMap(({ designPage }) => (designPage === null ? [] : [designPage.path])));
-    return { concepts: concepts.map((c) => ({ ...c, designPage: c.designPage && { ...c.designPage, present: pages.has(c.designPage.path) } })) };
+    return { concepts: entries };
   }
 
   /** The project's named databases with their table counts, and how many tables are in no named database. */
