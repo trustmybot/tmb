@@ -175,6 +175,17 @@ describe("issue sync unanswered with the other settings set", () => {
     expect(text).toContain(unansweredLine);
   });
 
+  test("no unanswered question is said twice in a cut start with settings unset", () => {
+    withStore((store) => {
+      for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(160)}` });
+    });
+    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget: 600 } }).context;
+    expect(text.length).toBeLessThanOrEqual(600);
+    expect(text).toContain("cut to fit");
+    expect(text).toContain(EMPTY_SETTINGS_HEADING);
+    expect(text.split("Issue sync is not answered yet")).toHaveLength(2);
+  });
+
   const answered: [string, SyncSettings][] = [["a preset alone", { preset: "all-activity" }], ["the old card's open", { issues: { state: "open" } }], ["the old card's off", SYNC_OFF]];
   for (const [name, sync] of answered) {
     test(`once answered by ${name}, the line is gone`, () => {
