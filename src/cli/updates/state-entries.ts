@@ -13,8 +13,11 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
   "staged", // a downloaded build waiting to be swapped in (Updater.download)
   "staged.json", // what is staged (Updater.download)
   "update.lock", // the updater's lock (Updater.withLock)
-  "check.json", // when the last update check ran (Updater.look)
-  "last-check.json", // what the last update check found (Updater.check)
+  "check.json", // when the last look for an update started (Updater.claimLook)
+  "check.lock", // held while an open session's look runs (Updater.claimLook)
+  "last-check.json", // what the last update check found (Updater.keepOutcome)
+  "update-mode.json", // the update mode (updates/update-mode.ts, UPDATE_MODE_FILE)
+  "notified.json", // the kept build the Human was told of (Updater.firstNoticeOf)
   "feedback.json", // the feedback setting (engine/feedback/setting.ts, FEEDBACK_FILE)
   "feedback", // feedback drafts and the last-error file (engine/feedback/drafts.ts, last-error.ts)
   "explanation.json", // the explanation style (engine/explain/style.ts, EXPLANATION_FILE)
@@ -31,8 +34,8 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
  */
 const TEMPORARY_FILE = /\.\d+\.tmp$/;
 
-/** What a crash in the middle of taking over the updater's lock leaves until the next takeover (engine/platform/lock.ts takeLock). */
-const LEFT_TAKEOVER = /^update\.lock(?:\.takeover)+$/;
+/** What a crash in the middle of taking over one of the updater's locks leaves until the next takeover (engine/platform/lock.ts takeLock). */
+const LEFT_TAKEOVER = /^(?:update|check)\.lock(?:\.takeover)+$/;
 
 /** Files the operating system's file browser leaves in any folder it shows. */
 const FILE_BROWSER_FILES: readonly string[] = [".DS_Store", "Thumbs.db", "desktop.ini"];

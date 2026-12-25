@@ -45,8 +45,6 @@ export type Successor = {
 
 /** How a front replaces its own process. */
 export type FrontReplacement = {
-  /** Settles once the front's own work besides the session, such as its look for an update, is over. */
-  ready: Promise<unknown>;
   /** The installed build when it can take the front over, else why the front stays. Asks each installed file once. */
   successor: () => Promise<Successor | string>;
   /** Replaces this process; it returns only by throwing, with this process as it was. */
@@ -89,7 +87,6 @@ export function replacementBy(options: {
   args: string[];
   env: NodeJS.ProcessEnv;
   handOverFile: string;
-  ready: Promise<unknown>;
   onStays: (reason: string | null) => void;
   /** The process's own unless given; null when it has none. */
   execve?: Execve | null;
@@ -99,7 +96,6 @@ export function replacementBy(options: {
   const execve = options.execve === undefined ? own : options.execve;
   let asked: { stamp: string | null; version: string | null } | null = null;
   return {
-    ready: options.ready,
     onStays: options.onStays,
     successor: async () => {
       if (execve === null) return "this system cannot replace a running process";

@@ -12,7 +12,17 @@ const ONE_LETTER = /^\p{L}$/u;
 /** The 's of "agent's"; what stands before it may be a closing mark, as in `gh`'s. */
 const POSSESSIVE = /(?<=\S)['’]s(?![\p{L}\p{N}])/giu;
 
-const PUNCTUATION_AROUND = /^["'“”‘’(]+|["'“”‘’)?!.,:;]+$/g;
+const OPENING_MARKS: ReadonlySet<string> = new Set(`"'“”‘’(`);
+const CLOSING_MARKS: ReadonlySet<string> = new Set(`"'“”‘’)?!.,:;`);
+
+/** `word` without the marks around it. A scan from each end, as a pattern for the closing marks retries at every mark of a run inside the word. */
+function withoutMarksAround(word: string): string {
+  let start = 0;
+  while (start < word.length && OPENING_MARKS.has(word[start]!)) start += 1;
+  let end = word.length;
+  while (end > start && CLOSING_MARKS.has(word[end - 1]!)) end -= 1;
+  return word.slice(start, end);
+}
 
 /** What a topic is searched in, the nearest to its meaning first: its name, what is written about it, and the code it names. */
 type Topic = { name: string; about: string[]; code: string[] };
@@ -25,7 +35,7 @@ type ConceptText = {
   areas: readonly string[];
 };
 
-type AreaText = { name: string; purpose: string; include: readonly { pattern: string }[] };
+type AreaText = { name: string; purpose: string; askedAs?: string; include: readonly { pattern: string }[] };
 
 export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptText): Topic => ({
   name,
@@ -33,14 +43,14 @@ export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptTe
   code: [...steps.map((step) => `${step.path} ${step.qualifiedName}`), ...areas],
 });
 
-export const areaTopic = ({ name, purpose, include }: AreaText): Topic => ({ name, about: [purpose], code: include.map(({ pattern }) => pattern) });
+export const areaTopic = ({ name, purpose, askedAs = "", include }: AreaText): Topic => ({ name, about: [purpose, askedAs], code: include.map(({ pattern }) => pattern) });
 
 const ASKED_AS = /^also asked as:/i;
 const SENTENCE_END = /[.!?]["'”’)\]`]*\s+|\n\s*\n\s*/g;
 
 /**
- * A concept's text as a person reads it, and the everyday words its last sentence lists after "Also asked
- * as:" for the search alone. A text whose last sentence starts any other way is shown whole.
+ * A concept's or an area's text as a person reads it, and the everyday words its last sentence lists after
+ * "Also asked as:" for the search alone. A text whose last sentence starts any other way is shown whole.
  */
 export function splitAskedAs(body: string): { shown: string; askedAs: string } {
   const text = body.trimEnd();
@@ -51,8 +61,37 @@ export function splitAskedAs(body: string): { shown: string; askedAs: string } {
   return { shown: text.slice(0, start).trimEnd(), askedAs: last.replace(ASKED_AS, "").trim() };
 }
 
+const ASKED_AS_ANYWHERE = /also asked as:/i;
+
+/** Whether `text` holds the words "Also asked as:", at its end or not. */
+export const holdsAskedAs = (text: string): boolean => ASKED_AS_ANYWHERE.test(text);
+
+/** One text of what is shown and the everyday words, which `splitAskedAs` reads apart again; null when the words are more than one sentence, so it could not. */
+export function joinAskedAs(shown: string, askedAs: string): string | null {
+  const words = askedAs.replace(/\s+/g, " ").trim();
+  if (words === "") return shown;
+  const joined = `${shown.trimEnd()}\n\nAlso asked as: ${words}`;
+  return splitAskedAs(joined).askedAs === words ? joined : null;
+}
+
+const ENDS_A_PART = /[.!?,]["'”’)\]`]*$/;
+const SENTENCE_MARK = /[.!?](["'”’)\]`]*)\s+/g;
+
+/** The search words and the questions as the one sentence `joinAskedAs` takes: a mark that ends a sentence before the last becomes a comma. */
+export const asOneSentence = (parts: readonly string[]): string =>
+  parts
+    .map((part) => part.trim())
+    .reduce((all, part) => `${all}${ENDS_A_PART.test(all) ? "" : ","} ${part}`)
+    .replace(SENTENCE_MARK, "$1, ");
+
+/** How many words `text` has as a person counts them: a hyphenated word is one, and a mark alone is none. */
+export const wordCount = (text: string): number => text.split(/[\s,]+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+
 /** The most words of a query that are searched, so that a long pasted text costs no more than a sentence. */
 export const SEARCHED_WORDS_MAX = 12;
+
+/** Whether an entry of this name is the one the query names, whatever the case. */
+export const isNamedAs = (query: string, name: string): boolean => name.toLowerCase() === query.trim().toLowerCase();
 
 const orAll = (some: string[], all: readonly string[]): string[] => (some.length > 0 ? some : [...all]);
 
@@ -65,7 +104,7 @@ const namingWords = (words: readonly string[]): string[] => {
 function namedWords(query: string): string[] {
   const words = new Map<string, string>();
   for (const written of query.replace(POSSESSIVE, "").split(/\s+/)) {
-    const word = written.replace(PUNCTUATION_AROUND, "");
+    const word = withoutMarksAround(written);
     if (word !== "" && !words.has(word.toLowerCase())) words.set(word.toLowerCase(), word);
   }
   return namingWords([...words.values()]);
@@ -248,8 +287,7 @@ export function rankByTopic<T>(query: string, entries: readonly T[], topicOf: (e
   if (words.length === 0) return [...entries];
   const topics = entries.map(topicOf);
   const fields = fieldsOf(topics);
-  const asked = query.trim().toLowerCase();
-  const ranked = entries.map((entry, i) => ({ entry, isNamed: topics[i]!.name.toLowerCase() === asked, score: 0 }));
+  const ranked = entries.map((entry, i) => ({ entry, isNamed: isNamedAs(query, topics[i]!.name), score: 0 }));
   for (const { parts, whole } of searchedStems(words)) {
     const byWhole = scoresOf(whole, fields);
     const byPart = parts.map((part) => scoresOf(part, fields));

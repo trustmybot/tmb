@@ -2,7 +2,7 @@
  "concepts": [
   {
    "name": "Run cost and price",
-   "body": "The host's adapter reads a run's tokens per model, split into the parts a price depends on, and the run's end stores them with their amount at list prices. Prices come from a published file, copied at most once a day; new prices recompute the amounts they affect. An amount is never the bill, and one that cannot be computed is left empty and never fails a stop. Also asked as: How much money did an agent spend, how is token usage converted to dollars, and why is the expense blank or different from my invoice?",
+   "body": "The host's adapter reads a run's tokens per model, split into the parts a price depends on, and the run's end stores them with their amount at list prices. Prices come from a published file, copied at most once a day; new prices recompute the amounts they affect. An amount is never the bill, and one that cannot be computed is left empty and never fails a stop. Also asked as: spend, money, dollars, expense, estimate charges, count consumption, cached input, output, rate, invoice, unknown spend, wrong total, zero dollars, stale rates, support another LLM, how much money did an agent spend, how is token usage converted to dollars, and why is the expense blank or different from my invoice?",
    "designPage": {
     "path": "docs/architecture/TRAJECTORY.md",
     "heading": "an-amount-is-at-list-prices-not-the-bill"
@@ -42,7 +42,7 @@
   },
   {
    "name": "Agent run lifecycle",
-   "body": "The host's hook raises a tmb event, and decideOn applies EventRules. A worker starts only on a task in progress whose worktree is ready; that start opens a run. The subagent is bound to its run, a resumed subagent reopens it, and its stop ends it with the usage read from the host. A stop that could belong to several open runs ends none, so no false end is recorded. Also asked as: How do we track when an AI helper launches, pauses, continues or finishes, and why does one still look active after it quit?",
+   "body": "The host's hook raises a tmb event, and decideOn applies EventRules. A worker starts only on a task in progress whose worktree is ready; that start opens a run. The subagent is bound to its run, a resumed subagent reopens it, and its stop ends it with the usage read from the host. A stop that could belong to several open runs ends none, so no false end is recorded. Also asked as: launch, begin, finish, terminate, spawn, track, session status, job, process, background helper, hung, never finishes, orphaned, zombie, wrong job closed, duplicate launch, blocked launch, continue, how do we track when an AI helper launches, pauses, continues or finishes, and why does one still look active after it quit?",
    "designPage": {
     "path": "docs/architecture/TRAJECTORY.md",
     "heading": "5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent"
@@ -86,7 +86,7 @@
   },
   {
    "name": "Claude Code hook translation",
-   "body": "Claude Code runs tmb hook with JSON on stdin. HookCommand picks the adapter, and HookTranslator.answer turns the input into a tmb event that names the session, role and subagent. The engine's deny goes back as a PreToolUse deny; an allow prints nothing, so Claude Code's own prompts still apply. Session text is cut to the host's cap. An error is a note on stderr with exit code 0, so a hook never breaks the session. Also asked as: Where are SessionStart, SubagentStop and other callbacks handled, and why was my agent's command blocked or the notification silently ignored?",
+   "body": "Claude Code runs tmb hook with JSON on stdin. HookCommand picks the adapter, and HookTranslator.answer turns the input into a tmb event that names the session, role and subagent. The engine's deny goes back as a PreToolUse deny; an allow prints nothing, so Claude Code's own prompts still apply. Session text is cut to the host's cap. An error is a note on stderr with exit code 0, so a hook never breaks the session. Also asked as: convert, parse, map payload, block, intercept, permission request, callback, response format, truncated startup message, silent failure, crash swallowed, silent callback, action got through, handle another, where are SessionStart, SubagentStop and other callbacks handled, and why was my agent's command blocked or the notification silently ignored?",
    "designPage": {
     "path": "docs/architecture/ENGINE.md",
     "heading": "tmbs-own-events"
@@ -130,7 +130,7 @@
   },
   {
    "name": "Code graph read",
-   "body": "Every graph lookup goes through openView, which first brings the repo's graph to the base branch's newest commit, then to a feature branch's tip or a task's commit when one is named. The read runs in one transaction, and its answer starts with how fresh the graph is. A graph that cannot be built refuses the lookup with the reason and the fix. The parsing is done by the separate code-graph program tmb loads. Also asked as: How does searching the codebase index for symbols, callers or dependencies avoid stale results, and why does it say the index is missing or broken?",
+   "body": "Every graph lookup goes through openView, which first brings the repo's graph to the base branch's newest commit, then to a feature branch's tip or a task's commit when one is named. The read runs in one transaction, and its answer starts with how fresh the graph is. A graph that cannot be built refuses the lookup with the reason and the fix. The parsing is done by the separate code-graph program tmb loads. Also asked as: query, search symbols, find callers, dependencies, refresh, update, rebuild, stale results, outdated, slow search, missing function, wrong results, unavailable, snapshot consistency, how does searching the codebase index for symbols, callers or dependencies avoid stale results, and why does it say the index is missing or broken?",
    "designPage": {
     "path": "docs/architecture/ENGINE.md",
     "heading": "where-a-repos-code-graph-lives"
@@ -170,7 +170,7 @@
   },
   {
    "name": "Code-graph download and check",
-   "body": "A compiled tmb loads the code-graph copy that in-use.json names, only when its files are whole and this tmb version has checked it. When none loads, answerWithoutCodeGraph brings one for a call that needs it. bringCopy tries the newest release in range, and checkCodeGraph builds a sample graph in a process of its own. A version that passes is put in use; one that fails is remembered as refused, and the old one stays. Also asked as: Parser package fails to install, native addon is missing or broken, or an outdated library stays: how is the dependency fetched and upgraded?",
+   "body": "A compiled tmb loads the code-graph copy that in-use.json names, only when its files are whole and this tmb version has checked it. When none loads, answerWithoutCodeGraph brings one for a call that needs it. bringCopy tries the newest release in range, and checkCodeGraph builds a sample graph in a process of its own. A version that passes is put in use; one that fails is remembered as refused, and the old one stays. Also asked as: fetch, install, upgrade, verify, validate, binary, package, dependency, library, compatibility, corrupted, incomplete, offline, network failure, mismatch, rollback, fall back to previous, missing indexer, smoke test, parser package fails to install, native addon is missing or broken, or an outdated library stays: how is the dependency fetched and upgraded?",
    "designPage": {
     "path": "docs/flows/1_INSTALL.md",
     "heading": "the-code-graph-command"
@@ -213,7 +213,7 @@
   },
   {
    "name": "Codex user-wide wiring",
-   "body": "Codex is wired once, in the user's own Codex folder, for every project. setup registers the project in tmb's list, then writes the tool server and the shared hooks, and takes an earlier build's wiring out of the project's files. While a project's own hooks file still wires tmb, projectHooksAct keeps the shared hooks silent. release takes the entry out once no listed project with a record is left. Also asked as: Why does tmb edit ~/.codex/config.toml and hooks.json globally, and why do hooks fire twice or not at all in one repository?",
+   "body": "Codex is wired once, in the user's own Codex folder, for every project. setup registers the project in tmb's list, then writes the tool server and the shared hooks, and takes an earlier build's wiring out of the project's files. While a project's own hooks file still wires tmb, projectHooksAct keeps the shared hooks silent. release takes the entry out once no listed project with a record is left. Also asked as: install globally, configure, connect, OpenAI integration, home directory, MCP, uninstall, unregister, cleanup, migrate old configuration, duplicates, fires twice, leftovers, not connected, global, why does tmb edit ~/.codex/config.toml and hooks.json globally, and why do hooks fire twice or not at all in one repository?",
    "designPage": {
     "path": "docs/architecture/ADAPTERS.md",
     "heading": "where-codex-finds-the-tool-server-and-the-hooks"
@@ -254,7 +254,7 @@
   },
   {
    "name": "Dashboard edit reaches the record",
-   "body": "A change is posted with the token the server gave its own page. DashboardRoutes.write checks the host and the token, and refuses an issue or milestone that changed since the page read it. It then runs the engine's own operation as the Human, so the same rules hold as for a tool, and a mirrored issue goes to its remote first. Labels, types and theme go through the engine's setting write. Also asked as: Saving from the browser fails with 409, 403 or a reload message: how do web form buttons update tickets and options?",
+   "body": "A change is posted with the token the server gave its own page. DashboardRoutes.write checks the host and the token, and refuses an issue or milestone that changed since the page read it. It then runs the engine's own operation as the Human, so the same rules hold as for a tool, and a mirrored issue goes to its remote first. Labels, types and theme go through the engine's setting write. Also asked as: update, submit form, modify, mutate, create ticket, close ticket, button, UI, conflict, stale, forbidden, CSRF, 403, unauthorized, cannot submit, overwritten, add editable field, endpoint, saving from the browser fails with 409, 403 or a reload message: how do web form buttons update tickets and options?",
    "designPage": null,
    "steps": [
     {
@@ -296,7 +296,7 @@
   },
   {
    "name": "Dashboard page stays current",
-   "body": "A page reads the API with useApi, and DashboardRoutes answers from a read-only connection through RecordQueries, first waiting briefly for a poll of the remote. useLiveRefresh asks for the record's data_version every two seconds and refetches the page's reads when it changed. That ask also starts a poll that is due. Code graph reads follow the graph's own status instead, through useGraphStatus. Also asked as: The web UI shows stale or old data, does not update live, or needs a reload: where do its views load from?",
+   "body": "A page reads the API with useApi, and DashboardRoutes answers from a read-only connection through RecordQueries, first waiting briefly for a poll of the remote. useLiveRefresh asks for the record's data_version every two seconds and refetches the page's reads when it changed. That ask also starts a poll that is due. Code graph reads follow the graph's own status instead, through useGraphStatus. Also asked as: reload, real time, update automatically, watch, notify, fetch, cache, invalidate, interval, stale, outdated screen, not updating, manual reload, too many requests, slow loading, UI, the web UI shows stale or old data, does not update live, or needs a reload: where do its views load from?",
    "designPage": null,
    "steps": [
     {
@@ -340,7 +340,7 @@
   },
   {
    "name": "Doctor checks and fixes",
-   "body": "runChecks runs the machine's checks, then the project's; a check only reads and gives findings, each ok, warn or fail with its fix. One that throws becomes a failure marked as tmb's own bug, and the rest still run. With --fix, applyFixes applies the fixes that delete nothing without asking, then asks once for the others. A session start runs the quick checks alone and shows one line. Also asked as: Something seems broken or misconfigured: how do I diagnose, troubleshoot or repair my setup, and where do I add a health test?",
+   "body": "runChecks runs the machine's checks, then the project's; a check only reads and gives findings, each ok, warn or fail with its fix. One that throws becomes a failure marked as tmb's own bug, and the rest still run. With --fix, applyFixes applies the fixes that delete nothing without asking, then asks once for the others. A session start runs the quick checks alone and shows one line. Also asked as: diagnose, troubleshoot, health, repair, verify installation, self test, broken setup, environment, problem, misconfigured, missing dependency, remedy, crash during diagnosis, add diagnostic, confirm deletion, something seems broken or misconfigured: how do I diagnose, troubleshoot or repair my setup, and where do I add a health test?",
    "designPage": null,
    "steps": [
     {
@@ -378,7 +378,7 @@
   },
   {
    "name": "Failed check traced to its work",
-   "body": "The syncer reads the finished checks of each pull request commit and keeps every failed attempt as a row, with the passes before and after it and the names of what failed inside. On each read, WorkReader works out the tasks it may come from: those folded into the branch after the last passing tip, up to the failing commit. It also gives their worker runs, the review that had passed and the tasks started to fix it. The tasks are candidates, not blame, and none of this is stored. Also asked as: Which change broke CI, which task or agent caused it, and is this red build or flaky test already being repaired?",
+   "body": "The syncer reads the finished checks of each pull request commit and keeps every failed attempt as a row, with the passes before and after it and the names of what failed inside. On each read, WorkReader works out the tasks it may come from: those folded into the branch after the last passing tip, up to the failing commit. It also gives their worker runs, the review that had passed and the tasks started to fix it. The tasks are candidates, not blame, and none of this is stored. Also asked as: CI, build broke, red, pipeline, GitHub Actions, broken test, flaky, retry, root cause, culprit, regression, which change broke CI, attribute, suspect, investigate, log, history, job, which change broke CI, which task or agent caused it, and is this red build or flaky test already being repaired?",
    "designPage": {
     "path": "docs/architecture/TRAJECTORY.md",
     "heading": "a-failed-check-leads-to-the-work-it-may-come-from"
@@ -418,7 +418,7 @@
   },
   {
    "name": "Feature branch review",
-   "body": "FeatureReviewService.brief hands the reviewer the range, the checklist and a review worktree. FeatureReviewService.record takes a verdict only from an open reviewer run, at the branch's exact tip, with no open task, an untouched worktree and a tip that holds the base branch. A pass may first run the pull request tests, after which every check is made again. The review names its run, and coverageAt says whether a pass or a waiver covers a commit. Also asked as: Who approves the code before merging, how is a sign-off or rejection saved, and why was the reviewer's approval not accepted?",
+   "body": "FeatureReviewService.brief hands the reviewer the range, the checklist and a review worktree. FeatureReviewService.record takes a verdict only from an open reviewer run, at the branch's exact tip, with no open task, an untouched worktree and a tip that holds the base branch. A pass may first run the pull request tests, after which every check is made again. The review names its run, and coverageAt says whether a pass or a waiver covers a commit. Also asked as: approve, reject, audit, sign off, inspect, assess, QA, approval, result refused, stale approval, cannot approve, outdated, modified files during inspection, missing approval, instructions, merge readiness, who approves the code before merging, how is a sign-off or rejection saved, and why was the reviewer's approval not accepted?",
    "designPage": {
     "path": "docs/flows/3_WORKFLOW.md",
     "heading": "feature-branch-review"
@@ -456,7 +456,7 @@
   },
   {
    "name": "Host adapter contract",
-   "body": "The engine names no host. Each host is one adapter that implements HostAdapter and is listed once in the registry; its files, formats and limits stay inside it. Every adapter must detect, set up and remove the host, answer its hooks, build a role's command and read its run. The other parts are optional, and a caller does without one that is absent. Also asked as: How do I add support for a new coding agent, IDE or CLI integration, and which interface methods must the plugin implement?",
+   "body": "The engine names no host. Each host is one adapter that implements HostAdapter and is listed once in the registry; its files, formats and limits stay inside it. Every adapter must detect, set up and remove the host, answer its hooks, build a role's command and read its run. The other parts are optional, and a caller does without one that is absent. Also asked as: integrate, support another assistant, add new tool support, interface, plugin, provider, extension, Gemini, vendor, abstraction, capabilities, unsupported, unknown vendor, not found, port, how do I add support for a new coding agent, IDE or CLI integration, and which interface methods must the plugin implement?",
    "designPage": {
     "path": "docs/architecture/ADAPTERS.md",
     "heading": "what-an-adapter-provides"
@@ -493,7 +493,7 @@
   },
   {
    "name": "Hot update",
-   "body": "Updater downloads, checks and installs a newer build. The tool server has two parts: a front that holds the host's connection and an engine that serves the tools. At the session's next tool call the front starts the installed build's engine and lets the old one finish what it holds; once nothing runs, the front replaces its own process too. When the move fails the old engine keeps serving. The host's files follow at the next session start, through refreshProject. Also asked as: How do I upgrade to the latest version without restarting my session or losing the connection, and what happens if the upgrade breaks?",
+   "body": "Updater downloads, checks and installs a newer build. The tool server has two parts: a front that holds the host's connection and an engine that serves the tools. At the session's next tool call the front starts the installed build's engine and lets the old one finish what it holds; once nothing runs, the front replaces its own process too. When the move fails the old engine keeps serving. The host's files follow at the next session start, through refreshProject. Also asked as: upgrade, new version, release, auto-upgrade, reload, restart, swap, seamless, zero downtime, no restart, daemon, binary, stuck on previous version, version mismatch, dropped, disconnected, functions vanish, how do I upgrade to the latest version without restarting my session or losing the connection, and what happens if the upgrade breaks?",
    "designPage": {
     "path": "docs/flows/1_INSTALL.md",
     "heading": "hot-update"
@@ -534,7 +534,7 @@
   },
   {
    "name": "MCP tool call",
-   "body": "ToolSession.call checks the tool name and role, waits briefly for a sync on tools that read the record, opens the store, resolves the session and actor, and calls runTool. runTool finds the operation in the OPERATIONS table, or passes a code-graph tool on, and brings in a named issue the record lacks. The answer is capped, and a HandlerError becomes an isError result the agent reads. Also asked as: What happens when an agent sends a request to the server: dispatch, validation, routing to a handler, truncated long output and error replies?",
+   "body": "ToolSession.call checks the tool name and role, waits briefly for a sync on tools that read the record, opens the store, resolves the session and actor, and calls runTool. runTool finds the operation in the OPERATIONS table, or passes a code-graph tool on, and brings in a named issue the record lacks. The answer is capped, and a HandlerError becomes an isError result the agent reads. Also asked as: invoke, execute, request, dispatch, route, handle, command, API, function, response, output, unknown function, not allowed, truncated response, too long, slow response, exception, add new endpoint, what happens when an agent sends a request to the server: dispatch, validation, routing to a handler, truncated long output and error replies?",
    "designPage": {
     "path": "docs/architecture/ENGINE.md",
     "heading": "ways-into-the-engine"
@@ -572,7 +572,7 @@
   },
   {
    "name": "Mirrored issue change",
-   "body": "A change to an issue mirrored from the remote is written there first, through the user's own gh, and recorded only once the remote took it. writeIssue reads the issue again and refuses when it changed since the last sync. A local issue changes in the record at once. Also asked as: Editing or closing a GitHub ticket from here: does it update online, and why was my edit rejected as out of date?",
+   "body": "A change to an issue mirrored from the remote is written there first, through the user's own gh, and recorded only once the remote took it. writeIssue reads the issue again and refuses when it changed since the last sync. A local issue changes in the record at once. Also asked as: edit, modify, push, ticket, GitHub, send back, upstream, reopen, comment, relabel, assign, conflict, stale copy, edit rejected, missing upstream, mismatch, overwritten, authentication failure, editing or closing a GitHub ticket from here: does it update online, and why was my edit rejected as out of date?",
    "designPage": {
     "path": "docs/architecture/TRAJECTORY.md",
     "heading": "a-change-to-a-mirrored-issue-goes-to-the-remote-first"
@@ -608,7 +608,7 @@
   },
   {
    "name": "Module boundaries",
-   "body": "Imports point one way and only through a folder's index.ts. The engine uses no other component; the dashboard, adapters and syncer use the engine only; the cli alone wires them together. Inside the engine: hooks, then tools, then gates, session and team, then workspace, then record, graph and feedback, then platform. The dashboard's web code never imports its server. .dependency-cruiser.json holds the rules, and lint:boundaries checks them. Also asked as: Which layer or package may depend on which, where should new code live, and why does lint complain about a forbidden or circular dependency?",
+   "body": "Imports point one way and only through a folder's index.ts. The engine uses no other component; the dashboard, adapters and syncer use the engine only; the cli alone wires them together. Inside the engine: hooks, then tools, then gates, session and team, then workspace, then record, graph and feedback, then platform. The dashboard's web code never imports its server. .dependency-cruiser.json holds the rules, and lint:boundaries checks them. Also asked as: architecture, layers, layering, structure, package, coupling, circular, cycle, forbidden reference, separation, where to put things, encapsulation, public interface, violation, organize, refactor, move files, which layer or package may depend on which, where should new code live, and why does lint complain about a forbidden or circular dependency?",
    "designPage": null,
    "steps": [
     {
@@ -648,7 +648,7 @@
   },
   {
    "name": "New issue labels",
-   "body": "IssueService.create takes a body or an issue form read at the base branch. It checks the labels against the list in force for the issue's repo and refuses the call when one breaks it. With no area label given, it infers areas from the file paths in the text through the code graph. A form's or an inferred label the list would refuse is dropped instead. withTriageMark then marks an issue that lacks fields. Also asked as: Why was my ticket or bug report rejected, tagged automatically or flagged needs triage, and where do templates and categories come from?",
+   "body": "IssueService.create takes a body or an issue form read at the base branch. It checks the labels against the list in force for the issue's repo and refuses the call when one breaks it. With no area label given, it infers areas from the file paths in the text through the code graph. A form's or an inferred label the list would refuse is dropped instead. withTriageMark then marks an issue that lacks fields. Also asked as: tag, categorize, classify, open ticket, report bug, template, assign category, auto-tag, guess component, unknown tag, tag rejected, missing tag, wrong tag, incomplete ticket, change tagging, why was my ticket or bug report rejected, tagged automatically or flagged needs triage, and where do templates and categories come from?",
    "designPage": {
     "path": "docs/architecture/ISSUES.md",
     "heading": "how-fields-and-labels-are-applied"
@@ -696,7 +696,7 @@
   },
   {
    "name": "Paper claim review",
-   "body": "paper_evaluate reads the paper, its claim registry and its data at one commit, never the working tree. reviewStructure builds the argument graph, evaluateClaims computes each claim's verdict from the data, and propagateVerdicts makes a claim untested when one it rests on is not supported. checkNorms adds the reporting rules, and renderReport writes the result. No model is called; paper_scan stops before the verdicts. Also asked as: How are a manuscript's numbers, statistics and citations fact-checked against CSV results, and why is my finding refuted?",
+   "body": "paper_evaluate reads the paper, its claim registry and its data at one commit, never the working tree. reviewStructure builds the argument graph, evaluateClaims computes each claim's verdict from the data, and propagateVerdicts makes a claim untested when one it rests on is not supported. checkNorms adds the reporting rules, and renderReport writes the result. No model is called; paper_scan stops before the verdicts. Also asked as: research, academic, manuscript, article, verify, validate, statistics, reproducibility, evidence, hypothesis, findings, dependency, unsupported, statement, wrong conclusion, missing evidence, extend guidelines, APA, how are a manuscript's numbers, statistics and citations fact-checked against CSV results, and why is my finding refuted?",
    "designPage": {
     "path": "docs/architecture/PAPER_REVIEW.md",
     "heading": "1-code-decides-every-verdict"
@@ -743,7 +743,7 @@
   },
   {
    "name": "Permission check",
-   "body": "One table, PERMISSIONS, names every permission, and one check, default deny, decides who holds it: requirePermission for a tool call, mayTake for the command line. A project's grants and revokes in the record change the defaults. The Human's own steps, such as a waiver or a freeze, also need a terminal where the Human types yes, which HumanGate asks for. Also asked as: Who is allowed to do what: access control, authorization, roles' rights, \"not allowed\" errors, and actions only a person can approve or confirm.",
+   "body": "One table, PERMISSIONS, names every permission, and one check, default deny, decides who holds it: requirePermission for a tool call, mayTake for the command line. A project's grants and revokes in the record change the defaults. The Human's own steps, such as a waiver or a freeze, also need a terminal where the Human types yes, which HumanGate asks for. Also asked as: authorize, access control, allow, forbid, rights, privileges, capability, approve, confirm, prompt, role access, RBAC, refused, not allowed, forbidden, unauthorized, blocked action, agent bypass, give role, who is allowed to do what: access control, authorization, roles' rights, \"not allowed\" errors, and actions only a person can approve or confirm.",
    "designPage": {
     "path": "docs/architecture/PERMISSIONS.md",
     "heading": null
@@ -778,7 +778,7 @@
   },
   {
    "name": "Project init",
-   "body": "InitRun asks nothing. It picks the installed hosts, runs git init in a folder that holds no repo, and has each adapter write its wiring. It then registers a workspace's repos, installs the push gates, ties the project to the running program and stores each host's role. Last it indexes the code graph. It sets no base branch or checks, which the planner fills in at the first session. Also asked as: How do I onboard or bootstrap a new repository, what does first-time installation create, and why are my options still blank afterwards?",
+   "body": "InitRun asks nothing. It picks the installed hosts, runs git init in a folder that holds no repo, and has each adapter write its wiring. It then registers a workspace's repos, installs the push gates, ties the project to the running program and stores each host's role. Last it indexes the code graph. It sets no base branch or checks, which the planner fills in at the first session. Also asked as: bootstrap, initialize, onboarding, configure, new repository, start using, scaffold, enable, prepare, detect tools, not initialized, incomplete, not working, add bootstrap stage, how do I onboard or bootstrap a new repository, what does first-time installation create, and why are my options still blank afterwards?",
    "designPage": {
     "path": "docs/flows/2_ONBOARD.md",
     "heading": "init-asks-nothing"
@@ -826,7 +826,7 @@
   },
   {
    "name": "Project setting change",
-   "body": "The config file holds each setting in force. SettingsService.set merges what the call gives with the current values, and writeSettings checks them together in one transaction: a refused value stores nothing. replaceSettings records each change as history, then writes the whole file and puts it back if the transaction rolls back. A read checks a hand-edited file by the same rules and names the bad line. Also asked as: Where is config.toml saved and validated, and why was my option, preference or manual edit rejected as invalid?",
+   "body": "The config file holds each setting in force. SettingsService.set merges what the call gives with the current values, and writeSettings checks them together in one transaction: a refused value stores nothing. replaceSettings records each change as history, then writes the whole file and puts it back if the transaction rolls back. A read checks a hand-edited file by the same rules and names the bad line. Also asked as: configure, preference, option, update, save, customize, modify, parameter, TOML, invalid, rejected, not saved, reverted, malformed, syntax error, audit trail, add option, where is config.toml saved and validated, and why was my option, preference or manual edit rejected as invalid?",
    "designPage": {
     "path": "docs/architecture/CONFIG.md",
     "heading": "project-settings-live-in-a-config-file"
@@ -869,7 +869,7 @@
   },
   {
    "name": "Pull request end settles the work",
-   "body": "When the syncer folds a merged or closed pull request, settleFeatureByPullRequest moves its feature branch to merged or closed and closes the tasks whose commit the merged head holds. A merge at an older commit than the tip keeps the branch open and names the commits not delivered. closeIssuesIfDone then closes an issue only when its work is on the base branch and its body lists required outcomes with none unmet. Also asked as: After a PR is merged or rejected on GitHub, what gets finished automatically, and why is my ticket or branch still open?",
+   "body": "When the syncer folds a merged or closed pull request, settleFeatureByPullRequest moves its feature branch to merged or closed and closes the tasks whose commit the merged head holds. A merge at an older commit than the tip keeps the branch open and names the commits not delivered. closeIssuesIfDone then closes an issue only when its work is on the base branch and its body lists required outcomes with none unmet. Also asked as: PR, finish, complete, ship, auto-resolve, ticket, cleanup, still pending after landing, ticket never resolved, resolved too early, leftovers, partial, missing changes, unfinished checklist, status wrong, after a PR is merged or rejected on GitHub, what gets finished automatically, and why is my ticket or branch still open?",
    "designPage": {
     "path": "docs/architecture/ISSUES.md",
     "heading": "closing-an-issue"
@@ -909,7 +909,7 @@
   },
   {
    "name": "Push gate",
-   "body": "Git's pre-push hook runs judgePush. A push to the base branch goes only when a review pass or a Human waiver covers every commit it brings. A push that deletes an open feature branch or rewrites its history is refused, but for tmb's own lease push. Other refs, and repos the workspace does not register, are not judged. The decision is recorded before and after judging, and an unreadable record denies; a missing one allows and says so. Also asked as: Why was my git push blocked or rejected, and how are unreviewed code on main, force pushes and branch deletion prevented?",
+   "body": "Git's pre-push hook runs judgePush. A push to the base branch goes only when a review pass or a Human waiver covers every commit it brings. A push that deletes an open feature branch or rewrites its history is refused, but for tmb's own lease push. Other refs, and repos the workspace does not register, are not judged. The decision is recorded before and after judging, and an unreadable record denies; a missing one allows and says so. Also asked as: block, prevent, protect main, upload, publish, force, unreviewed code, bypass, guard, approval, rejected, cannot upload, protected, audit, let through, why was my git push blocked or rejected, and how are unreviewed code on main, force pushes and branch deletion prevented?",
    "designPage": {
     "path": "docs/flows/3_GIT.md",
     "heading": "the-push-gate-at-gits-own-hook"
@@ -945,7 +945,7 @@
   },
   {
    "name": "Record schema upgrade",
-   "body": "openStore compares the file's user_version with SCHEMA_VERSION, the number of SCHEMA_STEPS. An older record runs every missing step in one transaction, then a foreign key check, and is signed with the version and program that wrote it. A newer record is refused. A new schema change adds one step, in an upgrade-*.ts file, at the end of SCHEMA_STEPS; a step's code is frozen and never reads today's projections. Also asked as: How does the database migrate to a new format, how do I add a column or table, and why won't an outdated program open it?",
+   "body": "openStore compares the file's user_version with SCHEMA_VERSION, the number of SCHEMA_STEPS. An older record runs every missing step in one transaction, then a foreign key check, and is signed with the version and program that wrote it. A newer record is refused. A new schema change adds one step, in an upgrade-*.ts file, at the end of SCHEMA_STEPS; a step's code is frozen and never reads today's projections. Also asked as: migrate, migration, database, SQLite, table, column, alter, extra field, downgrade, compatibility, old data, mismatch, cannot load database, corrupted, data loss after update, startup error, how does the database migrate to a new format, how do I add a column or table, and why won't an outdated program open it?",
    "designPage": {
     "path": "docs/architecture/TRAJECTORY.md",
     "heading": "schema-migration-policy"
@@ -979,7 +979,7 @@
   },
   {
    "name": "Record write path",
-   "body": "Every change to the record is an event: EventLog.append checks the writer and values, inserts one row in events and applies it to the projection table in the same transaction. EventLog.write is the one place a write transaction opens, and it refuses when a newer tmb has reshaped the record. The projections can be rebuilt by replaying events in id order. Also asked as: How is data saved to the database: event sourcing, audit history, append-only log, commits and rollbacks, and restoring tables from history?",
+   "body": "Every change to the record is an event: EventLog.append checks the writer and values, inserts one row in events and applies it to the projection table in the same transaction. EventLog.write is the one place a write transaction opens, and it refuses when a newer tmb has reshaped the record. The projections can be rebuilt by replaying events in id order. Also asked as: save, store, persist, database, SQLite, journal, audit trail, history, commit, state, derived view, data lost, inconsistent, locked, corrupted, regenerate, recover, add new entry type, how is data saved to the database: event sourcing, audit history, append-only log, commits and rollbacks, and restoring tables from history?",
    "designPage": {
     "path": "docs/architecture/TRAJECTORY.md",
     "heading": "4-the-engine-is-the-only-writer"
@@ -1013,7 +1013,7 @@
   },
   {
    "name": "Remote sync",
-   "body": "syncProject polls each repo whose sync is on, by the settings of the repo that decides for a shared remote. readRemote reads the changed pages of each list through the user's gh, and Folder.fold writes issues, comments, milestones and pull requests into the mirror as events, linking them to local work. Issues whose work is done close after the fold. The remote wins for what it holds. Also asked as: How do GitHub tickets and PRs get pulled in or refreshed in the background, and why is something changed online missing or outdated here?",
+   "body": "syncProject polls each repo whose sync is on, by the settings of the repo that decides for a shared remote. readRemote reads the changed pages of each list through the user's gh, and Folder.fold writes issues, comments, milestones and pull requests into the mirror as events, linking them to local work. Issues whose work is done close after the fold. The remote wins for what it holds. Also asked as: synchronize, import, fetch, download, GitHub, tickets, PR, refresh, update, API, rate limit, incremental, outdated, missing ticket, stale, not updating, duplicate, offline, authentication, conflict, how do GitHub tickets and PRs get pulled in or refreshed in the background, and why is something changed online missing or outdated here?",
    "designPage": {
     "path": "docs/architecture/TRAJECTORY.md",
     "heading": "when-the-syncer-runs"
@@ -1056,7 +1056,7 @@
   },
   {
    "name": "Role on another host",
-   "body": "When a role is set to another host, RoleStarter starts that host's program with a start line and a start id in its environment. The new session claims the run with that line, through EventRules.claim, by the same rules a subagent starts by. When the process ends, recordHostRun stores what the host reported and ends the run and session if the host raised no end. Also asked as: How can a different AI tool, such as Codex instead of Claude, be launched to do the coding or reviewing as an external process?",
+   "body": "When a role is set to another host, RoleStarter starts that host's program with a start line and a start id in its environment. The new session claims the run with that line, through EventRules.claim, by the same rules a subagent starts by. When the process ends, recordHostRun stores what the host reported and ends the run and session if the host raised no end. Also asked as: delegate, launch elsewhere, different model, cross-vendor, spawn, external, use Codex as reviewer, cross-vendor worker, handoff, headless, CLI, never launches, not connected, orphaned, timed out, crashed, how can a different AI tool, such as Codex instead of Claude, be launched to do the coding or reviewing as an external process?",
    "designPage": {
     "path": "docs/architecture/ADAPTERS.md",
     "heading": "a-worker-or-reviewer-on-another-host"
@@ -1092,7 +1092,7 @@
   },
   {
    "name": "Role prompts become agent files",
-   "body": "Shipped roles come from prompts/roles and created ones from the record. subagentRolesOf adds each role's permissions, attached skills and the model the project set for that host, and withRules ends its prompt with the shared rules. writeRoleFiles then has every host set up here write its own agent files, after a role or a role model changes. A host that cannot be written is reported, and the change stays recorded. Also asked as: How do I create a custom subagent or change which LLM the worker or reviewer uses, and where are its instructions generated?",
+   "body": "Shipped roles come from prompts/roles and created ones from the record. subagentRolesOf adds each role's permissions, attached skills and the model the project set for that host, and withRules ends its prompt with the shared rules. writeRoleFiles then has every host set up here write its own agent files, after a role or a role model changes. A host that cannot be written is reported, and the change stays recorded. Also asked as: generate, render, sync, persona, instructions, template, definition, custom persona, markdown, assign LLM, edit wording, not updated, stale instructions, missing definition, regenerate, reviewer, worker, new persona, how do I create a custom subagent or change which LLM the worker or reviewer uses, and where are its instructions generated?",
    "designPage": {
     "path": "docs/architecture/ADAPTERS.md",
     "heading": "each-role-runs-on-its-own-model"
@@ -1136,7 +1136,7 @@
   },
   {
    "name": "Session start context",
-   "body": "At a session start the hook command calls the engine, which answers with the role and the project's state: open work, what needs attention, outside changes and the project map, cut to fit a budget. The same command starts the remote listener and the daily price copy in processes of their own, so no session waits for them. Also asked as: What does the agent see or get told when a new chat opens, such as the welcome summary, status briefing or injected prompt?",
+   "body": "At a session start the hook command calls the engine, which answers with the role and the project's state: open work, what needs attention, outside changes and the project map, cut to fit a budget. The same command starts the remote listener and the daily price copy in processes of their own, so no session waits for them. Also asked as: startup, greeting, banner, introduction, summary, briefing, launch, conversation, resume, inject, status overview, pending items, reminders, token limit, truncated, too long, slow startup, missing information, extend, what does the agent see or get told when a new chat opens, such as the welcome summary, status briefing or injected prompt?",
    "designPage": {
     "path": "docs/flows/1_INSTALL.md",
     "heading": "session-start"
@@ -1185,7 +1185,7 @@
   },
   {
    "name": "Strangers' words are withheld",
-   "body": "Who wrote a remote post decides what an agent sees. postRow trusts the project's account and an owner, member or collaborator; anyone else is a stranger. TextWithholder leaves a stranger's words out of issue, comment, pull request and review answers, with a textWithheld note, the login and the link. The session's text hides their titles too. The record keeps every word. Also asked as: Why is a ticket's description empty or hidden from the AI, and how is prompt injection from untrusted outside contributors prevented?",
+   "body": "Who wrote a remote post decides what an agent sees. postRow trusts the project's account and an owner, member or collaborator; anyone else is a stranger. TextWithholder leaves a stranger's words out of issue, comment, pull request and review answers, with a textWithheld note, the login and the link. The session's text hides their titles too. The record keeps every word. Also asked as: conceal, redact, filter, block, censor, prompt injection, security, untrusted, outsider, external contributor, public, malicious, attack, safe, permission, missing content, empty body, unknown user, allow contributor, why is a ticket's description empty or hidden from the AI, and how is prompt injection from untrusted outside contributors prevented?",
    "designPage": {
     "path": "docs/architecture/ISSUES.md",
     "heading": "who-wrote-a-post-decides-what-the-planner-does-with-it"
@@ -1229,7 +1229,7 @@
   },
   {
    "name": "Task close and fold",
-   "body": "A close needs every criterion marked done and the work committed. When the feature branch moved on, the task is rebased onto its tip first, so the checks run once, on the commit that lands. Then one transaction marks the task done, ends its runs and fast-forwards the feature branch; any failure undoes the move and the rebase. The worktree is removed and the feature branch is pushed as a backup. Also asked as: How is finished work submitted and merged into the feature branch, and why can't I complete it when tests fail or conflicts appear?",
+   "body": "A close needs every criterion marked done and the work committed. When the feature branch moved on, the task is rebased onto its tip first, so the checks run once, on the commit that lands. Then one transaction marks the task done, ends its runs and fast-forwards the feature branch; any failure undoes the move and the rebase. The worktree is removed and the feature branch is pushed as a backup. Also asked as: finish, complete, merge, integrate, submit, deliver, tests, conflict, refused, cannot finish, rollback, lost changes, uncommitted changes, leftover directory, failing tests, wrap up, unfinished, how is finished work submitted and merged into the feature branch, and why can't I complete it when tests fail or conflicts appear?",
    "designPage": {
     "path": "docs/flows/3_WORKFLOW.md",
     "heading": "safe-close"
@@ -1275,7 +1275,7 @@
   },
   {
    "name": "Task start",
-   "body": "TaskService.start checks the freeze, the issue and the feature branch, cuts a task branch and worktree from the feature branch's tip, links the shared dependency folders, snapshots the main folder and writes the task as in progress in one transaction. A failed write removes the worktree. It then moves the issue to In progress and returns the brief. With reopen it takes an existing task back instead. Also asked as: How is a new job assigned to a coder, with its own isolated working copy, and how is finished or failed work resumed?",
+   "body": "TaskService.start checks the freeze, the issue and the feature branch, cuts a task branch and worktree from the feature branch's tip, links the shared dependency folders, snapshots the main folder and writes the task as in progress in one transaction. A failed write removes the worktree. It then moves the issue to In progress and returns the brief. With reopen it takes an existing task back instead. Also asked as: begin, create, open, launch, kick off, assign, set up, ticket, checkout, directory, node_modules, symlink, dispatch work, resume, rework, retry, cannot begin, blocked, missing packages, leftover, how is a new job assigned to a coder, with its own isolated working copy, and how is finished or failed work resumed?",
    "designPage": {
     "path": "docs/flows/3_GIT.md",
     "heading": "starting-a-task"
@@ -1310,7 +1310,7 @@
   },
   {
    "name": "Which setting value wins",
-   "body": "A repo's own value wins over the workspace's, and tmb's default comes last. settingsOf gives a repo's account, attribution, merger and sync, with sync laid over key by key; other settings have a reader each. A label, type or field list set to remote is resolved by listsInForce from the last read of the repo's remote. An unread label list falls back to tmb's default. Also asked as: Why does one repository ignore the global configuration, and what is the override, precedence or inheritance order in a multi-project folder?",
+   "body": "A repo's own value wins over the workspace's, and tmb's default comes last. settingsOf gives a repo's account, attribution, merger and sync, with sync laid over key by key; other settings have a reader each. A label, type or field list set to remote is resolved by listsInForce from the last read of the repo's remote. An unread label list falls back to tmb's default. Also asked as: precedence, priority, override, inherit, fallback, merge, hierarchy, configuration, effective, scope, monorepo, per-project, multiple repositories, ignored option, wrong configuration used, unexpected fallback, option not applied, preference, why does one repository ignore the global configuration, and what is the override, precedence or inheritance order in a multi-project folder?",
    "designPage": {
     "path": "docs/architecture/CONFIG.md",
     "heading": "which-value-wins"
@@ -1351,7 +1351,8 @@
   {
    "name": "tests",
    "purpose": "Test code: every file the test rule matches, by the common conventions of each language.",
-   "include": []
+   "include": [],
+   "askedAs": ""
   },
   {
    "name": "build-release",
@@ -1390,7 +1391,8 @@
     {
      "pattern": ".gitignore"
     }
-   ]
+   ],
+   "askedAs": "compile, bundle, publish, ship, deploy, binary, executable, distribute, version bump, changelog, GitHub Actions, pipeline, Homebrew, installer, lint configuration, broken compile, red pipeline, failed deployment"
   },
   {
    "name": "cli",
@@ -1399,7 +1401,8 @@
     {
      "pattern": "src/cli"
     }
-   ]
+   ],
+   "askedAs": "terminal, console, shell, subcommand, argument, flag, option, parse, help text, usage, run, execute, output, prompt, exit code, unknown subcommand, upgrade, doctor, init, add subcommand"
   },
   {
    "name": "dashboard",
@@ -1408,7 +1411,8 @@
     {
      "pattern": "src/dashboard"
     }
-   ]
+   ],
+   "askedAs": "UI, frontend, website, monitor, visualize, display, overview, screen, panel, chart, board, localhost, view progress, blank screen, will not open, React, observe agents"
   },
   {
    "name": "dashboard-server",
@@ -1417,7 +1421,8 @@
     {
      "pattern": "src/dashboard"
     }
-   ]
+   ],
+   "askedAs": "backend, API, endpoint, request, response, handler, port, localhost, JSON, query, serve, middleware, authentication, 404, 500, port in use, connection refused, slow response, add an endpoint"
   },
   {
    "name": "dashboard-web",
@@ -1426,7 +1431,8 @@
     {
      "pattern": "src/dashboard/web"
     }
-   ]
+   ],
+   "askedAs": "frontend, UI, React, CSS, style, layout, button, table, chart, icon, dark mode, colour, navigation, responsive, accessibility, screen, rendering, blank screen, misaligned, flicker, redesign"
   },
   {
    "name": "doc-rules",
@@ -1435,7 +1441,8 @@
     {
      "pattern": "src/engine/rules"
     }
-   ]
+   ],
+   "askedAs": "lint documentation, check consistency, validate, verify, drift, outdated, stale, broken links, renamed, inconsistent, terminology, typo, missing page, contradiction, markdown, false positive, add a lint"
   },
   {
    "name": "docs",
@@ -1447,7 +1454,8 @@
     {
      "pattern": "*.md"
     }
-   ]
+   ],
+   "askedAs": "documentation, manual, README, tutorial, handbook, explain, write up, architecture, specification, how-to, instructions, markdown, help, website, outdated, unclear, typo, missing explanation, changelog"
   },
   {
    "name": "engine",
@@ -1456,7 +1464,8 @@
     {
      "pattern": "src/engine"
     }
-   ]
+   ],
+   "askedAs": "core, backend, business rules, domain, main library, internals, server, database, state, processing, foundation, orchestration, central behaviour"
   },
   {
    "name": "feedback",
@@ -1465,7 +1474,8 @@
     {
      "pattern": "src/engine/feedback"
     }
-   ]
+   ],
+   "askedAs": "issue, complaint, crash, submit, contact, support, problem, suggestion, share, upstream, consent, not submitted, notify developers"
   },
   {
    "name": "gates",
@@ -1477,7 +1487,8 @@
     {
      "pattern": "src/engine/hooks"
     }
-   ]
+   ],
+   "askedAs": "block, permit, permission, authorize, forbid, restrict, guard, policy, enforce, access control, intercept, approval, safety, refused, unauthorized, blocked command, bypass, push protection, add a restriction"
   },
   {
    "name": "graph-loader",
@@ -1486,7 +1497,8 @@
     {
      "pattern": "src/engine/graph"
     }
-   ]
+   ],
+   "askedAs": "index, import library, dependency, database, initialize, cache, parser, symbols, version, missing index, incompatible, corrupted, module not found, locked, wrong version, switch version"
   },
   {
    "name": "host-adapters",
@@ -1495,7 +1507,8 @@
     {
      "pattern": "src/adapters"
     }
-   ]
+   ],
+   "askedAs": "integration, plugin, connector, Codex, Antigravity, Gemini, provider, vendor, IDE, configure, install, uninstall, hooks, not detected, not connected, incompatible, support another assistant"
   },
   {
    "name": "mcp-tools",
@@ -1504,7 +1517,8 @@
     {
      "pattern": "src/engine/tools"
     }
-   ]
+   ],
+   "askedAs": "function, API, endpoint, command, operation, handler, schema, parameter, description, request, response, invoke, issue, task, review, invalid argument, unknown function, truncated answer, error message, add endpoint"
   },
   {
    "name": "paper-review",
@@ -1513,7 +1527,8 @@
     {
      "pattern": "src/engine/paper"
     }
-   ]
+   ],
+   "askedAs": "academic, manuscript, article, science, statistics, verify, validate, evidence, reproducibility, study, results, citation, unsupported, unproven, wrong number, propagate verdict, APA"
   },
   {
    "name": "prompts",
@@ -1522,7 +1537,8 @@
     {
      "pattern": "prompts"
     }
-   ]
+   ],
+   "askedAs": "instructions, persona, wording, guidance, planner, worker, reviewer, behaviour, markdown, playbook, procedure, ignores instructions, not loading, misbehaves, too long, edit, rewrite, add playbook"
   },
   {
    "name": "record",
@@ -1531,7 +1547,8 @@
     {
      "pattern": "src/engine/record"
     }
-   ]
+   ],
+   "askedAs": "database, storage, persistence, table, query, history, audit, state, save, persist, data model, migration, transaction, column, data lost, locked, corrupted, slow query, inconsistent, add a field"
   },
   {
    "name": "sessions-team",
@@ -1543,7 +1560,8 @@
     {
      "pattern": "src/engine/team"
     }
-   ]
+   ],
+   "askedAs": "startup, begin, conversation, context, briefing, summary, resume, permissions, planner, worker, reviewer, agent, member, persona, assign, LLM choice, wrong LLM, missing context, create custom persona"
   },
   {
    "name": "shared",
@@ -1552,7 +1570,8 @@
     {
      "pattern": "src/*.ts"
     }
-   ]
+   ],
+   "askedAs": "common, utilities, helpers, constants, types, reusable, library, format, lightweight, frontend, backend, duplicate code, bundle size, isomorphic, utils, consolidate"
   },
   {
    "name": "syncer",
@@ -1561,7 +1580,8 @@
     {
      "pattern": "src/syncer"
     }
-   ]
+   ],
+   "askedAs": "synchronize, GitHub, import, fetch, poll, refresh, tickets, PR, CI, comments, milestones, API, background, rate limit, out of sync, missing ticket, stale, not updating, authentication"
   },
   {
    "name": "workspace",
@@ -1573,7 +1593,8 @@
     {
      "pattern": "src/engine/platform"
     }
-   ]
+   ],
+   "askedAs": "repository, checkout, branch, commit, folder, directory, path, filesystem, multiple repositories, monorepo, settings, configuration, process, Windows, Linux, macOS, dirty tree, not a repository, leftover directory, wrong"
   }
  ],
  "queries": [
@@ -3101,6 +3122,1536 @@
    "set": "areas, dashboard",
    "query": "how is a release built",
    "want": "build-release"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "after a merge lands",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What happens to the finished work and its tickets once GitHub says the merge went through?",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "a ticket stayed open although its branch was merged and every goal in it was ticked",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "how agent requests run",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What happens between an agent asking tmb to do something and getting its reply?",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "replies sent back to the agent are too long, I want to change where they get cut",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "database format migration",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does an old project database get brought up to the layout a new version expects?",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "I need to add a column to the stored tables without breaking people's existing data",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "tracking a subagent's lifetime",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does tmb know when a helper agent began, which job it took and when it finished?",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "a worker finished but is still shown as running",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "append-only change history",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How is each change saved so the current state can be recomputed from past changes?",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "the current-state tables look wrong, I want to regenerate them from the history",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "which settings actually apply",
+   "want": "Which setting value wins"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "When a repo and the whole project say different things, which value wins?",
+   "want": "Which setting value wins"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "I set my own label names but tmb still uses the ones from GitHub",
+   "want": "Which setting value wins"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "block unreviewed pushes",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What stops someone from pushing code to main that nobody approved?",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "git refuses my push to main even though the branch was approved",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "web page live updates",
+   "want": "Dashboard page stays current"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does the browser page get its data and notice when something new has happened?",
+   "want": "Dashboard page stays current"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "the page shows old numbers until I reload it",
+   "want": "Dashboard page stays current"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "worker on another vendor's tool",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How can Claude hand a job to an agent that runs in Codex instead?",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "I launched a reviewer in a different AI tool and nothing was saved about what it did",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "judging a paper's claims",
+   "want": "Paper claim review"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does it decide whether a statement in a research paper is backed by the data?",
+   "want": "Paper claim review"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "a claim in my paper is marked untested although the numbers support it, because of another claim under it",
+   "want": "Paper claim review"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "token usage to dollars",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How is the money spent on an agent's work calculated from its tokens?",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "the cost is blank for a new model because its price is unknown",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "approving a whole branch",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does a reviewer get what to look at and give a pass or fail?",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "the reviewer's verdict was refused because files in the folder had changed",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "supporting different AI tools",
+   "want": "Host adapter contract"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "Where is the common contract that Claude Code, Codex and Antigravity each fill in?",
+   "want": "Host adapter contract"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "I want to add support for one more coding assistant",
+   "want": "Host adapter contract"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "upgrade without restarting",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does a running chat move to a newly installed version without losing its connection?",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "after upgrading, my open chat still uses the old version",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "installation health check",
+   "want": "Doctor checks and fixes"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How do I find out what is wrong with my setup and have it repaired?",
+   "want": "Doctor checks and fixes"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "I want to add one more diagnosis that also repairs the problem it finds",
+   "want": "Doctor checks and fixes"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "refusing an action in Claude",
+   "want": "Claude Code hook translation"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How is Claude Code told no, with a reason, before it does something?",
+   "want": "Claude Code hook translation"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "the reason shown when Claude Code is stopped from starting a worker gets cut off",
+   "want": "Claude Code hook translation"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "downloading the code indexer",
+   "want": "Code-graph download and check"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does the separate code indexing package get fetched, tested and switched on?",
+   "want": "Code-graph download and check"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "with no network the first command fails because the code indexing package is missing",
+   "want": "Code-graph download and check"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "broken CI history",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How do red builds on GitHub get saved and linked to the work that may have caused them?",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "a red build is blamed on the wrong job, or never shown as fixed",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "finishing a job",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What happens when a worker says its job is done and its commit joins the shared branch?",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "a worker cannot finish because its commit conflicts with what others already delivered",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "keeping code lookups current",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How are answers about the code kept up to date after files change?",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "looking up a function gives stale results after I edited the file",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "pulling issues from GitHub",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How do new tickets and comments on GitHub arrive in the local copy?",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "a comment someone wrote on GitHub never shows up locally",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "first-time project install",
+   "want": "Project init"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What does tmb put in a project when I set it up for the first time?",
+   "want": "Project init"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "I want the first setup to choose different AI tools than the ones it found",
+   "want": "Project init"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "saving a changed option",
+   "want": "Project setting change"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What checks and writes happen when I change one of the project's options?",
+   "want": "Project setting change"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "a wrong value I gave for an option was accepted and written to the file",
+   "want": "Project setting change"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "allowed imports between components",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "Which part of the code may use which other part, and what enforces it?",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "the build fails because one component reaches into the inside of another",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "beginning a new job",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What is prepared for a worker when a new piece of work is handed out?",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "a new worker's separate checkout lacks the installed dependencies I want linked in",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "Codex machine-wide setup",
+   "want": "Codex user-wide wiring"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How is one Codex configuration in my home folder shared by all my projects?",
+   "want": "Codex user-wide wiring"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "Codex runs everything twice because the project still has an older copy of the setup",
+   "want": "Codex user-wide wiring"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "saving edits from the browser",
+   "want": "Dashboard edit reaches the record"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does a change I make on the web page get checked and stored?",
+   "want": "Dashboard edit reaches the record"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "pressing save on the web page is rejected as not allowed",
+   "want": "Dashboard edit reaches the record"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "who may do what",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "Which steps can only a person take, and which may an agent take?",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "an agent was told it is not allowed to do this step, I want to allow it",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "adding a custom agent",
+   "want": "Role prompts become agent files"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How do I make my own kind of helper agent and have its instructions written out?",
+   "want": "Role prompts become agent files"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "I made a new kind of agent but my AI tool does not see it",
+   "want": "Role prompts become agent files"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "filing a new ticket",
+   "want": "New issue labels"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What is checked and filled in when an agent opens a new ticket?",
+   "want": "New issue labels"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "new tickets get the wrong labels, or are refused for missing answers in the template",
+   "want": "New issue labels"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "sending ticket edits to GitHub",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How does a status or title changed locally reach GitHub?",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "GitHub refused my edit of a ticket, and I want to see what happens to the local copy then",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "hiding strangers' text",
+   "want": "Strangers' words are withheld"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "How are agents protected from malicious instructions written by outsiders in public comments?",
+   "want": "Strangers' words are withheld"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "the text of an issue by an outside contributor is left out and I want the agent to see it",
+   "want": "Strangers' words are withheld"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "what a new chat is told",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "What does an agent learn about unfinished work when I open a new conversation?",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, everyday words",
+   "query": "the opening summary given to the agent is too long and drops important lines",
+   "want": "Session start context"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "operations agents can call",
+   "want": "mcp-tools"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where are all the actions implemented that an agent can ask tmb to perform?",
+   "want": "mcp-tools"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I want to give agents a new action they can call",
+   "want": "mcp-tools"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "stored project data",
+   "want": "record"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where are tasks, runs and issues saved and read back from the local database?",
+   "want": "record"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I need to change how the saved data is laid out and queried",
+   "want": "record"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "integrations with AI assistants",
+   "want": "host-adapters"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where is everything that is specific to Claude Code, Codex or Antigravity?",
+   "want": "host-adapters"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "a new release of an AI assistant changed its file format and our integration broke",
+   "want": "host-adapters"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "reporting bugs in tmb",
+   "want": "feedback"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "How can I tell the makers of tmb that it crashed, and what is sent to them?",
+   "want": "feedback"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I want the bug report to leave out more private details before it is sent",
+   "want": "feedback"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "GitHub background polling",
+   "want": "syncer"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Which part talks to GitHub to keep both sides the same?",
+   "want": "syncer"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "we hit GitHub's rate limit because we ask it too often",
+   "want": "syncer"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "project configuration and git helpers",
+   "want": "workspace"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where is the code that finds a project's repos, reads its config file and runs git?",
+   "want": "workspace"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I want to add a new option to the config file, with its allowed values",
+   "want": "workspace"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "browser user interface",
+   "want": "dashboard-web"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where are the screens, buttons and colours people see in the browser?",
+   "want": "dashboard-web"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "the table on a screen looks broken on a narrow window",
+   "want": "dashboard-web"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "research paper checker",
+   "want": "paper-review"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Which part reads a manuscript and tests its statements and reporting style?",
+   "want": "paper-review"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I want to add another writing rule that manuscripts must follow",
+   "want": "paper-review"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "loading the code index library",
+   "want": "graph-loader"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where is the outside code-indexing package loaded and wrapped for our use?",
+   "want": "graph-loader"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "the wrong version of the indexing package is being loaded",
+   "want": "graph-loader"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "documentation contradictions finder",
+   "want": "doc-rules"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "What scans the written pages for dead links, old names and wrong counts?",
+   "want": "doc-rules"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "the page scan reports a renamed term as a mistake and I want it ignored",
+   "want": "doc-rules"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "core logic",
+   "want": "engine"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where does the main behaviour live, apart from the command line, web page and GitHub polling?",
+   "want": "engine"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I want to reuse the central logic from another program without the terminal or web parts",
+   "want": "engine"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "build and release tooling",
+   "want": "build-release"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "How is the program compiled, packaged for Homebrew and Windows, and published?",
+   "want": "build-release"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "the automated release job fails and I need to fix the install script",
+   "want": "build-release"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "guard rails on agents",
+   "want": "gates"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where are the checks that allow or deny what agents and git pushes do?",
+   "want": "gates"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I want to add a new safety check that stops an agent before it acts",
+   "want": "gates"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "instructions given to agents",
+   "want": "prompts"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where is the wording that tells the planner, worker and reviewer how to behave?",
+   "want": "prompts"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "agents keep misunderstanding their job and I want to reword what they are told",
+   "want": "prompts"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "written guides and manuals",
+   "want": "docs"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where can I read how the project is designed and how to contribute?",
+   "want": "docs"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "the readme is out of date and needs correcting",
+   "want": "docs"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "helpers shared by server and page",
+   "want": "shared"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where are small pieces such as time zones, date ranges and word matching that both the browser and server use?",
+   "want": "shared"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "typing everyday words to find a subject gives poor matches and I want to tune the ranking",
+   "want": "shared"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "terminal commands",
+   "want": "cli"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where is each command that I can type in the shell defined?",
+   "want": "cli"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I want to add a new subcommand with its own flags and help text",
+   "want": "cli"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "agent roles and conversation start",
+   "want": "sessions-team"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "Where are the kinds of agents, their skills and models, and the opening message and setup questions kept?",
+   "want": "sessions-team"
+  },
+  {
+   "set": "areas, everyday words",
+   "query": "I want to change the questions a new project is asked and which model each kind of agent uses",
+   "want": "sessions-team"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "merged pull request settlement",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "What happens in the record once a feature's pull request is merged or closed?",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Close finished issues and held tasks after a pull request merges",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "tool call dispatch",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "What path does an agent's tool request take from arriving at the server to the answer going back?",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Run a shared step before every tool call and trim oversized answers",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "database schema upgrade",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How does opening the record migrate an older database to the current shape?",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Add a new migration step for the record's tables",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "agent run lifecycle hooks",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How are a worker's start and stop events turned into a recorded run?",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Fix runs that never get marked ended when a subagent stops",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "append-only event log",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How are changes written as events and the current-state tables derived from them?",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Rebuild derived tables from history after adding a new event field",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "effective settings resolution",
+   "want": "Which setting value wins"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How does tmb decide which sync preset and label list actually apply to a repo?",
+   "want": "Which setting value wins"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Let lists that follow the remote override the locally configured ones",
+   "want": "Which setting value wins"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "push gate",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "What stops a git push of commits that no review has covered?",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Refuse pushes to the base branch that lack a passing review",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "dashboard live refresh",
+   "want": "Dashboard page stays current"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How does the web page notice the record changed and reload its data?",
+   "want": "Dashboard page stays current"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Make dashboard views update without reloading when the database changes",
+   "want": "Dashboard page stays current"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "cross-host role start",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How is a reviewer or worker launched on a different coding host and linked to its session?",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Claim the run when tmb itself spawns a role in another CLI",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "paper claim evaluation",
+   "want": "Paper claim review"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How are a research paper's claims checked against its evidence and reported?",
+   "want": "Paper claim review"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Propagate failed verdicts to dependent claims in the paper report",
+   "want": "Paper claim review"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "token cost calculation",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How is the money cost of an agent run worked out from its token usage and prices?",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Recompute amounts for older runs when new model prices arrive",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "feature branch review verdict",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "What checks happen when a reviewer records pass or fail for a whole branch?",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Reject a review verdict if the reviewer modified files or the tip lacks the base",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "host adapter interface",
+   "want": "Host adapter contract"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How does tmb support several coding agent hosts behind one common contract?",
+   "want": "Host adapter contract"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Add support for another coding CLI alongside the existing ones",
+   "want": "Host adapter contract"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "self-update handover",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How does a running tool server move to a newly installed version without dropping the session?",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Tell the agent which tool inputs changed after an in-session upgrade",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "health check command",
+   "want": "Doctor checks and fixes"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Where are the diagnostics that find broken installs and offer to repair them?",
+   "want": "Doctor checks and fixes"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Add a new check with an automatic fix to the troubleshooting command",
+   "want": "Doctor checks and fixes"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "blocking tool use",
+   "want": "Claude Code hook translation"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How is a decision to deny an agent's action translated into the hook reply the host expects?",
+   "want": "Claude Code hook translation"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Keep hook output within the host's size limit when refusing a command",
+   "want": "Claude Code hook translation"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "graph engine download",
+   "want": "Code-graph download and check"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How is the separate code indexing component fetched, verified and switched into use?",
+   "want": "Code-graph download and check"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Skip a downloaded indexer release that fails the self-check",
+   "want": "Code-graph download and check"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "CI failure ingestion",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How do failing checks on GitHub get into the record and get tied to the work that caused them?",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Record how each failed check run ended and which task owns it",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "closing a task",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "What steps run when a worker finishes: checks, rebase, merge into the feature branch and cleanup?",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Remove the task worktree and back up the branch after a successful close",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "fresh graph per query",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How does a code query see uncommitted and recent changes in the working tree?",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Bring the index forward before answering graph questions",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "remote issue sync",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How are issues, comments and pull requests pulled from GitHub into the local mirror?",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Close mirrored issues that are settled after a poll of the remote",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "project initialization",
+   "want": "Project init"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "What happens when someone sets tmb up in a repository for the first time?",
+   "want": "Project init"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Let init choose hosts, register repos and build the first index",
+   "want": "Project init"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "changing a setting",
+   "want": "Project setting change"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How is a new config value validated and written to the project's file?",
+   "want": "Project setting change"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Refuse invalid values when an agent updates project settings",
+   "want": "Project setting change"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "module dependency rules",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Which parts of the source may import which others, and what enforces it?",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Forbid the core from importing the command line or dashboard",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "starting a task",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How are the branch, worktree and shared folders prepared when work on an issue begins?",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Move the issue to in progress and write the worker brief at task start",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Codex user-wide wiring",
+   "want": "Codex user-wide wiring"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How are the MCP server and hooks registered in Codex's configuration files?",
+   "want": "Codex user-wide wiring"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Migrate Codex setup out of the project into the home directory config",
+   "want": "Codex user-wide wiring"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "dashboard write requests",
+   "want": "Dashboard edit reaches the record"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How is a change made in the web page sent to the server and authorized?",
+   "want": "Dashboard edit reaches the record"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Require a token on dashboard requests that save labels or theme",
+   "want": "Dashboard edit reaches the record"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "role permissions",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Which roles may perform which actions, and which steps only a person may do?",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Require typed confirmation on a terminal for destructive commands",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "creating a custom role",
+   "want": "Role prompts become agent files"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How does a project-defined subagent role get its prompt file written for each host?",
+   "want": "Role prompts become agent files"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Write rules and model choice into generated agent definition files",
+   "want": "Role prompts become agent files"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "creating an issue",
+   "want": "New issue labels"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How is a new issue validated against its form template and given labels?",
+   "want": "New issue labels"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Infer area labels and add the triage mark when filing an issue",
+   "want": "New issue labels"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "writing back to GitHub",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How do status changes and edits to an issue reach the remote tracker?",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Push issue closure and column moves to GitHub and update the mirror",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "untrusted author text",
+   "want": "Strangers' words are withheld"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "How are words posted by strangers on a public repo hidden from agents?",
+   "want": "Strangers' words are withheld"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Withhold outsider comment bodies from issue lookup and search results",
+   "want": "Strangers' words are withheld"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "session start briefing",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "What context does the agent receive when a new session opens?",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, task wording",
+   "query": "Show open work and items needing attention at startup within a size budget",
+   "want": "Session start context"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "agent tool handlers",
+   "want": "mcp-tools"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the code that implements the MCP tools agents call?",
+   "want": "mcp-tools"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Add a new operation to the tool server",
+   "want": "mcp-tools"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "record storage layer",
+   "want": "record"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where are the database tables and repositories that persist issues, tasks and runs?",
+   "want": "record"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Add a column and accessor to the local database",
+   "want": "record"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "coding host integrations",
+   "want": "host-adapters"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the host-specific code for Claude Code, Codex and Antigravity?",
+   "want": "host-adapters"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Update how a host's config files and transcripts are handled",
+   "want": "host-adapters"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "bug report feedback",
+   "want": "feedback"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the code that drafts and sends reports about tmb's own bugs?",
+   "want": "feedback"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Improve duplicate matching before filing a product bug report",
+   "want": "feedback"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "GitHub syncer",
+   "want": "syncer"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the component that talks to the remote and mirrors it locally?",
+   "want": "syncer"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Handle API rate limits when polling the remote",
+   "want": "syncer"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "workspace and platform utilities",
+   "want": "workspace"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where are the project config handling and the low-level git, lock and path helpers?",
+   "want": "workspace"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Harden the file lock and settings file helpers",
+   "want": "workspace"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "web front end",
+   "want": "dashboard-web"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where are the React views and components of the browser interface?",
+   "want": "dashboard-web"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Restyle a page layout and fix dark mode colors in the UI",
+   "want": "dashboard-web"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "paper review library",
+   "want": "paper-review"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the logic that parses a manuscript and checks its structure and reporting norms?",
+   "want": "paper-review"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Add a new reporting rule for academic manuscripts",
+   "want": "paper-review"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "code graph engine",
+   "want": "graph-loader"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the code that builds the symbol index and manages the indexer copy inside the core?",
+   "want": "graph-loader"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Fix layer building for the source code index",
+   "want": "graph-loader"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "doc rules scan",
+   "want": "doc-rules"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the library that scans written rules for retired names and contradictions?",
+   "want": "doc-rules"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Add a new finding type to the mechanical documentation checks",
+   "want": "doc-rules"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "core engine",
+   "want": "engine"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where does the business logic live that the CLI, dashboard and syncer all share?",
+   "want": "engine"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Refactor the host-neutral core and its public entry point",
+   "want": "engine"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "build and packaging",
+   "want": "build-release"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where are the CI workflows, release scripts and compiler configuration?",
+   "want": "build-release"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Update the GitHub Actions pipeline and installer packaging",
+   "want": "build-release"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "gates and hooks",
+   "want": "gates"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the enforcement logic for permissions, checks and hook events?",
+   "want": "gates"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Change what a guard decides on an incoming agent event",
+   "want": "gates"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "agent prompts and skills",
+   "want": "prompts"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where are the instructions and skill texts given to the agents?",
+   "want": "prompts"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Reword the planner's skill guidance",
+   "want": "prompts"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "project documentation",
+   "want": "docs"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where are the written guides, design notes and README?",
+   "want": "docs"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Document a feature in the user guide",
+   "want": "docs"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "shared top-level helpers",
+   "want": "shared"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where are the small modules that both the dashboard page and the engine import?",
+   "want": "shared"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Change the common search term matching and time bucketing helpers",
+   "want": "shared"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "command line interface",
+   "want": "cli"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where are the terminal subcommands parsed and run?",
+   "want": "cli"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Add a new subcommand with help text",
+   "want": "cli"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "session and team",
+   "want": "sessions-team"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Where is the code for onboarding questions, session notices and team role definitions?",
+   "want": "sessions-team"
+  },
+  {
+   "set": "areas, task wording",
+   "query": "Change the setup questionnaire and role skill assignment",
+   "want": "sessions-team"
   }
  ]
 }

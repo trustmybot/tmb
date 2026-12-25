@@ -34,7 +34,7 @@ describe("the local program's updater", () => {
     const updater = new Updater({ ...options, releasesUrl: "http://127.0.0.1:9", releasesApi: "http://127.0.0.1:9" });
     expect(updater.active).toBe(false);
     expect(updater.tracksSessions).toBe(false);
-    expect(await updater.check({ force: true })).toEqual({ outcome: "off" });
+    expect(await updater.check()).toEqual({ outcome: "off" });
   });
 });
 

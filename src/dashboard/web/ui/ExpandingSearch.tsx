@@ -21,13 +21,15 @@ export interface ExpandingSearchProps {
   scope?: { label: string; onRemove: () => void };
   /** Told when a press or the focus moves out of the search. */
   onLeave?: () => void;
+  /** Told when Escape or the Close button closes the search, after its text and its scope are gone. */
+  onClose?: () => void;
   /** What shows below the field, such as its results; clicks on it are not outside clicks. */
   children?: ReactNode;
 }
 
 export const searchButtonName = (label: string) => (/^search\b/i.test(label) ? label : `Search: ${label}`);
 
-export function ExpandingSearch({ label, value, onValueChange, placeholder, openWidth = '19rem', className, inputProps, scope, onLeave, children }: ExpandingSearchProps) {
+export function ExpandingSearch({ label, value, onValueChange, placeholder, openWidth = '19rem', className, inputProps, scope, onLeave, onClose, children }: ExpandingSearchProps) {
   const [expanded, setExpanded] = useState(false);
   const open = expanded || value !== '' || scope !== undefined;
   const calm = useReducedMotion();
@@ -82,6 +84,7 @@ export function ExpandingSearch({ label, value, onValueChange, placeholder, open
     setExpanded(false);
     if (value !== '') onValueChange('');
     scope?.onRemove();
+    onClose?.();
   };
 
   return (

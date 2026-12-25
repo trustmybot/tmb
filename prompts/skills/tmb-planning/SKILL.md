@@ -79,7 +79,7 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | The tests to run for the symbols a change touches | `code_graph_tests_for` |
 | How far to trust the graph, when an answer looks thin | `code_graph_stats` |
 
-A flow or a rule you traced to scope this, which the answer names no concept for: record it now (tmb-code-graph-knowledge).
+Something you learned here that no concept says: record it now (tmb-code-graph-knowledge).
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
 Call MCP tool: `code_graph_feedback`

@@ -314,7 +314,7 @@ describe("only tmb's own state folder is deleted", () => {
   test("every name the source joins onto a state folder is in STATE_FOLDER_ENTRIES", () => {
     const named = stateFolderNamesInSource(path.join(import.meta.dir, "..", "..", "..", "src"));
     // The scan must still see the writers it was written against, or it proves nothing.
-    for (const known of ["builds", "sessions", "projects", "staged", "staged.json", "update.lock", "check.json", "last-check.json", "feedback", "feedback.json", "explanation.json"]) {
+    for (const known of ["builds", "sessions", "projects", "staged", "staged.json", "update.lock", "check.json", "check.lock", "last-check.json", "update-mode.json", "notified.json", "feedback", "feedback.json", "explanation.json"]) {
       expect(named).toContain(known);
     }
     expect(named.filter((name) => !isStateFolderEntry(name))).toEqual([]);

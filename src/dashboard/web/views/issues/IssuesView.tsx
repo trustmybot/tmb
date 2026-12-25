@@ -1,6 +1,6 @@
 import { PlusIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { goQuery, Loading, useHashParam, useListPins, useRepoFilter, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
+import { goQuery, Loading, OnceReposRead, useHashParam, useListPins, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
 import { ISSUE_PINS, IssueList } from './IssueList.tsx';
 import { ManageButton } from './ManageMenu.tsx';
@@ -12,11 +12,16 @@ const NEW_PARAM = 'new';
 /** `managing` says the Manage drawer is open over the list. */
 export function IssuesView({ managing = false }: { managing?: boolean }) {
   const creating = useHashParam(NEW_PARAM) !== null;
-  const filter = useRepoFilter();
   const q = useRepoRead<Row[]>('issues');
   const identity = useSelectedAccount();
   const pins = useListPins('issues', ISSUE_PINS);
-  if (creating) return filter.ready ? <NewIssue onCancel={() => goQuery({ [NEW_PARAM]: null })} /> : null;
+  if (creating) {
+    return (
+      <OnceReposRead>
+        <NewIssue onCancel={() => goQuery({ [NEW_PARAM]: null })} />
+      </OnceReposRead>
+    );
+  }
   const actions = (
     <div className="flex items-center gap-2">
       <Button leadingVisual={PlusIcon} className="min-h-(--tmb-ctl-h)" onClick={() => goQuery({ [NEW_PARAM]: '1' })}>

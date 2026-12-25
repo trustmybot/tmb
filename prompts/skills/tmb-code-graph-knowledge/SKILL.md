@@ -1,110 +1,96 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes the code graph's areas, the named parts of the project such as login or billing, marks which code is test code, names its SQL databases so each gets its own entity-relationship diagram, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages") to say what is test code ("the qa folder is tests too") or to tell its databases apart ("the shop and audit schemas are two databases"), and when you trace a flow or a rule that spans files and no concept names, most often while scoping a task. Do NOT use for scoping one task from the graph (use tmb-planning instead).
+description: "Writes what a search for a topic finds in the code graph: the areas, the named parts of the project such as login or billing, and the concepts, the things the code does, each with its files and the everyday words people search by. Also marks which code is test code and names the SQL databases, so each gets its own entity-relationship diagram. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when a search does not find code that exists, when you learn while scoping what a piece of code does and no concept says it, and when the user says \"split billing out\", \"add an area for the admin pages\", \"fill the code graph\", \"the qa folder is tests too\" or \"the shop and audit schemas are two databases\". Do NOT use for scoping one task from the graph (use tmb-planning instead)."
 metadata:
   mcp-server: tmb
 ---
 
-# The code graph's areas, databases and concepts
+# What a search finds: areas and concepts
 
-An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start, and it says which files the code graph calls test code. An area is worth writing when a task would want to keep to it or leave it out. You write, redraw and remove the areas yourself and ask the Human nothing: the code graph gives the signal and you judge. Write them after the first index, after a task that adds or moves code, and when the session start names files in no area or an area or concept marked broken or for review.
+Someone who does not know this code types a few words, a question or a symptom, and has to land on the files that do the work. An **area** is a part of the project: the files a task would keep to or leave out. A **concept** is one thing the project does, a flow or a rule, with the files and symbols that carry it out. What no entry says cannot be found, and a miss costs more than a needless result: a reader skips the second and never learns of the first. You write both and ask the Human nothing.
+
+| You were brought here by | Do |
+|---|---|
+| A graph with no areas or concepts yet, or a part with none | Steps 1 to 4, one area at a time |
+| Something you learned about the code that no concept says | Steps 3 and 4, for that one thing |
+| An entry marked broken or for review, or files in no area | Step 5 |
+| Test code the graph takes for product code, or several SQL databases | `references/tests-and-databases.md` |
 
 ## Instructions
 
-### Step 1: Draw the areas
+### Step 1: Write the areas
 Call MCP tool: `code_graph_map`
-Parameters: none
-Wait for: the project's layout.
-Name the project's main parts from the map and what their READMEs say they are, one row each (name, patterns, purpose). A project too small to split keeps tests alone.
-
-### Step 2: Write them
+Parameters: none for the whole project, a path for one folder
+Wait for: the layout. Name the main parts from it and from what their READMEs say.
 Call MCP tool: `code_graph_area_set`
-Parameters: name, purpose, include (the path patterns, from Step 1), exclude where needed; one call per area. When one file holds two parts, placements (each a function's or class's path and qualified name, as `code_graph_find` prints them) puts a symbol in an area by name.
-Wait for: every file and symbol card names its areas.
+Parameters: name; purpose (one line); include and exclude (path patterns); parent when it is a part of a larger area (areas nest one level deep); asked_as (below). When one file holds two parts, placements puts a function or a class in an area by name.
+Wait for: the area as written. A project too small to split needs no area.
 
-### Step 3: Keep them current
+### Step 2: List what the code does
+Call MCP tool: `code_graph_concept_list`
+Parameters: path (the folder), limit 200; then no path, names_only `true`
+Wait for: the concepts already there, and every name in use, since a write replaces the entry of that name. A full page is not the end: read on with offset. A file one of them names may still do things no concept says.
+Go through every file of the folder: its opening comment and exported names first, then the bodies that decide an outcome, a limit or what happens on a failure. Write down each thing the code does that someone could ask about or be told to change.
+- Every file with a job of its own is told by a concept, small helpers others rely on included. Leave out only re-exports and plain types.
+- Two things people would ask about in one question are one concept. Split what would bring two different people.
+- Expect about as many concepts as files: a large file gives several, some small files share one. Twice as many finds nothing more and is twice the work to keep true.
+
+### Step 3: Write the concepts
+Call MCP tool: `code_graph_concept_set`
+Parameters:
+- name: two to five plain words for what it does, not a file's name. Settle it first; a wrong one goes with `code_graph_concept_remove`.
+- kind: `flow` for something that moves through steps, `rule` for what must always hold.
+- body: two to four sentences, only what you read in the code. The first says what it does and when; the others what decides the outcome, the limits, and what happens when it fails. Write "all", "each", "only" or "never" once you have read every branch and caller it speaks of; else say what you saw.
+- anchors: first the symbol where the work is done (`path#Name`, from the path and the qualified name `code_graph_find` gives), then the others someone must read to change it, at most six, in any folder. What only calls it stays out. Each must be on the base branch.
+- design_page, when a doc describes it.
+- asked_as and questions (below).
+Wait for: the concept as written. A concept that already says it is written again under its own name, with what is missing.
+
+**asked_as**, for areas and concepts: at most 25 words, words and short phrases with commas between them, the likeliest first. Take everyday verbs for what it does, everyday nouns for what it handles, the symptom when it goes wrong, and the change someone would be asked to make. Add what the name and the text lack, leave out what would fit most other entries, and claim nothing the code does not do.
+
+**questions**, for concepts: two whole questions of at most 15 words, as a user of the product would ask a colleague. One asks how it behaves, the other what it prevents or why it went wrong. No name from the code.
+
+### Step 4: Check that nothing is missed
+Call MCP tool: `code_graph_concept_list`
+Parameters: path (the folder), gaps `files`
+Wait for: the files no concept is anchored in. Each code file among them that is more than re-exports or plain types gets its concept (Step 3).
+Call MCP tool: `code_search`
+Parameters: query (for each entry you wrote: a question or a symptom of someone who has never read it), types `["concept"]`, or `["area"]` for an area
+Wait for: the entry in the answer, `topics` or `also`. Not being first is fine; not being there is a miss.
+On a miss, find what kind of word the entry lacks and add that, not the query itself. Then try a new query once; the same query again proves nothing. Still a miss: leave it and go on.
+
+### Step 5: Keep them current
 Call MCP tool: `code_graph_area_list`
 Parameters: none
-Wait for: the areas, the files in no area, and each area marked broken or for review.
-- Files in no area: add them to an area that fits (Step 2), or name a new one (Step 1).
-- An area marked broken or for review: fix its patterns (Step 2).
-- An area that no longer fits: Call MCP tool: `code_graph_area_remove`, Parameters: name.
-
-Then check the links between the areas:
-Call MCP tool: `code_graph_edges`
-Parameters: none for every pair of areas; from and to (two area names) for the calls and imports behind one pair
-Wait for: how many calls and imports go from each area to each other one.
-A link the design does not allow is either a file in the wrong area (Step 2) or a real break of the design: tell the Human about the second.
-
-### Step 4: Mark the test code
-The code graph calls code test code when the tests area holds it, or when the language marks it, which it reads in Rust only: a function with a test attribute such as `#[test]`, and what stands inside an item under `#[cfg(test)]`, unless it is placed by name in another area. Everything else is production code. The area starts with the files the built-in rule matches, such as `tests/` folders and `*.test.*` files. Compare it with the map and judge three things:
-- A folder of tests the rule misses, such as `qa/`: add its pattern to include.
-- A file the rule matches that production code runs, such as fixtures a server loads: add it to exclude.
-- Tests written inside a production file with no such mark, such as a Python test class beside the code: place each by name. Its file stays production code. Rust's marked tests need no placement; the helpers in a file that `#[cfg(test)] mod checks;` loads do, or add that file to include.
-
-Stop when the three are answered; a project whose tests the rule already finds needs no write.
-Call MCP tool: `code_graph_area_set`
-Parameters: name `tests`, purpose, include and exclude (all the patterns to add and to leave out: the write replaces the earlier ones), placements (each in-file test's path and qualified name, as `code_graph_find` prints them)
-Wait for: the area as written. Each file's and each function's answer then says its lane, `test` or `product`.
-
-### Step 5: Name the databases
-A database is named by where the statements creating its tables are written, and each named database gets its own entity-relationship diagram. Until one is named, one diagram holds every table.
-Call MCP tool: `code_graph_database_list`
-Parameters: none
-Wait for: the named databases with their table counts, and how many tables are in no named database.
-Decide from the map and the folders' READMEs whether those tables are one database or several:
-- No SQL tables, or one database: name nothing. One diagram of every table is already right.
-- Several, each with its own folder of creating statements, such as one folder of migrations per service: name each.
-- Stop there. A table the code only uses, with no creating statement in the repo, stays in no named database: the repo does not say where it lives.
-
-Call MCP tool: `code_graph_database_set`
-Parameters: name, purpose (one line), include (the path patterns of the files that hold its creating statements), exclude where needed; one call per database
-Wait for: the database as written.
-Call MCP tool: `code_graph_database_list`
-Parameters: none
-Wait for: no database marked as holding no creating statement; one so marked has wrong patterns, so write it again.
-A database that is gone from the project: Call MCP tool: `code_graph_database_remove`, Parameters: name.
-
-### Step 6: Record a concept
-Record one when you traced a flow or a rule that spans files and no concept names it: while scoping a task, where the scope's answer lists the concepts on its files and its symbols are in front of you, from a worker's report, or answering a question. Every anchor must be in the base branch's graph, so code a task is still adding gets its concept the next time it is scoped. Look first by the path of its first anchor, since another name may already cover it.
+Wait for: the areas, the files in no area, and the areas marked broken or for review.
 Call MCP tool: `code_graph_concept_list`
-Parameters: path (the first anchor's file), names_only `true`
-Wait for: the concepts with a step in that file, or none. Read one that may cover it by `name`; when it does, write it again under that same name with what is missing.
-Call MCP tool: `code_graph_concept_set`
-Parameters: name, kind (`flow` or `rule`), body (a few sentences, then the sentence below), anchors (the files and symbols that carry it out, in order)
-End the body with one sentence that starts "Also asked as:", at most 25 words: the everyday synonyms, symptoms and actions someone who does not know the code would search by, and that the rest of the body lacks. It claims nothing the code does not do.
-When `code_graph_concept_list` marks a concept whose code is gone, rewrite its anchors from the current code, or record it again under the design that replaced it.
-To see what is not covered yet: Call MCP tool: `code_graph_concept_list`, Parameters: gaps `files`, and path or area to stay in one part. It lists the files no concept is anchored in; most need none, so record only a flow or a rule you traced.
+Parameters: limit 200, and offset for each next page
+Wait for: the concepts, those marked broken among them.
+- Files in no area: add them to the area that fits, or write a new one (Step 1).
+- An area marked broken: fix its patterns. One marked for review has grown or shrunk by more than a quarter: check that its patterns and purpose still fit, then write it again. One that no longer fits: `code_graph_area_remove`.
+- A concept marked broken: read the code again and rewrite its body and anchors (Step 3), or remove it when the code no longer does it.
+- An area or a concept with no asked_as: write it again with one.
+
+After you redraw areas:
+Call MCP tool: `code_graph_edges`
+Parameters: none for every pair of areas; from and to for one pair
+Wait for: the calls and imports between them. A link the project's design docs forbid is a file in the wrong area, or a real break of the design: tell the Human about the second.
 
 ## Examples
 
-Example 1: onboarding a web shop
-User says: "the code graph is built, set up the areas"
+Example 1: a web shop with no areas or concepts
+User says: "the code graph is built, fill it"
 Actions:
-1. `code_graph_map` → name the three areas below.
-2. `code_graph_area_set` ×3.
-Result:
-
-| Area | Patterns | Purpose |
-|---|---|---|
-| checkout | `src/checkout`, `src/payments` | Cart, payment and order placement |
-| catalog | `src/catalog`, `src/search` | Products, prices and search |
-| admin | `src/admin` | Staff screens for orders and stock |
+1. `code_graph_map` → `code_graph_area_set` for `checkout` (`src/checkout`, `src/payments`), purpose "Cart, payment and order placement", asked_as "buy, purchase, basket, credit card, card declined, charged twice, empty basket, support another wallet"; then `catalog` and `admin`.
+2. Reading `src/payments` gives four things: taking a payment, trying a declined card again, refunds, and the daily check against the bank.
+3. `code_graph_concept_set` for each. The second: name "Declined card retry"; kind `rule`; body "A declined card is tried again after one, three and seven days, and the order waits meanwhile. A card reported stolen is never tried again. After the third time the order is cancelled and the customer told."; anchors `src/payments/retry.ts#nextTry`, `src/orders/cancel.ts#cancelUnpaid`; asked_as "payment failed, reattempt, bounced, insufficient funds, give up, how many times, charge once more, change the waiting days"; questions "What happens to my order when the bank says no?" and "Why was my order cancelled a week later?"
+4. `code_graph_concept_list` with gaps `files` names `src/payments/bank-file.ts`, which writes the file for the bank: it gets a concept. `code_search` "customer had no money on the account" → the retry is in the answer.
+Result: someone who has never seen the code finds each part by its symptom.
 
 Example 2: a flow learned while scoping
 User says: "why does a refund send two emails?"
-Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path finds no refund flow → `code_graph_concept_set` anchored to the three handlers in that order, its body ending "Also asked as: money back, returned order, cancelled purchase, why did the customer get two messages?"
-Result: a later session that searches "money back" finds the refund flow without reading the files.
-
-Example 3: two databases in one repo
-User says: "the shop and audit schemas are two databases"
-Actions: `code_graph_database_list` shows 14 tables in no named database → the map shows `db/shop/migrations` and `db/audit/migrations` → `code_graph_database_set` for shop and for audit → `code_graph_database_list` shows 11 and 3 tables and none left over.
-Result: `code_graph_database_diagram` answers each database's own diagram.
-
-Example 4: tests the rule misses
-User says: "the qa folder is tests too, and our Python tests live next to the code"
-Actions: `code_graph_find` "TestMoney" lists the class `TestMoney` in `src/money.py` → `code_graph_area_set` name `tests`, include `qa/**`, placements `src/money.py` with `TestMoney`.
-Result: the files in `qa/` and the methods of that class answer lane `test`; `src/money.py` and its other functions answer `product`.
+Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path shows no refund flow → `code_graph_concept_set`, anchored to the three handlers in that order → `code_search` "money back" finds it.
+Result: a later session finds the flow without reading the files.
 
 ## Troubleshooting
 
@@ -112,10 +98,6 @@ Error: `these patterns match no file of the base branch: <patterns>`
 Cause: `code_graph_area_set` got a pattern that matches no file.
 Solution: correct it from `code_graph_map` and write it again.
 
-Error: `the databases <one> and <other> would both hold <file>`
-Cause: `code_graph_database_set` got patterns that match a file another database already holds; a statement belongs to one database.
-Solution: narrow the include patterns, or leave the file out of one of them with exclude, and write it again.
-
-Error: a new folder shows in no area
-Cause: nobody wrote it yet.
-Solution: Step 3.
+Error: `a concept is anchored only to code in the graph, and these are not in the base branch: <anchors>`
+Cause: a wrong path or name, or code a task is still adding.
+Solution: look the name up with `code_graph_find`; code not merged yet gets its concept after the merge.

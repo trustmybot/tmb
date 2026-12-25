@@ -300,7 +300,7 @@ describe("the session start's area line", () => {
       .filter((l) => l.includes("in no area") || l.includes("Concepts broken for review"));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them. ");
-    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite their anchors with code_graph_concept_set; code_graph_concept_list shows why each broke.");
+    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite each from the current code with code_graph_concept_set, or remove it with code_graph_concept_remove; code_graph_concept_list shows why each broke.");
   });
 
   test("has no line when no area is flagged and every concept is verified", async () => {

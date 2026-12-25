@@ -99,8 +99,8 @@ export type SearchHit = { id: number; name: string; qualifiedName: string; kind:
 export type Found<T> = { first: T[]; mayHaveMore: boolean };
 
 /**
- * What a topic finds: the concepts and the areas about it, and its functions and types. When no concept or
- * area in the area searched matches, `note` says so and `outside` names the closest topics outside it.
+ * What a topic finds: the concepts and the areas about it, and its code. When no concept or area in the area
+ * searched matches, `note` says so and `outside` names the closest topics outside it.
  */
 export type SearchResult = {
   concepts: Found<Pick<ConceptEntry, "name" | "kind" | "body">>;
@@ -123,6 +123,8 @@ export type CodeAnchor = { path: string; qualifiedName: string; present: boolean
 export type AreaEntry = {
   name: string;
   purpose: string;
+  /** The everyday words it is searched by, "" when it has none; never shown. */
+  askedAs: string;
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];
