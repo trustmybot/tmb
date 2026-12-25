@@ -12,8 +12,8 @@ Someone who does not know this code types a few words, a question or a symptom, 
 | You were brought here by | Do |
 |---|---|
 | A graph with no areas or concepts yet, or a part with none | Steps 1 to 5, one area at a time |
-| Something you learned about the code that no concept says | Steps 3 and 4, for that one thing |
-| An entry marked broken or for review, or files in no area | Step 6 |
+| Something you learned about the code that no concept says | Steps 3 to 5, for that one thing |
+| An entry marked broken or for review, or files in no area | Step 6, then Step 5 for each concept written again |
 | Test code the graph takes for product code, or several SQL databases | `references/tests-and-databases.md` |
 
 ## Instructions
@@ -62,8 +62,8 @@ Wait for: the entry in the answer, `topics` or `also`. Not being first is fine; 
 On a miss, find what kind of word the entry lacks and add that, not the query itself. Then try a new query once; the same query again proves nothing. Still a miss: leave it and go on.
 
 ### Step 5: Have another agent read them
-In one project 244 of 962 concepts had to be corrected here, though their writers knew the rules above. For a folder's worth of concepts, start a subagent that wrote none of them, one for about 150, with this:
-- the folder, and that its concepts are the ones whose first anchor is there;
+In one project 244 of 962 concepts had to be corrected here, though their writers knew the rules above. For more than two concepts written or written again, start a subagent that wrote none of them, one for about 150, with this:
+- the concepts' names, or the folder their first anchors are in;
 - read the code at the anchors, and the branches and callers each claim speaks of; look first at "all", "each", "every", "only", "never" and "always";
 - for each concept: true, or the wrong claim with the file and line that shows it, and the smallest change to the text that makes it true; the same for a search word or a question that claims what the code does not do;
 - two concepts that one question would bring someone to for the same reason: name the pair.
@@ -82,6 +82,8 @@ Wait for: the concepts, those marked broken among them.
 - A concept marked broken: read the code again and rewrite its body and anchors (Step 3), or remove it when the code no longer does it.
 - An area or a concept with no asked_as: write it again with one.
 
+The concepts written again here go through Step 5.
+
 After you redraw areas:
 Call MCP tool: `code_graph_edges`
 Parameters: none for every pair of areas; from and to for one pair
@@ -96,11 +98,12 @@ Actions:
 2. Reading `src/payments` gives four things: taking a payment, trying a declined card again, refunds, and the daily check against the bank.
 3. `code_graph_concept_set` for each. The second: name "Declined card retry"; kind `rule`; body "A declined card is tried again after one, three and seven days, and the order waits meanwhile. A card reported stolen is never tried again. After the third time the order is cancelled and the customer told."; anchors `src/payments/retry.ts#nextTry`, `src/orders/cancel.ts#cancelUnpaid`; asked_as "payment failed, reattempt, bounced, insufficient funds, give up, how many times, charge once more, change the waiting days"; questions "What happens to my order when the bank says no?" and "Why was my order cancelled a week later?"
 4. `code_graph_concept_list` with gaps `files` names `src/payments/bank-file.ts`, which writes the file for the bank: it gets a concept. `code_search` "customer had no money on the account" → the retry is in the answer.
+5. A subagent that wrote none of them reads the concepts against the code: a card reported stolen is tried once more after all, when the customer asks. The body is corrected.
 Result: someone who has never seen the code finds each part by its symptom.
 
 Example 2: a flow learned while scoping
 User says: "why does a refund send two emails?"
-Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path shows no refund flow → `code_graph_concept_set`, anchored to the three handlers in that order → `code_search` "money back" finds it.
+Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path shows no refund flow → `code_graph_concept_set`, anchored to the three handlers in that order → `code_search` "money back" finds it → you read the three handlers once more against the text.
 Result: a later session finds the flow without reading the files.
 
 ## Troubleshooting
