@@ -136,6 +136,23 @@ describe("skill_eval", () => {
     });
   }
 
+  test("names every fault at once, each on its own line", async () => {
+    writeSkill(["---", "name: Other", "---", ...Array.from({ length: 498 }, (_, i) => `line ${i}`)], {});
+    const error = await refusal(() => evaluate(fakeEvaluator(), { skill_dir: SKILL }));
+    expect(error.message.split("\n")).toEqual([
+      expect.stringContaining('the name "Other" is not 1-64'),
+      expect.stringContaining('the name "Other" differs from its folder\'s name "my-skill"'),
+      expect.stringContaining("the frontmatter has no description"),
+      expect.stringContaining("it is 501 lines, over 500"),
+      expect.stringContaining("there is no evals/ folder"),
+    ]);
+  });
+
+  test("runs on a draft's folder", async () => {
+    const folder = writeSkill(undefined, undefined, ".tmb/skills/my-skill");
+    expect(await evaluate(fakeEvaluator(), { skill_dir: ".tmb/skills/my-skill" })).toEqual({ run_id: "run-1", skill_dir: folder });
+  });
+
   test("a SKILL.md of exactly 500 lines passes", async () => {
     writeSkill([...VALID_HEAD, ...Array.from({ length: 496 }, (_, i) => `line ${i}`)]);
     expect(await evaluate(fakeEvaluator(), { skill_dir: SKILL })).toMatchObject({ run_id: "run-1" });

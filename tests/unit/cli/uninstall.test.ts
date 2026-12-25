@@ -66,7 +66,7 @@ function runtimeFor(options: { compiled?: boolean; attended?: boolean; answer?: 
 
 /** Runs `tmb uninstall` as the command line does: the Human gate, then the command. */
 async function uninstall(runtime: Runtime, start?: Detach): Promise<number> {
-  if (!(await new HumanGate(runtime).allows(["uninstall"]))) return 1;
+  if (!((await new HumanGate(runtime).ask(["uninstall"])).allowed)) return 1;
   return new UninstallCommand(runtime, start).run([]);
 }
 
