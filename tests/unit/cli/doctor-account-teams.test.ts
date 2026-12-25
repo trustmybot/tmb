@@ -62,6 +62,29 @@ describe("tmb doctor", () => {
   });
 });
 
+describe("the search for the pull requests the account reviewed", () => {
+  const LISTS_READ = "2026-12-01T00:00:00.000Z";
+  const REFUSED = "failed: the pull requests ghost reviewed: the remote answered 422: The listed users cannot be searched";
+  const said = () => of(runChecks(env()), "remote sync");
+
+  test("one refused is named by itself, and the read of the lists is still said to have run", () => {
+    record.putSyncRow(REMOTE, "issues", { syncedAt: LISTS_READ });
+    record.putSyncRow(REMOTE, "reviewed", { resume: JSON.stringify([{ login: "ghost", from: null, refused: REFUSED }]), lastError: REFUSED });
+    expect(said()).toMatchObject([
+      { status: "ok", summary: `the project: ${REMOTE} last synced ${LISTS_READ}` },
+      { status: "warn", summary: `the project: the search of ${REMOTE} for the pull requests the account reviewed was refused (${REFUSED}); the rest of the sync goes on`, fix: { say: expect.stringContaining("check the logins in the account setting") } },
+    ]);
+  });
+
+  test("a list's own error still says the read did not run, and a wait asked for the search is no warning", () => {
+    record.putSyncRow(REMOTE, "issues", { syncedAt: LISTS_READ, lastError: "no_network: offline" });
+    expect(said().map(({ summary }) => summary)).toEqual([expect.stringContaining("did not run (no_network: offline)")]);
+    record.putSyncRow(REMOTE, "issues", { syncedAt: LISTS_READ, lastError: null });
+    record.putSyncRow(REMOTE, "reviewed", { lastError: "rate_limited: a wait", waitUntil: "2030-01-01T00:00:00.000Z" });
+    expect(said().map(({ status }) => status)).toEqual(["ok"]);
+  });
+});
+
 describe("in a workspace, each repo by its own settings (trustmybot/tmb#1048)", () => {
   const remoteOf = (name: string): string => `github.com/octo/${name}`;
   const lacks = (name: string): void => record.putSyncRow(remoteOf(name), "project_scope", { resume: "read:project" });

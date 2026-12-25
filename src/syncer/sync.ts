@@ -42,14 +42,15 @@ import { askFailures } from "./failures.ts";
 import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
+import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, noteWaiting, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
+import { OldItems } from "./old-items.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
 import { followTeams, teamJoined } from "./teams.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
-import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue, type RemotePullRequest } from "./types.ts";
+import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, RELEASE_LISTS, type RemoteIssue, type RemotePullRequest } from "./types.ts";
 
 /** How many held items one poll asks for one by one, to learn whether each is gone. */
 export const GONE_CHECKS_MAX = 50;
@@ -64,7 +65,8 @@ export const FETCH_ROW = "fetch";
 export const FETCH_TIMEOUT_MS = 15_000;
 /**
  * The sync_state row of what was in force at the last poll: not a list, but the `sync` values and
- * the account in `resume`, with the teams it was in, compared with the ones in force now to find a widening however it was made.
+ * the account in `resume`, with the teams it was in, compared with the ones in force now to find a widening however it was made,
+ * and in `since` when the last poll that read the lists to their end began.
  */
 export const SETTINGS_ROW = "settings";
 
@@ -157,6 +159,18 @@ function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean, lis
   return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || takeMore || fullPassForgotten(rows, lists);
 }
 
+/** Whether an earlier poll left one of these lists cut short; the releases and tags aside, which bring in no item. */
+const isCutShort = (rows: readonly SyncRow[], lists: readonly ListName[]): boolean => rows.some((row) => row.resume !== null && lists.some((list) => list === row.list && !RELEASE_LISTS.includes(list)));
+
+/**
+ * When the last poll that read the lists to their end began. An older tmb kept none: then when its last poll ended, or null
+ * when that one was cut short, as what it left is not known. Null before the first poll too.
+ */
+function lastPoll(rows: readonly SyncRow[]): string | null {
+  const ended = rows.flatMap((row) => ((FULL_PASS_LISTS as readonly string[]).includes(row.list) && row.syncedAt !== null ? [row.syncedAt] : [])).sort().at(-1) ?? null;
+  return ended === null ? null : (rows.find((row) => row.list === SETTINGS_ROW)?.since ?? (isCutShort(rows, LISTS) ? null : ended));
+}
+
 /** The `sync` values, account and teams of the account the last poll kept; null when none were. */
 function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: Settings["account"]; teams: string[] } | null {
   try {
@@ -182,7 +196,7 @@ function allChosenSinceFullPass(store: Store, rows: readonly SyncRow[], settings
  */
 function widening(store: Store, remote: string, rows: readonly SyncRow[], settings: Settings): { items: boolean; milestones: boolean; labels: boolean; account: boolean } {
   const kept = keptSettingsOf(rows.find((row) => row.list === SETTINGS_ROW), settings);
-  if (kept === null) return { items: allChosenSinceFullPass(store, rows, settings), milestones: false, labels: false, account: false };
+  if (kept === null) return { items: allChosenSinceFullPass(store, rows, settings) || teamJoined(store, remote, settings, []), milestones: false, labels: false, account: false };
   const sync = syncOf(settings);
   const loginsBefore = loginsOf(kept.account);
   const logins = loginsOf(settings.account);
@@ -196,12 +210,13 @@ function widening(store: Store, remote: string, rows: readonly SyncRow[], settin
   };
 }
 
-/** Keeps the `sync` values, account and teams of the account in force, for the next poll to compare with. */
-function keepSettings(store: Store, remote: string, settings: Settings): void {
+/** Keeps the `sync` values, account and teams of the account in force, for the next poll to compare with, and `readFrom`, when a poll that read the lists began. */
+function keepSettings(store: Store, remote: string, settings: Settings, readFrom?: string): void {
   const row = store.mirror.syncRows(remote).find((each) => each.list === SETTINGS_ROW);
   const teams = [...accountTeams(store, settings, remote)].sort();
   const resume = JSON.stringify({ sync: syncOf(settings), account: settings.account, ...(teams.length === 0 ? {} : { teams }) });
-  if (row?.resume !== resume) store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, SETTINGS_ROW)), resume });
+  const since = readFrom ?? row?.since ?? null;
+  if (row?.resume !== resume || row.since !== since) store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, SETTINGS_ROW)), resume, since });
 }
 
 /**
@@ -415,7 +430,19 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     return { repo: path, remote, ok: false, cannot: answer.cannot, why: answer.why };
   }
 
+  // While the remote asked for a wait, on any of its rows, nothing more is asked of it.
+  const waiting = (): boolean => store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
+  // A whole read, its comments too, counts the teams as they are now: read after it, a team new in them would start another.
+  // Only once the lists answered, so with no network the read of the teams keeps its turn.
+  const commentsWhole = !lists.some((list) => COMMENT_LISTS.includes(list) && kept.lists[list]?.since != null);
+  if (fullPass && commentsWhole && !waiting()) await followTeams(store, remote, repo, ask, clock(), settings);
   const folder = new Folder(store, path, openOnly, settings, began);
+  // A whole read cut short is still that read at the next poll.
+  const goesOn = !subset && isCutShort(rows, lists);
+  const readBefore = lastPoll(rows);
+  folder.old = new OldItems(fullPass || goesOn ? readBefore : null);
+  noteWaiting(store, remote, folder.old);
+  const cutShort = answer.incomplete.some((list) => !RELEASE_LISTS.includes(list));
   const writer = options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined);
   const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
@@ -447,7 +474,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       if (!subset) {
         oweItems(store, remote, folder);
         const came = answer.pullRequests.some((pullRequest) => store.mirror.findMirrored("pull_request", pullRequest.remoteId) === null);
-        oweReviewSearch(store, remote, pulls && sync.pull_requests.filter.includes("commented") ? loginsOf(settings.account) : null, { came, whole: fullPass, changed: wider.account, now: started });
+        oweReviewSearch(store, remote, pulls && sync.pull_requests.filter.includes("commented") ? loginsOf(settings.account) : null, { came, whole: fullPass, changed: wider.account, now: started, noted: folder.old.noteFor("pull_request") });
       }
     });
     await folder.closeSettledIssues(writer);
@@ -461,7 +488,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const lookupHeld = lookupRefused !== null && lookupRefused.waitUntil !== null;
   keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
-  if (!subset && !lookupHeld) keepSettings(store, remote, settings);
+  if (!subset && !lookupHeld) {
+    // A poll cut short keeps the time of the last that was not, so what it left is no older than that; a first import has none before it.
+    const first = !rows.some((row) => row.syncedAt !== null && (lists as readonly string[]).includes(row.list));
+    keepSettings(store, remote, settings, cutShort && !first ? (readBefore ?? undefined) : iso(started));
+  }
   // Counted from the record alone: no poll runs a backfill.
   if (!subset) countBackfills(backfills);
   if (subset) {
@@ -481,8 +512,6 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
 
   try {
-    // While the remote asked for a wait, on any of its rows, nothing more is asked of it.
-    const waiting = (): boolean => store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
     // The issues are read and folded, so a change that waited is judged by what the remote holds now. Still under the claim, so no other
     // poll sends beside this one; with none waiting it asks the remote nothing.
     if (writer !== undefined && lists.includes("issues") && !lookupHeld && !waiting()) {
