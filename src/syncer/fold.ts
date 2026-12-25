@@ -10,6 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 import { accountTeams, attributionColumns, bodyInDoubt, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
+import { type Noted, OldItems } from "./old-items.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import { followRead, UNTITLED } from "./remote-values.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
@@ -18,9 +19,9 @@ import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, Re
  * An item the batched ask is for: its kind, its remote id, and whether the fold writes, or wrote,
  * its close or merge, whose event then names the account that did it. On the details row, an item
  * may also owe its own comments, asked for by `comments`, its number; `details` false says the
- * batched ask answered already, so only the comments are owed. `oldBefore` is the folder's when it took the item.
+ * batched ask answered already, so only the comments are owed. `Noted` says so of those comments.
  */
-export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean; comments?: number; details?: false; oldBefore?: string };
+export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean; comments?: number; details?: false } & Noted;
 
 /** Why an item is asked for by itself, by the filter value it matches: a comment mentions the project's account or a team it is in on it, or the account commented on or reviewed it. */
 export type OwedReason = Extract<SyncFilter, "mentioned" | "commented" | "team-mentioned">;
@@ -28,12 +29,12 @@ export type OwedReason = Extract<SyncFilter, "mentioned" | "commented" | "team-m
 /**
  * An issue or pull request the record does not hold that a comment or a review ties to the project's account, by its number on
  * its remote. `member` says a comment that mentions the account is one `mentions_from = "members"` counts, should the setting
- * change before the item is asked for; `teamMember` says so of one that mentions a team of the account. `oldBefore` is the folder's when it noted the item.
+ * change before the item is asked for; `teamMember` says so of one that mentions a team of the account.
  */
-export type OwedItem = { kind: "issue" | "pull_request"; number: number; reasons: OwedReason[]; member?: true; teamMember?: true; oldBefore?: string };
+export type OwedItem = { kind: "issue" | "pull_request"; number: number; reasons: OwedReason[]; member?: true; teamMember?: true } & Noted;
 
 /** An issue or pull request one fold made a row for. */
-export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: number; createdAt: string; oldBefore: string | null };
+export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: number; createdAt: string; noted: Noted };
 
 /** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision an older tmb published, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
@@ -258,11 +259,9 @@ export class Folder {
   }
 
   /**
-   * When the last poll before a whole read began, while what this folds was brought in by that read; null otherwise. A new
-   * row whose item the remote last changed before it is old: that poll, or one before, passed over it. Its created
-   * event is marked `past`, which is no column, so the planner is told of it in a count and not by itself.
+   * Which new items are old. The created event of one is marked `past`, which is no column, so the planner is told of it in a count and not by itself.
    */
-  oldBefore: string | null = null;
+  old = new OldItems(null);
   readonly count: FoldCount = { created: 0, updated: 0, skipped: 0 };
   private repoId: string | null = null;
   /** What the record holds to link a pull request by, read once a fold, when one first needs it. */
@@ -688,7 +687,7 @@ export class Folder {
   /**
    * Creates the row, or writes only the columns the remote changed; one event either way, or none, and returns whether it did either.
    * `details` say which account an update names; `held` is the row
-   * already found, when the caller looked it up some other way than by remote id.
+   * already found, when the caller looked it up some other way than by remote id. `old` marks a row it creates.
    */
   private put(
     kind: "issue" | "comment" | "milestone" | "pull_request",
@@ -697,11 +696,10 @@ export class Folder {
     firstOnly: Record<string, unknown> = {},
     details: RemoteDetails | undefined = undefined,
     held: MirroredRow | null = this.store.mirror.findMirrored(kind, item.remoteId),
+    old = false,
   ): boolean {
     if (held === null) {
-      // The remote keeps whole seconds, so one changed in the second that poll began may be newer than it.
-      const past = this.oldBefore !== null && Date.parse(item.remoteUpdatedAt) < Math.floor(Date.parse(this.oldBefore) / 1000) * 1000;
-      this.store.mirror.createMirrored(syncerActor(item.author), kind, { ...firstOnly, ...next, ...(past ? { past } : {}) });
+      this.store.mirror.createMirrored(syncerActor(item.author), kind, { ...firstOnly, ...next, ...(old ? { past: true } : {}) });
       this.count.created += 1;
       return true;
     }
@@ -884,9 +882,9 @@ export class Folder {
       ...(details === undefined ? {} : detailColumns(details)),
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
-    }, { repo_id: this.repo() }, details);
+    }, { repo_id: this.repo() }, details, before, this.old.isOld(issue.remoteUpdatedAt, "issue", issue.number, issue.remoteId));
     this.seeItem(issue, written, issue.assignees);
-    if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt, oldBefore: this.oldBefore });
+    if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt, noted: this.old.noteFor("issue", issue.number, issue.remoteId) });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
     // Read before the guard of that send ends with this read.
@@ -932,7 +930,7 @@ export class Folder {
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    const written = this.put("comment", comment, { ...post, ...this.mentionColumns(comment, held), ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held);
+    const written = this.put("comment", comment, { ...post, ...this.mentionColumns(comment, held), ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held, this.old.isOld(comment.remoteUpdatedAt, comment.on.kind, comment.on.number));
     this.seeItem(comment, written);
   }
 
@@ -946,12 +944,12 @@ export class Folder {
     const { kind, number } = comment.on;
     const chosen = this.sync?.[kind === "issue" ? "issues" : "pull_requests"];
     if (chosen?.enabled !== true) return;
-    const old = this.oldBefore === null ? {} : { oldBefore: this.oldBefore };
-    if (chosen.filter.includes("commented") && this.isAccount(comment.author)) this.itemsOwed.push({ kind, number, reasons: ["commented"], ...old });
+    const noted = this.old.noteFor(kind, number);
+    if (chosen.filter.includes("commented") && this.isAccount(comment.author)) this.itemsOwed.push({ kind, number, reasons: ["commented"], ...noted });
     const member = this.byMember(comment);
     if (this.membersOnly && !member) return;
-    if (chosen.filter.includes("mentioned") && isMention(comment, this.logins)) this.itemsOwed.push({ kind, number, reasons: ["mentioned"], ...(member ? { member } : {}), ...old });
-    if (chosen.filter.includes("team-mentioned") && this.teamsIn(comment).length > 0) this.itemsOwed.push({ kind, number, reasons: ["team-mentioned"], ...(member ? { teamMember: true } : {}), ...old });
+    if (chosen.filter.includes("mentioned") && isMention(comment, this.logins)) this.itemsOwed.push({ kind, number, reasons: ["mentioned"], ...(member ? { member } : {}), ...noted });
+    if (chosen.filter.includes("team-mentioned") && this.teamsIn(comment).length > 0) this.itemsOwed.push({ kind, number, reasons: ["team-mentioned"], ...(member ? { teamMember: true } : {}), ...noted });
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
@@ -1021,9 +1019,10 @@ export class Folder {
       },
       details,
       held,
+      this.old.isOld(pullRequest.remoteUpdatedAt, "pull_request", pullRequest.number, pullRequest.remoteId),
     );
     this.seeItem(pullRequest, written, [...pullRequest.assignees, ...(pullRequest.requestedReviewers ?? [])]);
-    if (held === null) this.taken.push({ kind: "pull_request", remoteId: pullRequest.remoteId, number: pullRequest.number, createdAt: pullRequest.createdAt, oldBefore: this.oldBefore });
+    if (held === null) this.taken.push({ kind: "pull_request", remoteId: pullRequest.remoteId, number: pullRequest.number, createdAt: pullRequest.createdAt, noted: this.old.noteFor("pull_request", pullRequest.number, pullRequest.remoteId) });
     if (written) {
       this.linkIfUnlinked(pullRequest);
       this.toLink.add(pullRequest.remoteId);

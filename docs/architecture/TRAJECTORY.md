@@ -355,6 +355,16 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 - **Edge case 1.** The Human changes it back. No list is read again, and the closed issues already held stay.
 - **Edge case 2.** `sync.enabled` is turned off and on again before any poll was due. Nothing was skipped, so the next poll reads on from the last one.
 
+#### Which items of a whole read are old
+
+**An issue, pull request or comment that a whole read brings in is old when the remote last changed it more than a day before the last poll began, and no earlier poll had noted it as waiting.** The planner is told of the old ones [in one count](ENGINE.md#tmbs-own-events) and of any other by itself: a line too many costs little, and news lost costs a lot. The syncer marks the created event of an old one `past`.
+
+- **The day** covers the ways a poll can run and miss news: the account's teams are read once an hour, this machine's clock may be ahead of GitHub's, and a poll may be cut short.
+- **Waiting** is what a poll left for a later one, in the `mentions`, `reviewed` and `details` rows of [`sync_state`](#sync_state): an item whose ask failed or came after the 20 of one poll, a search for reviews not finished, or an item's comments still to ask for. What an ordinary poll left is news however long it waits, the item's comments included. While such a search waits, no pull request a whole read brings in is old, since the search might have found it. What a whole read left is judged by the last poll before that read, whose time its entry keeps as `lastPoll`, at whichever later poll it comes in.
+- **The last poll** is the last that read the lists to their end, so what one cut short left out is judged by the poll before it.
+- **Example.** A login is added to `account`. The next poll brings in 90 issues that login has been assigned for months, and one assigned to it this morning. The planner is told of that one, and of 90 issues in one line.
+- **Edge case.** A comment mentions `ann` on an issue, and the ask for the issue fails for three days. Then a login is added, and the whole read brings the issue in. It and its comment are told by themselves.
+
 #### Repos on one remote
 
 **A remote several repos of a workspace share is read by the settings in force for the first of them, by path, whose sync is on.** A remote has one place kept for each list and one row of settings, so it can be read only one way. The other repos follow: each poll of them reads by that repo's `sync` and `account`, so none reads the whole remote again because they differ, and what comes in belongs to that repo.
@@ -400,7 +410,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 - **A review request** is matched by the team's slug among those the lists give, `requested_teams`. The news names the team: `review requested from the account's team "core"`, also for an open pull request new to the record.
 - **A mention** is `@owner/slug`, read by the rules of [a login's](#a-mention-of-the-projects-account): code is skipped, a longer name is another team, the case does not matter, and the account's own post is none. The teams a post mentions are kept in its `mentioned_teams` column, which once set stays, and the news says `mentions the account's team "core"` only with the text that makes it.
 - **Under a filter with `team-mentioned`,** as `participating` has, an item whose text mentions such a team is taken, and one a comment mentions it on is asked for by itself, as for a login's mention and by the same rules of `state` and `mentions_from`.
-- **A team newly joined** [takes more](#widening-the-setting), so the next poll reads whole once. The first read of the teams after the update is such a change, unless that poll reads whole itself, as on `participating`. What was held already is marked and not told as news; [the old items that this read brings in](ENGINE.md#tmbs-own-events) are told as one count.
+- **A team newly joined** [takes more](#widening-the-setting), so the next poll reads whole once. The first read of the teams after the update is such a change, unless that poll reads whole itself, as on `participating`. What was held already is marked and not told as news; [the old items that this read brings in](#which-items-of-a-whole-read-are-old) are told as one count.
 - **Not covered.** A team of another organization, and a parent team GitHub does not list the account in.
 - **Example.** `account` is `ann`, who is in `core` of `octo`, under `participating`. A CODEOWNERS file asks `core` to review `bo`'s pull request. The next poll brings it in, and the planner is told `review requested from the account's team "core"`, opened by `bo`.
 - **Edge case 1.** The request moves from `core` to `eve`. The held pull request stays, and the planner is told of a review requested from `eve`.

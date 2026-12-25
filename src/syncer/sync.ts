@@ -42,8 +42,9 @@ import { askFailures } from "./failures.ts";
 import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
+import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, noteWaiting, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
+import { OldItems } from "./old-items.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
 import { followTeams, teamJoined } from "./teams.ts";
@@ -158,10 +159,16 @@ function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean, lis
   return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || takeMore || fullPassForgotten(rows, lists);
 }
 
-/** When the last poll that read the lists began, or, as an older tmb kept none, when the last one ended; null before the first. */
+/** Whether an earlier poll left one of these lists cut short; the releases and tags aside, which bring in no item. */
+const isCutShort = (rows: readonly SyncRow[], lists: readonly ListName[]): boolean => rows.some((row) => row.resume !== null && lists.some((list) => list === row.list && !RELEASE_LISTS.includes(list)));
+
+/**
+ * When the last poll that read the lists to their end began. An older tmb kept none: then when its last poll ended, or null
+ * when that one was cut short, as what it left is not known. Null before the first poll too.
+ */
 function lastPoll(rows: readonly SyncRow[]): string | null {
   const ended = rows.flatMap((row) => ((FULL_PASS_LISTS as readonly string[]).includes(row.list) && row.syncedAt !== null ? [row.syncedAt] : [])).sort().at(-1) ?? null;
-  return ended === null ? null : (rows.find((row) => row.list === SETTINGS_ROW)?.since ?? ended);
+  return ended === null ? null : (rows.find((row) => row.list === SETTINGS_ROW)?.since ?? (isCutShort(rows, LISTS) ? null : ended));
 }
 
 /** The `sync` values, account and teams of the account the last poll kept; null when none were. */
@@ -431,9 +438,10 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   if (fullPass && commentsWhole && !waiting()) await followTeams(store, remote, repo, ask, clock(), settings);
   const folder = new Folder(store, path, openOnly, settings, began);
   // A whole read cut short is still that read at the next poll.
-  const goesOn = !subset && rows.some((row) => row.resume !== null && (lists as readonly string[]).includes(row.list) && !(RELEASE_LISTS as readonly string[]).includes(row.list));
+  const goesOn = !subset && isCutShort(rows, lists);
   const readBefore = lastPoll(rows);
-  if (fullPass || goesOn) folder.oldBefore = readBefore;
+  folder.old = new OldItems(fullPass || goesOn ? readBefore : null);
+  noteWaiting(store, remote, folder.old);
   const cutShort = answer.incomplete.some((list) => !RELEASE_LISTS.includes(list));
   const writer = options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined);
   const backfills = { store, settings, path, remote };
@@ -466,7 +474,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       if (!subset) {
         oweItems(store, remote, folder);
         const came = answer.pullRequests.some((pullRequest) => store.mirror.findMirrored("pull_request", pullRequest.remoteId) === null);
-        oweReviewSearch(store, remote, pulls && sync.pull_requests.filter.includes("commented") ? loginsOf(settings.account) : null, { came, whole: fullPass, changed: wider.account, now: started, oldBefore: folder.oldBefore });
+        oweReviewSearch(store, remote, pulls && sync.pull_requests.filter.includes("commented") ? loginsOf(settings.account) : null, { came, whole: fullPass, changed: wider.account, now: started, noted: folder.old.noteFor("pull_request") });
       }
     });
     await folder.closeSettledIssues(writer);
@@ -480,7 +488,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const lookupHeld = lookupRefused !== null && lookupRefused.waitUntil !== null;
   keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
-  if (!subset && !lookupHeld) keepSettings(store, remote, settings, cutShort ? (readBefore ?? iso(started)) : iso(started));
+  if (!subset && !lookupHeld) {
+    // A poll cut short keeps the time of the last that was not, so what it left is no older than that; a first import has none before it.
+    const first = !rows.some((row) => row.syncedAt !== null && (lists as readonly string[]).includes(row.list));
+    keepSettings(store, remote, settings, cutShort && !first ? (readBefore ?? undefined) : iso(started));
+  }
   // Counted from the record alone: no poll runs a backfill.
   if (!subset) countBackfills(backfills);
   if (subset) {
