@@ -52,7 +52,7 @@ function downgradeToV31(): void {
 }
 
 const tableNames = (db: Database): string[] =>
-  (db.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND (name LIKE '%discussion%' OR name LIKE '%guard%' OR name LIKE '%comment%' OR name LIKE '%gate%') ORDER BY name").all() as { name: string }[]).map((row) => row.name);
+  (db.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND (name LIKE '%discussion%' OR name LIKE '%guard_decision%' OR name LIKE '%comment%' OR name LIKE '%gate%') ORDER BY name").all() as { name: string }[]).map((row) => row.name);
 
 describe("an upgrade from v31 to the adopted table names", () => {
   test("a v31 record holding rows in discussions and guard_decisions opens at v32 with the same rows in comments and gate_decisions; its events stay as written and a rebuild gives the same rows", () => {
