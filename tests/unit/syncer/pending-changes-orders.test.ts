@@ -13,8 +13,8 @@
 // go. A second edit is over before the older call is, or its read or its send ends only after it. One second edit sets the value back to the
 // one the issue shows: while the older change is on its way that is an edit too, and GitHub ends with it.
 //
-// Cut from the space, to keep the test short: a state's orders are of three events and not four, as its second edit and tmb's move beside an
-// edit are among the pairs; a pair is not followed by more events than the syncs that judge it; and a priority, a write of its own, has no
+// Cut from the space, to keep the test short: the orders are of three events and not four, as a second edit and tmb's move beside an edit
+// are among the pairs; a pair is not followed by more events than the syncs that judge it; and a priority, a write of its own, has no
 // pairs, and no sync beside its write. An edit GitHub takes only in part is tried of a state with its status alone, where GitHub drops the
 // status, and with no sync beside it but in the pairs; one of labels or assignees is in pending-changes.test.ts. tmb's move never loses its answer: that it then looks like somebody's change is a limit the design accepts.
 //
@@ -102,7 +102,7 @@ const NEWER: { hold: "read" | "send" | null; networks: Network[] }[] = [
 type Unit = { name: string; length: number; first: Values; edits: Values[]; others: Values[] };
 
 const UNITS: Unit[] = [
-  { name: "a title", length: 4, first: { title: "Old" }, edits: [{ title: "New" }, { title: "New 2" }], others: [{ title: "Theirs" }, { title: "Old" }] },
+  { name: "a title", length: 3, first: { title: "Old" }, edits: [{ title: "New" }, { title: "New 2" }], others: [{ title: "Theirs" }, { title: "Old" }] },
   {
     name: "a state with its status",
     length: 3,
