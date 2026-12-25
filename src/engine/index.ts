@@ -63,6 +63,7 @@ export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRole
 export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, removeProjectSkill, shownSource } from "./team/index.ts";
 export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./team/index.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
+export { checkLocalModel, LOCAL_ROLE_TOOLS, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch } from "./team/index.ts";
 export { type CommandPair, type HostCommand, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, registerCommandPair, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
 export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
@@ -70,7 +71,7 @@ export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.t
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
 export { createMilestone, editMilestone, type MilestoneChange, setMilestoneState } from "./tools/handlers/index.ts";
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./tools/handlers/index.ts";
-export { OPERATIONS, runTool, toolsOutOfReach, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
+export { OPERATIONS, runTool, servedCodeGraphToolNames, toolsOutOfReach, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef, type SpawnCandidate, startableSpawns } from "./hooks/index.ts";
 export { hasProject, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, pushGateNothingWritten, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
 export {
@@ -102,7 +103,7 @@ export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBa
 export { unreadTeamsFound } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
-export { recordHostRun, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole } from "./hooks/index.ts";
+export { inLocalRoleStart, recordHostRun, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
@@ -112,7 +113,7 @@ export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo,
 export { detectChecks } from "./gates/index.ts";
 export { roleModelText, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
-export { type HostModelRules, registerHostModels, registerHostName } from "./workspace/index.ts";
+export { type HostModelRules, hostTakesServer, registerHostModels, registerHostName } from "./workspace/index.ts";
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
 export { LISTS_EVERY_MS, listRepos, listsReadDue, listsReadFailed, listsSource, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";
@@ -144,7 +145,7 @@ export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCh
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, isPullRequestDetail, type PullRequestDetail, type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, type IssueList, type IssueUpdateResult, markLine, type OperationName, type PanelStatus, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type WaiveResult } from "./tools/handlers/index.ts";
 export { type CodeSearchAnswer, type CodeSearchQuestion, SEARCHED_KINDS, type SearchedKind, searchCode, searchWhole, type TopicFound } from "./tools/handlers/index.ts";
-export { beginHostStart, type HostStartPlan, PANEL_REVIEW, REVIEW_STRATEGIES, type RoleStartRequest } from "./tools/handlers/index.ts";
+export { beginHostStart, hostStartPlan, type HostStartPlan, PANEL_REVIEW, REVIEW_STRATEGIES, type RoleStartRequest } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";

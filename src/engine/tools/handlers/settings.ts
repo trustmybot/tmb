@@ -134,12 +134,16 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the Human's answer: per host id, the full model ID and effort per subagent role. A host named here has its roles replaced; the other hosts keep theirs.",
+      description: "Only the Human's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role. A host named here has its roles replaced; the other hosts keep theirs.",
       additionalProperties: {
         type: "object",
         additionalProperties: {
           type: "object",
-          properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },
+          properties: {
+            model: { type: "string", pattern: NOT_BLANK },
+            effort: { type: "string", pattern: NOT_BLANK },
+            server: { type: "string", pattern: NOT_BLANK },
+          },
           required: ["model"],
           additionalProperties: false,
         },

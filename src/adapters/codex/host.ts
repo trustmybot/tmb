@@ -168,6 +168,42 @@ export const ROLE_RUN = {
 } as const;
 
 /**
+ * Codex `-c` overrides for a role running on a model a local server serves (trustmybot/tmb#1089).
+ * Everything is passed on the command line so the user's own config files are never written.
+ */
+export const LOCAL_RUN = {
+  /**
+   * Fixed prefix of the inline provider's id in `model_provider` and `model_providers.<id>`.
+   * Each start appends a random suffix because Codex merges `-c model_providers.<id>={...}` key by key
+   * with a provider of the same id in the user's own config (measured on codex-cli 0.179.0: `http_headers`
+   * on a user provider with the same id reached the local server).
+   */
+  providerPrefix: "tmb_local",
+  /** Display name on the inline provider table. */
+  providerName: "tmb local",
+  /** Wire protocol for OpenAI-compatible local servers; no key and no `requires_openai_auth`, so Codex sends no sign-in. */
+  wireApi: "responses",
+  /** The context length the docs tell the user to give the server, for `model_context_window`. */
+  contextWindow: 64_000,
+  /** Short-prompt overrides: no subagent or goal prompts and no web search tool. */
+  shortPrompt: [
+    "features.multi_agent=false",
+    "features.goals=false",
+    'web_search="disabled"',
+  ],
+  /** The key under `mcp_servers.<server>` that narrows a server's tools for one run. */
+  enabledToolsKey: "enabled_tools",
+} as const;
+
+/**
+ * Last sentence appended to a worker's local-model instruction on Codex (trustmybot/tmb#1089):
+ * Codex gives an unknown model no edit tool of its own, so without it local models wrap a whole
+ * patch in one `apply_patch` shell command whose quoting breaks.
+ */
+export const LOCAL_WORKER_EDIT_NOTE =
+  "Write a file with a short shell command, a few lines at a time, and do not use apply_patch.";
+
+/**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and
  * `developer_instructions` are required; `model` and `model_reasoning_effort` are optional. An agent file
  * cannot set the sandbox, the approval policy or the tool servers: those come from the parent session.

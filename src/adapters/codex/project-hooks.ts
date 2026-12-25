@@ -51,7 +51,7 @@ export function outsideProjectWarning(folder: string, projectDir: string): strin
  * with no repo, `cwd` alone. In a linked worktree, codex-cli 0.179.0 reads the main checkout's file at each
  * level where the worktree has a .codex folder, even an empty one, and never the worktree's own.
  */
-function foldersRead(cwd: string): string[] {
+export function foldersRead(cwd: string): string[] {
   const from = path.resolve(cwd);
   const folders: string[] = [];
   for (let dir = from; ; dir = path.dirname(dir)) {

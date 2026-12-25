@@ -42,7 +42,7 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
   host_billing: `each host: ${oneOf(HOST_BILLINGS)}`,
   role_hosts: "each role: the id of the host that runs it",
-  role_models: "each role: a model, and an effort or none",
+  role_models: "each role: a model, an effort or none, and a server or none",
   // Read when a line is written, not as this module loads: the list is undefined when code-graph did not
   // load, and tmb must still start to say so.
   get graph_resolution() {

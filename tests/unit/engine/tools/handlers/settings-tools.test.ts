@@ -7,7 +7,7 @@ import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
-import { keepBackfillAccount, readSettings, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
+import { keepBackfillAccount, readSettings, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -560,5 +560,25 @@ describe("settings_set host_billing (trustmybot/tmb#838)", () => {
     twoHosts();
     expect(refusal(() => settingsSet(store, PLANNER, { host_billing: { "host-a": "api" } }, { ...context(), unattended: true })).code).toBe("refused");
     expect(readSettings(store).host_billing).toBeNull();
+  });
+});
+
+describe("role_models with a local server through settings_set", () => {
+  test("accepts server on a host with takesServer and stores it without a trailing slash", () => {
+    registerHostModels("host-local-schema", { takesServer: true });
+    try {
+      const answer = settingsSet(
+        store,
+        PLANNER,
+        { role_models: { "host-local-schema": { worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434/" } } } },
+        context(),
+      );
+      expect(answer.changed).toEqual(["role_models"]);
+      expect(readSettings(store).role_models).toEqual({
+        "host-local-schema": { worker: { model: "qwen3:8b", effort: "low", server: "http://127.0.0.1:11434" } },
+      });
+    } finally {
+      registerHostModels("host-local-schema", {});
+    }
   });
 });
