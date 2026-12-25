@@ -101,7 +101,7 @@ describe("ids", () => {
 describe("actors", () => {
   test("every write records its actor on the event and on the record", () => {
     const s = open();
-    const issueId = s.createIssue(HUMAN, { title: "by the Human" });
+    const issueId = s.createIssue(HUMAN, { title: "by the user" });
     s.updateIssue(PLANNER, issueId, { state: "closed" });
     const noteId = s.appendComment(WORKER, { issueId, kind: "note", body: "by a worker" });
 

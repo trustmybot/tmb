@@ -33,7 +33,7 @@ describe("a cold restart: a new session resumes from the record", () => {
     const context = sessionStart(project);
     expect(context).toStartWith(plannerRole.trimEnd());
     const work = context.slice(context.indexOf(OPEN_WORK_HEADING));
-    expect(work).toContain(`- ${issue.id} Add dark mode (decision: A toggle in the header)`);
+    expect(work).toContain(`- ${issue.id} Add dark mode (decision by planner: A toggle in the header)`);
     expect(work).toContain(`- ${task.id} Add the dark mode toggle (issue ${issue.id}, feature branch feat/dark-mode, worktree ${task.worktree})`);
     expect(work).not.toContain(closedIssue.id);
     // The record is found and read and the settings are set, so the session is sent to neither.

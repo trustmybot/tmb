@@ -11,9 +11,9 @@ import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
-import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, spawnNameOf } from "./host.ts";
+import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, spawnNameOf } from "./host.ts";
 import { projectHooksAct } from "./project-hooks.ts";
-import { CodexRoleFiles, commandPair, roleCommand } from "./role-files.ts";
+import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./role-files.ts";
 import { CodexRunReader } from "./run-stream.ts";
 import { sessionReadingOf } from "./rollout.ts";
 import { sandboxChange } from "./sandbox.ts";
@@ -63,6 +63,7 @@ const SESSION_LISTENER = {
 export class CodexAdapter implements HostAdapter {
   readonly id = HOST_ID;
   readonly name = HOST_NAME;
+  readonly modelFamily = MODEL_FAMILY;
   readonly command = HOST_COMMAND;
   readonly restartHost = RESTART_HOST;
   readonly reloadTools = RELOAD_TOOLS;
@@ -87,6 +88,7 @@ export class CodexAdapter implements HostAdapter {
   }
 
   readonly roleCommand = roleCommand;
+  readonly interactiveCommand = interactiveCommand;
   readonly runReader = () => new CodexRunReader();
   readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(rolloutOf(hostSessionId));
 

@@ -1,12 +1,13 @@
 // The search by topic over one repo's code graph: the concepts and the areas about it, each
 // kind ranked by itself, and code-graph's own find for the code. searchCode answers every caller, such as code_search and `tmb search`.
 import type { Database } from "bun:sqlite";
-import { areaTopic, conceptTopic, isNamedAs, rankByTopic, splitAskedAs, topicWords } from "../../../topic-search.ts";
+import { posix } from "node:path";
+import { areaTopic, conceptTopic, distinctWordings, fuseRankings, isNamedAs, rankByTopic, splitAskedAs, topicWords } from "../../../topic-search.ts";
 import { type Area, areaFilter, areasOf, type Concept, type ConceptKind, conceptPage, find, type Hit, listAreas, listConcepts, symbolAreaFilter, TESTS_AREA } from "../../graph/index.ts";
 import { isObject, similarNames } from "../../platform/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
-import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
+import { type InputSchema, NOT_BLANK, SEARCH_PHRASINGS_MAX, validateInput } from "../input.ts";
 import { type OperationContext } from "./common.ts";
 import { AREA, FEATURE, type GraphAnswer, REPO, TASK_ID, withView } from "./graph-view.ts";
 
@@ -24,7 +25,8 @@ const CODE_DEFAULT = 10;
 const LIMIT_MAX = 50;
 
 export type CodeSearchQuestion = {
-  words: string;
+  /** The question, or several wordings of it, which are ranked apart and answered as one list. */
+  words: string | readonly string[];
   /** Only this area and those nested in it. */
   area?: string;
   /** All of them when left out. */
@@ -45,9 +47,9 @@ export type TopicFound =
   | { kind: "area"; name: string; purpose: string };
 
 export type CodeSearchAnswer = {
-  /** The concepts, then the areas, each kind with its best match first; the areas lead when only one of them is named as the query. Left out when neither was searched. */
+  /** The concepts, then the areas, each kind with its best match first; the areas lead when only one of them is named as a wording. Left out when neither was searched. */
   topics?: TopicFound[];
-  /** find's hits, in its order; left out when code was not searched. */
+  /** find's hits, in its order, or merged when there are several wordings; left out when code was not searched. */
   code?: Hit[];
   /** Says that nothing in the area asked for matches. */
   note?: string;
@@ -57,28 +59,42 @@ export type CodeSearchAnswer = {
 
 type Ranked = { concepts: Concept[]; areas: Area[] };
 
-/** The concepts and the areas about `words`, each kind ranked by itself, best first; a kind not in `types` is empty. */
-function rankTopics(db: Database, words: string, areas: readonly Area[], types: readonly SearchedKind[]): Ranked {
-  if (topicWords(words).length === 0) return { concepts: [], areas: [] };
+const isNamedAsAny = (wordings: readonly string[], name: string): boolean => wordings.some((words) => isNamedAs(words, name));
+
+/** What `rank` finds for each wording as one list; an entry named as any of them leads. One wording's list is left as it is. */
+function rankWordings<T>(wordings: readonly string[], rank: (words: string) => T[], keyOf: (entry: T) => string, namesOf: (entry: T) => string[]): T[] {
+  if (wordings.length === 1) return rank(wordings[0]!);
+  const fused = fuseRankings(wordings.map(rank), keyOf);
+  const isNamed = (entry: T) => namesOf(entry).some((name) => isNamedAsAny(wordings, name));
+  return [...fused.filter(isNamed), ...fused.filter((entry) => !isNamed(entry))];
+}
+
+/** The concepts and the areas about the question, each kind ranked by itself, best first; a kind not in `types` is empty. */
+function rankTopics(db: Database, wordings: readonly string[], areas: readonly Area[], types: readonly SearchedKind[]): Ranked {
+  const searched = wordings.filter((words) => topicWords(words).length > 0);
+  if (searched.length === 0) return { concepts: [], areas: [] };
+  const rankNamed = <T extends { name: string }>(rank: (words: string) => T[]) => rankWordings(searched, rank, ({ name }) => name, ({ name }) => [name]);
   return {
-    concepts: types.includes("concept") ? rankConcepts(db, words) : [],
-    areas: types.includes("area") ? rankByTopic(words, areas, (area) => areaTopic({ ...area, include: area.include.map((pattern) => ({ pattern })) })) : [],
+    concepts: types.includes("concept") ? rankNamed(conceptRanker(db)) : [],
+    areas: types.includes("area") ? rankNamed((words) => rankByTopic(words, areas, (area) => areaTopic({ ...area, include: area.include.map((pattern) => ({ pattern })) }))) : [],
   };
 }
 
-function rankConcepts(db: Database, words: string): Concept[] {
+/** Ranks the graph's concepts, read once here, by any number of wordings. */
+function conceptRanker(db: Database): (words: string) => Concept[] {
   const concepts = listConcepts(db);
   const areasByPath = areasOf(db, concepts.flatMap(({ anchors }) => anchors.map(({ path }) => path)));
-  return rankByTopic(words, concepts, ({ name, body, designPage, anchors }) => {
-    const [path, heading] = designPage?.split("#", 2) ?? [];
-    const mainAreas = new Set(anchors.flatMap((anchor) => (anchor.present ? (areasByPath.get(anchor.path)?.slice(0, 1) ?? []) : [])));
-    return conceptTopic({ name, body, designPage: path === undefined ? null : { path, heading: heading ?? null }, steps: anchors, areas: [...mainAreas] });
-  });
+  return (words) =>
+    rankByTopic(words, concepts, ({ name, body, designPage, anchors }) => {
+      const [path, heading] = designPage?.split("#", 2) ?? [];
+      const mainAreas = new Set(anchors.flatMap((anchor) => (anchor.present ? (areasByPath.get(anchor.path)?.slice(0, 1) ?? []) : [])));
+      return conceptTopic({ name, body, designPage: path === undefined ? null : { path, heading: heading ?? null }, steps: anchors, areas: [...mainAreas] });
+    });
 }
 
-/** The first `limit` of each kind as one list: concepts first, unless only an area is named as the query. */
-function topicsOf({ concepts, areas }: Ranked, words: string, limit: number): TopicFound[] {
-  const isNamed = ({ name }: { name: string }) => isNamedAs(words, name);
+/** The first `limit` of each kind as one list: concepts first, unless only an area is named as a wording. */
+function topicsOf({ concepts, areas }: Ranked, wordings: readonly string[], limit: number): TopicFound[] {
+  const isNamed = ({ name }: { name: string }) => isNamedAsAny(wordings, name);
   const [foundConcepts, foundAreas] = [concepts.slice(0, limit).map(conceptFound), areas.slice(0, limit).map(areaFound)];
   return areas.some(isNamed) && !concepts.some(isNamed) ? [...foundAreas, ...foundConcepts] : [...foundConcepts, ...foundAreas];
 }
@@ -111,15 +127,19 @@ function conceptsIn(db: Database, layer: string, area: string): Set<string> {
   return names;
 }
 
-function findCode(db: Database, layer: string, { words, area, limit = CODE_DEFAULT, symbolsOnly = false, productFirst = false }: CodeSearchQuestion): Hit[] {
+const hitKey = (hit: Hit): string => JSON.stringify(hit.kind === "symbol" ? [hit.kind, hit.path, hit.qualifiedName, hit.symbolKind, hit.line] : [hit.kind, hit.path]);
+const hitNames = (hit: Hit): string[] => (hit.kind === "symbol" ? [hit.name, hit.qualifiedName] : [hit.path, posix.basename(hit.path)]);
+
+function findCode(db: Database, layer: string, wordings: readonly string[], { area, limit = CODE_DEFAULT, symbolsOnly = false, productFirst = false }: CodeSearchQuestion): Hit[] {
   const hitsWithout = (skip: string[], k: number): Hit[] => {
     const areas = { area, skip };
     const path = areaFilter(db, layer, areas);
     const symbol = symbolAreaFilter(db, layer, areas);
-    return find(db, layer, words, k, path === null || symbol === null ? null : { path, symbol });
+    const filter = path === null || symbol === null ? null : { path, symbol };
+    return rankWordings(wordings, (words) => find(db, layer, words, k, filter), hitKey, hitNames);
   };
-  if (!symbolsOnly && !productFirst) return hitsWithout([], limit);
-  const isTest = (hit: Hit) => hit.kind !== "dir" && hit.lane === "test";
+  if (!symbolsOnly && !productFirst) return hitsWithout([], wordings.length === 1 ? limit : LIMIT_MAX).slice(0, limit);
+  const isTest = (hit: Hit) => hit.kind !== "dir" && hit.codeType === "test";
   const all = hitsWithout([], LIMIT_MAX);
   // Test code can fill all of find's hits, so product code is looked for on its own.
   const ordered = productFirst ? [...hitsWithout([TESTS_AREA], LIMIT_MAX).filter((hit) => !isTest(hit)), ...all.filter(isTest)] : all;
@@ -128,18 +148,19 @@ function findCode(db: Database, layer: string, { words, area, limit = CODE_DEFAU
 
 /** What `question` finds in one layer of a repo's code graph. Only reads. */
 export function searchCode(db: Database, layer: string, question: CodeSearchQuestion): CodeSearchAnswer {
-  const { words, types = SEARCHED_KINDS, topicsDefault = TOPICS_DEFAULT, limit = topicsDefault } = question;
+  const { types = SEARCHED_KINDS, topicsDefault = TOPICS_DEFAULT, limit = topicsDefault } = question;
   const area = question.area?.trim();
-  if (words.trim() === "") throw area === undefined ? new HandlerError("invalid_input", "a search needs words") : areaWithoutWords(area);
+  const wordings = distinctWordings([question.words].flat()).filter((words) => words.trim() !== "");
+  if (wordings.length === 0) throw area === undefined ? new HandlerError("invalid_input", "a search needs words") : areaWithoutWords(area);
   const areas = listAreas(db);
   if (area !== undefined && !areas.some(({ name }) => name === area)) throw unknownArea(area, areas.map(({ name }) => name));
 
-  const code = types.includes("code") ? findCode(db, layer, { ...question, area }) : undefined;
+  const code = types.includes("code") ? findCode(db, layer, wordings, { ...question, area }) : undefined;
   if (!types.includes("concept") && !types.includes("area")) {
     return { code, ...(area !== undefined && code?.length === 0 ? { note: `No code in the area ${area} matches; search again without the area.` } : {}) };
   }
-  const ranked = rankTopics(db, words, areas, types);
-  const shown = (entries: Ranked): CodeSearchAnswer => ({ topics: topicsOf(entries, words, limit), ...(code === undefined ? {} : { code }) });
+  const ranked = rankTopics(db, wordings, areas, types);
+  const shown = (entries: Ranked): CodeSearchAnswer => ({ topics: topicsOf(entries, wordings, limit), ...(code === undefined ? {} : { code }) });
   if (area === undefined) return shown(ranked);
 
   const nested = new Set(areas.filter(({ name, parent }) => name === area || parent === area).map(({ name }) => name));
@@ -150,7 +171,7 @@ export function searchCode(db: Database, layer: string, question: CodeSearchQues
   return {
     ...shown({ concepts: [], areas: [] }),
     note: code?.length === 0 ? `${nothing}, and no code in it does; search again without the area.` : `${nothing}.`,
-    outside: topicsOf(ranked, words, OUTSIDE_MAX).map(({ kind, name }) => ({ kind, name })),
+    outside: topicsOf(ranked, wordings, OUTSIDE_MAX).map(({ kind, name }) => ({ kind, name })),
   };
 }
 
@@ -159,7 +180,8 @@ export function searchCode(db: Database, layer: string, question: CodeSearchQues
 export const codeSearchSchema: InputSchema = {
   type: "object",
   properties: {
-    query: { type: "string", description: "A topic or a question, in plain words.", pattern: NOT_BLANK },
+    queries: { type: "array", description: "Two or three different wordings of one topic or question, in plain words, answered as one list.", items: { type: "string", pattern: NOT_BLANK }, minItems: 1, maxItems: SEARCH_PHRASINGS_MAX },
+    query: { type: "string", description: "The one-wording form. Give queries, query or both.", pattern: NOT_BLANK },
     area: AREA,
     types: { type: "array", description: "What to look for; all when left out.", items: { type: "string", enum: SEARCHED_KINDS }, minItems: 1 },
     limit: { type: "integer", description: `The most concepts and the most areas, ${AGENT_TOPICS_DEFAULT} of each when left out, and the most code hits, ${CODE_DEFAULT} when left out.`, minimum: 1, maximum: LIMIT_MAX },
@@ -167,23 +189,27 @@ export const codeSearchSchema: InputSchema = {
     feature: FEATURE,
     repo: REPO,
   },
-  required: ["query"],
+  required: [],
   additionalProperties: false,
 };
 
-type CodeSearchInput = { query: string; area?: string; types?: SearchedKind[]; limit?: number; task_id?: string; feature?: string; repo?: string };
+type CodeSearchInput = { queries?: string[]; query?: string; area?: string; types?: SearchedKind[]; limit?: number; task_id?: string; feature?: string; repo?: string };
 
 function areaWithoutWords(area: string): HandlerError {
   return new HandlerError("invalid_input", `a search in an area needs words; to list the concepts of ${area}, call code_graph_concept_list with area ${JSON.stringify(area)}`);
 }
 
+const holdsNoWord = (given: unknown): boolean => given === undefined || (typeof given === "string" && given.trim() === "");
+
 /** What code_search finds, every topic whole: for `tmb search`, whose reader is shown each one. */
 export async function searchWhole(store: Store, actor: Actor, input: unknown, context: OperationContext, topicsDefault = TOPICS_DEFAULT): Promise<GraphAnswer<CodeSearchAnswer>> {
-  if (isObject(input) && typeof input.area === "string" && (input.query === undefined || (typeof input.query === "string" && input.query.trim() === ""))) throw areaWithoutWords(input.area);
-  const { query, area, types, limit, task_id, feature, repo } = validateInput<CodeSearchInput>("code_search", codeSearchSchema, input);
+  if (isObject(input) && typeof input.area === "string" && [input.query, input.queries].flat().every(holdsNoWord)) throw areaWithoutWords(input.area);
+  const { query, queries, area, types, limit, task_id, feature, repo } = validateInput<CodeSearchInput>("code_search", codeSearchSchema, input);
+  if (query === undefined && queries === undefined) throw new HandlerError("invalid_input", "code_search needs query or queries");
+  const wordings = distinctWordings([...(query === undefined ? [] : [query]), ...(queries ?? [])]);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
-    const answer = searchCode(view.db, view.layer, { words: query, area, types, limit, topicsDefault });
-    if ((answer.topics ?? []).length === 0 && (answer.code ?? []).length === 0) miss("code_search", query, area === undefined ? undefined : `in the area ${area}`);
+    const answer = searchCode(view.db, view.layer, { words: wordings, area, types, limit, topicsDefault });
+    if ((answer.topics ?? []).length === 0 && (answer.code ?? []).length === 0) miss("code_search", wordings.join("; "), area === undefined ? undefined : `in the area ${area}`);
     return answer;
   });
 }

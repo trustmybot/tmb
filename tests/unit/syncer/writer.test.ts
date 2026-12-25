@@ -67,7 +67,7 @@ function takingRemote(): { send: Send; ask: Ask; sent: Change[]; asked: string[]
 const NOW = new Date("2026-11-28T00:00:00Z");
 /** What the record holds of the issue as `rawIssue` gives it, read at the last sync. */
 const BASE = { title: "Mirror the remote", body: "bring it in", state: { state: "open", status: null }, milestone: "M1", type: null, labels: [], assignees: [] };
-const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined, shownState: undefined };
+const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined, shownState: undefined, isStatusRead: true };
 
 describe("a change written to the remote", () => {
   test("a close and a reopen send exactly the state, to the issue's own address", async () => {
@@ -112,6 +112,21 @@ describe("a change written to the remote", () => {
   });
 });
 
+describe("tmb's own close", () => {
+  test("of an issue GitHub shows closed sends nothing, so the reason it was closed with stays", async () => {
+    const sent: Change[] = [];
+    const updated_at = "2026-11-27T00:00:00Z";
+    const own = { remote: REMOTE, url: URL1, remoteUpdatedAt: updated_at };
+    const close = (issue: Record<string, unknown>) =>
+      writeIssue({ ask: async () => printed(200, rawIssue({ updated_at, ...issue })), send: async (change) => (sent.push(change), printed(200, rawIssue({ state: "closed", state_reason: "completed" }))), target: own, edit: { state: "closed" }, now: NOW });
+    // Closed within the second of the last sync's read, so GitHub's time is the same.
+    expect(await close({ state: "closed", state_reason: "not_planned" })).toMatchObject({ ok: true, unsent: true, wrote: [], issue: { state: "closed", stateReason: "not_planned" } });
+    expect(sent).toEqual([]);
+    expect(await close({ state: "open" })).toMatchObject({ ok: true, issue: { state: "closed" } });
+    expect(sent.map(({ fields }) => fields)).toEqual([{ state: "closed" }]);
+  });
+});
+
 describe("a status written to a mirrored issue", () => {
   const target = { remote: REMOTE, url: URL1, remoteUpdatedAt: null };
   const now = new Date("2026-11-28T00:00:00Z");
@@ -131,9 +146,12 @@ describe("a status written to a mirrored issue", () => {
     const edit = { status: "in_review" as const, onlyFrom: ["todo", "in_progress", null] };
     const first = await writeIssue({ ask: asking(rawIssue({ status: { name: "In progress" } }), paths), send: sending(sent, rawIssue({ status: { name: "In review" } })), target, edit, now });
     expect(first).toMatchObject({ ok: true, issue: { status: "in_review" } });
-    await writeIssue({ ask: asking(rawIssue(), paths), send: sending(sent, rawIssue()), target, edit, now });
+    await writeIssue({ ask: asking(rawIssue({ status: null }), paths), send: sending(sent, rawIssue({ status: null })), target, edit, now });
     expect(sent.map((change) => change.fields)).toEqual([{ status: "In review" }, { status: "In review" }]);
     expect(paths).toEqual(["repos/trustmybot/tmb/issues/1", "repos/trustmybot/tmb/issues/1"]);
+    // An answer that leaves the status out says nothing of it, so one set by hand is not replaced.
+    await writeIssue({ ask: asking(rawIssue()), send: sending(sent, rawIssue()), target, edit, now });
+    expect(sent).toHaveLength(2);
   });
 
   test("with onlyFrom, sends nothing for a status off the list, and answers what the remote holds", async () => {
@@ -167,7 +185,7 @@ describe("a status written to a mirrored issue", () => {
     for (const onlyFrom of [["todo"], ["backlog"]]) {
       const answer = await writeIssue({
         ask: asking(rawIssue({ status: { name: "Todo" }, updated_at: before })),
-        send: sending([], rawIssue({ updated_at: "2026-11-28T00:00:00Z" })),
+        send: sending([], rawIssue({ status: { name: "In progress" }, updated_at: "2026-11-28T00:00:00Z" })),
         target,
         edit: { status: "in_progress", onlyFrom },
         now,
@@ -219,6 +237,10 @@ describe("labels, a type and assignees written to a mirrored issue", () => {
     const answer = await writeIssue({ ask: async () => printed(200, held), send: sending([], after), target: { ...TARGET, base: { labels: ["bug", "area/sync"], assignees: ["octocat"], type: "Bug" } }, edit: { labels: [], assignees: [], type: null }, now: NOW });
     const { issue } = answer as Extract<typeof answer, { ok: true }>;
     expect([issue.labels, issue.assignees, issue.type]).toEqual([undefined, undefined, undefined]);
+    // A null in place of a list names none of its items either.
+    const nulls = await writeIssue({ ask: async () => printed(200, held), send: sending([], rawIssue({ labels: null, assignees: null })), target: { ...TARGET, base: { labels: ["bug", "area/sync"], assignees: ["octocat"] } }, edit: { labels: [], assignees: [] }, now: NOW });
+    const { issue: unsaid, wrote } = nulls as Extract<typeof nulls, { ok: true }>;
+    expect([unsaid.labels, unsaid.assignees, wrote]).toEqual([undefined, undefined, []]);
   });
 
   test.each([["title", { title: "New" }], ["milestone", { milestone: null }]] as const)("an answer that leaves out the %s it was sent is no word on it: the change may have arrived", async (field, edit) => {
@@ -350,7 +372,7 @@ describe("each edited field compared with GitHub", () => {
 
   test("a type, a list or a milestone removed on GitHub is a conflict with a new one", async () => {
     const base = { type: "Bug", labels: ["bug"], assignees: ["ann"] };
-    const { sent, conflicts } = await write({}, { type: "Feature", labels: ["bug", "area/sync"], assignees: ["ann", "bo"] }, { base });
+    const { sent, conflicts } = await write({ type: null }, { type: "Feature", labels: ["bug", "area/sync"], assignees: ["ann", "bo"] }, { base });
     expect(sent).toEqual([]);
     expect(conflicts!.map(({ field, theirs }) => [field, theirs])).toEqual([["type", null], ["labels", []], ["assignees", []]]);
   });
@@ -417,6 +439,18 @@ describe("each edited field compared with GitHub", () => {
     const { answer, sent } = await write({ labels: undefined }, { labels: ["bug"] });
     expect(answer).toMatchObject({ ok: false, why: expect.stringContaining("leaves out its labels") });
     expect(sent).toEqual([]);
+  });
+
+  test("no type asked for is not taken as held where the read leaves the type out: nothing is sent, and the change can be tried again", async () => {
+    for (const base of [{ ...BASE, type: "Bug" }, {}]) {
+      const { answer, sent } = await write({}, { type: null }, { base });
+      expect(answer).toMatchObject({ ok: false, temporary: true, why: expect.stringContaining("leaves out its type") });
+      expect(sent).toEqual([]);
+    }
+    // Nor is another type sent over one the read does not show; over none, as on a server without types, it is.
+    expect((await write({}, { type: "Task" }, { base: { ...BASE, type: "Bug" } })).answer).toMatchObject({ ok: false, temporary: true });
+    expect((await write({}, { type: "Task" })).sent).toEqual([{ type: "Task" }]);
+    expect((await write({ type: null }, { type: null }, { base: { ...BASE, type: "Bug" } })).answer).toMatchObject({ ok: true, issue: { type: null } });
   });
 
   test("a token is good for its own value, field and issue only, and one of a value GitHub no longer holds replaces nothing", async () => {
@@ -517,7 +551,7 @@ describe("the question right before the write", () => {
     const remote = takingRemote();
     const asked: unknown[] = [];
     const answer = await writeIssue({ target: TARGET, edit: { title: "Mine" }, ask: remote.ask, send: remote.send, beforeSend: (held) => (asked.push(held), false) });
-    expect(asked).toEqual([{ remote: REMOTE, differing: [{ field: "title", over: "base" }], sending: ["title"] }]);
+    expect(asked).toEqual([{ remote: REMOTE, differing: [{ field: "title", over: "base" }], sending: ["title"], body: "bring it in" }]);
     expect(answer).toMatchObject({ ok: false, stopped: true });
     expect(remote.sent).toEqual([]);
   });

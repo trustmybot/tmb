@@ -150,7 +150,7 @@ export function recordCheck(env: DoctorEnv, projectDir: string): { finding: Find
     // The config file does not parse: one finding names its file and line, and the checks that
     // read the record still run, on the default settings.
     return {
-      finding: finding("record", { status: "fail", summary: `readable, shape ${version}${by}, but the settings cannot be read, so the checks below use the defaults: ${oneLine(error)}`, fix: { say: `fix that line in ${configFilePath(store.folder)}, or ask the Human to` } }),
+      finding: finding("record", { status: "fail", summary: `readable, shape ${version}${by}, but the settings cannot be read, so the checks below use the defaults: ${oneLine(error)}`, fix: { say: `fix that line in ${configFilePath(store.folder)}, or ask the user to` } }),
       state: { store, settings: defaultSettings() },
     };
   }

@@ -3,8 +3,8 @@
 import { holdsAskedAs, joinAskedAs, wordCount } from "../../../topic-search.ts";
 import { HandlerError } from "../errors.ts";
 
-/** The most words asked_as holds, for an area and for a concept. */
-export const ASKED_AS_WORDS_MAX = 25;
+/** The most words search_terms holds, for an area and for a concept. */
+export const SEARCH_TERMS_WORDS_MAX = 25;
 /** The most words of one of a concept's questions. */
 export const QUESTION_WORDS_MAX = 15;
 /** The most questions of a concept. */
@@ -17,8 +17,8 @@ export function requireWordsWithin(field: string, text: string, most: number): v
 }
 
 /** `text` with the search words as code-graph stores them, or a refusal of words that could not be read apart again. */
-export function withSearchWords(text: string, askedAs: string): string {
-  const joined = holdsAskedAs(askedAs) ? null : joinAskedAs(text, askedAs);
-  if (joined === null) throw new HandlerError("invalid_input", 'asked_as is one list: words and phrases with commas between them, no sentence end before the last, and without "Also asked as:"');
+export function withSearchWords(text: string, searchTerms: string): string {
+  const joined = holdsAskedAs(searchTerms) ? null : joinAskedAs(text, searchTerms);
+  if (joined === null) throw new HandlerError("invalid_input", 'search_terms is one list: words and phrases with commas between them, no sentence end before the last, and without "Also asked as:"');
   return joined;
 }

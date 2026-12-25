@@ -29,7 +29,7 @@ export async function runPending(io: PendingAnswers): Promise<number> {
   output.out(`Changes waiting for your answer: ${conflicts}. Waiting for GitHub: ${items.length - conflicts}.`);
   if (ask === null) {
     for (const item of items) output.out(`\n${itemText(item)}`);
-    output.out(`\nNo terminal to ask on, so nothing was changed. Only the Human answers: run \`${runningName()} sync pending\` in your own terminal.`);
+    output.out(`\nNo terminal to ask on, so nothing was changed. Only the user answers: run \`${runningName()} sync pending\` in your own terminal.`);
     return 0;
   }
   const answers = new Answers(io, ask);

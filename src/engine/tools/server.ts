@@ -4,10 +4,11 @@ import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Too
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../session/index.ts";
-import type { ModelAdvice } from "../team/index.ts";
+import type { LocalSession, ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { currentInput, currentToolName } from "./former-names.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
@@ -129,11 +130,11 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
 }
 
 /** The tools whose change to the project's roles or their permissions reaches the host's agent files. */
-const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_change"];
+const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_permission_set"];
 /** The tools whose failed agent-file write marks a role's agent row broken, each naming that role from its input. */
 const AGENT_FILE_TOOLS: Partial<Record<string, (input: Record<string, unknown>) => string | undefined>> = {
   team_role_create: (input) => (typeof input.name === "string" ? input.name : undefined),
-  team_role_change: (input) => (typeof input.for_role === "string" ? input.for_role : undefined),
+  team_role_permission_set: (input) => (typeof input.for_role === "string" ? input.for_role : undefined),
 };
 /** The tools that may change a role's model or host, which reaches the hosts' agent files too. */
 const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
@@ -195,6 +196,12 @@ export class ToolSession {
     private readonly readRemoteIssue?: RemoteIssueReader,
     /** The command that runs this tmb, for a start of a role on another host. */
     private readonly tmbCommand?: readonly string[],
+    /** The local server, model and optional effort of a local planner session, when the server runs in one. */
+    private readonly localSession?: LocalSession,
+    /** The family of the host's own models: the command line hands it the adapter's. */
+    private readonly hostFamily?: string,
+    /** The start id and model of a local role start, when the server runs in one. */
+    private readonly localRoleStart?: LocalRoleStart,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -248,16 +255,19 @@ export class ToolSession {
   /**
    * Answers one tools/call. A refusal of a known tool is an isError result the agent reads; a name no
    * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
+   * A former name of a tool or an input is read as the name now, before the permission check and all else.
    */
-  async call(name: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
+  async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
+    const name = currentToolName(named);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
-    const { role, ...input } = args ?? {};
+    const { role, ...given } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
     }
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
     let ran = false;
     try {
+      const input = currentInput(name, given);
       const store = this.openStore();
       const session = this.session(store, meta);
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? this.sessionRole(store, session), host: this.host };
@@ -274,11 +284,14 @@ export class ToolSession {
         questionUi: this.questionUi,
         modelAdvice: this.modelAdvice,
         host: this.host,
+        hostFamily: this.hostFamily,
         skillEvaluator: this.skillEvaluator,
         hostOwnFiles: this.hostOwnFiles,
         hostCheckVariables: this.hostCheckVariables,
         spawnName: this.spawnName,
         tmbCommand: this.tmbCommand,
+        localSession: this.localSession,
+        localRoleStart: this.localRoleStart,
         activity: this.activity,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
@@ -297,7 +310,7 @@ export class ToolSession {
         }
       }
       // A grant or revoke that changed nothing leaves the agent files as they are.
-      const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_change" || (result as RoleChangeResult).changed);
+      const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_permission_set" || (result as RoleChangeResult).changed);
       if (rolesChanged || (modelsBefore !== null && modelsBefore !== roleSettings(store))) {
         let unwritten: string[];
         let detail: string | null = null;
@@ -448,6 +461,12 @@ export async function serveTools(options: {
   spawnName?: SpawnNamer;
   /** The command that runs this tmb, for a start of a role on another host; its name alone when not given. */
   tmbCommand?: readonly string[];
+  /** The local server, model and optional effort of a local planner session, when the server runs in one. */
+  localSession?: LocalSession;
+  /** The start id and model of a local role start, when the server runs in one. */
+  localRoleStart?: LocalRoleStart;
+  /** The family of the host's own models, such as Claude, which its adapter names; none when not given. */
+  hostFamily?: string;
   /** When a host's agent last did something, which the adapters read; no host can tell when not given. */
   activity?: ActivityProbe;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
@@ -475,6 +494,9 @@ export async function serveTools(options: {
     options.remoteLists,
     options.readRemoteIssue,
     options.tmbCommand,
+    options.localSession,
+    options.hostFamily,
+    options.localRoleStart,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

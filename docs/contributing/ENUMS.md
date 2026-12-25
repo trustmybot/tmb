@@ -70,7 +70,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
 | Column | Value | Meaning |
 |---|---|---|
-| `actor_kind` | `human` | The Human. Carries no role and no host |
+| `actor_kind` | `human` | The user. Carries no role and no host |
 | `actor_kind` | `agent` | An agent. Carries a role and a host |
 | `actor_kind` | `tmb` | tmb itself, for a write no person or agent made. Carries a source, and no role or host |
 | `actor_role` | `planner` | The host's main agent, addressed as bro |
@@ -132,10 +132,10 @@ The keys of GitHub's status categories, as it answered them on 2026-12-22. Owned
 
 | Value | Source | Meaning |
 |---|---|---|
-| `human` | tmb | The post's attribution line says the Human decided it |
-| `planner` | tmb | The post's attribution line says it is the planner's own |
+| `human` | tmb | Its attribution line says the user decided it, or the user typed it in tmb with no line |
+| `planner` | tmb | Its attribution line says it is the planner's own, or an agent recorded or changed it in tmb with no line |
 
-`comments.decided_by` and `pull_requests.decided_by` hold the same values. NULL when no line was read ([ISSUES.md](../architecture/ISSUES.md#whose-decision-a-post-carries)). Owned by the code (`src/engine/record/attribution.ts`); the database checks it.
+`comments.decided_by` and `pull_requests.decided_by` hold the same values. NULL when nothing says it ([ISSUES.md](../architecture/ISSUES.md#whose-decision-a-post-carries)). Owned by the code (`src/engine/record/attribution.ts`); the database checks it.
 
 ### `issue_links.kind` — how one issue links to another
 
@@ -172,7 +172,7 @@ The engine checks it.
 | Value | Source | Meaning |
 |---|---|---|
 | `open` | GitHub | Still taking issues |
-| `closed` | GitHub | Closed: a mirrored one on the remote, a local one by the Human |
+| `closed` | GitHub | Closed: a mirrored one on the remote, a local one by the user |
 
 The engine checks it.
 
@@ -180,14 +180,14 @@ The engine checks it.
 
 | Value | Meaning |
 |---|---|
-| `sending` | On its way in the Human's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
+| `sending` | On its way in the user's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
 | `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
-| `conflict` | The remote holds another value, or refused this one on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the Human settles it |
+| `conflict` | The remote holds another value, or refused this one on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
 | `applied` | The remote took it, or already held the value; or it is the state the issue showed already, named [while tmb may still close the issue](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept) |
 | `applied_in_part` | The remote took only a part of it, in the call that asked for it: the state without its status, or some names of a list |
 | `refused` | The remote took none of it, or did not say, in the call that asked for it, and trying again would not change that |
 | `superseded` | The remote's own change is the newer one, so its value stands |
-| `discarded` | The Human kept the remote's value, took the change back or asked for another value later |
+| `discarded` | The user kept the remote's value, took the change back or asked for another value later |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).
 
@@ -215,7 +215,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL ex
 
 | Value | Meaning |
 |---|---|
-| `tmb` | The pull request delivers the task: tmb linked it to the task, or to the feature branch the task was folded into |
+| `tmb` | The pull request delivers the task: tmb linked it to the task, or to the feature branch the task was merged into |
 | `commit` | The record's evidence: the pull request holds a commit of the task |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it ([the rule](../architecture/TRAJECTORY.md#a-pull-request-is-linked-to-its-work-by-evidence)).
@@ -313,9 +313,9 @@ Owned by the code (`FAILED_CHECK_ENDINGS` in `src/engine/record/values.ts`); no 
 |---|---|---|
 | `in_progress` | tmb | Started: its worktree is cut and a worker may run on it |
 | `in_review` | tmb | Old records only: a task on its own branch waiting for its review or its pull request |
-| `approved` | tmb | Old records only: such a task in a repo with no remote whose review passed or was waived; the Human merges it locally |
+| `approved` | tmb | Old records only: such a task in a repo with no remote whose review passed or was waived; the user merges it locally |
 | `done` | tmb | Its work is fast-forward merged into its feature branch, or merged |
-| `abandoned` | tmb | Ended by the planner or the Human without its work; `abandon_reason` says why |
+| `abandoned` | tmb | Ended by the planner or the user without its work; `abandon_reason` says why |
 | `failed` | tmb | Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or abandons it |
 
 Owned by the code (`TASK_STATES` in `src/engine/record/values.ts`, named in `src/engine/tools/handlers/common.ts`); no `CHECK`. Before schema version 31 they were `open`, `closed`, `ready` and `dropped`, and `abandon_reason` was `drop_reason`; an older event reads with the new names. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
@@ -334,7 +334,7 @@ Each move of a task's state names one cause and the id of the record it rests on
 | `rebase_checks_failed` | `in_review` to `in_progress` | the check run |
 | `failed_check` | to `in_progress`, by a new task or a reopen that fixes a check which failed on a pull request | the `failed_checks` row |
 | `review_comment` | to `in_progress`, by a new task or a reopen that acts on a comment on a pull request | the comment |
-| `human_feedback` | to `in_progress`, by a new task or a reopen the Human's words asked for | the pull request, or the comment, note or decision on the task's issue that holds the words |
+| `human_feedback` | to `in_progress`, by a new task or a reopen the user's words asked for | the pull request, or the comment, note or decision on the task's issue that holds the words |
 | `pull_request_fix` | `in_review` to `in_progress`, only on events written before the three above took its place: a reopen of a task on its own branch whose pull request was open | the pull request, with the note saying why |
 | `passed_no_remote` | `in_review` to `approved` | the review or the waiver |
 | `merged` | to `done`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
@@ -393,7 +393,7 @@ Owned by the code (`src/engine/tools/handlers/fold.ts`).
 | Value | Source | Meaning |
 |---|---|---|
 | `open` | tmb | Takes tasks |
-| `approved` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally, and a new task reopens it |
+| `approved` | tmb | In a repo with no remote, its review passed or was waived; the user merges it locally, and a new task reopens it |
 | `pr_open` | tmb | Its pull request is open; it still takes fix tasks |
 | `merged` | GitHub | Its pull request merged, or the local base branch holds its tip; final |
 | `closed` | GitHub | Its pull request closed without a merge; a task, `feature_start` or a new pull request reopens it |
@@ -450,7 +450,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 | `subscription` | The host is signed in with a plan |
 | `api` | The host is billed by use, through an API key |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: the Human gave no answer, or answered `unknown` in the setting [`host_billing`](../architecture/CONFIG.md#host_billing); so is a row from before version 65 (trustmybot/tmb#838).
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: the user gave no answer, or answered `unknown` in the setting [`host_billing`](../architecture/CONFIG.md#host_billing); so is a row from before version 65 (trustmybot/tmb#838).
 
 ### An amount's source — whose figure an amount of money is
 
@@ -516,7 +516,7 @@ The event's `role` is a role above, `main-agent` for the host's main agent, or `
 |---|---|---|
 | `kind` | `pass` | The review passed |
 | `kind` | `fail` | The review failed |
-| `kind` | `waiver` | The Human waived the review |
+| `kind` | `waiver` | The user waived the review |
 | `state` | `success` | What GitHub is told for a pass or a waiver, under the status check `tmb/review` |
 | `state` | `failure` | What GitHub is told for a fail |
 

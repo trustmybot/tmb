@@ -25,7 +25,7 @@ flowchart TD
 
 Each alone falls short. With tools and no skill, the agent has access but does not know what to do next, so two runs of the same job differ. With a skill and no tool, the agent is asked to change state by hand, and nothing checks or records the change.
 
-- **Example 1.** `feature_start` on a finished branch takes the base branch in and, on a conflict, changes nothing and names the files. It cannot tell whether the conflict is settled in a task or raised to the Human: the recovery skill does.
+- **Example 1.** `feature_start` on a finished branch takes the base branch in and, on a conflict, changes nothing and names the files. It cannot tell whether the conflict is settled in a task or raised to the user: the recovery skill does.
 - **Example 2.** The planning skill says a spec holds what to change, the files and the success criteria. It cannot cut the task's branch or refuse a missing field: `task_start` does.
 - **Edge case.** A skill's job needs no state: it writes text in a wanted shape. It needs no tool, and this page does not apply to it.
 
@@ -48,9 +48,9 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 - **Example 1.** Problem first: the planning skill. The goal is a task with a sound spec; the skill walks from `code_graph_scope` to `task_start`.
 - **Example 2.** Tool first: the code graph knowledge skill. The planner already has the area and concept tools; the skill says when an area is worth writing.
 - **Edge case 1.** A skill's steps have no judgment left between them. It is a tool waiting to be written: file it, and the skill shrinks to the one call.
-- **Edge case 2.** A tool needs a judgment before it can run, such as the Human's choice. The tool stays simple and the skill holds the wait: the onboarding skill shows the Human the cards `settings_questions` lays out and passes only their own answers to `settings_answer`.
+- **Edge case 2.** A tool needs a judgment before it can run, such as the user's choice. The tool stays simple and the skill holds the wait: the onboarding skill shows the user the cards `settings_questions` lays out and passes only their own answers to `settings_answer`.
 - **Example 3.** A skill step needs the checks that failed on a task's last two closes. Constructed bad: "query the check runs table for this task". Good: "call `task_history` with the task's id".
-- **Edge case 3.** A skill needs a read no tool gives. File the read tool as an issue; until it is built, the skill says the step cannot be done yet, and the agent asks the Human.
+- **Edge case 3.** A skill needs a read no tool gives. File the read tool as an issue; until it is built, the skill says the step cannot be done yet, and the agent asks the user.
 
 ## 3. What a tool owes the skill that relies on it
 

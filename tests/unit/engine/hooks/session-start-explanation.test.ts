@@ -52,7 +52,7 @@ describe("the planner's session start", () => {
   });
 
   test("says the style applies only to replies to the Human, and docs, specs, decisions and agent messages stay precise", () => {
-    expect(plannerStart()).toContain("applies only to your replies to the Human; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style");
+    expect(plannerStart()).toContain("applies only to your replies to the user; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style");
   });
 
   test("stays within the session text budget with the line in it", () => {

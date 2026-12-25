@@ -7,7 +7,7 @@ allowed_tools: [Skill, Read, Write, Edit, Glob, Grep, Bash, mcp__tmb__doc, mcp__
 
 Our docs are in doc-review-fixture/docs/. Our docs/TASKS.md says:
 
-> A task is open, in review, done or abandoned. An open task goes to review when its worker submits it. A task in review is done when the reviewer passes it, or open again when the reviewer fails it. A done task never changes again. The Human may abandon a task at any point before it is done.
+> A task is open, in review, done or abandoned. An open task goes to review when its worker submits it. A task in review is done when the reviewer passes it, or open again when the reviewer fails it. A done task never changes again. The user may abandon a task at any point before it is done.
 
 And docs/PERMISSIONS.md says:
 

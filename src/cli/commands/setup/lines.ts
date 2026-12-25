@@ -17,7 +17,7 @@ export function supportedHosts(adapters: readonly HostAdapter[]): string {
  */
 export function noCommitYetLine(repo: string | null): string {
   const which = repo === null ? "This project's repo" : `The repo ${repo}`;
-  return `${which} has no commit yet, so work starts after its first commit, which the Human makes, ${FIRST_COMMIT_EXAMPLE}.`;
+  return `${which} has no commit yet, so work starts after its first commit, which the user makes, ${FIRST_COMMIT_EXAMPLE}.`;
 }
 
 /** The project's config file, where the Human sets a value outside a session. */

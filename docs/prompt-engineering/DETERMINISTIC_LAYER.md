@@ -29,10 +29,10 @@ Recognizable by the verb. **Anything that is *classifying*, *composing*, or *wei
 |---|---|
 | **Classify / decide** | "Is this an architectural change?" "Is this scope creep?" |
 | **Draft / compose** | Spec body, commit messages, issue descriptions, Q+A wording, discussion notes |
-| **Weigh / trade off** | "Should I raise this concern with the human?" "Is the simpler alternative acceptable?" "Should the scope split into multiple tasks?" |
+| **Weigh / trade off** | "Should I raise this concern with the user?" "Is the simpler alternative acceptable?" "Should the scope split into multiple tasks?" |
 | **Synthesize from novel context** | Code review qualitative assessment, consultant-style analysis (a consultant is a created agent) |
 | **Recognize patterns in unfamiliar input** | "Does this diff match the spec?" "Is this a regression in the diff?" |
-| **Order the tools around a judgment** | "Read the issue with `issue_get`; when the goal is vague, ask the Human; then draft the scope with `code_graph_scope`": the recipe a skill over tmb's tools holds, each fixed step naming its tool |
+| **Order the tools around a judgment** | "Read the issue with `issue_get`; when the goal is vague, ask the user; then draft the scope with `code_graph_scope`": the recipe a skill over tmb's tools holds, each fixed step naming its tool |
 
 Code cannot replace these: each needs judgment in context, and the possible inputs are open-ended.
 
@@ -81,7 +81,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Every code change goes to a worker | 6 only |
 | The planner's docs task commits pass the same checks and merge gate as code; the reviewer sees them in the same review | 1 (close) + 2 (push) |
 | The main folder never switches onto a branch an open task owns | 6 only; the close reports what changed in the main folder |
-| A skill installs only after the Human approves that candidate: `tmb skill install` runs only on a terminal after a typed yes | 1 (command line); the registry is Planned (trustmybot/tmb#112) |
+| A skill installs only after the user approves that candidate: `tmb skill install` runs only on a terminal after a typed yes | 1 (command line); the registry is Planned (trustmybot/tmb#112) |
 | The planner's open work restored from the record at each session start | 2 (injection) |
 | The repo's `.git/info/exclude` keeps tmb's project folder and files out of git, and `.gitignore` is not edited | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
@@ -90,10 +90,10 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Worktree cleanup on task close | 1 (close) |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
-| A project skill's files change only with the Human's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
+| A project skill's files change only with the user's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
 | A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
-| Feature branch, task start and abandon, settings and areas are the planner's tools by default: the Human shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
-| The planner opens a pull request only once a pass or a Human waiver covers the tip | 6 |
+| Feature branch, task start and abandon, settings and areas are the planner's tools by default: the user shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
+| The planner opens a pull request only once a pass or the user's waiver covers the tip | 6 |
 | Sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
 | Verify-context before answering, voice | 6 only |
 
@@ -115,7 +115,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Tool calls name the caller's role | 1 (a name outside the three roles is refused); passing its own role is 6 only |
 | Never records its own verdict | 1 |
 | Close runs the project's and the task's checks on the committed work; refuses on any failure | 1 (close) |
-| Close refuses a commit that writes a doc line with a mechanical defect the rules scan finds | 1 (close) |
+| Close refuses a commit that writes a doc line with an automated check finding of the rules scan | 1 (close) |
 | Edits stay inside the spec's files | 1 (close, reported and not refused) + review |
 | No hardcoded value or branch that only serves a test ([3_TASKS.md](../flows/3_TASKS.md#guarding-against-special-cased-code)) | 1 (close: the repo's lint) + review |
 
@@ -125,7 +125,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 |---|---|
 | Its start recorded as a run, which a verdict needs | 2 + 1 |
 | A task reaches a review only after its checks passed at close | 1 (close) |
-| Push blocked unless a pass or a Human waiver covers the pushed commits | 2 (push) |
+| Push blocked unless a pass or the user's waiver covers the pushed commits | 2 (push) |
 | The reviewer role is the caller's word, checked against an open reviewer run on that host | 1 |
 | Recording a verdict is the reviewer's alone, except the planner's ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review) | 1 |
 | A verdict is taken only on the branch's current tip | 1 |
@@ -144,7 +144,7 @@ A consultant is one kind of created agent, recorded and harnessed like the worke
 |---|---|
 | A push that brings onto the base branch a commit no review or waiver covers is refused, typed by hand too | 2 (push) |
 | Only a role that holds a permission takes its step: one permission table, one check | 1 |
-| An action of the Human's own rows runs from the command line only on a terminal, after a typed yes | 1 |
+| An action of the user's own rows runs from the command line only on a terminal, after a typed yes | 1 |
 | The gate denies when it cannot read the record | 2 |
 | Naming conventions, commit subjects, mechanical code-quality patterns | 1 (close) where the project's checks cover them; else 6 only |
 | Specs live in the record: a task starts only through the tool that records its spec | 1 |
@@ -175,7 +175,7 @@ Claude Code's prompt cache matches from the start of the assembled prompt and st
 
 **Contract for hook authors:** a hook that injects `additionalContext` puts its stable descriptive text first and its volatile fields at the tail of its own output, because a hook that opens with a volatile line breaks the cache for everything after it. Volatile fields include the branch name, commit and dirty-path counts, open-issue and pending-task counts, recent commit messages, the record's and tmb's paths, and any timestamp or PID.
 
-In tmb three hook commands inject context. At session start the role is one hook's text and the record's sections another's, with the list of changes made outside the chat last. The prompt-submit hook adds that list only when it has something new, and Claude Code places it after the Human's message, at the very tail. Review holds both to this order.
+In tmb three hook commands inject context. At session start the role is one hook's text and the record's sections another's, with the list of changes made outside the chat last. The prompt-submit hook adds that list only when it has something new, and Claude Code places it after the user's message, at the very tail. Review holds both to this order.
 
 ## See also
 

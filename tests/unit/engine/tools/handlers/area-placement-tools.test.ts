@@ -1,6 +1,6 @@
-// The tools reach an area's placements (trustmybot/tmb#308): code_graph_area_set places functions
-// and classes by path and qualified name, code_graph_area_list shows the placements and marks one
-// whose symbol is gone, and find, symbol and scope name a placed function's own areas and keep or
+// The tools reach the symbols an area holds by name (trustmybot/tmb#308): code_graph_area_set places functions
+// and classes by path and qualified name, code_graph_area_list shows them and marks one
+// no longer in the code, and find, symbol and scope name a placed function's own areas and keep or
 // drop it by them when they stay inside an area or leave one out.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -10,6 +10,7 @@ import { indexProject } from "../../../../../src/engine/workspace/fresh.ts";
 import { graphAreaRemove, graphAreas, graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
 import { graphFind, graphScope, graphSymbol } from "../code-graph-calls.ts";
 import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
+import { ToolSession } from "../../../../../src/engine/tools/server.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
@@ -82,41 +83,41 @@ async function writeAreas(): Promise<void> {
   await graphAreaUpsert(
     store,
     PLANNER,
-    { name: "billing", purpose: "Invoices.", placements: [{ path: "src/utils.ts", name: "formatInvoice" }, { path: "src/invoice.ts", name: "Invoice" }] },
+    { name: "billing", purpose: "Invoices.", symbols: [{ path: "src/utils.ts", name: "formatInvoice" }, { path: "src/invoice.ts", name: "Invoice" }] },
     context(),
   );
   await graphAreaUpsert(
     store,
     PLANNER,
-    { name: "login", purpose: "Sign-in.", placements: [{ path: "src/invoice.ts", name: "Invoice.sign" }, { path: "src/utils.ts", name: "hashPassword" }] },
+    { name: "login", purpose: "Sign-in.", symbols: [{ path: "src/invoice.ts", name: "Invoice.sign" }, { path: "src/utils.ts", name: "hashPassword" }] },
     context(),
   );
 }
 
-describe("code_graph_area_set takes placements", () => {
-  test("its schema takes placements of a path and a name, and no longer requires include", () => {
+describe("code_graph_area_set takes symbols", () => {
+  test("its schema takes symbols of a path and a name, and no longer requires include", () => {
     const schema = OPERATIONS.code_graph_area_set.inputSchema;
     expect(schema.required).toEqual(["name", "purpose"]);
-    expect(schema.properties.placements).toMatchObject({ type: "array", items: { type: "object", required: ["path", "name"], additionalProperties: false } });
+    expect(schema.properties.symbols).toMatchObject({ type: "array", items: { type: "object", required: ["path", "name"], additionalProperties: false } });
   });
 
-  test("an area with placements and no include is written, and its answer shows the placements", async () => {
-    const { area } = await graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "Invoices.", placements: [{ path: "src/utils.ts", name: "formatInvoice" }] }, context());
-    expect(area).toMatchObject({ name: "billing", include: [], placements: [{ path: "src/utils.ts", name: "formatInvoice" }], placed: 1, status: "ok" });
-    expect(area.placements[0]).not.toHaveProperty("gone");
+  test("an area with symbols and no include is written, and its answer shows the symbols", async () => {
+    const { area } = await graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "Invoices.", symbols: [{ path: "src/utils.ts", name: "formatInvoice" }] }, context());
+    expect(area).toMatchObject({ name: "billing", include: [], symbols: [{ path: "src/utils.ts", name: "formatInvoice" }], placed: 1, status: "ok" });
+    expect(area.symbols[0]).not.toHaveProperty("gone");
   });
 
-  test("an area with neither include nor placements is refused", async () => {
+  test("an area with neither include nor symbols is refused", async () => {
     const error = await refusal(graphAreaUpsert(store, PLANNER, { name: "empty", purpose: "x" }, context()));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("needs at least one pattern to include or one symbol placed by name");
-    const emptyLists = await refusal(graphAreaUpsert(store, PLANNER, { name: "empty", purpose: "x", include: [], placements: [] }, context()));
+    const emptyLists = await refusal(graphAreaUpsert(store, PLANNER, { name: "empty", purpose: "x", include: [], symbols: [] }, context()));
     expect(emptyLists.code).toBe("refused");
   });
 
-  test("a placement naming no symbol is refused with the name and the next step, and nothing is written", async () => {
+  test("a symbol not in the code is refused with the name and the next step, and nothing is written", async () => {
     const error = await refusal(
-      graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "x", placements: [{ path: "src/utils.ts", name: "formatInvoice" }, { path: "src/utils.ts", name: "chargeCard" }] }, context()),
+      graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "x", symbols: [{ path: "src/utils.ts", name: "formatInvoice" }, { path: "src/utils.ts", name: "chargeCard" }] }, context()),
     );
     expect(error.code).toBe("refused");
     expect(error.message).toContain("src/utils.ts#chargeCard");
@@ -125,25 +126,35 @@ describe("code_graph_area_set takes placements", () => {
     expect((await graphAreas(store, PLANNER, {}, context())).areas.map((a) => a.name)).not.toContain("billing");
   });
 
-  test("a placement missing its name is refused as invalid input", async () => {
-    const error = await refusal(graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "x", placements: [{ path: "src/utils.ts" }] }, context()));
+  test("a call that still says placements, their former name, writes them", async () => {
+    const session = new ToolSession(project, "host-a");
+    try {
+      const answer = await session.call("code_graph_area_set", { name: "billing", purpose: "Invoices.", placements: [{ path: "src/utils.ts", name: "formatInvoice" }] });
+      expect(JSON.parse((answer.content[0] as { text: string }).text).area).toMatchObject({ symbols: [{ path: "src/utils.ts", name: "formatInvoice" }], placed: 1 });
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a symbol missing its name is refused as invalid input", async () => {
+    const error = await refusal(graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "x", symbols: [{ path: "src/utils.ts" }] }, context()));
     expect(error.code).toBe("invalid_input");
-    expect(error.message).toContain("placements");
+    expect(error.message).toContain("symbols");
   });
 });
 
-describe("code_graph_area_list shows placements", () => {
-  test("each area lists its placements and how many it places; a placement whose symbol is gone is marked gone", async () => {
+describe("code_graph_area_list shows symbols", () => {
+  test("each area lists the symbols it holds by name and how many; one no longer in the code is marked gone", async () => {
     await writeAreas();
     const before = (await graphAreas(store, PLANNER, {}, context())).areas.find((a) => a.name === "billing")!;
-    expect(before).toMatchObject({ placed: 2, status: "ok", placements: [{ path: "src/utils.ts", name: "formatInvoice" }, { path: "src/invoice.ts", name: "Invoice" }] });
+    expect(before).toMatchObject({ placed: 2, status: "ok", symbols: [{ path: "src/utils.ts", name: "formatInvoice" }, { path: "src/invoice.ts", name: "Invoice" }] });
 
     write({ "src/utils.ts": UTILS.replace("formatInvoice", "renderInvoice") });
     commit("rename formatInvoice");
     await indexProject(project, store, { rebuild: false });
     const after = (await graphAreas(store, PLANNER, {}, context())).areas.find((a) => a.name === "billing")!;
     expect(after.status).toBe("broken");
-    expect(after.placements).toEqual([
+    expect(after.symbols).toEqual([
       { path: "src/utils.ts", name: "formatInvoice", gone: true },
       { path: "src/invoice.ts", name: "Invoice" },
     ]);

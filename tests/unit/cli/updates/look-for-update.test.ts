@@ -519,7 +519,7 @@ describe.skipIf(process.platform === "win32")("a prompt", () => {
     const log = path.join(scratch, "started.log");
     const release = path.join(scratch, "release");
     // The hook does not wait for it.
-    install(`#!/bin/sh\necho "$*" >>'${log}'\nwhile [ ! -e '${release}' ]; do sleep 0.05; done\n`);
+    install(`#!/bin/sh\necho "$*" >>'${log}'\nwhile [ -e "$0" ] && [ ! -e '${release}' ]; do sleep 0.05; done\n`);
     mkdirSync(stateDir, { recursive: true });
     anIntervalLater();
     try {
@@ -559,7 +559,7 @@ describe.skipIf(process.platform === "win32")("a prompt", () => {
   test("in mode notify has the planner, and no one else, tell the Human of a kept build, once", async () => {
     setUpdateMode(stateDir, "notify");
     await look();
-    const line = `Tell the Human this in your next answer, once: tmb-dev ${NEXT} is ready to install; ${version} is installed. Run \`tmb-dev update\` on the Human's yes.`;
+    const line = `Tell the user this in your next answer, once: tmb-dev ${NEXT} is ready to install; ${version} is installed. Run \`tmb-dev update\` on the user's yes.`;
     // None of these uses it up: an unattended run, a subagent, a session started as a worker, a session start.
     expect(await prompt({ env: { TMB_UNATTENDED: "1" } })).not.toContain(NEXT);
     expect(await prompt({ input: { agent_id: "a1", agent_type: "worker" } })).not.toContain(NEXT);

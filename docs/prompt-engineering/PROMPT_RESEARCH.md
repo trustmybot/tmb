@@ -1,6 +1,6 @@
 # Prompt research
 
-The research behind tmb's prompt rules, kept for the Human: why each rule was chosen, how strong its evidence is, and where the evidence comes from. Evidence tiers live on this page only. To place a prompt, use [`PROMPT_FILES.md`](PROMPT_FILES.md); to write or review one, the guide [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md).
+The research behind tmb's prompt rules, kept for the user: why each rule was chosen, how strong its evidence is, and where the evidence comes from. Evidence tiers live on this page only. To place a prompt, use [`PROMPT_FILES.md`](PROMPT_FILES.md); to write or review one, the guide [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md).
 
 The rules are grouped by prompt file type, and inside a group by evidence tier, strongest first, so a reader sees which claims rest on controlled studies. The [survey](#survey-prompt-file-types-across-coding-agents) at the end shows where the three file types come from.
 

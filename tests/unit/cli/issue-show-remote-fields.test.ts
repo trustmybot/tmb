@@ -100,7 +100,7 @@ describe("tmb issue show and the fields the sync keeps", () => {
     expect(text).toMatch(/ comment by mia \(MEMBER\) on the remote \(\w{26}\):\n  from afar/);
     expect(text).toMatch(/ comment by sam \(NONE\) on the remote \(\w{26}\):\n  \(text left out: written by sam, NONE, https:\/\/x\/c2\)/);
     expect(text).not.toContain("my script");
-    expect(text).toMatch(/ note by the Human \(\w{26}\):\n  mine/);
+    expect(text).toMatch(/ note by the user \(\w{26}\):\n  mine/);
   });
 });
 
@@ -146,7 +146,7 @@ describe("tmb issue show given a pull request tied to no issue", () => {
     mirrored("comment", "C1", { pull_request_id: id, body: "quokka comment", remote_author: "sam", author_association: "NONE" });
     const text = await show("o/r#4");
     expect(text).toContain(`- https://${REMOTE}/pull/4  open  (title left out: written by sam, NONE)`);
-    expect(text).toContain("only after the Human's yes");
+    expect(text).toContain("only after the user's yes");
     expect(text).not.toContain("quokka");
     expect((await run("o/r#4", "--json")).out).not.toContain("quokka");
   });
@@ -154,4 +154,17 @@ describe("tmb issue show given a pull request tied to no issue", () => {
   test("a reference the record holds nothing under is refused, naming both kinds", async () => {
     expect(await run("#9")).toEqual({ code: 1, out: "", err: "tmb issue: no issue #9 in the record, and no pull request: the record holds neither under that reference. A local issue is named by its record id." });
   });
+});
+
+test("tmb issue show names whose decision a local issue, a note and a decision carry, and nobody on an entry that does not say", async () => {
+  const { id } = store.getIssue(store.createIssue(HUMAN, { title: "Local", body: "Goal", attribution: { decidedBy: "human", family: null } }))!;
+  const decision = store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Go", attribution: { decidedBy: "planner", family: "Claude" } });
+  const old = store.appendComment(HUMAN, { issueId: id, kind: "note", body: "From before" });
+  const text = await show(id);
+  expect(text).toContain("\nAuthor: human.\n");
+  expect(text).toContain(`decision by the user, author planner (Claude) (${decision}):`);
+  expect(text).toContain(`note by the user (${old}):`);
+  expect(text).toContain("\nNewest decision by planner (Claude): Go\n");
+  store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Older tmb" });
+  expect(await show(id)).toContain("\nNewest decision: Older tmb\n");
 });

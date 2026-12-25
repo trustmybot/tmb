@@ -1,6 +1,6 @@
 // Pre-flight check of a local model server before a host starts, and pair comparison with `server`.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { checkLocalModel, LOCAL_ROLE_TOOLS, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, OPERATIONS, registerHostModels, sameRoleModel, servedCodeGraphToolNames, subagentRolesOf, withRoleModels } from "../../../../src/engine/index.ts";
+import { checkLocalModel, LOCAL_ROLE_TOOLS, LOCAL_SESSION_VARIABLES, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, localSessionEnvironment, localSessionOf, OPERATIONS, registerHostModels, sameRoleModel, servedCodeGraphToolNames, subagentRolesOf, withoutLocalSessionVariables, withRoleModels } from "../../../../src/engine/index.ts";
 import { openRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -114,8 +114,28 @@ describe("sameRoleModel and withRoleModels with server", () => {
 });
 
 describe("LOCAL_ROLE_TOOLS", () => {
-  test("names the short tool lists for the worker and the reviewer, each a served tmb tool, and leaves created roles out", () => {
+  test("names the short tool lists for the planner, the worker and the reviewer, each a served tmb tool, and leaves created roles out", () => {
     expect(LOCAL_ROLE_TOOLS).toEqual({
+      planner: [
+        "issue_create",
+        "issue_get",
+        "issue_list",
+        "issue_search",
+        "issue_note",
+        "issue_update",
+        "feature_start",
+        "feature_list",
+        "feature_brief",
+        "task_start",
+        "task_brief",
+        "task_close",
+        "task_abandon",
+        "check_dry_run",
+        "run_list",
+        "settings_get",
+        "code_graph_scope",
+        "code_graph_find",
+      ],
       worker: ["task_brief", "task_close", "code_graph_find", "code_graph_symbol"],
       reviewer: ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
     });
@@ -128,6 +148,21 @@ describe("LOCAL_ROLE_TOOLS", () => {
 
 describe("localRoleInstruction", () => {
   const hostTool = (tool: string) => `mcp__tmb__${tool}`;
+
+  test("builds the planner instruction with its tools, role, host-neutral default or adapter-supplied startOn sentence, optional-input rule, and no unattended wording", () => {
+    const planner = localRoleInstruction("planner", hostTool);
+    expect(planner).not.toMatch(/without asking/i);
+    expect(planner).not.toContain("Bash");
+    expect(planner).toContain(`tmb's tools are named ${LOCAL_ROLE_TOOLS.planner!.map(hostTool).join(", ")}.`);
+    expect(planner).toContain('On each call to a tool of tmb\'s, pass role "planner".');
+    expect(planner).toContain("Start a worker or a reviewer only by running the startOn command of its brief, then read task_brief or feature_brief when it ends.");
+    expect(planner).toContain("Leave out each optional input of a tool that you do not need.");
+
+    const hostSentence = "Start a worker or a reviewer with escalated permissions, then read its brief.";
+    const withHost = localRoleInstruction("planner", hostTool, hostSentence);
+    expect(withHost).toContain(hostSentence);
+    expect(withHost).not.toContain("running the startOn command of its brief,");
+  });
 
   test("builds the worker instruction with host-named tools, role, task_close end and optional-input rule", () => {
     expect(localRoleInstruction("worker", hostTool)).toBe(
@@ -156,5 +191,24 @@ describe("localRoleInstruction", () => {
     expect(localRoleInstruction("worker", (tool) => `host:${tool}`)).toContain(
       "tmb's tools are named host:task_brief, host:task_close, host:code_graph_find, host:code_graph_symbol.",
     );
+  });
+});
+
+describe("localSessionEnvironment, localSessionOf and withoutLocalSessionVariables", () => {
+  test("round-trips server, model and optional effort and strips them cleanly", () => {
+    expect(LOCAL_SESSION_VARIABLES).toEqual(["TMB_LOCAL_SERVER", "TMB_LOCAL_MODEL", "TMB_LOCAL_EFFORT"]);
+    const withEffort = localSessionEnvironment({ server: SERVER, model: "gpt-oss:20b", effort: "medium" });
+    expect(localSessionOf(withEffort)).toEqual({ server: SERVER, model: "gpt-oss:20b", effort: "medium" });
+
+    const withoutEffort = localSessionEnvironment({ server: SERVER, model: "gpt-oss:20b" });
+    expect(localSessionOf(withoutEffort)).toEqual({ server: SERVER, model: "gpt-oss:20b" });
+
+    expect(localSessionOf({})).toBeUndefined();
+    expect(localSessionOf({ TMB_LOCAL_SERVER: SERVER })).toBeUndefined();
+    expect(localSessionOf({ TMB_LOCAL_MODEL: "gpt-oss:20b" })).toBeUndefined();
+
+    const stripped = withoutLocalSessionVariables({ ...withEffort, KEEP: "yes" });
+    expect(stripped).toEqual({ KEEP: "yes" });
+    expect(localSessionOf(stripped)).toBeUndefined();
   });
 });

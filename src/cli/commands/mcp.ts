@@ -5,7 +5,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, roleFilesFailures, writeRoleFiles } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { bringGraphTools, codeGraphInUse, type GraphToolsOptions, hasProject, loadedCodeGraph, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
+import { bringGraphTools, codeGraphInUse, type GraphToolsOptions, hasProject, loadedCodeGraph, localSessionOf, openProjectStore, projectRootOf, recordProgramMove, roleStartOf, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
 import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { followUpdates, type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, readUpdateMode, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
@@ -206,8 +206,10 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     // The language tools the code graph misses are installed, and the graph rebuilt, while the server answers.
     const ended = new AbortController();
     const installing = bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ended: ended.signal, ...this.graphTools });
+    const start = roleStartOf(this.runtime.env);
+    const localRoleStart = start?.requestedModel === undefined ? undefined : { id: start.id, model: start.requestedModel };
     // A check that starts tmb must not find the host's variables naming the real project.
-    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), activity: activityProbeOf(HOST_ADAPTERS), onTmbFiles });
+    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), onTmbFiles });
     onEnd();
     ended.abort();
     // A download or a build still running would keep the process alive, however long it takes.

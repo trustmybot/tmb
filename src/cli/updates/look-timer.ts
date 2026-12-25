@@ -56,5 +56,5 @@ export function updateNotice(updater: Updater): string | null {
   const staged = updater.staged();
   if (staged === null || !updater.firstNoticeOf(staged.version)) return null;
   const { name } = updater.program;
-  return `Tell the Human this in your next answer, once: ${name} ${staged.version} is ready to install; ${updater.options.version} is installed. Run \`${name} update\` on the Human's yes.`;
+  return `Tell the user this in your next answer, once: ${name} ${staged.version} is ready to install; ${updater.options.version} is installed. Run \`${name} update\` on the user's yes.`;
 }

@@ -69,7 +69,7 @@ export class FeatureReviewService {
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, dir, panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
     if (panel !== null) return this.panelBrief(found, brief, panel);
-    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand);
+    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
     if (review === null) removeReviewWorktree(store, this.context.projectDir, found);
@@ -123,7 +123,7 @@ export class FeatureReviewService {
     const given = validateInput<ReviewRecordInput>("feature_review", reviewRecordSchema, input);
     // The permission table lets only the reviewer, and the planner for its ruling on a panel, record a review: both are agents.
     if (actor.kind !== "agent") {
-      throw new HandlerError("refused", `only the reviewer records a review, and the planner its ruling on a panel review; the Human waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);
+      throw new HandlerError("refused", `only the reviewer records a review, and the planner its ruling on a panel review; the user waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);
     }
     const blocking = given.blocking ?? [];
     const notes = given.notes ?? [];
@@ -235,12 +235,12 @@ export class FeatureReviewService {
       return { localMerge: null, next };
     }
     // The freeze holds here too: approving is this repo's opening of a pull request.
-    const notYet = this.store.activeFreeze() === null ? waits : "the project is frozen; once the Human unfreezes it, a pass or a waiver recorded again approves it";
+    const notYet = this.store.activeFreeze() === null ? waits : "the project is frozen; once the user unfreezes it, a pass or a waiver recorded again approves it";
     if (notYet !== null) return { localMerge: null, next: `the repository has no remote, and ${feature.name} is not approved yet: ${notYet}` };
     this.store.updateFeature(this.actor, feature.id, { state: APPROVED });
     this.moveIssuesInReview(feature);
     const localMerge = { dir, command: localMergeCommand(feature.baseBranch, feature.name), otherwise: endReadyLine("feature", feature.name) };
-    return { localMerge, next: `the repository has no remote, so no pull request opens: ${feature.name} is approved, for the Human to merge locally as localMerge says` };
+    return { localMerge, next: `the repository has no remote, so no pull request opens: ${feature.name} is approved, for the user to merge locally as localMerge says` };
   }
 
   async waive(input: unknown): Promise<WaiveResult> {
@@ -310,7 +310,7 @@ export class FeatureReviewService {
     if ("problem" in compared) {
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: tmb cannot compare the tests of ${feature.name}, since at ${compared.commit} ${compared.problem}\nFix the pr_tests command or report, or ask the Human to.`,
+        `${refusal.notDone}: tmb cannot compare the tests of ${feature.name}, since at ${compared.commit} ${compared.problem}\nFix the pr_tests command or report, or ask the user to.`,
       );
     }
     if (compared.regressions.length > 0) {
@@ -324,7 +324,7 @@ export class FeatureReviewService {
       const count = compared.missing.length;
       throw new HandlerError(
         "refused",
-        `${refusal.notDone}: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report): ${regressionsText(compared.missing)}. The planner fixes them in a task on ${feature.name}; the Human can unset pr_tests to get past this gate.`,
+        `${refusal.notDone}: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report): ${regressionsText(compared.missing)}. The planner fixes them in a task on ${feature.name}; the user can unset pr_tests to get past this gate.`,
       );
     }
     return true;
@@ -365,7 +365,7 @@ const staleNote = (review: { notLinkedStale?: string } | null): Pick<FeatureBrie
 /** The Human's waiver of a tip tmb did not make: the planner settles the commit first. */
 const WAIVER_NOT_RECORDED: TipRefusal = {
   notDone: "the waiver was not recorded",
-  remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then the Human waives the review again",
+  remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then the user waives the review again",
 };
 
 /** The reviewer's pass, as the suite's gate refuses it. */

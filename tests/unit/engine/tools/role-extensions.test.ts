@@ -108,18 +108,18 @@ describe("a failed agent-file write", () => {
     expect(store.history(row.id).at(-1)!.data).toEqual({ detail: "disk full", state: "broken" });
   });
 
-  test("after team_role_change, the tool still succeeds and the changed role's agent row is broken", async () => {
+  test("after team_role_permission_set, the tool still succeeds and the changed role's agent row is broken", async () => {
     await session.call("team_role_create", DESIGNER);
     writeError = new Error("permission denied");
-    const changed = await session.call("team_role_change", { for_role: "designer", permission: "issue.note", change: "grant" });
+    const changed = await session.call("team_role_permission_set", { for_role: "designer", permission: "issue.note", change: "grant" });
     expect(changed.isError).toBeFalsy();
     expect(agents()[0]).toMatchObject({ name: "designer", state: "broken" });
   });
 
-  test("after team_role_change on a shipped role, nothing is marked", async () => {
+  test("after team_role_permission_set on a shipped role, nothing is marked", async () => {
     await session.call("team_role_create", DESIGNER);
     writeError = new Error("permission denied");
-    const changed = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
+    const changed = await session.call("team_role_permission_set", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(changed.isError).toBeFalsy();
     expect(agents()[0]!.state).toBe("installed");
   });

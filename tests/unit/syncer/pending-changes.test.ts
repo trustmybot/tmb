@@ -1,9 +1,12 @@
 // The syncer's later try of a change of the Human's that GitHub did not take at once: sent once, only what waits and may be sent, and
 // settled whatever comes of it. GitHub is a stand-in that holds one issue: no network, no `gh`.
+import { join } from "node:path";
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Request, syncProject, writeIssue } from "../../../src/syncer/index.ts";
-import { moveIssues, runTool } from "../../lib/record.ts";
+import { closeIssuesIfDone, moveIssues, runTool, sendPendingChanges } from "../../lib/record.ts";
+import { writeOldPublishedRecord } from "../../lib/old-publish.ts";
 import { sendCheck } from "../../lib/send-check.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, openedStore, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
@@ -81,7 +84,7 @@ function github() {
           return ok(issue.issue_field_values);
         }
         const name = typeof fields.status === "string" ? { status: { name: fields.status } } : {};
-        change({ ...fields, ...name, ...(Array.isArray(fields.labels) ? { labels: fields.labels.map((name) => ({ name })) } : {}) }, new Date().toISOString().replace(/\.\d+Z$/, "Z"));
+        change({ ...fields, ...name, ...(Array.isArray(fields.labels) ? { labels: fields.labels.map((name) => ({ name })) } : {}), ...(Array.isArray(fields.assignees) ? { assignees: fields.assignees.map((login) => ({ login })) } : {}) }, new Date().toISOString().replace(/\.\d+Z$/, "Z"));
         await inTheWay.writing?.(fields);
         return ok(issue);
       },
@@ -140,7 +143,9 @@ describe("a waiting change", () => {
     await poll(remote);
     expect(remote.sent).toEqual([{ title: "New" }]);
     expect(held().title).toBe("New");
-    expect(only()).toMatchObject({ state: "applied", why: null, sendingUntil: null });
+    expect(only()).toMatchObject({ state: "applied", why: null });
+    // The time its send ended: a send of it reached GitHub.
+    expect(Date.parse(only().sendingUntil!)).toBeLessThanOrEqual(Date.now());
     const actorOf = (kind: string) => withStore((store) => store.history(issueId()).filter((event) => (event as any).recordKind === kind || kind === "issue").at(-1)!.actor);
     expect(actorOf("issue")).toMatchObject({ kind: "human" });
     await poll(remote);
@@ -790,7 +795,7 @@ describe("a send whose answer was lost", () => {
     expect(guardOf(field)).toBeNull();
   });
 
-  test.each(SENDS)("of the Human's own edit of the $field is judged so too", async ({ field, mine, back: before, event }) => {
+  test.each(SENDS)("of the user's own edit of the $field is judged so too", async ({ field, mine, back: before, event }) => {
     const remote = await ready();
     lost(remote, "after");
     const input = inputOf(field, mine);
@@ -904,7 +909,7 @@ describe("a send whose answer was lost", () => {
     await edit(remote.writer, { take_remote: ["title"] });
     await poll(remote);
     expect(remote.sent).toEqual([]);
-    expect(only()).toMatchObject({ state: "discarded", why: "the Human kept GitHub's value; an earlier send of it may have reached GitHub" });
+    expect(only()).toMatchObject({ state: "discarded", why: "the user kept GitHub's value; an earlier send of it may have reached GitHub" });
   });
 
   test("of an issue closed or moved on GitHub since: the Human is asked about the closed one, and nothing goes to another repository", async () => {
@@ -1332,11 +1337,9 @@ describe("an edit the Human takes back in a call that also asks GitHub", () => {
   test("while it is being sent already says so, and nothing of the call is done", async () => {
     const remote = await synced();
     keep("title", "New", "Old", { sendingUntil: new Date(Date.now() + 60_000).toISOString() });
-    for (const taken of [{ take_remote: ["title"] }, { title: "Old" }]) {
-      const { message } = await refusal(edit(remote.writer, { ...taken, body: "Text" }));
-      expect(message).toMatch(/an earlier change to its title is being sent to GitHub now/);
-      expect(message).not.toContain("dropped");
-    }
+    const { message } = await refusal(edit(remote.writer, { take_remote: ["title"], body: "Text" }));
+    expect(message).toMatch(/an earlier change to its title is being sent to GitHub now/);
+    expect(message).not.toContain("dropped");
     expect(remote.sent).toEqual([]);
     expect(only().state).toBe("waiting");
   });
@@ -1648,6 +1651,47 @@ describe("the guard of a value on GitHub", () => {
   });
 });
 
+test.each(["close", "reopen"] as const)("an issue made in tmb, and published by an older tmb to a server that names no status: a %s is sent, with nothing asked", async (move) => {
+  const remote = github();
+  withStore((store) => {
+    const { issueId } = writeOldPublishedRecord({ store, path: join(dir, ".tmb", "trajectory.db") });
+    store.mirror.updateMirrored(SYNCER, "issue", issueId, { remote: REMOTE, remote_url: `https://${REMOTE}/issues/1` });
+    expect(store.getIssue(issueId)!.status).not.toBeNull();
+  });
+  if (move === "reopen") remote.change({ state: "closed", state_reason: "completed" }, "2026-11-27T00:00:00Z", "ClosedEvent");
+  await poll(remote);
+  await edit(remote.writer, { state: move === "close" ? "closed" : "open" });
+  expect(remote.sent).toEqual([{ state: move === "close" ? "closed" : "open" }]);
+  expect(held().state).toBe(move === "close" ? "closed" : "open");
+  expect(changes().map(({ state }) => state)).toEqual(["applied"]);
+});
+
+test("one an older tmb has synced since, with its status kept, and that did not change on GitHub after: its close is sent", async () => {
+  const remote = github();
+  withStore((store) => {
+    const { issueId } = writeOldPublishedRecord({ store, path: join(dir, ".tmb", "trajectory.db") });
+    store.mirror.updateMirrored(SYNCER, "issue", issueId, { title: "Old" });
+  });
+  await poll(remote);
+  // What the older tmb's sync left: it wrote no event of the status, and kept it.
+  const db = new Database(join(dir, ".tmb", "trajectory.db"));
+  db.run("UPDATE issues SET status = 'todo'");
+  db.close();
+  expect(held().status).toBe("todo");
+  // No sync reads it again, as GitHub's list names only what changed since the last one.
+  expect(await edit(remote.writer, { state: "closed" })).toMatchObject({ changed: ["state"] });
+  expect(remote.sent).toEqual([{ state: "closed" }]);
+});
+
+test("one that no sync read since shows GitHub's state with its token, and never waits for a status that server does not name", async () => {
+  const remote = github();
+  withStore((store) => void writeOldPublishedRecord({ store, path: join(dir, ".tmb", "trajectory.db") }));
+  const close = (more: Record<string, unknown> = {}) => withStore((store) => runTool("issue_update", store, HUMAN, { id: store.listIssues({})[0]!.id, state: "closed", ...more }, { projectDir: dir, remoteIssues: remote.writer }));
+  const { conflicts } = await close().then(() => ({ conflicts: [] }), (error) => error as { conflicts: { token: string }[] });
+  await close({ replace_remote: { state: conflicts[0]!.token } });
+  expect(remote.sent).toEqual([{ state: "closed" }]);
+});
+
 describe("two writes of one value at a time", () => {
   type Values = Record<string, unknown>;
   /** Each value: the edit on its way, a later one of the same value, what a write of the later one sends, and someone's own change on GitHub. */
@@ -1739,6 +1783,40 @@ describe("two writes of one value at a time", () => {
     expect(error.message).toContain("Your change to its title is not kept: another change of yours");
     expect(error.message).toContain("Your change to its body is kept, and the next sync sends it.");
     expect(live().map(({ value }) => value).sort()).toEqual(["Second", "Text"]);
+  });
+
+  test.each([
+    ["labels", { labels: ["area/tests"] }, { labels: [{ name: "a" }] }],
+    ["assignees", { assignees: ["ann"] }, { assignees: [{ login: "bo" }] }],
+  ])("a change to its %s with no update time of the issue in the record reads that issue, shows what it holds, and the answer is made", async (field, input, held) => {
+    const remote = await ready();
+    remote.change(held, later(0));
+    const id = issueId();
+    withStore((store) => store.mirror.updateMirrored(SYNCER, "issue", id, { remote_updated_at: null }));
+    remote.asked.length = 0;
+    const error = await refusal(edit(remote.writer, input));
+    expect(remote.asked[0]!.path).toMatch(/\/issues\/1$/);
+    expect(error.message).not.toContain("tmb sync");
+    expect(error.message).toContain("replace_remote");
+    expect(error.conflicts).toMatchObject([{ field, theirs: [field === "labels" ? "a" : "bo"] }]);
+    await edit(remote.writer, { ...input, replace_remote: { [field]: error.conflicts[0].token } });
+    expect(remote.sent).toEqual([input]);
+    expect(live()).toEqual([]);
+  });
+
+  test("a type or a label is recorded as GitHub's answer names it, and refused where GitHub refuses it, whichever GitHub does with a name it lacks", async () => {
+    const remote = await ready();
+    remote.change({ type: { name: "Task" } }, later(0));
+    await poll(remote);
+    // GitHub matches the type in another letter case, and makes the label.
+    remote.inTheWay.write = (fields) => (remote.change({ ...(fields.type === undefined ? {} : { type: { name: "Bug" } }), ...(fields.labels === undefined ? {} : { labels: [{ name: "area/tests" }] }) }, later(0)), ok(remote.issue()));
+    await edit(remote.writer, { type: "bug", labels: ["area/tests"] });
+    expect(withStore((store) => store.getIssue(issueId()))).toMatchObject({ type: "Bug", labels: ["area/tests"] });
+    // GitHub takes neither.
+    remote.inTheWay.write = () => status(422);
+    for (const input of [{ type: "task" }, { labels: ["theme/docs-drift"] }]) expect((await refusal(edit(remote.writer, input))).message).toContain("GitHub refused the change: no");
+    expect(withStore((store) => store.getIssue(issueId()))).toMatchObject({ type: "Bug", labels: ["area/tests"] });
+    expect(live()).toEqual([]);
   });
 
   test("labels GitHub takes only in part are what the later labels replace", async () => {
@@ -1915,16 +1993,38 @@ describe("a newer edit GitHub takes only in part, or not at all, over an older c
     expect([rowsOf("title"), rowsOf("labels")]).toEqual([["waiting"], ["waiting"]]);
   });
 
-  test("an answer with no status reads as an issue that has none, so the edit is refused as taken in part and the older change is over", async () => {
+  test("an answer that leaves the status out says nothing of it, so the edit waits, and the next sync finds it made", async () => {
     const remote = await ready();
+    remote.change({ status: { name: "Todo" } }, later(0));
+    await poll(remote);
     keep("state", { state: "open", status: "in_review" }, { state: "open", status: "todo" });
     remote.inTheWay.write = () => {
       const { status: _leftOut, ...answer } = remote.issue();
       return ok(answer);
     };
-    expect((await refusal(edit(remote.writer, { status: "in_progress" }))).message).toContain("it holds none, with the issue open");
-    expect(rowsOf("state")).toEqual(["discarded", "applied_in_part"]);
-    expect(guardOf("state")).toBeNull();
+    expect(await edit(remote.writer, { status: "in_progress" })).toMatchObject({ changed: [], pending: [{ state: "waiting", why: expect.stringContaining("leaves out its status") }] });
+    expect(rowsOf("state")).toEqual(["discarded", "waiting"]);
+    expect(guardOf("state")).toMatchObject({ sent: true });
+    remote.inTheWay.write = undefined;
+    remote.change({ status: { name: "In progress" } }, later(60));
+    await poll(remote);
+    expect(rowsOf("state")).toEqual(["discarded", "applied"]);
+  });
+
+  test("a status is not written over one GitHub's answer leaves out, and a server that names no status takes a state as before", async () => {
+    const remote = await ready();
+    const { status: _none, ...unnamed } = remote.issue();
+    await edit(remote.writer, { state: "closed" });
+    expect(remote.sent).toEqual([{ state: "closed" }]);
+    remote.change({ ...unnamed, state: "open", status: { name: "Todo" } }, later(0));
+    await poll(remote);
+    remote.inTheWay.read = () => ok(unnamed);
+    expect(await edit(remote.writer, { status: "in_progress" })).toMatchObject({ changed: [], pending: [{ state: "waiting", why: expect.stringContaining("leaves out its status, so tmb cannot tell") }] });
+    expect(remote.sent).toHaveLength(1);
+    remote.inTheWay.read = undefined;
+    await poll(remote);
+    expect(remote.sent.slice(1)).toEqual([{ status: "In progress" }]);
+    expect(held().status).toBe("in_progress");
   });
 
   test("a priority its write's answer leaves out waits, and the older change is over", async () => {
@@ -2065,4 +2165,141 @@ describe("a close that waits while tmb itself moves the issue's status", () => {
     await poll(remote);
     expect(only().state).toBe("applied");
   });
+});
+
+describe("an issue whose work is merged", () => {
+  const TICKED = "## Required outcomes\n- [x] a";
+  /** GitHub and a record that read it, with a body, and its one task's work on the base branch. */
+  async function merged(body: string): Promise<GitHub> {
+    const remote = await synced();
+    remote.change({ body, issue_field_values: [priorityValue("High")] }, "2026-11-27T00:00:00Z");
+    await poll(remote);
+    withStore((store) => {
+      const task = store.appendTask(HUMAN, { issueId: issueId(), title: "t", state: "in_progress", featureId: null });
+      store.updateTask(HUMAN, task, { reviewMode: "truest" });
+      store.updateTask(HUMAN, task, { state: "done", move: { cause: "merged", causeRef: null } });
+    });
+    return remote;
+  }
+  const OPEN = "## Required outcomes\n- [ ] a";
+  /** GitHub's clock goes on between a call's two writes. */
+  const goOn = (remote: GitHub) => (remote.inTheWay.write = () => void setSystemTime(new Date(Date.now() + 2_000)));
+
+  test.each(["the call", "a sync"])("is closed by %s that sends the body that settles it and a priority", async (by) => {
+    const remote = await merged(OPEN);
+    if (by === "a sync") await edit(down, { body: TICKED, priority: "low" });
+    goOn(remote);
+    if (by === "a sync") await poll(remote);
+    else await edit(remote.writer, { body: TICKED, priority: "low" });
+    expect(remote.issue()).toMatchObject({ state: "closed", body: TICKED });
+    expect(held()).toMatchObject({ state: "closed", priority: "low" });
+  });
+
+  test("is closed at once though GitHub refuses the priority beside the body", async () => {
+    const remote = await merged(OPEN);
+    remote.inTheWay.write = (fields) => ("issue_field_values" in fields ? status(422) : undefined);
+    expect((await refusal(edit(remote.writer, { body: TICKED, priority: "low" }))).message).toContain("its priority was not changed");
+    expect(remote.issue().state).toBe("closed");
+  });
+
+  test("is not closed at once where someone changed it between the two writes: the next sync reads that first", async () => {
+    const remote = await merged(OPEN);
+    remote.inTheWay.write = (fields) => {
+      if (!("issue_field_values" in fields)) return undefined;
+      remote.change({ title: "Theirs" }, later(5), "RenamedTitleEvent");
+      setSystemTime(new Date(Date.now() + 10_000));
+      return undefined;
+    };
+    await edit(remote.writer, { body: TICKED, priority: "low" });
+    expect(remote.issue()).toMatchObject({ state: "open", title: "Theirs" });
+    remote.inTheWay.write = undefined;
+    await poll(remote);
+    expect(held()).toMatchObject({ state: "closed", title: "Theirs" });
+  });
+
+  test("and which someone closed as not planned since the last read keeps that reason", async () => {
+    const remote = await merged(TICKED);
+    remote.change({ state: "closed", state_reason: "not_planned" }, "2026-11-27T00:00:00Z", "ClosedEvent");
+    const store = openedStore();
+    await closeIssuesIfDone(store, SYNCER, [issueId()], remote.writer);
+    expect(remote.sent).toEqual([]);
+    expect(held().state).toBe("open");
+    await poll(remote);
+    expect(withStore((each) => each.mirror.rowOf("issue", issueId()))).toMatchObject({ state: "closed", state_reason: "not_planned" });
+  });
+});
+
+describe("a value set back while its change is on its way", () => {
+  test("that had answered a conflict no sync had read: the value set last is sent over tmb's own write", async () => {
+    const remote = await synced();
+    remote.change({ title: "Theirs" }, secondsAfter(new Date().toISOString(), -60), "RenamedTitleEvent");
+    const { conflicts } = await edit(remote.writer, { title: "New" }).then(() => ({ conflicts: [] }), (error) => error as { conflicts: { token: string }[] });
+    remote.inTheWay.writing = async () => {
+      remote.inTheWay.writing = undefined;
+      expect(await edit(remote.writer, { title: "Old" })).toMatchObject({ pending: [{ state: "waiting" }] });
+    };
+    await edit(remote.writer, { title: "New", replace_remote: { title: conflicts[0]!.token } });
+    await poll(remote);
+    expect(remote.sent).toEqual([{ title: "New" }, { title: "Old" }]);
+    expect(held().title).toBe("Old");
+  });
+
+  test.each([["at once", undefined], ["after a third value, which waits", { title: "Third" }]] as const)("%s, with a sync before that write lands: the sync takes nothing GitHub holds then for its end", async (_how, between) => {
+    const remote = await synced();
+    remote.inTheWay.write = async () => {
+      remote.inTheWay.write = undefined;
+      if (between !== undefined) await edit(remote.writer, between);
+      expect(await edit(remote.writer, { title: "Old" })).toMatchObject({ pending: [{ state: "waiting" }] });
+      await poll(remote);
+      return undefined;
+    };
+    await edit(remote.writer, { title: "New" });
+    await poll(remote);
+    expect(remote.sent).toEqual([{ title: "New" }, { title: "Old" }]);
+    expect(held().title).toBe("Old");
+  });
+
+  test.each([
+    ["title", { title: "New" }, { title: "Old" }],
+    ["body", { body: "New" }, { body: "" }],
+    ["labels", { labels: ["area/tests"] }, { labels: ["a"] }],
+    ["priority", { priority: "low" }, { priority: "high" }],
+  ] as const)("of the %s ends with the value set last", async (field, first, second) => {
+    const remote = await synced();
+    remote.change({ issue_field_values: [priorityValue("High")] }, "2026-11-27T00:00:00Z");
+    await poll(remote);
+    remote.inTheWay.writing = async () => {
+      remote.inTheWay.writing = undefined;
+      expect(await edit(remote.writer, second)).toMatchObject({ changed: [], pending: [{ field, state: "waiting" }] });
+      // A sync meanwhile sends nothing: what GitHub holds now is not how that write ends.
+      await poll(remote);
+      expect(remote.sent).toHaveLength(1);
+    };
+    await edit(remote.writer, first);
+    await poll(remote);
+    expect(remote.sent).toHaveLength(2);
+    expect(held()).toMatchObject(second);
+    expect(withStore((store) => store.pendingChanges.live(issueId()))).toEqual([]);
+  });
+});
+
+test("a list of GitHub's that never ends for one issue holds back no other issue's change", async () => {
+  const remote = await synced();
+  const store = openedStore();
+  const second = store.mirror.createMirrored(SYNCER, "issue", { title: "Old", body: "", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "I2", remote_url: `https://${REMOTE}/issues/2`, remote_updated_at: READ });
+  keep("milestone", "M9", null);
+  store.pendingChanges.keep(HUMAN, { issueId: second, field: "title", value: "New", base: "Old", baseUpdatedAt: READ, askedAt: new Date().toISOString(), state: "waiting", why: null, theirs: null });
+  let pages = 0;
+  const ask: Ask = async (request) => {
+    if (!request.path.includes("milestones")) return ok({ ...remote.issue(), node_id: request.path.endsWith("/2") ? "I2" : "I1" });
+    pages += 1;
+    return { ...ok([]), headers: { link: `<https://api.github.com/repos/trustmybot/tmb/milestones?page=${pages + 1}>; rel="next"` } } as Answer;
+  };
+  const sent: string[] = [];
+  await sendPendingChanges(store, REMOTE, (target, change, beforeSend) =>
+    writeIssue({ target, edit: change, beforeSend, ask, send: async ({ path, fields }) => (sent.push(path), ok({ ...remote.issue(), node_id: "I2", ...fields })) }));
+  expect(pages).toBe(100);
+  expect(sent).toEqual(["repos/trustmybot/tmb/issues/2"]);
+  expect(store.pendingChanges.list(second)).toMatchObject([{ state: "applied" }]);
+  expect(only()).toMatchObject({ state: "waiting", why: expect.stringContaining("could not be read to its end") });
 });

@@ -49,7 +49,7 @@ export function roleList(store: Store, actor: Actor, input: unknown, context?: O
   validateInput("team_role_list", roleListSchema, input);
   const changes = changesInForce(store);
   const created = store.listRoles().map(({ name }): RoleView => {
-    const start = context === undefined ? null : hostStartOf(store, actor, name, context.tmbCommand);
+    const start = context === undefined ? null : hostStartOf(store, actor, name, context.tmbCommand, context.localSession);
     return { ...viewOf(store, name, changes), ...(start === null ? {} : { startOn: { ...start(agentStartLine(name), context!.projectDir), instructions: AGENT_INSTRUCTIONS } }) };
   });
   return [...Object.keys(DEFAULT_ROLES).map((role) => viewOf(store, role, changes)), ...created];
@@ -94,7 +94,7 @@ export type RoleChangeResult = { id: string; changed: boolean; role: RoleView };
 
 /** Grants or revokes one permission for one role, recording who did it; a change that changes nothing records nothing. */
 export function roleChange(store: Store, actor: Actor, input: unknown, _context?: OperationContext): RoleChangeResult {
-  const given = validateInput<{ for_role: string; permission: string; change: "grant" | "revoke" }>("team_role_change", roleChangeSchema, input);
+  const given = validateInput<{ for_role: string; permission: string; change: "grant" | "revoke" }>("team_role_permission_set", roleChangeSchema, input);
   const changes = changesInForce(store);
   refuseChange(store, actor, given.for_role, given.permission, given.change, changes);
   const holds = effectivePermissions(given.for_role, changes).has(given.permission as Permission);
@@ -139,7 +139,7 @@ export function roleCreate(store: Store, actor: Actor, input: unknown, _context?
     if (refusal !== null) throw new HandlerError("refused", refusal);
   }
   return store.transaction(() => {
-    if (createdRole(store, name) !== null) throw new HandlerError("refused", `the role ${name} already exists; change its permissions with team_role_change, or delete it with team_role_delete first`);
+    if (createdRole(store, name) !== null) throw new HandlerError("refused", `the role ${name} already exists; change its permissions with team_role_permission_set, or delete it with team_role_delete first`);
     const id = store.createRole(actor, { name, purpose: given.purpose.trim(), prompt: given.prompt });
     const changes = changesInForce(store);
     for (const permission of permissions) refuseChange(store, actor, name, permission, "grant", changes);

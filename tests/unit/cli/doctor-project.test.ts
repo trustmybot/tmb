@@ -193,13 +193,13 @@ describe("the project", () => {
     writeFileSync(config, `labels.groups.theme.labels."theme/regression" = ""\n${readFileSync(config, "utf8")}`);
     const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
     expect(settings!.summary).toBe("the labels in the config file fail the rules, so tmb uses its default list: the label theme/regression has no description: every label has a description of what it means, got \"\"");
-    expect(settings!.fix!.say).toBe(`fix labels in ${config}, or ask the Human to`);
+    expect(settings!.fix!.say).toBe(`fix labels in ${config}, or ask the user to`);
 
     // A repo's own list is named with its repo.
     writeFileSync(config, `${readFileSync(config, "utf8")}\n[repos.web]\nbase_branch = "main"\nlabels.groups.Bad.labels = {}\n`);
     const own = of(runChecks(env({ cwd: other })), "settings").find((finding) => finding.summary.includes("of the repo web"))!;
     expect(own.summary).toStartWith('the labels of the repo web in the config file fail the rules, so tmb uses its default list: the label group "Bad"');
-    expect(own.fix!.say).toBe(`fix repos."web".labels in ${config}, or ask the Human to`);
+    expect(own.fix!.say).toBe(`fix repos."web".labels in ${config}, or ask the user to`);
   });
 
   test("runs and tasks with a start and no end are shown for the planner to decide", () => {

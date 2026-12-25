@@ -79,7 +79,7 @@ describe("tmb search in a project with a code graph", () => {
     gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.sh": "applyDiscount() {\n  echo \"$1\"\n}\n", "src/mail.sh": "postLetter() {\n  echo sent\n}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
     const planner = (tool: string, input: Record<string, unknown>) => runTool(tool, store, PLANNER, input, { projectDir: dir });
-    await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", asked_as: "bargain, coupon", include: ["src/pricing/**"] });
+    await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", search_terms: "bargain, coupon", include: ["src/pricing/**"] });
     await planner("code_graph_area_set", { name: "mail", purpose: "Messages.", include: ["src/mail.sh"] });
     await planner("code_graph_concept_set", { name: "Discount rule", kind: "rule", body: "It is never negative.", anchors: ["src/pricing/discount.sh#applyDiscount"] });
     issue = store.createIssue(HUMAN, { title: "The discount is wrong" });

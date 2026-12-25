@@ -60,8 +60,8 @@ export function firstRunSection(env: FeedbackEnv): string {
   if (pending === "notice") {
     return `${FEEDBACK_HEADING}\n\nThis is the first session of ${name} on this machine. tmb's feedback program is on for the ${channel} channel. ${explained}`;
   }
-  const question = `tmb's feedback program is off on the ${channel} channel until the Human joins: it needs their answer. \`${name} feedback on\` joins and \`${name} feedback off\` declines; no answer leaves it off, and the next session start asks again.`;
-  return `${FEEDBACK_HEADING}\n\nThe Human has not yet answered whether to join for ${name} on this machine. ${question} ${explained}`;
+  const question = `tmb's feedback program is off on the ${channel} channel until the user joins: it needs their answer. \`${name} feedback on\` joins and \`${name} feedback off\` declines; no answer leaves it off, and the next session start asks again.`;
+  return `${FEEDBACK_HEADING}\n\nThe user has not yet answered whether to join for ${name} on this machine. ${question} ${explained}`;
 }
 
 /**

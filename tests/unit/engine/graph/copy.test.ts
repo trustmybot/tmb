@@ -9,8 +9,9 @@ import { programOf } from "../../../../src/engine/platform/index.ts";
 
 setDefaultTimeout(30_000);
 
-test("the lists hold exactly the names src/engine/graph/index.ts takes from code-graph", () => {
-  const source = readFileSync(path.resolve(import.meta.dir, "..", "..", "..", "..", "src", "engine", "graph", "index.ts"), "utf8");
+test("the lists hold exactly the names index.ts and former-field-names.ts in src/engine/graph take from code-graph", () => {
+  const folder = path.resolve(import.meta.dir, "..", "..", "..", "..", "src", "engine", "graph");
+  const source = ["index.ts", "former-field-names.ts"].map((file) => readFileSync(path.join(folder, file), "utf8")).join("\n");
   const taken = (module: string): string[] => {
     const destructured = new RegExp(`export const \\{([^}]*)\\} = ${module};`).exec(source)![1]!.match(/\w+/g)!;
     const read = [...source.matchAll(new RegExp(`\\b${module}\\.(\\w+)`, "g"))].map((match) => match[1]!);

@@ -9,6 +9,7 @@ import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
 import { type ConceptAnswer, OPERATIONS, runTool } from "../../../../../src/engine/tools/handlers/index.ts";
+import { ToolSession } from "../../../../../src/engine/tools/server.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -19,7 +20,7 @@ const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "host-a" };
 const RETRY = { name: "Card retry", kind: "rule", body: "A declined card is tried again.", anchors: ["src/retry.ts#nextTry"] };
-const WORDS = { asked_as: "payment failed, give up", questions: ["What happens when the bank says no?", "Why was my order cancelled?"] };
+const WORDS = { search_terms: "payment failed, give up", questions: ["What happens when the bank says no?", "Why was my order cancelled?"] };
 const KEPT = "payment failed, give up, What happens when the bank says no, Why was my order cancelled?";
 const wordsOf = (count: number) => Array.from({ length: count }, (_, i) => `word${i}`).join(" ");
 
@@ -57,10 +58,10 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-describe("code_graph_concept_set's asked_as and questions", () => {
+describe("code_graph_concept_set's search_terms and questions", () => {
   test("are answered and listed apart from the body, and stored as its last sentence", async () => {
-    expect(await set({ ...RETRY, ...WORDS })).toMatchObject({ body: RETRY.body, askedAs: KEPT });
-    for (const input of [{}, { name: RETRY.name }]) expect(await listed(input)).toMatchObject([{ body: RETRY.body, askedAs: KEPT }]);
+    expect(await set({ ...RETRY, ...WORDS })).toMatchObject({ body: RETRY.body, searchTerms: KEPT });
+    for (const input of [{}, { name: RETRY.name }]) expect(await listed(input)).toMatchObject([{ body: RETRY.body, searchTerms: KEPT }]);
     const db = openGraphDb(project);
     try {
       expect(listConcepts(db)[0]!.body).toBe(`${RETRY.body}\n\nAlso asked as: ${KEPT}`);
@@ -70,31 +71,63 @@ describe("code_graph_concept_set's asked_as and questions", () => {
   });
 
   test("are kept by a rewrite without them, by name or id, and replaced by one with them", async () => {
-    expect(await set(RETRY)).toMatchObject({ body: RETRY.body, askedAs: "" });
+    expect(await set(RETRY)).toMatchObject({ body: RETRY.body, searchTerms: "" });
     const { id } = await set({ ...RETRY, ...WORDS });
-    expect(await set({ ...RETRY, body: "Tried twice." })).toMatchObject({ body: "Tried twice.", askedAs: KEPT });
-    const again = await set({ ...RETRY, asked_as: "bounced", questions: ["Will you charge me again?"] });
-    expect(again).toMatchObject({ id, askedAs: "bounced, Will you charge me again?" });
+    expect(await set({ ...RETRY, body: "Tried twice." })).toMatchObject({ body: "Tried twice.", searchTerms: KEPT });
+    const again = await set({ ...RETRY, search_terms: "bounced", questions: ["Will you charge me again?"] });
+    expect(again).toMatchObject({ id, searchTerms: "bounced, Will you charge me again?" });
   });
 
   test("with sentence ends inside them are read back as one sentence", async () => {
-    const { askedAs, body } = await set({ ...RETRY, asked_as: 'declined. "bounced!" money back,', questions: ["No money? What now?"] });
-    expect({ askedAs, body }).toEqual({ askedAs: 'declined, "bounced", money back, No money, What now?', body: RETRY.body });
+    const { searchTerms, body } = await set({ ...RETRY, search_terms: 'declined. "bounced!" money back,', questions: ["No money? What now?"] });
+    expect({ searchTerms, body }).toEqual({ searchTerms: 'declined, "bounced", money back, No money, What now?', body: RETRY.body });
   });
 
   test("are refused one without the other, or over their limits with the count, and nothing is written", async () => {
     const message = async (input: object) => (await refusal(() => set({ ...RETRY, ...input }))).message;
-    for (const input of [{ asked_as: WORDS.asked_as }, { questions: WORDS.questions }]) expect(await message(input)).toContain("asked_as and questions go together");
-    expect(await message({ ...WORDS, asked_as: wordsOf(26) })).toContain("asked_as has 26 words, and at most 25 are taken");
+    for (const input of [{ search_terms: WORDS.search_terms }, { questions: WORDS.questions }]) expect(await message(input)).toContain("search_terms and questions go together");
+    expect(await message({ ...WORDS, search_terms: wordsOf(26) })).toContain("search_terms has 26 words, and at most 25 are taken");
     expect(await message({ ...WORDS, questions: ["Why?", wordsOf(16)] })).toContain("questions[1] has 16 words, and at most 15 are taken");
     expect(await message({ ...WORDS, questions: ["a?", "b?", "c?"] })).toContain("at most 2");
     expect(await listed()).toEqual([]);
-    expect((await set({ ...RETRY, asked_as: wordsOf(25), questions: [wordsOf(15), wordsOf(15)] })).askedAs).not.toBe("");
+    expect((await set({ ...RETRY, search_terms: wordsOf(25), questions: [wordsOf(15), wordsOf(15)] })).searchTerms).not.toBe("");
+  });
+
+  test("are taken from a call that still says asked_as, the words' former name", async () => {
+    const session = new ToolSession(project, "host-a");
+    try {
+      const { search_terms: asked_as, questions } = WORDS;
+      const answer = await session.call("code_graph_concept_set", { ...RETRY, asked_as, questions });
+      expect(JSON.parse((answer.content[0] as { text: string }).text).concept).toMatchObject({ body: RETRY.body, searchTerms: KEPT });
+    } finally {
+      session.close();
+    }
   });
 
   test("are where a body with the mark in it is sent", async () => {
-    expect((await refusal(() => set({ ...RETRY, body: "Tried again. Also asked as: bounced" }))).message).toContain("give those words in asked_as and questions");
-    expect((await refusal(() => set({ ...RETRY, ...WORDS, asked_as: "Also asked as: bounced" }))).message).toContain('without "Also asked as:"');
+    expect((await refusal(() => set({ ...RETRY, body: "Tried again. Also asked as: bounced" }))).message).toContain("give those words in search_terms and questions");
+    expect((await refusal(() => set({ ...RETRY, ...WORDS, search_terms: "Also asked as: bounced" }))).message).toContain('without "Also asked as:"');
+  });
+});
+
+describe("code_graph_concept_set under a name in use", () => {
+  test("answers the concept it replaced as the tools answer one, and a first write has no such field", async () => {
+    const page = "docs/retry.md";
+    const first = await call("code_graph_concept_set", { ...RETRY, ...WORDS, design_page: page });
+    expect(first).not.toHaveProperty("replaced");
+    const [earlier] = await listed({ name: RETRY.name });
+    const second = { ...RETRY, kind: "flow", body: "Tried twice.", anchors: ["src/retry.ts"], search_terms: "bounced", questions: ["Will you charge me again?"], design_page: "" };
+    const answer = (await call("code_graph_concept_set", second)) as { concept: ConceptAnswer; replaced: ConceptAnswer };
+    expect(answer.replaced).toEqual(earlier!);
+    expect(answer.replaced).toMatchObject({ kind: "rule", body: RETRY.body, searchTerms: KEPT, designPage: page, anchors: [{ path: "src/retry.ts", qualifiedName: "nextTry" }] });
+    expect(answer.concept).toMatchObject({ kind: "flow", body: "Tried twice.", searchTerms: "bounced, Will you charge me again?", designPage: null });
+  });
+
+  test("does not call a concept replaced that is only found by the id given as the name", async () => {
+    const { id } = await set(RETRY);
+    expect(await call("code_graph_concept_set", { ...RETRY, name: id })).not.toHaveProperty("replaced");
+    expect(await listed()).toHaveLength(2);
+    await call("code_graph_concept_remove", { name: RETRY.name });
   });
 });
 
@@ -132,7 +165,7 @@ describe("a concept's name", () => {
   test("is stored without the spaces around it, so a padded one updates, reads and removes the same concept", async () => {
     const padded = ` ${RETRY.name}  `;
     const { id } = await set({ ...RETRY, ...WORDS, name: padded });
-    expect(await set({ ...RETRY, name: padded, body: "Tried twice." })).toMatchObject({ id, name: RETRY.name, askedAs: KEPT });
+    expect(await set({ ...RETRY, name: padded, body: "Tried twice." })).toMatchObject({ id, name: RETRY.name, searchTerms: KEPT });
     expect(await set(RETRY)).toMatchObject({ id });
     expect(await listed()).toHaveLength(1);
     expect(await listed({ name: padded })).toMatchObject([{ id }]);

@@ -31,7 +31,7 @@ describe("the gate while the project is frozen", () => {
     for (const [answer, who] of [[worker, "a worker's start"], [reviewer, "a reviewer's start"]] as const) {
       expect(answer.decision).toBe("deny");
       expect(answer.reason).toContain(`${who} is refused and nothing was done`);
-      expect(answer.reason).toContain(`the Human froze it at ${at}`);
+      expect(answer.reason).toContain(`the user froze it at ${at}`);
       expect(answer.reason).toContain("because: the release is out");
       expect(answer.reason).toContain("`tmb unfreeze`");
     }
@@ -67,7 +67,7 @@ describe("the gate while the project is frozen", () => {
     const answer = decide(event({ type: "before-agent-start", role: "consultant", action: `task_id=${taskId}` }));
     expect(answer.decision).toBe("deny");
     expect(answer.reason).toContain("a consultant's start is refused and nothing was done");
-    expect(answer.reason).toContain(`the Human froze it at ${at}`);
+    expect(answer.reason).toContain(`the user froze it at ${at}`);
     expect(answer.reason).toContain("because: the release is out");
     expect(answer.reason).toContain("`tmb unfreeze`");
     withStore((store) => expect(store.openRuns("consultant")).toEqual([]));

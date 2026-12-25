@@ -20,6 +20,8 @@ export const GITHUB_URL = "https://github.com/example/project.git";
 export const REMOTE = "github.com/example/project";
 /** The remote account that writes every item the stand-in holds. */
 export const REMOTE_ACCOUNT = "octocat";
+/** That account's role on the repository: tmb withholds the text of an author whose role is unknown. */
+const AUTHOR_ASSOCIATION = "OWNER";
 const API_ROOT = "https://api.github.com/repos/example/project";
 const PAGE_ROOT = "https://github.com/example/project";
 
@@ -49,7 +51,7 @@ if (method === "GET" && relative.startsWith(ROOT)) {
   // The issues list holds the pull requests too, each marked with pull_request.
   const pullAsIssue = (pull) => ({
     url: API + ROOT + "issues/" + pull.number, html_url: pull.html_url, number: pull.number, node_id: pull.node_id, title: pull.title, body: pull.body,
-    state: pull.state, user: pull.user, labels: pull.labels, assignees: pull.assignees, milestone: pull.milestone,
+    state: pull.state, user: pull.user, author_association: pull.author_association, labels: pull.labels, assignees: pull.assignees, milestone: pull.milestone,
     created_at: pull.created_at, updated_at: pull.updated_at, pull_request: { url: pull.url, html_url: pull.html_url },
   });
   const list = (items, options) => {
@@ -233,6 +235,7 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
           state: "open",
           state_reason: null,
           user,
+          author_association: AUTHOR_ASSOCIATION,
           labels: [],
           assignees: [],
           milestone: null,
@@ -269,6 +272,7 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
           node_id: `IC_${id}`,
           body,
           user,
+          author_association: AUTHOR_ASSOCIATION,
           created_at: at,
           updated_at: at,
         });
@@ -294,6 +298,7 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
           draft: false,
           merged_at: null,
           user,
+          author_association: AUTHOR_ASSOCIATION,
           head: { ref: head, sha, repo },
           base: { ref: "main", sha: "1".repeat(40), repo },
           labels: [],

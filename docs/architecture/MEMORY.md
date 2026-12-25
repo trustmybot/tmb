@@ -75,7 +75,7 @@ The host owns the context. tmb cannot drop an item from it or end a session. tmb
 
 | Agent | Keeps hot | Loads from cold when needed |
 |---|---|---|
-| Planner | The Human's current ask and the work in flight | Issues, decisions, the project map |
+| Planner | The user's current ask and the work in flight | Issues, decisions, the project map |
 | Worker | One task's spec and the files it edits | Its brief, the code graph |
 | Reviewer | One feature branch's diff, or one task's, and its findings | Its brief, check runs, the code graph |
 
@@ -88,7 +88,7 @@ The roles are in [ROLES.md](ROLES.md).
 | An agent asks about | It uses | Details |
 |---|---|---|
 | The work: issues, notes, decisions | Ranked word search over the record | [TRAJECTORY.md](TRAJECTORY.md#search) |
-| How something works, or which part does it | `code_search`, the same search as `tmb search`: concepts and areas about the topic, each kind ranked by itself and found also by the everyday words the planner gave it, and apart from them the code. An agent gets up to ten of each, the first three whole and the rest by name, since a miss costs it more than a needless result; `tmb search` shows a person up to three of each | [Areas and concepts](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
+| How something works, or which part does it | `code_search`, the same search as `tmb search`: concepts and areas about the topic, each kind ranked by itself and found also by the everyday words the planner gave it, and apart from them the code. An agent gives the question in two or three different wordings in `queries`, or one in `query`; each is ranked by itself and the lists are merged by reciprocal rank fusion. An agent gets up to ten of each, the first three whole and the rest by name, since a miss costs it more than a needless result; `tmb search` shows a person up to three of each | [Areas and concepts](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 | The code | The code graph: find by name, path or words, then follow callers and tests | [CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 
 - **Any word.** A record entry matches any word of the query, and the ones matching more come first. One call takes several phrasings of the question and returns one list.

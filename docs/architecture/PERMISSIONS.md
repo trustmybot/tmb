@@ -4,7 +4,7 @@ Who holds each permission in a tmb project, and why. What each role is for is in
 
 ```mermaid
 flowchart LR
-    H["The Human<br/>command line or dashboard"] --> C{"One check:<br/>does the caller's role hold the permission?"}
+    H["The user<br/>command line or dashboard"] --> C{"One check:<br/>does the caller's role hold the permission?"}
     A["An agent<br/>tool call, with its role"] --> C
     D["tmb's defaults"] --> S["The role's permissions"]
     G["The project's grants and revokes, in the record"] --> S
@@ -17,14 +17,14 @@ flowchart LR
 
 **Every permission has a name, and each role holds a set of them. Sets overlap, and a permission a role does not hold is denied.** A tool call and a command-line command ask the same check.
 
-| Permission | Does | Human | Planner | Worker | Reviewer |
+| Permission | Does | User | Planner | Worker | Reviewer |
 |---|---|---|---|---|---|
 | `tmb.uninstall` | Remove tmb from the machine, with `tmb uninstall` | ✓ | | | |
 | `project.remove` | Remove tmb's wiring from a project, keep the record | ✓ | | | |
 | `project.purge` | Remove the wiring and delete the record for good | ✓ | | | |
 | `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's permissions | ✓ | ✓ | | |
-| `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for the registry, tool servers and host plugins (trustmybot/tmb#112) | ✓ | | | |
+| `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). Planned for the registry, tool servers and host plugins (trustmybot/tmb#112) | ✓ | | | |
 | `feature.waive` | Waive a review, with `tmb feature waive` after a typed yes; an agent's `feature_waive` is refused, and no role is granted it | ✓ | | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
@@ -40,32 +40,32 @@ flowchart LR
 - **Example 3.** The planner dry-runs the checks on a feature branch's tip before it starts a task there. Only the planner holds that permission; a worker runs its checks by closing its task.
 - **Edge case.** An agent names a role that is neither shipped nor created. It holds only what every role may: reading the record and the code graph.
 
-## 2. The Human shares the planner's decisions, and stays out of its agents' work
+## 2. The user shares the planner's decisions, and stays out of its agents' work
 
-**The Human and the planner hold the same permissions on what they decide together: issues, feature branches, settings, roles and feedback. The Human holds nothing between the planner and its agents: tasks, review verdicts and the code graph's knowledge, and no grant gives it any.** A Human edit there would change work under an agent that does not know of it, so the Human asks the planner instead. Holding an action is not a command: the Human takes these through the dashboard or the chat with the planner, and the command line keeps only the Human's own steps ([ENGINE.md](ENGINE.md#ways-into-the-engine)).
+**The user and the planner hold the same permissions on what they decide together: issues, feature branches, settings, roles and feedback. The user holds nothing between the planner and its agents: tasks, review verdicts and the code graph's knowledge, and no grant gives it any.** An edit of the user's there would change work under an agent that does not know of it, so the user asks the planner instead. Holding an action is not a command: the user takes these through the dashboard or the chat with the planner, and the command line keeps only the user's own steps ([ENGINE.md](ENGINE.md#ways-into-the-engine)).
 
 ```mermaid
 flowchart LR
-    H["The Human"] -- "issues, feature branches, settings, roles" --- P["The planner"]
+    H["The user"] -- "issues, feature branches, settings, roles" --- P["The planner"]
     P -- "tasks, verdicts, the code graph" --- A["Workers, the reviewer, created roles"]
 ```
 
-- **Example 1.** The Human closes an issue on the dashboard. The Human holds the permission, so the close runs and the record names the Human. The planner is told before its next turn ([ENGINE.md](ENGINE.md#tmbs-own-events)).
-- **Example 2.** The Human wants a task abandoned. There is no way to abandon it from the dashboard; they tell the planner, which abandons it and knows why.
-- **Example 3.** The Human indexes a repo's code graph from the dashboard's Code Graph page. The index changes no knowledge of the graph, only brings it up to date as any lookup does, so it runs as the Human's own step and the code graph's knowledge stays the planner's.
-- **Example 4.** The Human pins a task on the dashboard's Tasks list. A pin marks the row for the Human's own view and changes nothing in the task, so it is the Human's alone: no agent pins or unpins a row.
-- **Example 5.** The Human types `tmb feature waive feat/signup --reason "typo fix"`. A waiver is the Human's call about a review, not a change to the work, and the command runs once the Human types yes on the terminal. Waivers are the Human's alone: no agent holds them (§3).
-- **Edge case.** The Human runs `tmb role grant human task.close`. It is refused: the Human's own permissions are not granted or revoked.
+- **Example 1.** The user closes an issue on the dashboard. The user holds the permission, so the close runs and the record names the user. The planner is told before its next turn ([ENGINE.md](ENGINE.md#tmbs-own-events)).
+- **Example 2.** The user wants a task abandoned. There is no way to abandon it from the dashboard; they tell the planner, which abandons it and knows why.
+- **Example 3.** The user indexes a repo's code graph from the dashboard's Code Graph page. The index changes no knowledge of the graph, only brings it up to date as any lookup does, so it runs as the user's own step and the code graph's knowledge stays the planner's.
+- **Example 4.** The user pins a task on the dashboard's Tasks list. A pin marks the row for the user's own view and changes nothing in the task, so it is the user's alone: no agent pins or unpins a row.
+- **Example 5.** The user types `tmb feature waive feat/signup --reason "typo fix"`. A waiver is the user's call about a review, not a change to the work, and the command runs once the user types yes on the terminal. Waivers are the user's alone: no agent holds them (§3).
+- **Edge case.** The user runs `tmb role grant human task.close`. It is refused: the user's own permissions are not granted or revoked.
 
-## 3. The planner never takes the Human's steps
+## 3. The planner never takes the user's steps
 
-**Only the Human waives a review, and tmb enforces it.** No agent role holds `feature.waive`, and a project grants it to none: an agent's `feature_waive` is refused with the command the Human runs, `tmb feature waive <name> --reason <text>`, which asks for a typed yes on a terminal. Each waiver needs a reason, and the record names the Human. The tools stay listed, because the command line runs them as the Human.
+**Only the user waives a review, and tmb enforces it.** No agent role holds `feature.waive`, and a project grants it to none: an agent's `feature_waive` is refused with the command the user runs, `tmb feature waive <name> --reason <text>`, which asks for a typed yes on a terminal. Each waiver needs a reason, and the record names the user. The tools stay listed, because the command line runs them as the user.
 
-- **Example 1.** Human: "That branch only fixes a typo, waive its review." The planner tells the Human to run `tmb feature waive <name> --reason "typo fix"`; it does not waive.
-- **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing; its `feature_waive` would be refused.
+- **Example 1.** User: "That branch only fixes a typo, waive its review." The planner tells the user to run `tmb feature waive <name> --reason "typo fix"`; it does not waive.
+- **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the user and waives nothing; its `feature_waive` would be refused.
 - **Edge case.** In an unattended run no one can ask, so no review is waived ([ENGINE.md](ENGINE.md#unattended-mode)).
 
-**The cost: none for review.** Only a pass or the Human's waiver on a terminal covers a commit. The pass is the reviewer's, or the planner's ruling on a panel review the Human said yes to, which tmb takes only once the reviewers' reports are in and each answer is [in or accounted for](../flows/3_WORKFLOW.md#panel-review); the planner can record no other.
+**The cost: none for review.** Only a pass or the user's waiver on a terminal covers a commit. The pass is the reviewer's, or the planner's ruling on a panel review the user said yes to, which tmb takes only once the reviewers' reports are in and each answer is [in or accounted for](../flows/3_WORKFLOW.md#panel-review); the planner can record no other.
 
 ## 4. Roles are data
 
@@ -73,7 +73,7 @@ flowchart LR
 
 - **Example 1.** The planner creates `designer` with the permission `task.close`. A designer agent holds reading the record and the code graph, and closing a task, only.
 - **Example 2.** The planner later grants `designer` the permission `issue.note`, then deletes the role when the work is done. Its grants go with it, so a role made again under that name starts with none.
-- **Example 3.** The Human runs `tmb role list`, then `tmb role grant worker task.abandon` on a terminal and types yes. The worker may now abandon only an active task named by its own open run.
+- **Example 3.** The user runs `tmb role list`, then `tmb role grant worker task.abandon` on a terminal and types yes. The worker may now abandon only an active task named by its own open run.
 - **Edge case.** A role's permissions are tmb's defaults, plus the project's grants, minus its revokes, and the newest change to one permission wins. So an update that changes a default keeps the project's change.
 
 ## 5. What no one can change
@@ -82,13 +82,13 @@ flowchart LR
 
 | Limit | Why |
 |---|---|
-| The Human's fixed steps, remove, purge, uninstall, freeze, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze and the extension steps are command-line steps with no tool: remove and purge end tmb's work in a project; uninstall removes the program from the machine, with the Codex entry all projects share when it runs that program, and leaves tmb's files in each project and its record alone; a freeze stops the agents' work; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). A waiver has a tool, but only the command line runs it, as the Human (§3) |
+| The user's fixed steps, remove, purge, uninstall, freeze, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze and the extension steps are command-line steps with no tool: remove and purge end tmb's work in a project; uninstall removes the program from the machine, with the Codex entry all projects share when it runs that program, and leaves tmb's files in each project and its record alone; a freeze stops the agents' work; and an extension changes what the agents can run, so it waits on the user's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). A waiver has a tool, but only the command line runs it, as the user (§3) |
 | The roles tmb ships are never deleted | The workflow is built on them |
-| The planner does not grant permissions to its own role, nor one it does not hold, nor `review.record` | An agent would widen its own reach; the Human grants those with `tmb role grant` |
+| The planner does not grant permissions to its own role, nor one it does not hold, nor `review.record` | An agent would widen its own reach; the user grants those with `tmb role grant` |
 
-- **Example 1.** `tmb role grant planner project.purge` is refused: it is the Human's alone.
-- **Example 2.** The planner asks to grant the worker `review.record`. The planner holds it for its ruling on a panel review only, so it lends it to no role: the grant is refused, and the message names the command the Human runs instead.
-- **Edge case.** Reading, which every role may do, is never revoked, and the Human's own permissions do not change, so the Human never holds a task, a verdict or the code graph's knowledge.
+- **Example 1.** `tmb role grant planner project.purge` is refused: it is the user's alone.
+- **Example 2.** The planner asks to grant the worker `review.record`. The planner holds it for its ruling on a panel review only, so it lends it to no role: the grant is refused, and the message names the command the user runs instead.
+- **Edge case.** Reading, which every role may do, is never revoked, and the user's own permissions do not change, so the user never holds a task, a verdict or the code graph's knowledge.
 
 ## 6. Every close is signed
 

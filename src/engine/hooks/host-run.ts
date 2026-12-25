@@ -11,6 +11,9 @@ const PROJECT_VARIABLE = "TMB_START_PROJECT";
 const MODEL_VARIABLE = "TMB_START_MODEL";
 const EFFORT_VARIABLE = "TMB_START_EFFORT";
 
+/** The environment variable names a role start carries to the started host, its hooks and its tool server. */
+export const ROLE_START_VARIABLES: readonly string[] = [LINE_VARIABLE, ID_VARIABLE, PROJECT_VARIABLE, MODEL_VARIABLE, EFFORT_VARIABLE];
+
 /** The variables tmb starts a host with, which the host's hooks inherit: the start (with its asked model and effort for a local server start), and the project folder tmb resolved for it when given. */
 export function roleStartEnvironment({ line, id, requestedModel, effort }: RoleStart, projectDir?: string): Record<string, string> {
   return {

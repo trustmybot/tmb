@@ -35,7 +35,7 @@ type ConceptText = {
   areas: readonly string[];
 };
 
-type AreaText = { name: string; purpose: string; askedAs?: string; include: readonly { pattern: string }[] };
+type AreaText = { name: string; purpose: string; searchTerms?: string; include: readonly { pattern: string }[] };
 
 export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptText): Topic => ({
   name,
@@ -43,7 +43,7 @@ export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptTe
   code: [...steps.map((step) => `${step.path} ${step.qualifiedName}`), ...areas],
 });
 
-export const areaTopic = ({ name, purpose, askedAs = "", include }: AreaText): Topic => ({ name, about: [purpose, askedAs], code: include.map(({ pattern }) => pattern) });
+export const areaTopic = ({ name, purpose, searchTerms = "", include }: AreaText): Topic => ({ name, about: [purpose, searchTerms], code: include.map(({ pattern }) => pattern) });
 
 const ASKED_AS = /^also asked as:/i;
 const SENTENCE_END = /[.!?]["'”’)\]`]*\s+|\n\s*\n\s*/g;
@@ -52,13 +52,13 @@ const SENTENCE_END = /[.!?]["'”’)\]`]*\s+|\n\s*\n\s*/g;
  * A concept's or an area's text as a person reads it, and the everyday words its last sentence lists after
  * "Also asked as:" for the search alone. A text whose last sentence starts any other way is shown whole.
  */
-export function splitAskedAs(body: string): { shown: string; askedAs: string } {
+export function splitAskedAs(body: string): { shown: string; searchTerms: string } {
   const text = body.trimEnd();
   const lastEnd = [...text.matchAll(SENTENCE_END)].at(-1);
   const start = lastEnd === undefined ? 0 : lastEnd.index + lastEnd[0].length;
   const last = text.slice(start);
-  if (!ASKED_AS.test(last)) return { shown: body, askedAs: "" };
-  return { shown: text.slice(0, start).trimEnd(), askedAs: last.replace(ASKED_AS, "").trim() };
+  if (!ASKED_AS.test(last)) return { shown: body, searchTerms: "" };
+  return { shown: text.slice(0, start).trimEnd(), searchTerms: last.replace(ASKED_AS, "").trim() };
 }
 
 const ASKED_AS_ANYWHERE = /also asked as:/i;
@@ -67,11 +67,11 @@ const ASKED_AS_ANYWHERE = /also asked as:/i;
 export const holdsAskedAs = (text: string): boolean => ASKED_AS_ANYWHERE.test(text);
 
 /** One text of what is shown and the everyday words, which `splitAskedAs` reads apart again; null when the words are more than one sentence, so it could not. */
-export function joinAskedAs(shown: string, askedAs: string): string | null {
-  const words = askedAs.replace(/\s+/g, " ").trim();
+export function joinAskedAs(shown: string, searchTerms: string): string | null {
+  const words = searchTerms.replace(/\s+/g, " ").trim();
   if (words === "") return shown;
   const joined = `${shown.trimEnd()}\n\nAlso asked as: ${words}`;
-  return splitAskedAs(joined).askedAs === words ? joined : null;
+  return splitAskedAs(joined).searchTerms === words ? joined : null;
 }
 
 const ENDS_A_PART = /[.!?,]["'”’)\]`]*$/;
@@ -92,6 +92,42 @@ export const SEARCHED_WORDS_MAX = 12;
 
 /** Whether an entry of this name is the one the query names, whatever the case. */
 export const isNamedAs = (query: string, name: string): boolean => name.toLowerCase() === query.trim().toLowerCase();
+
+/** The K of reciprocal rank fusion: 5 was best or near best on two sets of queries over tmb's own graph, and 0, 20 and 60 were within 3 points. */
+const FUSION_K = 5;
+
+/** Sums that are equal as fractions, such as 1/10 + 1/15 and 1/6, differ by less than this as floating-point numbers. */
+const EQUAL_SCORE_GAP = 1e-12;
+
+/**
+ * Several rankings of the same kind of entry as one, by reciprocal rank fusion: an entry scores the sum of
+ * 1 / (K + rank) over the lists that hold it, the highest first. Equal scores keep the order in which they
+ * are first met, going rank by rank and in each rank list by list.
+ */
+export function fuseRankings<T>(lists: readonly (readonly T[])[], keyOf: (entry: T) => string): T[] {
+  const fused = new Map<string, { entry: T; score: number }>();
+  const longest = Math.max(0, ...lists.map(({ length }) => length));
+  for (let i = 0; i < longest; i += 1) {
+    for (const list of lists) {
+      if (i >= list.length) continue;
+      const entry = list[i]!;
+      const key = keyOf(entry);
+      const score = (fused.get(key)?.score ?? 0) + 1 / (FUSION_K + i + 1);
+      fused.set(key, { entry: fused.get(key)?.entry ?? entry, score });
+    }
+  }
+  return [...fused.values()].sort((a, b) => (Math.abs(b.score - a.score) < EQUAL_SCORE_GAP ? 0 : b.score - a.score)).map(({ entry }) => entry);
+}
+
+/** The wordings of one question, each once: case and the space around it aside, the first as written. */
+export function distinctWordings(wordings: readonly string[]): string[] {
+  const distinct = new Map<string, string>();
+  for (const wording of wordings) {
+    const key = wording.trim().toLowerCase();
+    if (!distinct.has(key)) distinct.set(key, wording);
+  }
+  return [...distinct.values()];
+}
 
 const orAll = (some: string[], all: readonly string[]): string[] => (some.length > 0 ? some : [...all]);
 

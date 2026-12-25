@@ -67,11 +67,11 @@ describe("code_graph_scope follows table edges", () => {
     expect(answer.draft.files).toContain("db/schema.sql");
   });
 
-  test("the answer's shape is unchanged: each file has path, lane, summary, via and areas", async () => {
+  test("the answer's shape is unchanged: each file has path, codeType, summary, via and areas", async () => {
     const answer = await graphScope(store, PLANNER, { anchors: ["saveOrder"] }, { projectDir: project });
     for (const key of ["files", "tests", "unresolvedAnchors", "concepts", "draft"]) expect(answer).toHaveProperty(key);
     const defining = answer.files.find((f) => f.path === "db/schema.sql");
-    expect(defining && Object.keys(defining).sort()).toEqual(["areas", "lane", "path", "summary", "via"]);
+    expect(defining && Object.keys(defining).sort()).toEqual(["areas", "codeType", "path", "summary", "via"]);
     expect(defining?.via).toEqual(["defines:orders"]);
   });
 });

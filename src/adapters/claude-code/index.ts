@@ -7,9 +7,9 @@ import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, H
 import { lastActivityOf } from "./activity.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
-import { commandPair, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
+import { commandPair, interactiveCommand, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
@@ -62,6 +62,7 @@ const hooksNamed = (events: readonly string[]) => `the ${listed(events)} hook${e
 export class ClaudeCodeAdapter implements HostAdapter {
   readonly id = HOST_ID;
   readonly name = HOST_NAME;
+  readonly modelFamily = MODEL_FAMILY;
   readonly command = HOST_COMMAND;
   readonly restartHost = RESTART_HOST;
   readonly reloadTools = RELOAD_TOOLS;
@@ -100,6 +101,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
 
   readonly roleCommand = (role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand => roleCommand(role, prompt, folder, projectDir, this.parts);
+  readonly interactiveCommand = (role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand => interactiveCommand(role, prompt, folder, projectDir, this.parts);
   readonly runReader = () => new ClaudeRunReader();
 
   /** Runs `claude --version`, with no shell except `cmd.exe` for a Windows batch file, from PATH or from `searchPath` when given. */

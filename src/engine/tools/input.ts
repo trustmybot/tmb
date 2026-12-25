@@ -5,6 +5,8 @@ import { HandlerError } from "./errors.ts";
 
 /** Schema pattern: text with a non-space character. */
 export const NOT_BLANK = "\\S";
+/** The most phrasings one search takes in `queries`. */
+export const SEARCH_PHRASINGS_MAX = 8;
 /** Schema pattern: a record id. Ids are Crockford base32, which reads lower case as upper case. */
 export const RECORD_ID = "^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$";
 /**

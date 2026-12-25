@@ -104,7 +104,7 @@ describe("settings_set: session_areas", () => {
     for (const areas of [["area/tests"], []]) {
       const error = refusal(() => settingsSet(store, mine, { session_areas: areas }, { ...context(), unattended: true }));
       expect(error.code).toBe("refused");
-      expect(error.message).toContain("only the Human gives a session an area");
+      expect(error.message).toContain("only the user gives a session an area");
     }
   });
 

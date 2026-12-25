@@ -5,4 +5,4 @@ timeout_seconds: 180
 allowed_tools: [Skill, Read]
 ---
 
-update the design doc so it says the Human may also abandon a task
+update the design doc so it says the user may also abandon a task

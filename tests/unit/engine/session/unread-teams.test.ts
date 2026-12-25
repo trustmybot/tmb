@@ -26,7 +26,7 @@ test("says it once while it lasts, and again once a good read was followed by an
   expect(start()).not.toContain(LINE);
   refused();
   expect(start()).toContain(
-    "The account's teams: the sync could not read the teams the account is in for github.com/octo/shop, and goes on with none, as none was read before: \"Your token has not been granted the required scopes.\". For the Human to run: `gh auth refresh -s read:org`, if gh's sign-in lacks the scope read:org.",
+    "The account's teams: the sync could not read the teams the account is in for github.com/octo/shop, and goes on with none, as none was read before: \"Your token has not been granted the required scopes.\". For the user to run: `gh auth refresh -s read:org`, if gh's sign-in lacks the scope read:org.",
   );
   expect(start()).not.toContain(LINE);
   refused("another reason");

@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
-import { type RoleChangeResult, type RoleStartRequest, type RoleView, PANEL_REVIEW, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
+import { type RoleChangeResult, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -37,15 +37,19 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
     allowPositionals: true,
     strict: true,
   });
-  const [role, prompt, ...instructions] = positionals;
-  if (role === undefined || prompt === undefined) throw new UsageError("role start needs a role and its start line");
+  const [role, ...rest] = positionals;
+  if (role === undefined) throw new UsageError("role start needs a role and its start line");
+  const isPlanner = role === PLANNER_ROLE;
+  const prompt = isPlanner ? rest.join(" ") : rest[0];
+  const instructions = isPlanner ? [] : rest.slice(1);
+  if (prompt === undefined) throw new UsageError("role start needs a role and its start line");
   if (BRIEFED_ROLES.includes(role) && instructions.length > 0) throw new UsageError(`the ${role} starts with its start line alone, as its brief holds its work, got ${JSON.stringify(instructions.join(" "))} after it`);
   const review = STARTED_REVIEWS.find((each) => each === values.review);
   if (values.review !== undefined && review === undefined) throw new UsageError(`--review takes ${REVIEW_STRATEGIES.join(" or ")}, or ${PANEL_REVIEW} with --host, got ${JSON.stringify(values.review)}`);
-  if (values.effort !== undefined && (values.server === undefined || values.model === undefined)) {
+  if (!isPlanner && values.effort !== undefined && (values.server === undefined || values.model === undefined)) {
     throw new UsageError("--effort needs --server <url> and --model <name>");
   }
-  if ((values.server === undefined) !== (values.model === undefined)) {
+  if (!isPlanner && (values.server === undefined) !== (values.model === undefined)) {
     throw new UsageError("--server <url> and --model <name> must be given together");
   }
   return {
@@ -81,15 +85,15 @@ export class RoleCommand extends RecordCommand {
     return `  tmb role list             List each role's permissions in this project; a role the project
                             changed is marked, a granted permission with + and a revoked one with -
   tmb role grant <role> <permission>
-                            Give a role a permission (the Human only, on a terminal)
+                            Give a role a permission (the user only, on a terminal)
   tmb role revoke <role> <permission>
-                            Take a permission away from a role (the Human only, on a terminal)
+                            Take a permission away from a role (the user only, on a terminal)
   tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--server <url> --model <name> [--effort <effort>]]
                             Run a role on the host --host or role_hosts names for it, in the folder
                             of its work, and record what that host reports; prints its final answer
                             and exits with its exit code. A brief's startOn holds the whole command.
                             --host <id> names the host for this start alone, winning over role_hosts
-                            and writing no setting, on the Human's word.
+                            and writing no setting, on the user's word.
                             --server <url> and --model <name> (with optional --effort) run the role
                             on a local model server for this start alone, winning over role_models
                             and writing no setting; all need a host from --host or role_hosts.
@@ -102,6 +106,18 @@ export class RoleCommand extends RecordCommand {
                             Run a panel review's reviewer on one of the hosts the panel names, whatever
                             role_hosts says, for the report or the answer that host owes now;
                             feature_brief's panel gives the whole command
+  tmb role start planner --host <id> --server <url> --model <name> [--effort <effort>] [<first words>...]
+                            Open an interactive planner session on a local model server on a host
+                            whose adapter supports it, with optional first words as its opening
+                            prompt. Every role started from it runs on the session's server unless
+                            its own role_models pair names another local server, with no
+                            credentials sent. Leaves out other MCP servers where the host allows
+                            it, built-in tools outside the host's core set, and tmb's tools outside
+                            the planner's short list (settings, onboarding, doc, rules, paper,
+                            skill_eval, feedback and most code-graph tools). On Codex, runs with
+                            approval_policy="on-request" in the workspace-write sandbox, so
+                            starting a role asks once to escalate past the sandbox, which blocks
+                            the network and cannot hold a second Codex
 ${JSON_NOTE}`;
   }
 
@@ -141,7 +157,7 @@ ${JSON_NOTE}`;
           result.changed
             ? `${action === "grant" ? "Granted" : "Revoked"} ${name} ${action === "grant" ? "to" : "from"} ${role}.\n${roleLine(result.role)}`
             : `${role} ${action === "grant" ? "already holds" : "does not hold"} ${name}; nothing was recorded.\n${roleLine(result.role)}`;
-        return { operation: "team_role_change", input: { for_role: role, permission: name, change: action }, json: values.json === true, format };
+        return { operation: "team_role_permission_set", input: { for_role: role, permission: name, change: action }, json: values.json === true, format };
       }
       default:
         throw this.actionError(action);
@@ -150,11 +166,11 @@ ${JSON_NOTE}`;
 
   /**
    * A grant or revoke that changed the role's permissions rewrites the agent files of each host the
-   * project is set up for, as the tool server does after team_role_change, so the host offers the role
+   * project is set up for, as the tool server does after team_role_permission_set, so the host offers the role
    * the tools its permissions now allow.
    */
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
-    if (request.operation !== "team_role_change" || !(result as RoleChangeResult).changed) return;
+    if (request.operation !== "team_role_permission_set" || !(result as RoleChangeResult).changed) return;
     let writes: RoleFilesWrite[];
     try {
       writes = writeRoleFiles(store, projectDir, this.adapters);

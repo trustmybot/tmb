@@ -153,6 +153,17 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     );
   });
 
+  test("an issue's decision and its goal's name whose decision each is, when the record says", () => {
+    const goal = store.createIssue(HUMAN, { title: "Goal" });
+    const leaf = store.createIssue(HUMAN, { title: "Leaf" });
+    store.linkIssues(leaf, "parent", goal, HUMAN);
+    store.appendComment(HUMAN, { issueId: goal, kind: "decision", body: "Grow", attribution: { decidedBy: "human", family: null } });
+    store.appendComment(HUMAN, { issueId: leaf, kind: "decision", body: "Index", attribution: { decidedBy: "planner", family: "Claude" } });
+    store.appendTask(HUMAN, { issueId: leaf, title: "t", state: "in_progress", featureId: feature("feat/leaf") });
+    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${leaf} Leaf (decision by planner (Claude): Index)`);
+    expect(featureLine("feat/leaf")).toContain(`(goal: ${goal} Goal, decision by human: Grow)`);
+  });
+
   test("an issue with no parent has no goal, and a parent with no decision gives its title alone", () => {
     const alone = store.createIssue(HUMAN, { title: "Alone" });
     const parent = store.createIssue(HUMAN, { title: "Parent" });
@@ -179,7 +190,7 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
 
     const told = openWork(store, OPEN_WORK_MAX, branchAtNewestTask());
     expect(featureLine("feat/reviewed", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review;`);
-    expect(featureLine("feat/waived", told)).toContain(`tip ${sha(2).slice(0, 12)} waived by the Human;`);
+    expect(featureLine("feat/waived", told)).toContain(`tip ${sha(2).slice(0, 12)} waived by the user;`);
     expect(featureLine("feat/moved", told)).toContain(`tip ${sha(4).slice(0, 12)} not yet reviewed;`);
   });
 

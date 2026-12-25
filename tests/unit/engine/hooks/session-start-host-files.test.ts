@@ -18,7 +18,7 @@ test("the section holds the line alone, attended or not; the planner's role says
     const start = (unattended: boolean, refreshed?: string) => handleEvent({ type: "session-start", projectDir: project, unattended, refreshed }).context;
     expect(start(false, line)).toContain(`${HOST_FILES_HEADING}\n\n${line}\n`);
     expect(start(true, line)).toContain(`${HOST_FILES_HEADING}\n\n${line}\n`);
-    expect(plannerRole).toContain("Tell the Human in one line what tmb doctor finds and which host files were refreshed; unattended, name them in your answer.");
+    expect(plannerRole).toContain("Tell the user in one line what tmb doctor finds and which host files were refreshed; unattended, name them in your answer.");
     expect(start(false)).not.toContain(HOST_FILES_HEADING);
   } finally {
     rmSync(project, { recursive: true, force: true });

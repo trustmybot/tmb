@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, localRoleInstruction, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, localRoleInstruction, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
@@ -176,19 +176,23 @@ function localDisallowedTmbTools(role: RoleRun): string[] {
     .flatMap((tool) => tmbToolNames(tool, { kind: "project" }));
 }
 
-function localRoleCommand(
+/** Shared environment, inline settings, MCP entry, disallowed tools and instruction for a Claude Code run on a local model server. */
+function localSetup(
   role: RoleRun & { readonly server: string },
-  prompt: string,
   workspaceOutside: boolean,
   projectDir: string | undefined,
   settings: SettingsFile,
   toolServer: ToolServer,
-): HostCommand {
+  extraEnv: Readonly<Record<string, string>> = {},
+) {
   const localEnv: Record<string, string> = {
     ANTHROPIC_BASE_URL: role.server,
     ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
     ANTHROPIC_API_KEY: "",
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(LOCAL_RUN.autoCompactWindow),
+    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(LOCAL_RUN.autoCompactPct),
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(LOCAL_RUN.maxOutputTokens),
+    ...extraEnv,
   };
   const env: Record<string, string | undefined> = {
     ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
@@ -198,6 +202,7 @@ function localRoleCommand(
   const inlineSettings: Record<string, unknown> = {
     ...(hooks === null ? {} : { hooks }),
     ...(role.model === undefined ? {} : { modelOverrides: { [LOCAL_RUN.model]: role.model } }),
+    apiKeyHelper: "",
     customHeadersHelper: "",
     env: {
       ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""])),
@@ -205,9 +210,25 @@ function localRoleCommand(
     },
   };
   const entry = projectDir === undefined ? null : toolServerEntry(toolServer, projectDir);
-  const builtInTools = localBuiltInTools(role.capabilities);
   const disallowed = localDisallowedTmbTools(role);
-  const instruction = localRoleInstruction(role.name, (tool) => tmbToolNames(tool, { kind: "project" })[0]!);
+  const instruction = localRoleInstruction(
+    role.name,
+    (tool) => tmbToolNames(tool, { kind: "project" })[0]!,
+    role.name === "planner" ? LOCAL_RUN.plannerStartNote : undefined,
+  );
+  return { env, inlineSettings, entry, disallowed, instruction };
+}
+
+function localRoleCommand(
+  role: RoleRun & { readonly server: string },
+  prompt: string,
+  workspaceOutside: boolean,
+  projectDir: string | undefined,
+  settings: SettingsFile,
+  toolServer: ToolServer,
+): HostCommand {
+  const { env, inlineSettings, entry, disallowed, instruction } = localSetup(role, workspaceOutside, projectDir, settings, toolServer);
+  const builtInTools = localBuiltInTools(role.capabilities);
   const localPrompt = `${prompt}\n\n${instruction}`;
 
   // List flags (--add-dir, --mcp-config, --tools, --disallowedTools, --allowedTools) take every
@@ -233,7 +254,63 @@ function localRoleCommand(
     ...ROLE_RUN.output,
     ...ROLE_RUN.permissions,
   ];
-  return { argv, env };
+  return { argv, env, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
+}
+
+/**
+ * Interactive `claude` for a local planner session (trustmybot/tmb#1117): shares the local server
+ * environment, credential scrubbing, `modelOverrides` and strict MCP wiring of `localRoleCommand`,
+ * adds `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=1` and `--append-system-prompt`, keeps `Skill` beside
+ * `Read,Edit,Write,Bash`, starts in `manual` permission mode with `--allowedTools` pre-allowing
+ * tmb's own tools and the session's `role start` command, and leaves out `-p`, `--agent`, output
+ * format and `--disable-slash-commands`.
+ */
+export function interactiveCommand(
+  role: RoleRun,
+  prompt: string,
+  _folder?: string,
+  projectDir?: string,
+  parts: { settings?: SettingsFile; toolServer?: ToolServer } = {},
+): HostCommand {
+  if (role.server === undefined) throw new Error("interactiveCommand requires a local server");
+  const toolServer = parts.toolServer ?? new ToolServer();
+  const { env, inlineSettings, entry, disallowed, instruction } = localSetup(
+    role as RoleRun & { readonly server: string },
+    false,
+    projectDir,
+    parts.settings ?? new SettingsFile(),
+    toolServer,
+    { [LOCAL_RUN.simpleSystemPromptVar]: "1" },
+  );
+  const wired = projectDir === undefined ? null : toolServer.wiredCommand(projectDir);
+  const allowedTools = [...LOCAL_RUN.plannerAllowedTools, `Bash(${startOnCommandPrefix(wired ?? undefined)} *)`];
+  // List flags (--mcp-config, --tools, --disallowedTools, --allowedTools) are separated by non-list
+  // flags, with --allowedTools last before `-- <prompt>` so the prompt is never read as an option or
+  // an allowed tool. Claude Code 2.1.353 still matches a single-word operand after `--` against its
+  // subcommands (e.g. `mcp`), so a one-word prompt carries a trailing newline.
+  const trimmed = prompt.trim();
+  const openingPrompt = trimmed === "" ? [] : ["--", /\s/.test(trimmed) ? prompt : `${trimmed}\n`];
+  const argv = [
+    HOST_COMMAND,
+    ROLE_RUN.model,
+    LOCAL_RUN.model,
+    ...(role.effort === undefined ? [] : [ROLE_RUN.effort, role.effort]),
+    ROLE_RUN.settings,
+    JSON.stringify(inlineSettings),
+    ...(entry === null ? [] : [ROLE_RUN.mcpConfig, JSON.stringify({ mcpServers: { [SERVER_KEY]: entry } })]),
+    ROLE_RUN.strictMcpConfig,
+    ROLE_RUN.tools,
+    LOCAL_RUN.plannerBuiltInTools.join(","),
+    ROLE_RUN.appendSystemPrompt,
+    instruction,
+    ...(disallowed.length === 0 ? [] : [ROLE_RUN.disallowedTools, disallowed.join(",")]),
+    ROLE_RUN.permissionMode,
+    LOCAL_RUN.plannerPermissionMode,
+    ROLE_RUN.allowedTools,
+    ...allowedTools,
+    ...openingPrompt,
+  ];
+  return { argv, env, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
 /**

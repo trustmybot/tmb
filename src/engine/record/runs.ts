@@ -319,8 +319,8 @@ function reportedCost({ usage }: HostRunReading, ranOn: string | null): ModelUsa
   return cost.length === 0 ? null : cost;
 }
 
-/** `cost` with every usage entry's model renamed to `model`, for a local server run whose host reported another model's name. */
-function costUnderModel(cost: readonly ModelUsage[], model: string): ModelUsage[] {
+/** `cost` with every usage entry's model renamed to `model`, for a local server run or session whose host reported another model's name. */
+export function costUnderModel(cost: readonly ModelUsage[], model: string): ModelUsage[] {
   return cost.map((entry) => ({ ...entry, model }));
 }
 

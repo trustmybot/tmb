@@ -2,7 +2,7 @@
 // override so no Codex config file is written, no key or sign-in is passed, and `enabled_tools` is
 // passed only when a config Codex reads for the run registers tmb's server (trustmybot/tmb#1089).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
@@ -18,6 +18,27 @@ const SERVER = "http://127.0.0.1:11434";
 const TMB_CMD = ["/opt/tmb/bin/tmb"];
 const LINE = "task_id=01MAB0000000000000000000AB";
 const REVIEW = "feature=feat/goal";
+const PLANNER_TOOLS = [
+  "issue_create",
+  "issue_get",
+  "issue_list",
+  "issue_search",
+  "issue_note",
+  "issue_update",
+  "feature_start",
+  "feature_list",
+  "feature_brief",
+  "task_start",
+  "task_brief",
+  "task_close",
+  "task_abandon",
+  "check_dry_run",
+  "run_list",
+  "settings_get",
+  "code_graph_scope",
+  "code_graph_find",
+];
+const LOCAL_SESSION_VARS = ["TMB_LOCAL_SERVER", "TMB_LOCAL_MODEL", "TMB_LOCAL_EFFORT"];
 const WORKER_TOOLS = ["task_brief", "task_close", "code_graph_find", "code_graph_symbol"];
 const REVIEWER_TOOLS = ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"];
 
@@ -191,5 +212,95 @@ describe("a role on a local model server on Codex", () => {
       "read-only",
       "-",
     ]);
+  });
+
+  test("interactiveCommand opens interactive codex for a local planner with provider, planner tools, env_vars, workspace-write and on-request approval, and no developer_instructions", () => {
+    adapter.parts.userWide.config.put(TMB_CMD);
+    const { argv, stdin, env } = adapter.interactiveCommand!(
+      { name: "planner", model: "gpt-oss:20b", effort: "medium", server: `${SERVER}/` },
+      "fix the login bug",
+      project,
+      project,
+    );
+    expect(stdin).toBeUndefined();
+    expect(env).toBeUndefined();
+    expect(argv[0]).toBe("codex");
+    expect(argv).not.toContain("exec");
+    expect(argv).not.toContain("--json");
+    expect(argv.slice(-2)).toEqual(["--", "fix the login bug"]);
+    expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-oss:20b");
+    expect(argv[argv.indexOf("-s") + 1]).toBe("workspace-write");
+    expect(argv.some((arg) => arg.includes("developer_instructions"))).toBe(false);
+
+    const overrides = configOverrides(argv);
+    expect(overrides).toContain("model_reasoning_effort=medium");
+    const providerMatch = overrides.map((o) => /^model_provider="([^"]+)"$/.exec(o)).find((m) => m !== null);
+    expect(providerMatch).toBeDefined();
+    const providerId = providerMatch![1]!;
+    expect(providerId).toMatch(new RegExp(`^${LOCAL_RUN.providerPrefix}_[A-Za-z0-9_]+$`));
+    const provider = overrides.find((o) => o.startsWith(`model_providers.${providerId}=`));
+    expect(provider).toBe(`model_providers.${providerId}={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
+    expect(provider).not.toMatch(/api_key|env_key|requires_openai_auth/);
+    expect(overrides).toContain("features.multi_agent=false");
+    expect(overrides).toContain("features.goals=false");
+    expect(overrides).toContain('web_search="disabled"');
+    expect(overrides).toContain(`model_context_window=${LOCAL_RUN.contextWindow}`);
+    expect(overrides).toContain(`mcp_servers.tmb.enabled_tools=[${PLANNER_TOOLS.map((t) => JSON.stringify(t)).join(",")}]`);
+    expect(overrides).toContain(`mcp_servers.tmb.env_vars=[${LOCAL_SESSION_VARS.map((v) => JSON.stringify(v)).join(",")}]`);
+    expect(overrides).toContain('approval_policy="on-request"');
+    expect(overrides.some((o) => o.startsWith("sandbox_workspace_write.writable_roots="))).toBe(true);
+  });
+
+  test("interactiveCommand merges env_vars, omits both mcp overrides when tmb is not registered, and guards dash-prefixed prompts", () => {
+    // When tmb is not registered, neither enabled_tools nor env_vars is emitted.
+    const unregistered = configOverrides(adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "", project, project).argv);
+    expect(unregistered.some((o) => o.startsWith("mcp_servers.tmb.enabled_tools="))).toBe(false);
+    expect(unregistered.some((o) => o.startsWith("mcp_servers.tmb.env_vars="))).toBe(false);
+
+    // User config has mcp_servers.tmb with existing env_vars.
+    writeFileSync(
+      adapter.parts.userWide.config.file,
+      [
+        "[mcp_servers.tmb]",
+        'command = "/opt/tmb/bin/tmb"',
+        'args = ["mcp", "--host", "codex"]',
+        'env_vars = ["MY_CUSTOM_VAR", "TMB_LOCAL_SERVER"]',
+        "",
+      ].join("\n"),
+    );
+
+    const emptyPrompt = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "   ", project, project);
+    expect(emptyPrompt.argv).not.toContain("--");
+    expect(emptyPrompt.argv.at(-1)).not.toBe("-");
+    const overrides = configOverrides(emptyPrompt.argv);
+    expect(overrides.some((o) => o.startsWith("model_reasoning_effort="))).toBe(false);
+    expect(overrides).toContain('mcp_servers.tmb.env_vars=["MY_CUSTOM_VAR","TMB_LOCAL_SERVER","TMB_LOCAL_MODEL","TMB_LOCAL_EFFORT"]');
+
+    // Opening prompts that look like options or subcommands stay last after `--`.
+    for (const tricky of ["--help me plan", "- list issues", "mcp", "features"]) {
+      const cmd = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, tricky, project, project);
+      expect(cmd.argv.slice(-2)).toEqual(["--", tricky]);
+    }
+
+    // Without a server, interactiveCommand throws.
+    expect(() => adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b" }, "", project, project)).toThrow(/local server/i);
+  });
+
+  test("interactiveCommand passes no developer_instructions even when both user and project configs set one, whatever project trust says", () => {
+    const projectConfigFile = path.join(project, ".codex", "config.toml");
+    mkdirSync(path.dirname(projectConfigFile), { recursive: true });
+    writeFileSync(projectConfigFile, 'developer_instructions = "Project rule."\n');
+
+    for (const trustBlock of [
+      "",
+      `\n[projects.${JSON.stringify(project)}]\ntrust_level = "untrusted"\n`,
+      `\n[projects.${JSON.stringify(project)}]\ntrust_level = "trusted"\n`,
+      `\n[projects.${JSON.stringify(root)}]\ntrust_level = "trusted"\n`,
+    ]) {
+      writeFileSync(adapter.parts.userWide.config.file, `developer_instructions = "User rule."\n${trustBlock}`);
+      const { argv } = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "", project, project);
+      expect(argv.some((arg) => arg.includes("developer_instructions"))).toBe(false);
+      expect(argv.some((arg) => arg.includes("User rule.") || arg.includes("Project rule."))).toBe(false);
+    }
   });
 });

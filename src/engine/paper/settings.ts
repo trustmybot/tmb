@@ -53,10 +53,10 @@ export function readNormSettings(json: unknown, defects: Defects): NormSettings 
   if (json === undefined) return settings;
   const invalid = (setting: NormSetting, detail: string) => {
     settings.invalid.push(setting);
-    defects.add("invalid_registry", `norms.${setting}`, `the norm setting ${setting} ${detail}`);
+    defects.add("invalid_registry", `norms.${setting}`, `the reporting guideline setting ${setting} ${detail}`);
   };
   if (!isObject(json)) {
-    defects.add("invalid_registry", "norms", `norms must be an object of norm settings, got ${JSON.stringify(json)}`);
+    defects.add("invalid_registry", "norms", `norms must be an object of reporting guideline settings, got ${JSON.stringify(json)}`);
     settings.invalid.push(...NORM_SETTINGS);
     return settings;
   }

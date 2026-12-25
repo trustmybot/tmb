@@ -318,8 +318,8 @@ export function closeChecks(store: Store, task: Task): string[] {
     throw new HandlerError(
       "refused",
       task.repo === null
-        ? `no checks are set, neither the project's nor the task's, and a task never closes unchecked; the planner sets the project's with settings_set, or the Human sets checks in .tmb/config.toml`
-        : `no checks are set, neither the repo ${task.repo}'s nor the task's, and a task never closes unchecked; the planner sets the repo's in repos with settings_set, or the Human sets repos.${JSON.stringify(task.repo)}.checks in .tmb/config.toml`,
+        ? `no checks are set, neither the project's nor the task's, and a task never closes unchecked; the planner sets the project's with settings_set, or the user sets checks in .tmb/config.toml`
+        : `no checks are set, neither the repo ${task.repo}'s nor the task's, and a task never closes unchecked; the planner sets the repo's in repos with settings_set, or the user sets repos.${JSON.stringify(task.repo)}.checks in .tmb/config.toml`,
     );
   }
   return commands;

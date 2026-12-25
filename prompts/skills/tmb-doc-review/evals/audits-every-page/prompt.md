@@ -15,7 +15,7 @@ docs/ROLES.md:
 docs/FLOWS.md:
 
 > A task is in progress, in review, done or abandoned. The state `open` was renamed `in_progress`; `open` is gone.
-> When the review passes, the Human merges the pull request on the forge.
+> When the review passes, the user merges the pull request on the forge.
 
 docs/RELEASE.md:
 

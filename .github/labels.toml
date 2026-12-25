@@ -29,9 +29,9 @@ labels."theme/token-burn" = { description = "Cost/perf cleanup to reduce LLM/API
 [groups.decision]
 title = "Decision"
 at_most = 1
-note = "What the planner decided for the Human."
-labels."decision/needs-human" = { description = "bro decided something on the Human's behalf; the body lists those decisions in one section", color = "d93f0b" }
-labels."decision/human-reviewed" = { description = "The Human answered the decisions bro listed", color = "0e8a16" }
+note = "What the planner decided for the user."
+labels."decision/needs-human" = { description = "bro decided something on the user's behalf; the body lists those decisions in one section", color = "d93f0b" }
+labels."decision/human-reviewed" = { description = "The user answered the decisions bro listed", color = "0e8a16" }
 
 # The forms' Area answers (.github/ISSUE_TEMPLATE/), each to the area label it means.
 # scripts/form-answers.ts sets it, and the priority below, on a new issue that has none.

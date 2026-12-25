@@ -310,9 +310,9 @@ const SETTING_VALUE: Record<NormSetting, (settings: NormSettings) => unknown> = 
 
 function unsetReason(norm: Norm, settings: NormSettings): string | null {
   const invalid = norm.settings.filter((setting) => settings.invalid.includes(setting));
-  if (invalid.length > 0) return `the registry's norm setting ${invalid.join(", ")} is malformed`;
+  if (invalid.length > 0) return `the registry's reporting guideline setting ${invalid.join(", ")} is malformed`;
   const missing = norm.settings.filter((setting) => SETTING_VALUE[setting](settings) === null);
-  return missing.length > 0 ? `the registry sets no norm setting ${missing.join(", ")}` : null;
+  return missing.length > 0 ? `the registry sets no reporting guideline setting ${missing.join(", ")}` : null;
 }
 
 type Ran = { norm: Norm; outcome: Outcome };
@@ -351,7 +351,7 @@ function settle(ran: readonly Ran[], document: DocumentGraph): { findings: NormF
         const sentence = document.sentences[violation.span!.sentence]!;
         const text = sentence.text.slice(violation.span!.start, violation.span!.end);
         overridden.push({
-          ...findingOf(loser, { subject: text, detail: `the norm ${loser.id} requires "${text}" here, which ${norm.id} forbids`, sites: [sentence.line], nodes: [] }),
+          ...findingOf(loser, { subject: text, detail: `the reporting guideline ${loser.id} requires "${text}" here, which ${norm.id} forbids`, sites: [sentence.line], nodes: [] }),
           overriddenBy: norm.id,
         });
       }

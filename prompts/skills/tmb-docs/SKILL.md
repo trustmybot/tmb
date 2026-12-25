@@ -34,7 +34,7 @@ Decide from what the change touches, before tmb-planning starts the task:
 ### Step 2: Read the task's brief
 Call MCP tool: `task_brief`
 Parameters: id (the docs task tmb-planning started)
-Wait for: its intent, files, criteria and worktree. Work in that worktree, never in the main folder: the main folder may hold the Human's own changes.
+Wait for: its intent, files, criteria and worktree. Work in that worktree, never in the main folder: the main folder may hold the user's own changes.
 
 ### Step 3: Find every place the fact lives
 Read the code and the docs the change touches, then find each page that already states the fact.
@@ -89,7 +89,7 @@ Solution: follow tmb-recovery: that part moves to a `code` task for a worker.
 
 Error: the doc and the code disagree, and nothing says which is meant
 Cause: the doc may be the design and the code the mistake.
-Solution: ask the Human before you change either.
+Solution: ask the user before you change either.
 
 Error: `code_graph_find` misses a page you know states the fact
 Cause: the graph did not index it.

@@ -54,7 +54,7 @@ describe("a stranger's title at session start", () => {
     expect(told).toContain(`- ${link("issues", 1)} ${withheld(link("issues", 1))}: `);
     expect(told).toContain(`- ${link("pull", 9)} ${withheld(link("pull", 9))}: `);
     expect(told.split(TITLES_WITHHELD_LINE)).toHaveLength(2);
-    expect(TITLES_WITHHELD_LINE).toContain("only after the Human's yes");
+    expect(TITLES_WITHHELD_LINE).toContain("only after the user's yes");
     withStore((store) => expect(pendingExceptions(store).map(({ workName }) => workName)).toContain("quokka 4"));
   });
 

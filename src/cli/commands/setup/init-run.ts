@@ -115,7 +115,7 @@ export class InitRun extends SetupRun {
   /** init's last line while files of tmb's the Human edited are in the way: where the log is, and who settles it. */
   private conflictsLine(count: number): string {
     const files = count === 1 ? "1 file of tmb's you edited is" : `${count} files of tmb's you edited are`;
-    return `${files} kept as yours, so ${runningName()} init ends with exit status 1: ${CONFLICT_LOG_SHOWN} names each and how to settle it. The planner reads it at its session start and asks the Human.`;
+    return `${files} kept as yours, so ${runningName()} init ends with exit status 1: ${CONFLICT_LOG_SHOWN} names each and how to settle it. The planner reads it at its session start and asks the user.`;
   }
 
   /**
@@ -459,8 +459,8 @@ export class InitRun extends SetupRun {
       this.out("This folder was empty, so tmb ran git init and made an empty first commit in it: it is a project of one repo.");
       return;
     }
-    // The commit is a convenience: without it init goes on, and its line below says the Human makes the first commit.
-    this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${withoutKeys(gitFailure(commit))}), so the Human makes the first commit.`);
+    // The commit is a convenience: without it init goes on, and its line below says the user makes the first commit.
+    this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${withoutKeys(gitFailure(commit))}), so the user makes the first commit.`);
   }
 
   /**

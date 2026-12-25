@@ -196,6 +196,7 @@ export function toIssue(raw: Json, remote: string): RemoteIssue {
     state: raw.state === "closed" ? "closed" : "open",
     stateReason: textOrNull(raw.state_reason),
     ...statusOf(raw.status),
+    ...(raw.status === undefined ? { statusLeftOut: true as const } : {}),
     type: textOrNull(raw.type?.name),
     labels: Array.isArray(raw.labels) ? raw.labels.map((label: unknown) => (typeof label === "string" ? label : text((label as Json)?.name))).filter((name: string) => name !== "") : [],
     labelDetails: labelsOf(raw.labels),
@@ -355,7 +356,8 @@ const fieldEvent = (type: string): string => ` issueField { ... on IssueFieldCom
  * that lacks one field rejects the whole query, so its group is left out and the others are still read. `fields`
  * are the group's own on `on`, `types` the types only it reads, and `argument` the one a server refuses when it lacks a value the group gives it.
  */
-type FieldGroup = { on: "Issue" | "PullRequest"; fields: readonly string[]; types?: readonly string[]; argument?: string; ask: (linked: string) => string };
+type LackableFields = { on: string; fields: readonly string[]; types?: readonly string[]; argument?: string };
+type FieldGroup = LackableFields & { on: "Issue" | "PullRequest"; ask: (linked: string) => string };
 const FIELD_GROUPS = {
   // An issue's parent and its first 50 blocked-by issues, with whether the list goes on past them.
   links: { on: "Issue", fields: ["parent", "blockedBy"], ask: (linked) => `parent ${linked}\n      blockedBy(first: 50) { nodes ${linked} pageInfo { hasNextPage } }` },
@@ -466,11 +468,8 @@ export const refusesProjectScope = (errors: readonly unknown[]): boolean =>
 export const grantsProjectScope = (headers: Readonly<Record<string, string>>): boolean =>
   (headers["x-oauth-scopes"] ?? "").split(",").some((scope) => [PROJECT_SCOPE, "project"].includes(scope.trim()));
 
-/**
- * The field groups a GraphQL answer's errors say the remote lacks a field of, as a GitHub Enterprise Server
- * without it answers: by each error's `extensions`, or by its message. The Projects too, when the sign-in lacks their scope.
- */
-export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
+/** Of these groups, those a GraphQL answer's errors say the remote lacks a field of, as a GitHub Enterprise Server without it answers: by each error's `extensions`, or by its message. */
+function lackedOf<Name extends string>(groups: readonly (readonly [Name, LackableFields])[], errors: readonly unknown[]): Name[] {
   const lacked = errors.flatMap((error): { type?: string; field?: string; argument?: string; ofIssueFields?: boolean }[] => {
     if (error === null || typeof error !== "object") return [];
     const { extensions, message } = error as Json;
@@ -484,8 +483,13 @@ export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
     const said = /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(text(message));
     return said === null ? [] : [{ type: said[2]!, field: said[1]! }];
   });
-  const outOfScope = refusesProjectScope(errors);
-  return [...GROUPS, ...LIST_GROUPS].filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type = "", field = "", argument, ofIssueFields }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument && (!ofIssueFields || name === "issueFieldTimeline")))).map(([name]) => name);
+  return groups.filter(([name, group]) => lacked.some(({ type = "", field = "", argument, ofIssueFields }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument && (!ofIssueFields || name === "issueFieldTimeline")))).map(([name]) => name);
+}
+
+/** The field groups of the batched ask that an answer's errors say the remote lacks a field of. The Projects too, when the sign-in lacks their scope. */
+export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
+  const lacked = lackedOf([...GROUPS, ...LIST_GROUPS], errors);
+  return refusesProjectScope(errors) && !lacked.includes("projects") ? [...lacked, "projects"] : lacked;
 }
 
 /** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
@@ -706,9 +710,26 @@ export const PASSED_CONCLUSIONS = ["success", "neutral", "skipped"] as const;
 /** Every failed and passed attempt of a suite's check runs, not only each check's latest; a canceled one is not asked for. */
 const FINISHED_RUNS = `filterBy: {checkType: ALL, conclusions: [${[...FAILED_CONCLUSIONS.filter((one) => one !== STATUS_ONLY), ...PASSED_CONCLUSIONS].join(", ").toUpperCase()}]}`;
 const PASSED_RUNS = (name: string): string => `filterBy: {checkName: ${name}, checkType: ALL, conclusions: [SUCCESS]}`;
-const runFields = (names: readonly string[] | null): string => `pageInfo { hasNextPage endCursor } nodes { id name conclusion ${names === null ? "startedAt " : ""}completedAt detailsUrl }`;
-/** Which workflow, or else which app, a suite's runs belong to. */
-const SUITE_SOURCE = "app { name } workflowRun { runAttempt workflow { name } }";
+/** The fields of a finished check that a GitHub Enterprise Server may not have, each left out alone. */
+const CHECK_FIELDS = {
+  startedAt: { on: "CheckRun", fields: ["startedAt"] },
+  runAttempt: { on: "WorkflowRun", fields: ["runAttempt"] },
+  workflow: { on: "WorkflowRun", fields: ["workflow"], types: ["Workflow"] },
+  workflowRun: { on: "CheckSuite", fields: ["workflowRun"] },
+} satisfies Record<string, LackableFields>;
+export type CheckFieldName = keyof typeof CHECK_FIELDS;
+/** The fields of a finished check that an answer's errors say the remote lacks. */
+export const lackedCheckFields = (errors: readonly unknown[]): CheckFieldName[] => lackedOf(Object.entries(CHECK_FIELDS) as [CheckFieldName, LackableFields][], errors);
+
+type Without = ReadonlySet<CheckFieldName>;
+const runFields = (names: readonly string[] | null, without: Without): string =>
+  `pageInfo { hasNextPage endCursor } nodes { id name conclusion ${names === null && !without.has("startedAt") ? "startedAt " : ""}completedAt detailsUrl }`;
+/** Which workflow, or else which app, a suite's runs belong to. With neither of its fields, the workflow run's id still says that there is one. */
+function suiteSourceFields(without: Without): string {
+  if (without.has("workflowRun")) return "app { name }";
+  const read = [...(without.has("runAttempt") ? [] : ["runAttempt"]), ...(without.has("workflow") ? [] : ["workflow { name }"])];
+  return `app { name } workflowRun { ${read.length === 0 ? "id" : read.join(" ")} }`;
+}
 /** The most commits one page of a pull request's checks holds. */
 export const COMMITS_PAGE = 100;
 /** The most check names one query asks the passes of: each is a list of its own in every suite, and is counted as one. */
@@ -730,8 +751,8 @@ function runLists(names: readonly string[] | null): { declared: string; lists: {
     variables: Object.fromEntries(names.map((name, index) => [`name${index}`, name])),
   };
 }
-const suiteFields = (names: readonly string[] | null): string =>
-  `pageInfo { hasNextPage endCursor } nodes { id ${names === null ? `${SUITE_SOURCE} ` : ""}${runLists(names).lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 20, ${filter}) { ${runFields(names)} }`).join(" ")} }`;
+const suiteFields = (names: readonly string[] | null, without: Without): string =>
+  `pageInfo { hasNextPage endCursor } nodes { id ${names === null ? `${suiteSourceFields(without)} ` : ""}${runLists(names).lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 20, ${filter}) { ${runFields(names, without)} }`).join(" ")} }`;
 
 /** The names under which a suite's answer holds its check runs, each with the names to ask that list's next page for. */
 export const runAliases = (names: readonly string[] | null): { alias: string; names: readonly string[] | null }[] =>
@@ -741,15 +762,16 @@ export const runAliases = (names: readonly string[] | null): { alias: string; na
  * One pull request's finished checks, or the passed ones of some names, on each of its commits, the newest `last` commits first, then the
  * older ones by `before`. One pull request a query: GitHub counts about 21 rate-limit points for each 100
  * commits asked for, and 20 more for each further name, so `last` is no more than the pull request holds.
+ * `without` names the fields the remote lacks, here and in the two queries below.
  */
-export function checksQuery(names: readonly string[] | null): ChecksQuery {
+export function checksQuery(names: readonly string[] | null, without: Without = new Set()): ChecksQuery {
   const { declared, variables } = runLists(names);
   const query = `query($id: ID!, $last: Int!, $before: String${declared}) {
   node(id: $id) {
     ... on PullRequest {
       commits(last: $last, before: $before) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { commit { id oid status { contexts { id context state createdAt targetUrl } } checkSuites(first: 20) { ${suiteFields(names)} } } }
+        nodes { commit { id oid status { contexts { id context state createdAt targetUrl } } checkSuites(first: 20) { ${suiteFields(names, without)} } } }
       }
     }
   }
@@ -757,14 +779,14 @@ export function checksQuery(names: readonly string[] | null): ChecksQuery {
   return { query, variables };
 }
 /** The check suites of one commit past the first page. */
-export function moreSuitesQuery(names: readonly string[] | null): ChecksQuery {
+export function moreSuitesQuery(names: readonly string[] | null, without: Without = new Set()): ChecksQuery {
   const { declared, variables } = runLists(names);
-  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on Commit { checkSuites(first: 100, after: $after) { ${suiteFields(names)} } } } }`, variables };
+  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on Commit { checkSuites(first: 100, after: $after) { ${suiteFields(names, without)} } } } }`, variables };
 }
 /** The check runs of one check suite past the first page, for the finished ones or for one name's passed ones. */
-export function moreRunsQuery(names: readonly string[] | null): ChecksQuery {
+export function moreRunsQuery(names: readonly string[] | null, without: Without = new Set()): ChecksQuery {
   const { declared, lists, variables } = runLists(names);
-  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on CheckSuite { ${lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 100, after: $after, ${filter}) { ${runFields(names)} }`).join(" ")} } } }`, variables };
+  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on CheckSuite { ${lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 100, after: $after, ${filter}) { ${runFields(names, without)} }`).join(" ")} } } }`, variables };
 }
 
 const webLink = (value: unknown): string | null => (typeof value === "string" && /^https?:\/\//i.test(value) ? value : null);
@@ -776,11 +798,15 @@ function failedCheck(id: unknown, name: unknown, headCommit: string, ended: unkn
   return { remoteId: text(id), name: text(name), headCommit, conclusion, endedAt: textOrNull(endedAt), url: webLink(url) };
 }
 
-/** What a check suite says of its runs: its workflow, or its app when it has none, and that workflow run's newest attempt. */
+/**
+ * What a check suite says of its runs: its workflow, or its app when it has none, and that workflow run's newest attempt.
+ * A workflow run whose workflow the remote cannot name leaves it null: its app is no stand-in for it.
+ */
 export type SuiteSource = { workflow: string | null; attempt: number | null };
 export function suiteSource(suite: Json | null | undefined): SuiteSource {
-  const attempt = suite?.workflowRun?.runAttempt;
-  return { workflow: textOrNull(suite?.workflowRun?.workflow?.name) ?? textOrNull(suite?.app?.name), attempt: typeof attempt === "number" ? attempt : null };
+  const workflowRun = (suite?.workflowRun ?? null) as Json | null;
+  const attempt = workflowRun?.runAttempt;
+  return { workflow: textOrNull(workflowRun === null ? suite?.app?.name : workflowRun.workflow?.name), attempt: typeof attempt === "number" ? attempt : null };
 }
 
 /** A check run on `headCommit` as a failed check, or null when it did not fail. */

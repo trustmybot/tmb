@@ -3,7 +3,7 @@
 // chain and the written numbers that matched its operands; the findings by layer; the skipped norms and
 // the overridden findings; and the judgment items, listed and counted, never judged. Same input, same bytes.
 import type { SkippedNorm } from "./norms.ts";
-import { type ClaimReview, type ClaimStatus, type JudgmentItem, type LayeredFinding, LAYERS, type OverriddenFinding, type PaperEvaluateSummary } from "./review-model.ts";
+import { type ClaimReview, type ClaimStatus, type JudgmentItem, type Layer, type LayeredFinding, LAYERS, type OverriddenFinding, type PaperEvaluateSummary } from "./review-model.ts";
 
 export type ReportInput = {
   summary: PaperEvaluateSummary;
@@ -21,6 +21,9 @@ export const STATUS_WORDS: Record<ClaimStatus, string> = {
   untested: "untested",
 };
 
+/** How the report names each layer. */
+const LAYER_WORDS: Record<Layer, string> = { structural: "structural", semantic: "semantic", norm: "reporting guideline" };
+
 /** Text for one cell of a Markdown table: one line, its pipes escaped. */
 const cell = (text: string) => text.replace(/\s*\n\s*/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 const lines = (numbers: readonly number[]) => (numbers.length === 0 ? "-" : numbers.join(", "));
@@ -28,7 +31,7 @@ const listed = (items: readonly string[]) => (items.length === 0 ? "none" : item
 
 function header(summary: PaperEvaluateSummary): string[] {
   const verdicts = (Object.keys(STATUS_WORDS) as ClaimStatus[]).map((status) => `${summary.verdicts[status]} ${STATUS_WORDS[status]}`).join(", ");
-  const findings = LAYERS.map((layer) => `${summary.findings[layer]} ${layer}`).join(", ");
+  const findings = LAYERS.map((layer) => `${summary.findings[layer]} ${LAYER_WORDS[layer]}`).join(", ");
   return [
     `# Paper review: ${summary.paper}`,
     "",
@@ -38,7 +41,7 @@ function header(summary: PaperEvaluateSummary): string[] {
     `- Data files: ${listed(summary.dataFiles)}`,
     `- Claims: ${summary.verdicts.supported_accepted + summary.verdicts.supported_not_accepted + summary.verdicts.refuted + summary.verdicts.untested} (${verdicts})`,
     `- Findings: ${findings}`,
-    `- Norms skipped: ${summary.norms.skipped.length}; findings overridden: ${summary.norms.overridden}`,
+    `- Reporting guidelines skipped: ${summary.norms.skipped.length}; findings overridden: ${summary.norms.overridden}`,
     `- Judgment items: ${summary.judgmentItems}`,
   ];
 }
@@ -70,7 +73,7 @@ function findingSection(findings: readonly LayeredFinding[]): string[] {
   for (const layer of LAYERS) {
     // An untagged claim sentence is a judgment item: it is listed there, not judged here.
     const held = findings.filter((finding) => finding.layer === layer && finding.type !== "untagged_claim_sentence");
-    out.push("", `### ${layer[0]!.toUpperCase()}${layer.slice(1)}`, "");
+    out.push("", `### ${LAYER_WORDS[layer][0]!.toUpperCase()}${LAYER_WORDS[layer].slice(1)}`, "");
     if (held.length === 0) {
       out.push("None.");
       continue;
@@ -82,7 +85,7 @@ function findingSection(findings: readonly LayeredFinding[]): string[] {
 }
 
 function normSection(skipped: readonly SkippedNorm[], overridden: readonly OverriddenFinding[]): string[] {
-  const out = ["", "## Norms skipped", ""];
+  const out = ["", "## Reporting guidelines skipped", ""];
   if (skipped.length === 0) out.push("None.");
   for (const norm of skipped) out.push(`- ${norm.norm} (${norm.source}, ${norm.kind}): ${norm.reason}`);
   out.push("", "## Findings overridden", "");

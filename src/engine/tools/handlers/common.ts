@@ -4,10 +4,13 @@ import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
-import type { ModelAdvice } from "../../team/index.ts";
+import type { LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
 import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
+
+/** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
+export type LocalRoleStart = { readonly id: string; readonly model: string };
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */
@@ -23,6 +26,7 @@ import { HandlerError } from "../errors.ts";
 /** `tmbCommand` runs this tmb, for a command the planner is told to run, given by the entry point; without it the command names the program alone. */
 /** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
+/** `hostFamily` is the family of the host's own models, such as Claude, given by the entry point from the host's adapter; without it an entry whose agent's model is not known names no family. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 /** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of the pr_tests command; tests set them, and unset each keeps its own default. */
 export type OperationContext = {
@@ -40,11 +44,16 @@ export type OperationContext = {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   host?: string;
+  hostFamily?: string;
   skillEvaluator?: SkillEvaluator;
   hostOwnFiles?: (projectDir: string) => string[];
   hostCheckVariables?: readonly string[];
   spawnName?: SpawnNamer;
   tmbCommand?: readonly string[];
+  /** The local server, model and optional effort of a local planner session, when the tool server runs in one. */
+  localSession?: LocalSession;
+  /** The start id and model of a local role start, when the tool server runs in one. */
+  localRoleStart?: LocalRoleStart;
   activity?: ActivityProbe;
   toolCatalog?: ToolCatalog;
 };
@@ -110,6 +119,8 @@ export type HumanEditTarget = RemoteIssueAddress & {
   shown: Readonly<Record<string, unknown>> | undefined;
   /** The state with its status the person was shown and answered with a token: the value the edit is to replace, in place of `base`'s. Undefined with no such token. */
   shownState: FieldValue | undefined;
+  /** Whether the remote may ever have named a status of the issue: where it did not, an answer that names none is a server's that has none. */
+  isStatusRead: boolean;
 };
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
@@ -167,6 +178,8 @@ export type RemoteIssueState = {
   stateReason: string | null;
   /** The status the remote shows after the write, in the record's word for it, or null when it shows none. */
   status: string | null;
+  /** Set where the answer does not name the status at all: `status` is then null and is no word on it. */
+  statusLeftOut?: true;
   /** The category the remote puts that status in, by its key. */
   statusCategory: string | null;
   milestoneRemoteId: string | null;
@@ -194,21 +207,23 @@ export type WrittenValue = { field: RemoteIssueField; before: { value: FieldValu
  * The remote took the change, or it did not and `why` says so in plain words.
  * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`, or a `base`).
  * With `conflicts`, one for each field in conflict, nothing was sent. `temporary` marks a cause that can pass, such as no network or a
- * lost answer, so the same change may be taken later; `waitUntil` is when the remote said to ask again. `stopped`: the write was called
+ * lost answer, so the same change may be taken later; `everyIssue`: that cause is not of this issue alone, so no other one's change can go now either; `waitUntil` is when the remote said to ask again. `stopped`: the write was called
  * off right before it was sent. The priority is a write of its own, after the other fields: with `left` the remote took those, or held
  * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change. `unheard`: the
  * write may have reached the remote though no answer said so; without it the remote took none of it. `named`: the answer to a refused priority names the value the remote holds instead.
- * `wrote`: the values this write set on the remote, each with the one it replaced; absent or empty when nothing was sent.
+ * `wrote`: the values this write set on the remote, each with the one it replaced; empty when nothing was sent.
+ * `unsent`: the remote held the state of tmb's own move already, so somebody else set it.
  */
 export type RemoteIssueAnswer =
-  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; wrote?: readonly WrittenValue[]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string; unheard?: true; named?: true } }
-  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true; unheard?: true; named?: true };
+  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; wrote?: readonly WrittenValue[]; unsent?: true; left?: { field: "priority"; why: string; temporary?: true; everyIssue?: true; waitUntil?: string; unheard?: true; named?: true } }
+  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; everyIssue?: true; waitUntil?: string; stopped?: true; unheard?: true; named?: true };
 /**
  * What a write is about to do, as asked right before it: the remote repository the issue was just read from; each edited field whose
  * value there is not the one asked for, with what the write would replace it `over`, the token given for it, the record's value, or
- * neither; and the fields it sends now, none while it only asks.
+ * neither; the fields it sends now, none while it only asks; and the body
+ * the issue holds.
  */
-export type SendCheck = { remote: string; differing: readonly { field: RemoteIssueField; over: "token" | "base" | null }[]; sending: readonly RemoteIssueField[] };
+export type SendCheck = { remote: string; differing: readonly { field: RemoteIssueField; over: "token" | "base" | null }[]; sending: readonly RemoteIssueField[]; body?: string };
 /** Answers the fields in conflict, for which nothing is sent; false calls the write off. */
 export type BeforeSend = (check: SendCheck) => readonly RemoteIssueField[] | false;
 
@@ -288,7 +303,7 @@ export function requireFirstCommit(repo: { name: string | null; dir: string }): 
   const which = repo.name === null ? `the repo at ${repo.dir}` : `the repo ${repo.name}`;
   throw new HandlerError(
     "refused",
-    `${which} has no commit yet, so there is no first commit to cut branches from. The Human makes one, ${FIRST_COMMIT_EXAMPLE}; tmb commits nothing itself. Then start the work again.`,
+    `${which} has no commit yet, so there is no first commit to cut branches from. The user makes one, ${FIRST_COMMIT_EXAMPLE}; tmb commits nothing itself. Then start the work again.`,
   );
 }
 

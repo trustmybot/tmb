@@ -4,6 +4,8 @@ One row per thing the docs and prompts name: its key, the other words pages use 
 
 The docs task that renames a thing adds the old name to the retired column in the same commit.
 
+The Human on three pages ([docs/README.md](../README.md), [the architecture's README](../architecture/README.md) and [PRINCIPLES.md](../architecture/PRINCIPLES.md)) is the user in the other pages, the prompts and the tools. The name stays an alias, not a retired one, because the doc review would refuse those pages.
+
 | key | aliases | retired |
 |---|---|---|
 | tool:issue_create | opens an issue, open an issue, record an issue |  |
@@ -35,7 +37,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:settings_questions | onboarding questions | onboard_questions |
 | tool:settings_answer | answer a question | onboard_answer |
 | tool:team_role_list | role list | role_list |
-| tool:team_role_change |  |  |
+| tool:team_role_permission_set |  | team_role_change |
 | tool:team_role_create | creates a role, created role, created agent | role_create |
 | tool:team_role_delete |  | role_delete |
 | tool:code_search | search by topic |  |
@@ -157,7 +159,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:actor_source | actor_source |  |
 | term:actor_remote | actor_remote |  |
 | term:actor_session | actor_session |  |
-| role:human | the Human |  |
+| role:human | the user, the Human |  |
 | role:planner | the planner, bro, the host's main agent |  |
 | role:worker | the worker |  |
 | role:reviewer | the reviewer |  |
@@ -285,7 +287,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | sit:release | release channels, release workflow |  |
 | skill:tmb-code-graph-knowledge | code graph knowledge |  |
 | skill:tmb-code-review | tmb-code-review |  |
-| skill:tmb-codebase-upkeep | tmb-codebase-upkeep |  |
+| skill:tmb-code-cleanup | tmb-code-cleanup | tmb-codebase-upkeep |
 | skill:tmb-doc-review | doc review skill | tmb-design-check, tmb-rules-check |
 | skill:tmb-system-review | system review skill, architecture review, design audit |  |
 | skill:tmb-docs | tmb-docs |  |
@@ -304,6 +306,15 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:cheatcode | special-cased code, special-casing, special-case |  |
 | term:area | code graph area |  |
 | term:concept |  |  |
+| term:area_symbols | symbols an area holds by name | placements |
+| term:code_type | code type, codeType, from_code_type, to_code_type | lane, from_lane, to_lane |
+| term:possible_caller | possible caller, possible callers, possibleCallers, possibleCallees, include_possible | may caller, may callers, may edge, may edges, mayCallers, mayCallees |
+| term:search_terms | search terms, searchTerms | asked_as, askedAs |
+| term:reporting-guideline | reporting guideline, reporting guidelines | reporting norm, reporting norms |
+| term:automated-check-finding | automated check finding, automated check findings | mechanical defect, mechanical defects |
+| term:audit-batch | audit batch, audit batches | audit load, audit loads |
+| term:task-merge | merged into the feature branch, merges into the feature branch | folded into the feature branch, folds into the feature branch |
+| term:permission-denial | permission denial, permission denials | gate denial, gate denials |
 | term:shared-folder |  |  |
 | term:code-graph | code graph, code-graph |  |
 | term:syncer | syncer |  |
