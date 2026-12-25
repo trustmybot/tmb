@@ -124,7 +124,7 @@ const ANTIGRAVITY: Host = {
   claim: (prompt) => [["session-start", agy("SessionStart", SESSION, { cwd: worktree(), workspacePaths: [worktree()], lastUserInput: prompt })]],
   stop: (file) => [["stop", agy("Stop", SESSION, { cwd: worktree(), workspacePaths: [worktree()], fullyIdle: true, transcriptPath: file })]],
   asked: "gemini-helium-low",
-  commanded: "gemini-helium-medium",
+  commanded: "gemini-4-neon-medium",
   pair: "gemini-4-hydrogen-low",
 };
 

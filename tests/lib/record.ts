@@ -32,6 +32,8 @@ export { registerRoleCommand } from "../../src/engine/index.ts";
 export { recordHostRun } from "../../src/engine/index.ts";
 /** The variables `tmb role start` gives the host it starts, for a test of a hook in such a session. */
 export { roleStartEnvironment } from "../../src/engine/index.ts";
+/** The roles of a project as a host runs them, each with its capabilities. */
+export { subagentRolesOf } from "../../src/engine/index.ts";
 
 type SettingName = Parameters<typeof writeSetting>[2];
 

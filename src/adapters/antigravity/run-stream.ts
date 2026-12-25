@@ -17,6 +17,17 @@ const KNOWN: Readonly<Record<string, KnownFields>> = {
   result: { result: { response: true } },
 };
 
+/**
+ * The actions agy refused in a run that then gave no answer, in agy's own words; null when it answered or refused none.
+ * agy's changelog names `denied_actions` in the JSON output, whose fields its docs give the stream's `result` too
+ * (docs/cli/headless, read 2026-12-24); neither gives the shape of an entry, so each is told as read.
+ */
+function deniedWithNoAnswer(result: JsonObject): string | null {
+  const denied = [result.denied_actions ?? []].flat();
+  if (denied.length === 0 || streamText(result.response) !== null) return null;
+  return `agy denied ${denied.map((action) => (typeof action === "string" ? action : JSON.stringify(action))).join(", ")} and the run gave no answer`;
+}
+
 export class AntigravityRunReader {
   private readonly events = new StreamEvents();
   private readonly calls = new StreamCalls();
@@ -75,7 +86,8 @@ export class AntigravityRunReader {
     const tokens = this.tokens();
     const status = streamText(result.status);
     const seconds = streamNumber(result.duration_seconds);
-    const isError = status === null ? null : status !== SUCCEEDED;
+    const denied = deniedWithNoAnswer(result);
+    const isError = denied !== null ? true : status === null ? null : status !== SUCCEEDED;
     return {
       report: {
         hostSessionId: this.conversationId,
@@ -88,7 +100,7 @@ export class AntigravityRunReader {
         stopReason: streamText(result.stop_reason),
         status,
         isError,
-        error: isError === true ? (streamText(result.error) ?? streamText(result.response)) : null,
+        error: isError === true ? ([streamText(result.error), denied].filter((part) => part !== null).join("; ") || streamText(result.response)) : null,
         serviceTier: null,
         events: this.events.report(),
       },
