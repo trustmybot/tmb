@@ -15,7 +15,7 @@ export const time = (key: string) => (r: Row) => <span className="text-fg-muted"
 export const ENTITY_LINK =
   'rounded-sm text-inherit hover:text-accent hover:underline focus-visible:text-accent focus-visible:underline focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:outline-offset-1';
 
-export type EntityKind = 'task' | 'issue' | 'feature' | 'pull_request';
+export type EntityKind = 'task' | 'issue' | 'pull_request';
 
 export function hrefFor(kind: EntityKind, id: unknown): string {
   const value = String(id);
@@ -23,7 +23,6 @@ export function hrefFor(kind: EntityKind, id: unknown): string {
     case 'task': return pageHref(`tasks/${encodeURIComponent(value)}`);
     case 'issue': return pageHref(`issues/${encodeURIComponent(value)}`);
     case 'pull_request': return pageHref(`pulls/${encodeURIComponent(value)}`);
-    case 'feature': return pageHref('tasks', { feature: value });
   }
 }
 
@@ -135,7 +134,6 @@ export const RUN_COLUMNS: Column[] = [
   { key: 'role', header: 'Role', cell: (r) => <span className="inline-flex items-center gap-1.5"><Avatar author={String(r['role'])} size="small" />{String(r['role'])}</span> },
   { key: 'outcome', header: 'Outcome', cell: endedBadge('outcome', 'ended') },
   TASK_TITLE_COLUMN,
-  { key: 'feature_name', header: 'Feature', cell: entityLink('feature', 'feature_id', 'feature_name'), truncate: true, hideBelow: 'sm' },
   { key: 'host', header: 'Host', cell: (r) => actorText(r['created_by']), hideBelow: 'md' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'ended_at', header: 'Ended', cell: time('ended_at'), hideBelow: 'sm' },

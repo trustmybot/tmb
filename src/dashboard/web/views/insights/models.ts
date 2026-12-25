@@ -335,7 +335,7 @@ export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT
     leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
     remarks: [
       'A task’s figure sums the runs of one role by one model on it in the period.',
-      ...(withoutTask > 0 ? [`${plural(withoutTask, 'run')} with no task, such as a review of a whole branch, ${withoutTask === 1 ? 'is' : 'are'} in the figures per run alone.`] : []),
+      ...(withoutTask > 0 ? [`${plural(withoutTask, 'run')} with no task, such as a review of a whole pull request, ${withoutTask === 1 ? 'is' : 'are'} in the figures per run alone.`] : []),
       ...(partTasks > 0 ? [`${plural(partTasks, 'task')} with a run ${inTokens ? 'not measured' : 'that has no price'} ${partTasks === 1 ? 'is' : 'are'} left out of the ${inTokens ? 'tokens' : 'amount'} per task.`] : []),
       ...read.sessions.map(
         ({ role, host, name, sessions, outputTokens, amount }) =>

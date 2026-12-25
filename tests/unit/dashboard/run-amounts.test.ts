@@ -217,8 +217,8 @@ describe("the reviews of a task's feature branch", () => {
     const page = pageOf(small);
     const top = textOf(page.slice(0, page.indexOf("Tasks are written by the planner")));
     expect(top).toEndWith("10M tokens USD 91.00");
-    expect(textOf(/<li[^>]*data-timeline="review".*?<\/summary>/s.exec(page)![0])).toMatch(/branch review, shared with 2 tasks.*9M tokens · USD 90\.00/);
-    for (const id of [alone, task(branch)]) expect(pageOf(id)).not.toContain("branch review");
+    expect(textOf(/<li[^>]*data-timeline="review".*?<\/summary>/s.exec(page)![0])).toMatch(/review covering 2 tasks.*9M tokens · USD 90\.00/);
+    for (const id of [alone, task(branch)]) expect(pageOf(id)).not.toContain("review covering");
   });
 
   test("say in words when they are not measured or not priced", () => {

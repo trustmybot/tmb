@@ -51,7 +51,7 @@ afterEach(() => {
 
 describe("the Live read", () => {
   test("an empty record has nothing live and no last run", () => {
-    expect(live()).toEqual({ project: "shop", frozen: null, open_features: 0, sessions: [], runs: [], tasks: [], last_run_at: null });
+    expect(live()).toEqual({ project: "shop", frozen: null, tasks_in_no_pull_request: 0, sessions: [], runs: [], tasks: [], last_run_at: null });
   });
 
   test("sessions of two hosts come together, each with its host, its latest model and its running run on a task", () => {
@@ -67,12 +67,12 @@ describe("the Live read", () => {
 
     const read = live();
     expect(new Map(read.sessions.map((s) => [s.host, s.model]))).toEqual(new Map([["claude-code", "zeta"], ["codex", null]]));
-    expect(read.runs.map((r) => [r.host, r.session_id, r.task_title, r.feature_name, r.stalled]).sort()).toEqual([
-      ["claude-code", first.session, "one", "feat/one", false],
-      ["codex", second.session, "two", "feat/two", false],
+    expect(read.runs.map((r) => [r.host, r.session_id, r.task_title, r.issue_title, r.stalled]).sort()).toEqual([
+      ["claude-code", first.session, "one", "Issue of one", false],
+      ["codex", second.session, "two", "Issue of two", false],
     ]);
     expect(read.runs.find((r) => r.host === "claude-code")).toMatchObject({ role: "worker", requested_model: "opus", effort: "high" });
-    expect(read).toMatchObject({ open_features: 2 });
+    expect(read).toMatchObject({ tasks_in_no_pull_request: 2 });
     expect(read.tasks).toHaveLength(2);
   });
 
@@ -145,6 +145,25 @@ describe("the Live read", () => {
     expect(live(undefined, undefined, leases([])).sessions.map((s) => [s.id, s.live, s.live_by])).toEqual([[session, false, null]]);
   });
 
+  test("named Codex and Antigravity sessions with an old last event read live by connection, and unnamed ones read not live when every lease names a session", () => {
+    const namingHosts = ["claude-code", "codex", "antigravity"];
+    const codex = openSession("codex");
+    const agy = openSession("antigravity");
+    // Recent events, but no lease names either session and every lease is named: not live.
+    expect(live(undefined, undefined, leases([], { namingHosts })).sessions.map((s) => [s.host, s.live, s.live_by]).sort()).toEqual([
+      ["antigravity", false, null],
+      ["codex", false, null],
+    ]);
+    // Old last events, but running leases name both sessions: live by connection.
+    clock += 30 * LATER;
+    expect(live(undefined, undefined, leases(["codex", "antigravity"], { namingHosts })).sessions.map((s) => [s.id, s.host, s.live, s.live_by]).sort()).toEqual(
+      [
+        [agy.session, "antigravity", true, "connection"],
+        [codex.session, "codex", true, "connection"],
+      ].sort(),
+    );
+  });
+
   test("with a running lease that names no session, as an older build's, or with no lease kept at all, the record's rule judges every host", () => {
     openSession("claude-code");
     expect(live(undefined, undefined, leases([], { unnamed: true })).sessions[0]!.live_by).toBe("recent_event");
@@ -190,7 +209,7 @@ describe("the Live read", () => {
     const latest = store.appendRun(bare, { taskId: task, role: "worker" });
     const read = live();
     expect(read.runs.map((r) => [r.id, r.session_id, r.host])).toEqual([[latest, null, "codex"]]);
-    expect(read.tasks).toEqual([expect.objectContaining({ id: task, state: "in_progress", issue_title: "Issue of one", feature_name: "feat/one", run_id: latest, run_role: "worker", run_host: "codex", run_ended_at: null })]);
+    expect(read.tasks).toEqual([expect.objectContaining({ id: task, state: "in_progress", issue_title: "Issue of one", pull_request: null, run_id: latest, run_role: "worker", run_host: "codex", run_ended_at: null })]);
   });
 
   test("a freeze in force is named with its reason, and a lifted one is not", () => {
@@ -210,6 +229,6 @@ describe("the Live read", () => {
     expect(read.sessions.map((s) => [s.host, s.repos])).toEqual([["codex", ["api"]]]);
     expect(read.runs).toEqual([]);
     expect(read.tasks.map((t) => [t.title, t.repo])).toEqual([["two", "api"]]);
-    expect(read).toMatchObject({ open_features: 1, last_run_at: null });
+    expect(read).toMatchObject({ tasks_in_no_pull_request: 1, last_run_at: null });
   });
 });

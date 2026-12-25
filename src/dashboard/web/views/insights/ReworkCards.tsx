@@ -12,7 +12,7 @@ const useQuality = (scope: InsightScope) => useInsight<InsightQuality>('quality'
 
 export function ReworkRatesCard({ scope }: { scope: InsightScope }) {
   return (
-    <InsightCard title="How work held up" subtitle="Tasks and feature branches, each rate with its 95% interval" q={useQuality(scope)} scope={scope} ignoredFilters={IGNORED_FILTERS.rework} model={reworkRates} footer={(m) => <Remarks remarks={m.remarks} />}>
+    <InsightCard title="How work held up" subtitle="Tasks and pull requests, each rate with its 95% interval" q={useQuality(scope)} scope={scope} ignoredFilters={IGNORED_FILTERS.rework} model={reworkRates} footer={(m) => <Remarks remarks={m.remarks} />}>
       {(m) => (
         <div className="space-y-4">
           {m.strips.map((strip) => (
@@ -53,7 +53,7 @@ export function RerunTasksCard({ scope }: { scope: InsightScope }) {
 
 export function ReviewFailuresCard({ scope }: { scope: InsightScope }) {
   return (
-    <InsightCard title="Why branch reviews fail" subtitle="Blocking findings of failed feature branch reviews, by the branch's areas" q={useQuality(scope)} scope={scope} model={reviewFailures} footer={(m) => <Remarks remarks={m.remarks} />}>
+    <InsightCard title="Why reviews fail" subtitle="Blocking findings of failed pull request reviews, by the areas of its issues" q={useQuality(scope)} scope={scope} model={reviewFailures} footer={(m) => <Remarks remarks={m.remarks} />}>
       {(m) => <BarList label={m.label} items={m.items} series={{ key: 'findings', label: 'blocking findings' }} valueLabel="blocking" />}
     </InsightCard>
   );

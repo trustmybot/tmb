@@ -181,7 +181,7 @@ describe("the Summary tab", () => {
       { hash: `#/insights/summary?${PERIOD}&repo=shop`, texts: ["As of now, whatever the period"], selectors: [] },
       { hash: `#/insights/flow?${PERIOD}&repo=shop&section=waiting`, texts: ["Waiting on the Human"], selectors: [] },
     ]);
-    expect(rendered[1]!.scrolledTo.at(-1)).toStartWith("Lead time per feature branch");
+    expect(rendered[1]!.scrolledTo.at(-1)).toStartWith("Lead time per pull request");
     expect(rendered[3]!.scrolledTo.at(-1)).toStartWith("Waiting on the Human");
   });
 

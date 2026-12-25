@@ -16,6 +16,7 @@ import {
   PANEL_REPORT,
   readSettings,
   SettingError,
+  type Settings,
   triageMarks,
   memoisedTipOf,
   type ModelUsage,
@@ -37,6 +38,7 @@ import {
   tasksOfBranchReviews,
   type ToolUse,
   type UsageSource,
+  ABANDONED,
   DAY_MS,
   IN_PROGRESS,
   IN_REVIEW,
@@ -160,7 +162,8 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { type Connections, latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns, sessionLiveness } from "./live-work.ts";
-import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
+import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup } from "./pull-request-reads.ts";
+import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
 export type Row = Record<string, unknown>;
@@ -301,6 +304,9 @@ const TASK_SQL = `${TASK_COLUMNS}${TASK_FROM}`;
 const TASK_LIST_SQL = `${TASK_COLUMNS}, COALESCE(n.agent_runs, 0) AS agent_runs${TASK_FROM}
 LEFT JOIN (SELECT task_id, count(*) AS agent_runs FROM runs WHERE task_id IS NOT NULL GROUP BY task_id) n ON n.task_id = t.id`;
 
+const withPullRequests = (tasks: readonly Row[], boundTo: ReadonlyMap<string, BoundPullRequest | null>): Row[] =>
+  tasks.map((task) => ({ ...task, pull_request: boundTo.get(String(task.id)) ?? null }));
+
 // A run's feature branch: its own, else its task's, else, for a reviewer run that names neither, the
 // branch its first review judged, or that review's task's branch.
 const RUN_FROM = `
@@ -311,12 +317,13 @@ LEFT JOIN features f ON f.id = COALESCE(r.feature_id, t.feature_id, v.feature_id
 /** The issue of a run's task, or of the task its review judged; null for a run on no task, a review of a whole feature branch included. */
 const RUN_ISSUE = "COALESCE(t.issue_id, vt.issue_id)";
 const INTENT_ISSUE = `${RUN_ISSUE} AS intent_issue_id`;
+const RUN_ISSUE_COLUMNS = `${RUN_ISSUE} AS issue_id, (SELECT title FROM issues WHERE id = ${RUN_ISSUE}) AS issue_title`;
 /** What a run's work was for, for issueKeyOf. */
 const ISSUE_KEY_COLUMNS = `r.id AS key_run_id, ${RUN_ISSUE} AS key_issue_id, f.id AS key_feature_id`;
 /** The issue a run worked for, else the feature branch it judged, else the run itself. */
 const issueKeyOf = (run: Row) => String(run.key_issue_id ?? run.key_feature_id ?? run.key_run_id);
 const RUN_SQL = `
-SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name,
+SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name, ${RUN_ISSUE_COLUMNS},
   r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.amount, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
   r.created_by, r.created_at${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
@@ -328,13 +335,13 @@ const GATE_IN_REPO = `g.run_id IN ${RUNS_IN_REPO}`;
 /** A run's host: its own, else its session's, else that of the agent that recorded it. */
 const RUN_HOST = "COALESCE(r.host, (SELECT s.host FROM sessions s WHERE s.id = r.session_id), json_extract(r.created_by, '$.host'))";
 const LIVE_RUN_SQL = `
-SELECT r.id, r.session_id, r.role, ${RUN_HOST} AS host, r.model, r.requested_model, r.effort, r.task_id, t.title AS task_title,
-  f.id AS feature_id, f.name AS feature_name, r.started_at,
+SELECT r.id, r.session_id, f.id AS feature_id, r.role, ${RUN_HOST} AS host, r.model, r.requested_model, r.effort, r.task_id, t.title AS task_title,
+  ${RUN_ISSUE_COLUMNS}, r.started_at,
   max(r.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = r.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = r.id), '')) AS last_event_at${RUN_FROM}`;
 const LIVE_TASK_SQL = `
-SELECT t.id, t.title, t.state, t.issue_id, i.title AS issue_title, f.id AS feature_id, f.name AS feature_name, nullif(p.path, '.') AS repo,
+SELECT t.id, t.title, t.state, t.issue_id, i.title AS issue_title, t.feature_id, t.commit_sha, nullif(p.path, '.') AS repo,
   r.id AS run_id, r.role AS run_role, ${RUN_HOST} AS run_host, r.outcome AS run_outcome, r.ended_at AS run_ended_at
-FROM tasks t JOIN issues i ON i.id = t.issue_id LEFT JOIN features f ON f.id = t.feature_id LEFT JOIN repos p ON p.id = t.repo_id
+FROM tasks t JOIN issues i ON i.id = t.issue_id LEFT JOIN repos p ON p.id = t.repo_id
 LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE task_id = t.id ORDER BY started_at DESC, id DESC LIMIT 1)`;
 /** Each repo a session worked in, by the tasks it made and the work of the runs it started. */
 const SESSION_REPOS_SQL = `
@@ -597,8 +604,8 @@ export type TokenSpread = Spread & { sessions: number; sessionsNotMeasured: numb
 export type RoleSpreads = { role: string; runs: number; sessions: number; durationMs: DurationSpread; toolCalls: Spread; outputTokens: TokenSpread; amount: WithTally<TokenSpread>; cacheHitShare: TokenSpread };
 /** GET /api/insights/time: per role, by name; notMeasured counts the runs that lack any of the four measures. */
 export type InsightTime = Sampled & WithSessions & { amount: UsageAmount; roles: RoleSpreads[]; notMeasured: number };
-/** A feature branch or task the period's reviews judged: reviews until its first pass, all of them when none passed. */
-export type ReviewedThing = { kind: "feature" | "task"; id: string; name: string; attempts: number; passed: boolean };
+/** A pull request or task the period's reviews judged: reviews until its first pass, all of them when none passed. `url` is a pull request's. */
+export type ReviewedThing = { kind: "pull_request" | "task"; id: string; name: string; url: string | null; attempts: number; passed: boolean };
 /** The first `rows` of a ranked list, and how many are past it. */
 export type Listed<T> = { rows: T[]; more: number };
 /** The period's tasks by how their first check run ended: passed, failed on the work, or failed on the worktree's setup. */
@@ -632,42 +639,44 @@ export type InsightQuality = ReviewQuality & {
   rerunTasks: RerunTasks;
   reviewFailures: ReviewFailures;
 };
-/** How many of `total` tasks, feature branches or failed checks, and the Wilson interval of that share, null of none. */
+/** How many of `total` tasks, pull requests, reviews or failed checks, and the Wilson interval of that share, null of none. */
 export type ReworkRate = { count: number; total: number; interval: Interval | null };
 /** `count` is null when the record holds nothing of the kind it counts, so none was measured. */
 export type RecordedRate = Omit<ReworkRate, "count"> & { count: number | null };
 export type ReworkRates = { passedFirst: ReworkRate; reopened: RecordedRate };
 /**
  * How work held up after it first ended, over its whole life: tasks by the period of their first
- * check run, and feature branches by that of their first review. `causes` are why tasks went
- * back to work in the period, most first, in `tasksReopened` tasks.
+ * check run, and pull requests by that of their first review, one being reopened when a task of it
+ * went back to work. `notInPullRequest` reviews of the period judged work in no pull request yet.
+ * `causes` are why tasks went back to work in the period, most first, in `tasksReopened` tasks.
  */
-export type Rework = { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: ReworkCause; count: number }>; tasksReopened: number };
+export type Rework = { tasks: ReworkRates; pullRequests: ReworkRates; notInPullRequest: number; causes: Array<{ cause: ReworkCause; count: number }>; tasksReopened: number };
 /**
  * The remote checks that failed in the period, `passedReview` of them after our own review had passed
  * the commit, by how they ended, null while that is not known. The record holds failures alone, never
- * how many checks ran. A rate of `branchReviews` or `tasks` is not measured when no check failed in the period and no pull
- * request of the work it counts has a check result. `branchReviews` and `tasks` count the reviews and the tasks beside the checks. `escapes` are the pull requests of
+ * how many checks ran. A rate of `pullRequestReviews` or `tasks` is not measured when no check failed in the period and no pull
+ * request of the work it counts has a check result. `pullRequestReviews` and `tasks` count the reviews and the tasks beside the checks. `escapes` are the pull requests of
  * the checks our review had passed first, the newest failure first.
  */
-export type RemoteFailures = { branchReviews: BranchReviewsPassed; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
+export type RemoteFailures = { pullRequestReviews: PullRequestReviewsPassed; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
 /**
- * `failed` are, of the feature branch reviews that passed in the period, those with a failed remote check, at any time,
- * on the commit they reviewed, on a pull request of their branch. The reviews are of `branches` feature branches, and
- * the failed ones of `branchesFailed`. `failedAfter` and `branchesFailedAfter` count only a check that failed after the
- * review, while the latest verdict on the commit was a pass. A review a rebase carried is its first review again, so it is in none of these.
+ * `failed` are, of the reviews of a pull request that passed in the period, those with a failed remote check, at any time,
+ * on the commit they reviewed. The reviews are of `pullRequests` pull requests, and the failed ones of
+ * `pullRequestsFailed`. `failedAfter` and `pullRequestsFailedAfter` count only a check that failed after the
+ * review, while the latest verdict on the commit was a pass. A review a rebase carried is its first review again, so it is in none of these,
+ * nor are the `notInPullRequest` passed reviews of work in no pull request yet.
  */
-export type BranchReviewsPassed = { failed: RecordedRate; branches: number; branchesFailed: number; failedAfter: RecordedRate; branchesFailedAfter: number };
-/** A pull request our own review had passed when a remote check failed on it: `name` is its feature branch's or task's, and `reviewedAt` its newest such pass. */
+export type PullRequestReviewsPassed = { failed: RecordedRate; pullRequests: number; pullRequestsFailed: number; failedAfter: RecordedRate; pullRequestsFailedAfter: number; notInPullRequest: number };
+/** A pull request our own review had passed when a remote check failed on it: `name` is its title, its url until that is read, and `reviewedAt` its newest such pass. */
 export type EscapedPullRequest = { id: string; url: string; name: string; verdict: typeof VERDICT_PASS; reviewedAt: string; checks: Array<{ id: string; name: string; url: string | null }> };
 /**
  * `failedAfter` are, of the tasks a review that passed in the period covers (its own task, or tasksOfBranchReviews), those that then had a failed
  * remote check that may come from them, or went back to work to fix one, at any time since, their latest verdict before
  * it being a pass. Of the tasks it is out of, `reviewedAlone` passed a review of their own in the period and
- * `reviewedWithBranch` only one of their feature branch. `withoutReview` are the tasks finished in the period that no
+ * `reviewedTogether` only one of the whole change they are part of. `withoutReview` are the tasks finished in the period that no
  * passing review ever covered, in none of these.
  */
-export type TasksPastReview = { failedAfter: RecordedRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number };
+export type TasksPastReview = { failedAfter: RecordedRate; reviewedAlone: number; reviewedTogether: number; withoutReview: number };
 /** How a task's work went: passed its first check run and was never reopened, did not, or has no check result. */
 export type TaskOutcome = "passed_first" | "reworked" | "not_checked";
 /** Each task's runs in the period, the output tokens they wrote and their amount; `notMeasured` tasks have a run whose tokens were not measured. */
@@ -675,15 +684,17 @@ export type TaskRuns = { amount: UsageAmount; tasks: Array<{ id: string; title: 
 /** The tasks with more than one worker run in the period, most runs first; `rerun` of the `withRuns` tasks with any. */
 export type RerunTasks = { tasks: Listed<{ id: string; title: string; runs: number }>; rerun: number; withRuns: number };
 /**
- * The blocking findings of the period's failed feature branch reviews, `failed` of `reviews`, by the area labels of the issues
- * on the branch, most first, null for a branch with none: a finding is stored with no category of its
- * own. A review of a branch in several areas counts under each. `withoutBlocking` failed reviews name no blocking finding.
+ * The blocking findings of the period's failed reviews of a pull request, `failed` of `reviews`, by the area labels of the issues
+ * of its tasks, most first, null for one with none: a finding is stored with no category of its
+ * own. A review of a pull request in several areas counts under each. `withoutBlocking` failed reviews name no blocking finding,
+ * and the `notInPullRequest` reviews of work in no pull request yet are in no other count.
  */
-export type ReviewFailures = { reviews: number; failed: number; findings: number; areas: Array<{ area: string | null; findings: number; reviews: number }>; severalAreas: number; withoutBlocking: number };
-/** GET /api/insights/prompts: each role's runs by the tmb version they ran on, which stands for its prompts and skills; `historyFrom` is the day of the first run in the scope's repo, null with none. */
-export type InsightPrompts = Sampled & { amount: UsageAmount; runs: number; historyFrom: string | null; hosts: number; models: number; roles: PromptRole[] };
-/** The review and check rates of a period. A rate is null when nothing was there to rate. */
+export type ReviewFailures = { notInPullRequest: number; reviews: number; failed: number; findings: number; areas: Array<{ area: string | null; findings: number; reviews: number }>; severalAreas: number; withoutBlocking: number };
+/** GET /api/insights/prompts: each role's runs by the tmb version they ran on, which stands for its prompts and skills; `historyFrom` is the day of the first run in the scope's repo, null with none, and `notInPullRequest` the period's reviews of work in no pull request yet, which are in no version's. */
+export type InsightPrompts = Sampled & { notInPullRequest: number; amount: UsageAmount; runs: number; historyFrom: string | null; hosts: number; models: number; roles: PromptRole[] };
+/** The review and check rates of a period. A rate is null when nothing was there to rate. `attempts` leave out the `notInPullRequest` reviews of work in no pull request yet. */
 export type ReviewQuality = Sampled & {
+  notInPullRequest: number;
   firstPassRate: number | null;
   reviewed: number;
   passedFirst: number;
@@ -695,25 +706,26 @@ export type ReviewQuality = Sampled & {
   notMeasured: number;
 };
 /**
- * One feature branch in its newest round of the period: from the start of its first task to its pull
- * request opening, and from there to the merge. Null for a time the record does not hold; `merged`
- * is true for a merge the record holds, timed or not.
+ * One pull request: from the start of its first task to its opening, and from there to its merge.
+ * Null for a time the record does not hold; `merged` is true for a merge the record holds, timed or not.
  */
-export type BranchLeadTime = { id: string; name: string; leadMs: number | null; mergeMs: number | null; merged: boolean };
-/** A branch's lead time and the day that places it in the period. */
-type BranchLead = BranchLeadTime & { day: string };
+export type PullRequestLeadTime = { id: string; name: string; url: string; leadMs: number | null; mergeMs: number | null; merged: boolean };
+/** A pull request's lead time and the day that places it in the period. */
+type PullRequestLead = PullRequestLeadTime & { day: string };
 /** A median and how many values it rests on, null on none. */
-/** A median time, the interval around it, resampled by feature branch, and how many branches it rests on. */
+/** A median time, the interval around it, resampled by pull request, and how many of them it rests on. */
 export type Median = { medianMs: number | null; measured: number; interval: Interval | null };
-/** The period's feature branches, longest lead time first; `notMeasured` have no lead time, `mergeNotRecorded` were merged at a time the record does not hold. */
-export type LeadTimes = { branches: Listed<BranchLeadTime>; count: number; lead: Median; merge: Median; notMeasured: number; mergeNotRecorded: number };
-/** What waits on the Human: the work it is on, or a pull request of no recorded work, by its address, and since when; `atLeast` when the record learned of the wait after it began. */
-export type WaitingItem = { kind: "feature" | "task" | "issue" | "pull_request"; id: string; name: string; since: string; waitedMs: number; atLeast: boolean };
+/** The period's pull requests, longest lead time first; `notMeasured` have no lead time, `mergeNotRecorded` were merged at a time the record does not hold, and `notInPullRequest` tasks started in the period are in none yet. */
+export type LeadTimes = { notInPullRequest: number; pullRequests: Listed<PullRequestLeadTime>; count: number; lead: Median; merge: Median; notMeasured: number; mergeNotRecorded: number };
+/** What waits on the Human and since when; `atLeast` when the record learned of the wait after it began. */
+export type WaitingItem = { kind: "work" | "task" | "issue" | "pull_request"; id: string; name: string; since: string; waitedMs: number; atLeast: boolean };
 export type WaitingGroup<T = WaitingItem> = Listed<T> & { count: number };
 /** An open pull request; `reviewed` when its head commit passed review, which its wait then counts from. */
 export type WaitingPullRequest = WaitingItem & { url: string; reviewed: boolean };
-/** What waits on the Human now, oldest first, every open pull request listed; `notMeasured` feature branches and issues have a commit or a mark time the record or git does not hold. */
-export type WaitingOnHuman = { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
+/** Work that passed review and is in no pull request yet, by the issues its tasks serve. */
+export type WaitingWork = WaitingItem & Pick<WorkDelivery, "issues">;
+/** What waits on the Human now, oldest first, every open pull request listed; `notMeasured` pieces of work and issues have a commit or a mark time the record or git does not hold. */
+export type WaitingOnHuman = { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; work: WaitingGroup<WaitingWork>; issues: WaitingGroup; notMeasured: number };
 /** Issues opened and closed over the period; `notMeasured` closed issues have no recorded closing, and are in no count. */
 type ClosedIssue = { id: string; day: string; runs: number; notMeasured: number; outputTokens: number; amounts: HeldAmount[] };
 const tokensMeasured = (issue: ClosedIssue) => issue.runs > issue.notMeasured;
@@ -787,7 +799,7 @@ type PeriodAmount = DaySpan & { amount: UsageAmount };
 /**
  * GET /api/insights/cost: what the period's work cost, over the runs the filters keep. `models`, `rework` and
  * `roles` count the period's runs; `tasks` every kept own run, whenever it ran, of the tasks with one in the
- * period; `pullRequests` those of the tasks each pull request merged in the period carried.
+ * period; `pullRequests` those of the tasks each pull request merged in the period holds.
  */
 export type InsightCost = Sampled & WithSessions & { perTokens: number; amount: UsageAmount; models: ModelCost[]; tasks: TaskCosts; pullRequests: PullRequestCosts; rework: ReworkCosts; roles: RoleCosts };
 /** GET /api/insights/hosts: the period's runs, each role apart, by the host they ran on, and the first check runs of tasks by the host of the worker run they judged; notChecked tasks have a first check run with no result, and withoutWorker ones no worker run before it. */
@@ -799,8 +811,8 @@ export type InsightChecks = Sampled & { commands: Array<{ command: string; runs:
 
 /** One day's or week's output tokens in a compared period, null when none of its runs and main sessions was measured, and the runs and sessions behind them. */
 export type ComparedBucket = TimeBucket & TokenCounts & { outputTokens: number | null; amount: UsageAmount };
-/** One period of a comparison: its days, whether any run, main session, review, check run or closed task fell on them, its output tokens over time, oldest first, and its runs and sessions measured and not. */
-export type ComparedPeriod = TokenCounts & { amount: UsageAmount; from: string; to: string; hasData: boolean; buckets: ComparedBucket[] };
+/** One period of a comparison: its days, whether any run, main session, review, check run or closed task fell on them, its output tokens over time, oldest first, its runs and sessions measured and not, and its reviews of work in no pull request yet, which the first-pass rate leaves out. */
+export type ComparedPeriod = TokenCounts & { notInPullRequest: number; amount: UsageAmount; from: string; to: string; hasData: boolean; buckets: ComparedBucket[] };
 /** One row of GET /api/insights/compare: the measure, its value in each period, in order, and its change from Period 1, null for Period 1 itself. */
 export type ComparedMeasure = CompareMeasure & { periods: Array<ComparedFigure & { change: MeasureChange | null }> };
 /** A measure's value in one period, and for an amount what it covers. */
@@ -820,6 +832,10 @@ const figureChange = (measure: CompareMeasure, before: ComparedFigure, after: Co
 
 /** The task states an event sets when it closes a task: done, and the name an older event used for it. */
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
+/** When task `t` was last marked done; its one parameter is the JSON list of the names done has had. */
+const CLOSED_AT_SQL = "(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)";
+/** Orders pull requests oldest first by when each was opened, then by id. */
+const byOpening = (a: BoundPullRequest, b: BoundPullRequest) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1);
 const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
 
 /**
@@ -847,14 +863,13 @@ const dimensionValues = (row: Row): DimensionValues => {
 /** The values of a JSON list given as a parameter. */
 const LISTED = "(SELECT value FROM json_each(?))";
 const RUN_FILTER_SQL = `
-SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, t.title AS task_title, f.name AS feature_name, ${INTENT_ISSUE},
+SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, t.title AS task_title, ${INTENT_ISSUE},
   NULLIF(COALESCE(r.host, json_extract(r.created_by, '$.host')), '') AS host${RUN_FROM}`;
 /** A run as the Runs & Gates list shows it: running until it ends, on its own host or else its creator's, its id after its kind. */
 const listedRunOf = (run: Row, intents: WorkIntents): ListedRun => ({
   kind: "run",
   id: String(run.id),
   title: run.task_title as string | null,
-  feature: run.feature_name as string | null,
   dimensions: dimensionValues(run),
   outcome: run.ended_at ? String(run.outcome ?? "ended") : "running",
   ending: null,
@@ -865,15 +880,15 @@ const listedRunOf = (run: Row, intents: WorkIntents): ListedRun => ({
   durationMs: durationMs(run.started_at, run.ended_at),
   tokens: () => usageOf(run)?.total ?? null,
   amount: () => runAmount(run).totals,
-  texts: [`run:${String(run.id)}`, run.task_title, run.feature_name, run.run_model, run.requested_model, run.run_role, run.host, run.runner, run.stop_cause],
+  texts: [`run:${String(run.id)}`, run.task_title, run.run_model, run.requested_model, run.run_role, run.host, run.runner, run.stop_cause],
 });
 
 const NO_MODEL = { vendor: null, family: null, model: null, effort: null };
 const NO_USAGE = { tokens: () => null, amount: () => [] };
 
 const LISTED_CHECK_SQL = `
-SELECT c.id, t.title AS task_title, t.issue_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.created_by
-FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
+SELECT c.id, t.title AS task_title, t.issue_id, c.commit_sha, c.started_at, c.ended_at, c.result, c.created_by
+FROM check_runs c JOIN tasks t ON t.id = c.task_id`;
 /** A check run as the list shows it, under the role and the host of whoever ran it. */
 function listedCheckOf(check: Row, intents: WorkIntents): ListedRun {
   const actor = parseJson(check.created_by, null) as Actor | null;
@@ -883,7 +898,6 @@ function listedCheckOf(check: Row, intents: WorkIntents): ListedRun {
     kind: "check",
     id: String(check.id),
     title: check.task_title as string,
-    feature: check.feature_name as string | null,
     dimensions: { role, ...NO_MODEL },
     outcome: check.ended_at ? String(check.result ?? "ended") : "running",
     ending: null,
@@ -893,7 +907,7 @@ function listedCheckOf(check: Row, intents: WorkIntents): ListedRun {
     intents: intents.of({ issue: check.issue_id }),
     durationMs: durationMs(check.started_at, check.ended_at),
     ...NO_USAGE,
-    texts: [`check:${String(check.id)}`, check.task_title, check.feature_name, role, host, check.commit_sha],
+    texts: [`check:${String(check.id)}`, check.task_title, role, host, check.commit_sha],
   };
 }
 
@@ -902,7 +916,6 @@ const listedRemoteCheckOf = (check: FailedRemoteCheck, intents: WorkIntents): Li
   kind: "remote_check",
   id: check.id,
   title: check.name,
-  feature: null,
   dimensions: { role: null, ...NO_MODEL },
   outcome: `check_${check.ending ?? "not_known"}`,
   ending: check.ending,
@@ -956,32 +969,57 @@ const recordedRateOf = (count: number, total: number, recorded: boolean): Record
 /** A check run that is its task's first. */
 const FIRST_CHECK_RUN = "NOT EXISTS (SELECT 1 FROM check_runs e WHERE e.task_id = c.task_id AND (e.started_at < c.started_at OR (e.started_at = c.started_at AND e.id < c.id)))";
 
+/** A task as the reads by pull request take it. */
+type WorkTask = { id: string; issue_id: string; feature_id: string | null };
+/**
+ * The pull request each task, each review of a whole branch and each run on no task belongs to, all by the
+ * rule of pullRequestOfTask: a review by the commit it judged and its time, and a run that recorded no review
+ * by its end.
+ */
+type WorkBindings = {
+  /** The pull request of the work a row names as its `bound_work`; null while it is in none. */
+  pullRequestOf: (work: unknown) => BoundPullRequest | null;
+  /** The tasks of each pull request, by its id; a pull request with none has no entry. */
+  tasksOf: ReadonlyMap<string | null, readonly WorkTask[]>;
+};
+/** What a review is bound by: itself when it judged a whole branch, else the task it judged. */
+const REVIEW_WORK = "CASE WHEN v.feature_id IS NOT NULL THEN v.id ELSE v.task_id END";
+/** What a run is bound by: its task, else what its review judged, else itself. */
+const RUN_WORK = `COALESCE(r.task_id, ${REVIEW_WORK}, r.id)`;
+const titleOf = ({ title, url }: Pick<BoundPullRequest, "title" | "url">) => title ?? url;
+
 type JudgedThing = ReviewedThing & { firstPassed: boolean };
 const thingKey = (kind: ReviewedThing["kind"], id: string) => `${kind}:${id}`;
 
-/** What `reviews`, oldest first, judged, each with its reviews until the first pass; a review of nothing named, or with no verdict, is not measured, and a panel report is no review here. */
-function reviewedThingsOf(reviews: readonly Row[]): { things: Map<string, JudgedThing>; notMeasured: number } {
+/** What `reviews`, oldest first, judged, each with its reviews until the first pass; a review of nothing named, or with no verdict, is not measured, one of a whole branch in no pull request yet is counted apart, and a panel report is no review here. */
+function reviewedThingsOf(reviews: readonly Row[], works: WorkBindings): { things: Map<string, JudgedThing>; notMeasured: number; notInPullRequest: number } {
   const things = new Map<string, JudgedThing>();
   let notMeasured = 0;
+  let notInPullRequest = 0;
   for (const review of reviews) {
     const verdict = review.verdict;
     if (verdict === PANEL_REPORT) continue;
-    const kind = review.feature_id !== null ? "feature" : review.task_id !== null ? "task" : null;
+    const kind = review.feature_id !== null ? "pull_request" : review.task_id !== null ? "task" : null;
     if (kind === null || (verdict !== VERDICT_PASS && verdict !== VERDICT_FAIL)) {
       notMeasured += 1;
       continue;
     }
-    const id = String(kind === "feature" ? review.feature_id : review.task_id);
+    const pullRequest = kind === "task" ? null : works.pullRequestOf(review.bound_work);
+    if (kind === "pull_request" && pullRequest === null) {
+      notInPullRequest += 1;
+      continue;
+    }
+    const id = pullRequest?.id ?? String(review.task_id);
     let thing = things.get(thingKey(kind, id));
     if (thing === undefined) {
-      const name = String((kind === "feature" ? review.feature_name : review.task_title) ?? id);
-      things.set(thingKey(kind, id), (thing = { kind, id, name, attempts: 0, passed: false, firstPassed: verdict === VERDICT_PASS }));
+      const name = pullRequest === null ? String(review.task_title ?? id) : titleOf(pullRequest);
+      things.set(thingKey(kind, id), (thing = { kind, id, name, url: pullRequest?.url ?? null, attempts: 0, passed: false, firstPassed: verdict === VERDICT_PASS }));
     }
     if (thing.passed) continue;
     thing.attempts += 1;
     thing.passed = verdict === VERDICT_PASS;
   }
-  return { things, notMeasured };
+  return { things, notMeasured, notInPullRequest };
 }
 
 /** One command of a check run, as `check_runs.commands` holds it. */
@@ -1010,13 +1048,26 @@ const STARTED_NAMES: readonly string[] = [IN_PROGRESS, ...Object.entries(RENAMED
 const CLOSING_STATES: readonly string[] = ["in_review", "approved", DONE, "failed"];
 const CLOSED_NAMES = [...CLOSING_STATES, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (CLOSING_STATES.includes(now) ? [old] : []))];
 
+/** When the record first held `record` as merged. */
+const mergeLearnedAt = (record: string) => `(SELECT min(e.at) FROM events e WHERE e.record_id = ${record} AND json_extract(e.data, '$.state') = 'merged')`;
+/** Whether a pull request is one of recorded work: tmb linked it, or a task belongs to it. */
+const holdsWork = (pullRequest: Row, works: WorkBindings) => pullRequest.link_source === "tmb" || works.tasksOf.has(String(pullRequest.id));
 /** Whether the row of a pull request was written as it opened, by whoever had an older tmb open it, and not by the syncer or an upgrade that found it later. */
 const openedByTmb = (pullRequest: Row) => (parseJson(pullRequest.created_by, null) as Actor | null)?.kind !== "tmb";
 
 const REVIEW_FROM = "FROM reviews v LEFT JOIN features f ON f.id = v.feature_id LEFT JOIN tasks vt ON vt.id = v.task_id";
+/** The verdicts on a whole branch, each once however often a rebase carried it. */
+const WHOLE_BRANCH_REVIEWS = ["v.feature_id IS NOT NULL", "v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`];
 const REVIEW_IN_REPO = `COALESCE(vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 
-/** What a Needs attention entry is about: the page that work has. */
+/** What the work on a feature branch delivers or decides: the pull request its tasks are in, null while one is in none, then the issues of those, and how many tasks it is. */
+export type WorkDelivery = { pull_request: BoundPullRequest | null; issues: Array<{ id: string; title: string }>; tasks: number };
+/** The Live page's work, a reviewer's run on a whole feature branch with the `delivery` it judges. */
+type LiveWorkRead = Omit<LiveWork, "runs"> & { runs: Array<LiveRun & { delivery?: WorkDelivery }> };
+/** Work on a feature branch, `covers` telling which of the branch's tasks it is on. */
+type BranchWork = { id: string; feature: string; covers: (task: Row) => boolean };
+
+/** What a Needs attention entry is about; a page tells work on a feature branch by its delivery. */
 export type AttentionWorkKind = "task" | "feature" | "issue";
 
 /** The label of an issue where the planner decided on the Human's behalf and the Human has not reviewed it; an integration test holds it to the engine's default label list. */
@@ -1030,6 +1081,8 @@ export type AttentionEntry = {
   work_id: string;
   work_name: string;
   work_kind: AttentionWorkKind;
+  /** Null for work on no feature branch. */
+  delivery: WorkDelivery | null;
   cause: ExceptionCause | typeof DECISION_WAITS;
   /** The commit or event an exception rests on; the label a waiting decision rests on. */
   revision: string;
@@ -1072,12 +1125,12 @@ const PIN_REPO_SQL: Record<PagePinKind, string> = {
   run: `SELECT COALESCE(t.repo_id, vt.repo_id, f.repo_id) AS repo_id${RUN_FROM} WHERE r.id = ?`,
 };
 
-/** Each kind of pinned row as its list's own read gives it, by the row's id. */
+/** Each kind of pinned row as its list's own read gives it, by the JSON list of the rows' ids. */
 const PINNED_ROW: Record<PagePinKind, { sql: string; row: (r: Row) => Row }> = {
-  issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id = ?`, row: (r) => shape(r, { labels: [], assignees: [] }) },
-  task: { sql: `${TASK_LIST_SQL} WHERE t.id = ?`, row: taskRow },
-  run: { sql: `${RUN_SQL} WHERE r.id = ?`, row: runRow },
-  check: { sql: `${CHECK_RUN_SQL} WHERE c.id = ?`, row: checkRow },
+  issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id IN ${LISTED}`, row: (r) => shape(r, { labels: [], assignees: [] }) },
+  task: { sql: `${TASK_LIST_SQL} WHERE t.id IN ${LISTED}`, row: taskRow },
+  run: { sql: `${RUN_SQL} WHERE r.id IN ${LISTED}`, row: runRow },
+  check: { sql: `${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, row: checkRow },
 };
 
 /** A milestone as the Milestones pages show it: its due date as YYYY-MM-DD, null for none, its repo by name, null for the project folder, whether it is mirrored from a remote and from which, such as github.com/owner/name, null for a local one, and its open and closed issues counted. */
@@ -1223,6 +1276,7 @@ export class RecordQueries {
       comments,
       decision_in_force: decision?.id ?? null,
       tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map(taskRow),
+      task_groups: this.taskGroups(id),
       milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
   }
@@ -1238,15 +1292,29 @@ export class RecordQueries {
     return { links: read("issue_id", "target_id"), linked: read("target_id", "issue_id") };
   }
 
-  tasks(repo?: string): Row[] {
+  /** The Tasks list, narrowed to the tasks in one of `deliveries` when it names any. */
+  tasks(repo?: string, deliveries: readonly Delivery[] = []): Row[] {
     const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
-    return this.listedTasks(tasks, failedRemoteChecks(this.store), this.closings(repo)).map(this.withIntents((task) => ({ issue: task.issue_id })));
+    const closings = this.closings(repo);
+    const boundTo = this.bindings(tasks, closings);
+    const kept = tasks.filter((task) => {
+      const delivery = deliveryOf(String(task.state), boundTo.get(String(task.id)) ?? null);
+      return deliveries.length === 0 || (delivery !== null && deliveries.includes(delivery));
+    });
+    return this.listedTasks(kept, failedRemoteChecks(this.store), closings, boundTo).map(this.withIntents((task) => ({ issue: task.issue_id })));
   }
 
-  /** Tasks as the Tasks page lists them: their totals, their pull request, their failed remote checks and when each was closed. */
-  private listedTasks(tasks: Row[], checks: ReturnType<typeof failedRemoteChecks>, closings: Row[]): Row[] {
+  /** How many tasks the Tasks list keeps under the delivery `none`, in a fixed number of reads. */
+  private tasksInNoPullRequest(repo?: string): number {
+    const tasks = this.allIn(repo, "SELECT t.id, t.feature_id, t.commit_sha, t.state FROM tasks t", TASK_IN_REPO, [], "");
+    const boundTo = this.bindings(tasks, this.closings(repo));
+    return tasks.filter((task) => deliveryOf(String(task.state), boundTo.get(String(task.id)) ?? null) === "none").length;
+  }
+
+  /** Tasks as the Tasks page lists them: their totals, the pull request each is bound to, their failed remote checks and when each was closed. */
+  private listedTasks(tasks: Row[], checks: ReturnType<typeof failedRemoteChecks>, closings: Row[], boundTo = this.bindings(tasks, closings)): Row[] {
     const closedAt = new Map(closings.map((task) => [task.id, task.at]));
-    return this.withRemoteChecks(this.withTotals(withPullRequests(this.db, tasks)), checks).map((task) => ({ ...task, closed_at: closedAt.get(task.id) ?? null }));
+    return this.withRemoteChecks(this.withTotals(withPullRequests(tasks, boundTo)), checks).map((task) => ({ ...task, closed_at: closedAt.get(task.id) ?? null }));
   }
 
   /** The tasks given, each with how `checks` tie it to a failed remote check: one may come from it, or it fixes one. */
@@ -1304,7 +1372,7 @@ export class RecordQueries {
     const branchReviews = this.branchReviewsOfTasks();
     const sharedWith = new Map((branchReviews.get(id) ?? []).map((review) => [review.id, review.sharedWith]));
     return {
-      task: this.withTotals(withPullRequests(this.db, [taskRow(task)]), branchReviews)[0],
+      task: this.withTotals(withPullRequests([taskRow(task)], this.bindings([task], this.closingsOf([task]))), branchReviews)[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
       reviews: this.all(TASK_REVIEW_SQL, id, JSON.stringify([...sharedWith.keys()])).map((r) => ({ ...shape(r, { findings: [] }), shared_with: sharedWith.get(String(r.id)) ?? r.shared_with, run: this.runById(r.run_id) })),
@@ -1318,21 +1386,153 @@ export class RecordQueries {
     return run && this.withAmounts([runRow(run)])[0]!;
   }
 
-  pullRequests(repo?: string): Array<PullRequestRow & { intents: Intent[] }> {
-    return pullRequestRows(this.db, repo ?? null).map(this.withIntents((pullRequest) => ({ pullRequest: pullRequest.id })));
+  /** The Pull Requests list, each with the issues it is linked to, once each: those it closes, then those of the tasks bound to it. */
+  pullRequests(repo?: string): Array<PullRequestRow & { intents: Intent[]; linked_issues: IssueOfPullRequest[] }> {
+    const tasks = this.all("SELECT t.id, t.issue_id, t.feature_id, t.commit_sha, i.title AS issue_title FROM tasks t JOIN issues i ON i.id = t.issue_id ORDER BY t.id");
+    const boundTo = this.bindings(tasks, this.closings(undefined));
+    const served = Map.groupBy(tasks, (task) => boundTo.get(String(task.id))?.id ?? null);
+    const closed = closedIssuesByPullRequest(this.db);
+    const linkedIssues = (id: string): IssueOfPullRequest[] => {
+      const issues = [...(closed.get(id) ?? []), ...(served.get(id) ?? []).map((task) => ({ id: String(task.issue_id), title: String(task.issue_title) }))];
+      return [...new Map(issues.map((issue) => [issue.id ?? issue.number, issue])).values()];
+    };
+    return pullRequestRows(this.db, repo ?? null)
+      .map(this.withIntents((pullRequest) => ({ pullRequest: pullRequest.id })))
+      .map((pullRequest) => ({ ...pullRequest, linked_issues: linkedIssues(pullRequest.id) }));
   }
 
   pullRequestDetail(id: string): PullRequestDetail | null {
-    return pullRequestDetail(this.db, this.store, id, (taskId, featureId) => this.pullRequestTasks(taskId, featureId));
+    return pullRequestDetail(this.db, this.store, id, (pullRequest, closedIssues) => this.pullRequestTasks(pullRequest, closedIssues));
   }
 
-  /** A pull request's task, or its feature branch's tasks, from the rows the Tasks page lists, each with its issue, its newest worker run's host and model and how long its ended worker runs took. */
-  private pullRequestTasks(taskId: string | null, featureId: string | null): PullRequestTask[] {
-    const listed = this.all(`${TASK_LIST_SQL} WHERE t.id = ?1 OR t.feature_id = ?2 ORDER BY t.id`, taskId as string, featureId as string).map(taskRow);
+  /** The tasks bound to a pull request, and how each issue it closes or serves shares its tasks out between this pull request and others. */
+  private pullRequestTasks(pullRequest: { id: string; task_id: string | null; feature_id: string | null }, closedIssues: string[]): Pick<PullRequestDetail, "tasks" | "issue_tasks"> {
+    const ofIssues = this.all(
+      "SELECT t.id, t.issue_id, t.feature_id, t.commit_sha, t.state FROM tasks t WHERE t.issue_id IN (SELECT issue_id FROM tasks WHERE id = ?1 OR feature_id = ?2 UNION SELECT value FROM json_each(?3)) ORDER BY t.id",
+      pullRequest.task_id as string,
+      pullRequest.feature_id as string,
+      JSON.stringify(closedIssues),
+    );
+    const closings = this.closingsOf(ofIssues);
+    const boundTo = this.bindings(ofIssues, closings);
+    const here = (task: Row) => boundTo.get(String(task.id))?.id === pullRequest.id;
+    const issueIds = [...new Set([...closedIssues, ...ofIssues.filter(here).map((task) => String(task.issue_id))])].sort();
+    const counted = Map.groupBy(ofIssues.filter((task) => task.state !== ABANDONED), (task) => String(task.issue_id));
+    const issues = new Map(this.all("SELECT i.id, i.title, i.state FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))", JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue]));
+    return {
+      tasks: this.asPullRequestTasks(this.all(`${TASK_LIST_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow), closings),
+      issue_tasks: issueIds.map((id) => {
+        const tasks = counted.get(id) ?? [];
+        const elsewhere = new Map<string, BoundPullRequest & { tasks: number }>();
+        for (const task of tasks) {
+          const other = boundTo.get(String(task.id)) ?? null;
+          if (other !== null && other.id !== pullRequest.id) elsewhere.set(other.id, { ...other, tasks: (elsewhere.get(other.id)?.tasks ?? 0) + 1 });
+        }
+        const issue = issues.get(id)!;
+        return {
+          issue: { id, title: String(issue.title), state: String(issue.state) },
+          here: tasks.filter(here).length,
+          total: tasks.length,
+          elsewhere: [...elsewhere.values()].sort(byOpening),
+          in_no_pull_request: tasks.filter((task) => (boundTo.get(String(task.id)) ?? null) === null).length,
+        };
+      }),
+    };
+  }
+
+  /** One group for each pull request that cites the issue, as it closes it or holds a task of it, oldest first, with the tasks bound to it; those bound to none last. */
+  private taskGroups(issueId: string): TaskGroup[] {
+    const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow);
+    const closings = this.closingsOf(listed);
+    const boundTo = this.bindings(listed, closings);
+    const closing = closingPullRequests(this.db, issueId);
+    const tasksIn = Map.groupBy(this.asPullRequestTasks(listed, closings), (task) => boundTo.get(task.id)?.id ?? null);
+    const citing = new Map([...closing.values(), ...boundTo.values()].flatMap((pullRequest) => (pullRequest === null ? [] : [[pullRequest.id, pullRequest] as const])));
+    const unbound = tasksIn.get(null);
+    return [
+      ...[...citing.values()].sort(byOpening).map((pull_request) => ({ pull_request, closes_issue: closing.has(pull_request.id), tasks: tasksIn.get(pull_request.id) ?? [] })),
+      ...(unbound === undefined ? [] : [{ pull_request: null, closes_issue: false, tasks: unbound }]),
+    ];
+  }
+
+  /** What each piece of work on a feature branch delivers, by its id, in a fixed number of reads; one on no task is in its branch's open pull request. */
+  private deliveriesOf(works: readonly BranchWork[]): Map<string, WorkDelivery> {
+    if (works.length === 0) return new Map();
+    const features = [...new Set(works.map((work) => work.feature))];
+    const tasks = this.all(
+      `SELECT t.id, t.feature_id, t.issue_id, i.title AS issue_title, t.commit_sha, t.state, t.created_at FROM tasks t JOIN issues i ON i.id = t.issue_id WHERE t.feature_id IN ${LISTED} ORDER BY t.id`,
+      JSON.stringify(features),
+    );
+    const boundTo = this.bindings([...tasks, ...features.map((id) => ({ id, feature_id: id, commit_sha: null }))], this.closingsOf(tasks));
+    const boundOf = (id: unknown) => boundTo.get(String(id)) ?? null;
+    return new Map(
+      works.map(({ id, feature, covers }) => {
+        const own = tasks.filter((task) => task.feature_id === feature && covers(task));
+        const unbound = own.filter((task) => boundOf(task.id) === null);
+        const newest = own.length === 0 ? boundOf(feature) : (own.flatMap((task) => boundOf(task.id) ?? []).sort(byOpening).at(-1) ?? null);
+        const issues = new Map(unbound.map((task) => [task.issue_id, { id: String(task.issue_id), title: String(task.issue_title) }]));
+        return [id, { pull_request: unbound.length > 0 ? null : newest, issues: [...issues.values()], tasks: own.length }];
+      }),
+    );
+  }
+
+  /** The runs given, a reviewer's run on a whole feature branch with the `delivery` it judged: the tasks its reviews covered, or with none recorded the branch's tasks made by its start. */
+  private withDeliveries(runs: Row[]): Row[] {
+    const onBranch = runs.filter((run) => run.role === REVIEWER && run.feature_id !== null && run.issue_id === null);
+    if (onBranch.length === 0) return runs;
+    const covered = new Map<string, Set<string>>();
+    for (const [task, reviews] of this.branchReviewsOfTasks()) {
+      for (const { runId } of reviews) if (runId !== null) covered.set(runId, (covered.get(runId) ?? new Set()).add(task));
+    }
+    const deliveries = this.deliveriesOf(
+      onBranch.map((run) => {
+        const tasks = covered.get(String(run.id));
+        const madeByStart = (task: Row) => task.state !== ABANDONED && String(task.created_at) <= String(run.started_at);
+        return { id: String(run.id), feature: String(run.feature_id), covers: (task) => tasks?.has(String(task.id)) ?? madeByStart(task) };
+      }),
+    );
+    return runs.map((run) => {
+      const delivery = deliveries.get(String(run.id));
+      return delivery === undefined ? run : { ...run, delivery };
+    });
+  }
+
+  /** The pull request each task is bound to, by the one rule every read shares. Each task has an object of its own, so compare pull requests by id. */
+  private bindings(tasks: Row[], closings: Row[]): Map<string, BoundPullRequest | null> {
+    const closedAt = new Map(closings.map((task) => [task.id, task.at as string | null]));
+    return taskBindings(
+      this.db,
+      tasks.map((task) => ({ id: String(task.id), feature_id: task.feature_id as string | null, commit_sha: task.commit_sha as string | null, closed_at: closedAt.get(task.id) ?? null })),
+      this.baseBranchReader(),
+    );
+  }
+
+  /** Each repo's base branch by the settings in force, read once and only when asked for; null when none is set or the settings cannot be read. */
+  private baseBranchReader(): (repo: string) => string | null {
+    let settings: Settings | null | undefined;
+    return (repo) => {
+      if (settings === undefined) settings = this.readableSettings();
+      if (settings === null) return null;
+      return (settings.repos === null ? settings.base_branch : settings.repos[repo]?.base_branch) ?? null;
+    };
+  }
+
+  /** The settings in force; null while they cannot be read. */
+  private readableSettings(): Settings | null {
+    try {
+      return readSettings(this.store);
+    } catch (error) {
+      if (!(error instanceof SettingError)) throw error;
+      return null;
+    }
+  }
+
+  /** The tasks given as a pull request's page draws them, from the rows the Tasks page lists: each with its issue, its newest worker run's host and model and how long its ended worker runs took. */
+  private asPullRequestTasks(listed: Row[], closings: Row[]): PullRequestTask[] {
     const ids = JSON.stringify(listed.map((task) => task.id));
     const workOf = Map.groupBy(this.all(WORKER_RUNS_SQL, WORKER, ids), (run) => run.task_id);
     const issueStates = new Map(this.all("SELECT i.id, i.state FROM issues i WHERE i.id IN (SELECT t.issue_id FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?)))", ids).map((issue) => [issue.id, String(issue.state)]));
-    return this.listedTasks(listed, [], this.closings(undefined)).map((task): PullRequestTask => {
+    return this.listedTasks(listed, [], closings).map((task): PullRequestTask => {
       const work = workOf.get(task.id) ?? [];
       const newest = work.at(-1);
       const ended = work.filter((run) => run.ended_at !== null);
@@ -1357,18 +1557,15 @@ export class RecordQueries {
     });
   }
 
-  features(repo?: string): Row[] {
-    return this.allIn(
-      repo,
-      `SELECT f.*,
-         (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id AND p.link_source = 'tmb' ORDER BY p.id DESC LIMIT 1) AS pr_url,
-         (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id) AS task_count,
-         (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'done') AS open_task_count
-       FROM features f`,
-      FEATURE_IN_REPO,
-      [],
-      "ORDER BY f.id",
-    ).map((r) => shape(r));
+  /** The pull request of all the record's work, in a fixed number of reads. */
+  private workBindings(): WorkBindings {
+    const tasks = this.all("SELECT t.id, t.issue_id, t.feature_id, t.commit_sha FROM tasks t ORDER BY t.id");
+    const reviews = this.all("SELECT v.id, v.feature_id, v.commit_sha, v.created_at AS at FROM reviews v WHERE v.feature_id IS NOT NULL");
+    const runs = this.all("SELECT r.id, r.feature_id, NULL AS commit_sha, r.ended_at AS at FROM runs r WHERE r.task_id IS NULL AND r.feature_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM reviews v WHERE v.run_id = r.id)");
+    const boundTo = this.bindings([...tasks, ...reviews, ...runs], [...this.closings(undefined), ...reviews, ...runs]);
+    const pullRequestOf = (work: unknown) => boundTo.get(String(work)) ?? null;
+    const held = tasks.map((task): WorkTask => ({ id: String(task.id), issue_id: String(task.issue_id), feature_id: task.feature_id as string | null }));
+    return { pullRequestOf, tasksOf: Map.groupBy(held, (task) => pullRequestOf(task.id)?.id ?? null) };
   }
 
   /** The newest `limit` of the runs the filters keep. */
@@ -1389,7 +1586,7 @@ export class RecordQueries {
     const { page, ...counts } = pageOfRuns(listed, ask);
     const idsOf = (kind: ListedRun["kind"]) => JSON.stringify(page.filter((row) => row.kind === kind).map((row) => row.id));
     const byId = <T extends { id?: unknown }>(rows: T[]) => new Map(rows.map((row) => [row.id, row]));
-    const runs = byId(this.withAmounts(this.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")).map(runRow)));
+    const runs = byId(this.withDeliveries(this.withAmounts(this.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")).map(runRow))));
     const checks = byId(this.all(`${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, idsOf("check")).map(checkRow));
     const remote = byId(remoteChecks);
     const rows = page.map(({ kind, id }) => (kind === "remote_check" ? { kind, row: remote.get(id)! } : { kind, row: (kind === "run" ? runs : checks).get(id)! }));
@@ -1763,19 +1960,19 @@ export class RecordQueries {
 
   /**
    * First-pass rate, check pass rate, verdict mix and review attempts until the first pass. A review a
-   * rebase carried to a new commit is no new attempt; a review that names no task or feature branch,
+   * rebase carried to a new commit is no new attempt; a review that names no work,
    * and a check run with no result, are not measured. The filters keep the reviews whose reviewer
    * run they keep; a check run names no run, so the check pass rate takes only the intent.
    */
-  private reviewQuality(scope: InsightScope): ReviewQuality {
+  private reviewQuality(scope: InsightScope, works: WorkBindings): ReviewQuality {
     const window = this.insightWindow(scope);
-    const reviews = this.reviewsInWindow(window, scope.repo, "v.id, v.verdict, v.feature_id, v.task_id, f.name AS feature_name, vt.title AS task_title").sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const reviews = this.reviewsInWindow(window, scope.repo, `v.id, v.verdict, v.feature_id, v.task_id, ${REVIEW_WORK} AS bound_work, vt.title AS task_title`).sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const verdicts = { pass: 0, fail: 0 };
     for (const { verdict } of reviews) {
       if (verdict === VERDICT_PASS) verdicts.pass += 1;
       else if (verdict === VERDICT_FAIL) verdicts.fail += 1;
     }
-    const { things, notMeasured } = reviewedThingsOf(reviews);
+    const { things, notMeasured, notInPullRequest } = reviewedThingsOf(reviews, works);
     const checks = this.checksInWindow(window, scope.repo, "c.result");
     const withResult = checks.filter((c) => c.result !== null);
     const checksPassed = withResult.filter((c) => c.result === CHECK_PASSED).length;
@@ -1783,6 +1980,7 @@ export class RecordQueries {
     const passedFirst = attempts.filter((t) => t.firstPassed).length;
     return {
       minSample: MIN_SAMPLE,
+      notInPullRequest,
       firstPassRate: attempts.length === 0 ? null : passedFirst / attempts.length,
       reviewed: attempts.length,
       passedFirst,
@@ -1798,7 +1996,8 @@ export class RecordQueries {
   /** How often work passes first time and where it fails, each figure over the period's rows. */
   insightQuality(scope: InsightScope): InsightQuality {
     const window = this.insightWindow(scope);
-    const reviews = this.reviewQuality(scope);
+    const works = this.workBindings();
+    const reviews = this.reviewQuality(scope, works);
     const firstChecks = this.firstChecks(window, scope.repo);
     return {
       ...reviews,
@@ -1808,11 +2007,11 @@ export class RecordQueries {
         checkPass: wilsonInterval(reviews.checksPassed, reviews.checkRuns),
         reviewsPassed: wilsonInterval(reviews.verdicts.pass, reviews.verdicts.pass + reviews.verdicts.fail),
       },
-      rework: this.rework(window, scope.repo),
-      remoteFailures: this.remoteFailures(window, scope.repo),
+      rework: this.rework(window, scope.repo, works),
+      remoteFailures: this.remoteFailures(window, scope.repo, works),
       taskRuns: this.taskRuns(window, scope.repo),
       rerunTasks: this.rerunTasks(window, scope.repo),
-      reviewFailures: this.reviewFailures(window, scope.repo),
+      reviewFailures: this.reviewFailures(window, scope.repo, works),
       firstChecks,
       failingChecks: this.failingChecks(window, scope.repo),
       expensiveTasks: this.expensiveTasks(window, scope.repo),
@@ -1900,90 +2099,87 @@ export class RecordQueries {
     }));
   }
 
-  /** How the period's tasks and feature branches held up. Neither holds one role, model or effort, so of the filters this read takes only the intent. */
-  private rework(window: InsightWindow, repo: string | undefined): Rework {
+  /** How the period's tasks and pull requests held up. Neither holds one role, model or effort, so of the filters this read takes only the intent. */
+  private rework(window: InsightWindow, repo: string | undefined, works: WorkBindings): Rework {
     const inPeriod = (at: unknown) => isInWindow(window, String(at));
     const moves = this.reworkMoves(repo);
     const reopened = new Set(moves.map((move) => move.taskId));
+    const reopeningRecorded = moves.some((move) => inPeriod(move.at));
 
     const passedFirst = this.firstCheckPassed(repo);
     const checked = this.checksInWindow(window, repo, "c.task_id", [FIRST_CHECK_RUN]).map((check) => String(check.task_id));
     const tasks = checked.filter((id) => passedFirst.has(id));
 
-    const reviews = Map.groupBy(
-      this.allIn(repo, `SELECT v.created_at, v.verdict, v.feature_id, v.task_id, f.name AS feature_name, vt.title AS task_title ${REVIEW_FROM}`, REVIEW_IN_REPO, ["v.feature_id IS NOT NULL", "v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`], "ORDER BY v.id"),
-      (review) => String(review.feature_id),
-    );
-    const branches = [...reviews].filter(([id, held]) => inPeriod(held[0]!.created_at) && window.keeps({ feature: id }));
-    const branchMoves = this.allIn(repo, "SELECT e.record_id AS feature_id, e.at FROM events e JOIN features f ON f.id = e.record_id", FEATURE_IN_REPO, ["e.record_kind = 'feature'", "json_extract(e.data, '$.reopened') = 1"], "");
-    const branchesReopened = new Set(branchMoves.map((move) => String(move.feature_id)));
+    const reviews = this.allIn(repo, `SELECT v.created_at, v.verdict, v.feature_id, ${REVIEW_WORK} AS bound_work ${REVIEW_FROM}`, REVIEW_IN_REPO, WHOLE_BRANCH_REVIEWS, "ORDER BY v.id").filter((review) => window.keeps({ feature: review.feature_id }));
+    const byPullRequest = Map.groupBy(reviews, (review) => works.pullRequestOf(review.bound_work)?.id ?? null);
+    const notInPullRequest = (byPullRequest.get(null) ?? []).filter((review) => inPeriod(review.created_at)).length;
+    const pullRequests = [...byPullRequest].filter(([id, held]) => id !== null && inPeriod(held[0]!.created_at));
+    const pullRequestsReopened = pullRequests.filter(([id]) => works.tasksOf.get(id)?.some((task) => reopened.has(task.id)));
 
     const movesInPeriod = moves.filter((move) => inPeriod(move.at) && window.keeps({ issue: move.issueId }));
     return {
       tasks: {
         passedFirst: rateOf(tasks.filter((id) => passedFirst.get(id)).length, tasks.length),
-        reopened: recordedRateOf(checked.filter((id) => reopened.has(id)).length, checked.length, moves.some((move) => inPeriod(move.at))),
+        reopened: recordedRateOf(checked.filter((id) => reopened.has(id)).length, checked.length, reopeningRecorded),
       },
-      branches: {
-        passedFirst: rateOf(branches.filter(([, held]) => held[0]!.verdict === VERDICT_PASS).length, branches.length),
-        reopened: recordedRateOf(branches.filter(([id]) => branchesReopened.has(id)).length, branches.length, branchMoves.some((move) => inPeriod(move.at))),
+      pullRequests: {
+        passedFirst: rateOf(pullRequests.filter(([, held]) => held[0]!.verdict === VERDICT_PASS).length, pullRequests.length),
+        reopened: recordedRateOf(pullRequestsReopened.length, pullRequests.length, reopeningRecorded),
       },
+      notInPullRequest,
       causes: [...Map.groupBy(movesInPeriod, (move) => move.cause)].map(([cause, held]) => ({ cause, count: held.length })).sort((a, b) => b.count - a.count || a.cause.localeCompare(b.cause)),
       tasksReopened: new Set(movesInPeriod.map((move) => move.taskId)).size,
     };
   }
 
   /** A failure counts in the period its check ended in, or was recorded in when the remote names no time. */
-  private remoteFailures(window: InsightWindow, repo: string | undefined): RemoteFailures {
+  private remoteFailures(window: InsightWindow, repo: string | undefined, works: WorkBindings): RemoteFailures {
     const checks = this.failedChecks(Number.MAX_SAFE_INTEGER, repo);
     const failed = checks.filter((check) => isInWindow(window, check.ended_at ?? check.recorded_at) && window.keeps({ pullRequest: check.pull_request_id }));
     const escaped = (checks: FailedRemoteCheck[]) => checks.filter((check) => check.escaped_review).length;
-    const checkedWork = this.remotelyCheckedWork();
-    const recorded = (work: readonly unknown[]) => failed.length > 0 || work.some((id) => checkedWork.has(id));
+    const remotelyChecked = this.remotelyChecked();
+    const recorded = (held: ReadonlyArray<BoundPullRequest | null>) => failed.length > 0 || held.some((pullRequest) => pullRequest !== null && remotelyChecked.has(pullRequest.id));
     return {
-      branchReviews: this.branchReviewsPassed(window, repo, checks, recorded),
+      pullRequestReviews: this.pullRequestReviewsPassed(window, repo, checks, works, recorded),
       passedReview: rateOf(escaped(failed), failed.length),
       endings: [...Map.groupBy(failed, (check) => check.ending)].map(([ending, held]) => ({ ending, failed: held.length, passedReview: escaped(held) })).sort((a, b) => b.failed - a.failed || String(a.ending).localeCompare(String(b.ending))),
       escapes: this.escapes(failed),
-      tasks: this.tasksPastReview(window, repo, checks, recorded),
+      tasks: this.tasksPastReview(window, repo, checks, works, recorded),
     };
   }
 
-  /** The feature branches and tasks with a pull request whose remote checks ended, as the record holds it. */
-  private remotelyCheckedWork(): ReadonlySet<unknown> {
-    const checked = this.all(`SELECT COALESCE(p.feature_id, p.task_id) AS work FROM pull_requests p
-      WHERE p.checks NOT IN ('pending', 'expected') OR EXISTS (SELECT 1 FROM failed_checks c WHERE c.pull_request_id = p.id)`);
-    return new Set(checked.flatMap(({ work }) => (work === null ? [] : [work])));
+  /** The pull requests whose remote checks ended, as the record holds it. */
+  private remotelyChecked(): ReadonlySet<string> {
+    const checked = this.all("SELECT p.id FROM pull_requests p WHERE p.checks NOT IN ('pending', 'expected') OR EXISTS (SELECT 1 FROM failed_checks c WHERE c.pull_request_id = p.id)");
+    return new Set(checked.map(({ id }) => String(id)));
   }
 
-  private branchReviewsPassed(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[], recorded: (work: readonly unknown[]) => boolean): BranchReviewsPassed {
-    const reviews = this.inWindow(
-      window,
-      repo,
-      `SELECT v.created_at AS at, v.feature_id, (
-        SELECT json_group_array(c.id) FROM failed_checks c JOIN pull_requests p ON p.id = c.pull_request_id WHERE p.feature_id = v.feature_id AND c.head_commit = v.commit_sha
-      ) AS failed_checks ${REVIEW_FROM}`,
-      REVIEW_IN_REPO,
-      "v.created_at",
-      ["v.feature_id IS NOT NULL", "v.carried_from IS NULL", `v.verdict = '${VERDICT_PASS}'`],
-    ).filter((review) => window.keeps({ feature: review.feature_id }));
+  private pullRequestReviewsPassed(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[], works: WorkBindings, recorded: (held: ReadonlyArray<BoundPullRequest | null>) => boolean): PullRequestReviewsPassed {
+    const passed = this.inWindow(window, repo, `SELECT v.created_at AS at, v.feature_id, v.commit_sha, ${REVIEW_WORK} AS bound_work ${REVIEW_FROM}`, REVIEW_IN_REPO, "v.created_at", [...WHOLE_BRANCH_REVIEWS, `v.verdict = '${VERDICT_PASS}'`]).filter((review) =>
+      window.keeps({ feature: review.feature_id }),
+    );
+    const failuresOn = Map.groupBy(this.all("SELECT c.id, c.pull_request_id, c.head_commit FROM failed_checks c"), (check) => JSON.stringify([check.pull_request_id, check.head_commit]));
+    const reviews = passed.flatMap((review) => {
+      const pullRequest = works.pullRequestOf(review.bound_work);
+      return pullRequest === null ? [] : [{ at: Date.parse(String(review.at)), pullRequest, failures: failuresOn.get(JSON.stringify([pullRequest.id, review.commit_sha])) ?? [] }];
+    });
     const escapedAt = new Map(checks.filter((check) => check.escaped_review).map((check) => [check.id, Date.parse(check.ended_at ?? check.recorded_at)]));
-    const failuresOf = (review: Row) => JSON.parse(String(review.failed_checks)) as string[];
-    const failed = reviews.filter((review) => failuresOf(review).length > 0);
-    const failedAfter = failed.filter((review) => failuresOf(review).some((id) => escapedAt.has(id) && escapedAt.get(id)! >= Date.parse(String(review.at))));
-    const measured = recorded(reviews.map((review) => review.feature_id));
-    const branchesOf = (held: Row[]) => new Set(held.map((review) => review.feature_id)).size;
+    const failed = reviews.filter((review) => review.failures.length > 0);
+    const failedAfter = failed.filter((review) => review.failures.some(({ id }) => (escapedAt.get(String(id)) ?? Number.NEGATIVE_INFINITY) >= review.at));
+    const measured = recorded(reviews.map((review) => review.pullRequest));
+    const pullRequestsOf = (held: typeof reviews) => new Set(held.map((review) => review.pullRequest.id)).size;
     return {
       failed: recordedRateOf(failed.length, reviews.length, measured),
-      branches: branchesOf(reviews),
-      branchesFailed: branchesOf(failed),
+      pullRequests: pullRequestsOf(reviews),
+      pullRequestsFailed: pullRequestsOf(failed),
       failedAfter: recordedRateOf(failedAfter.length, reviews.length, measured),
-      branchesFailedAfter: branchesOf(failedAfter),
+      pullRequestsFailedAfter: pullRequestsOf(failedAfter),
+      notInPullRequest: passed.length - reviews.length,
     };
   }
 
   private escapes(failed: FailedRemoteCheck[]): EscapedPullRequest[] {
-    const names = new Map(this.all("SELECT p.url, COALESCE(f.name, t.title, p.url) AS name FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id").map((p) => [String(p.url), String(p.name)]));
+    const names = new Map(this.all("SELECT p.url, COALESCE(p.title, p.url) AS name FROM pull_requests p").map((p) => [String(p.url), String(p.name)]));
     const passed = failed.flatMap((check) => (check.passed_review_at === null ? [] : [{ ...check, reviewedAt: check.passed_review_at }]));
     return [...Map.groupBy(passed, (check) => check.pull_request_url)].map(([url, checks]) => ({
       id: checks[0]!.pull_request_id,
@@ -1995,7 +2191,7 @@ export class RecordQueries {
     }));
   }
 
-  private tasksPastReview(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[], recorded: (work: readonly unknown[]) => boolean): TasksPastReview {
+  private tasksPastReview(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[], works: WorkBindings, recorded: (held: ReadonlyArray<BoundPullRequest | null>) => boolean): TasksPastReview {
     const ofReview = (taskId: string, alone: boolean, id: string, verdict: string, at: string) => ({
       taskId,
       alone,
@@ -2004,7 +2200,7 @@ export class RecordQueries {
       passed: verdict === VERDICT_PASS,
       passedInPeriod: verdict === VERDICT_PASS && isInWindow(window, at),
     });
-    const tasksHere = new Map(this.allIn(repo, "SELECT t.id, t.issue_id, t.feature_id FROM tasks t", TASK_IN_REPO, [], "").filter((task) => window.keeps({ issue: task.issue_id })).map((task) => [String(task.id), task.feature_id]));
+    const tasksHere = new Set(this.allIn(repo, "SELECT t.id, t.issue_id FROM tasks t", TASK_IN_REPO, [], "").filter((task) => window.keeps({ issue: task.issue_id })).map((task) => String(task.id)));
     const reviews = [
       ...this.allIn(repo, "SELECT v.id, v.task_id, v.verdict, v.created_at FROM reviews v JOIN tasks t ON t.id = v.task_id", TASK_IN_REPO, ["v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`], "").filter((review) => tasksHere.has(String(review.task_id))).map((review) =>
         ofReview(String(review.task_id), true, String(review.id), String(review.verdict), String(review.created_at)),
@@ -2034,9 +2230,9 @@ export class RecordQueries {
       `json_extract(e.data, '$.state') IN (${DONE_NAMES_SQL})`,
     ]);
     return {
-      failedAfter: recordedRateOf(failedAfter.length, passed.length, recorded(passed.flatMap(([id]) => [id, tasksHere.get(id)]))),
+      failedAfter: recordedRateOf(failedAfter.length, passed.length, recorded(passed.map(([id]) => works.pullRequestOf(id)))),
       reviewedAlone,
-      reviewedWithBranch: passed.length - reviewedAlone,
+      reviewedTogether: passed.length - reviewedAlone,
       withoutReview: new Set(finished.map((move) => String(move.task_id)).filter((id) => tasksHere.has(id) && !everPassed.has(id))).size,
     };
   }
@@ -2070,21 +2266,31 @@ export class RecordQueries {
     return { tasks: listed(rerun, TOP_RERUN_TASKS), rerun: rerun.length, withRuns: byTask.size };
   }
 
-  /** The areas are those the issues of the branch's tasks are labelled with today. */
-  private reviewFailures(window: InsightWindow, repo: string | undefined): ReviewFailures {
-    const reviews = this.reviewsInWindow(window, repo, "v.feature_id, v.verdict, v.findings", ["v.feature_id IS NOT NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`]);
+  /** The areas are those the issues of the pull request's tasks are labelled with today. */
+  private reviewFailures(window: InsightWindow, repo: string | undefined, works: WorkBindings): ReviewFailures {
+    const judged = this.reviewsInWindow(window, repo, `${REVIEW_WORK} AS bound_work, v.verdict, v.findings`, WHOLE_BRANCH_REVIEWS);
+    const reviews = judged.flatMap((review) => {
+      const pullRequest = works.pullRequestOf(review.bound_work);
+      return pullRequest === null ? [] : [{ verdict: review.verdict, findings: review.findings, pullRequestId: pullRequest.id }];
+    });
     const failed = reviews.filter((review) => review.verdict === VERDICT_FAIL).map((review) => ({
-      featureId: String(review.feature_id),
+      pullRequestId: review.pullRequestId,
       findings: (parseJson(review.findings, []) as Array<{ blocking?: unknown } | null>).filter((finding) => finding?.blocking === true).length,
     }));
-    const labels = this.db
-      .query("SELECT DISTINCT t.feature_id, l.value AS label FROM tasks t JOIN issues i ON i.id = t.issue_id, json_each(i.labels) l WHERE t.feature_id IN (SELECT value FROM json_each(?))")
-      .all(JSON.stringify(failed.map((review) => review.featureId))) as Row[];
-    const areasOf = Map.groupBy(labels.filter((row) => labelGroupOf(String(row.label)) === DEFAULT_LABEL_GROUP), (row) => String(row.feature_id));
-    const blocked = failed.filter((review) => review.findings > 0).map((review) => ({ ...review, areas: areasOf.get(review.featureId)?.map((row) => String(row.label)) ?? [null] }));
+    const issuesOf = new Map(failed.map(({ pullRequestId }) => [pullRequestId, new Set(works.tasksOf.get(pullRequestId)?.map((task) => task.issue_id))]));
+    const labels = Map.groupBy(
+      this.all(`SELECT DISTINCT i.id, l.value AS label FROM issues i, json_each(i.labels) l WHERE i.id IN ${LISTED}`, JSON.stringify([...issuesOf.values()].flatMap((issues) => [...issues]))).filter((row) => labelGroupOf(String(row.label)) === DEFAULT_LABEL_GROUP),
+      (row) => String(row.id),
+    );
+    const areasOf = (pullRequestId: string): Array<string | null> => {
+      const areas = new Set([...issuesOf.get(pullRequestId)!].flatMap((issue) => labels.get(issue)?.map((row) => String(row.label)) ?? []));
+      return areas.size === 0 ? [null] : [...areas];
+    };
+    const blocked = failed.filter((review) => review.findings > 0).map((review) => ({ ...review, areas: areasOf(review.pullRequestId) }));
     const byArea = Map.groupBy(blocked.flatMap(({ areas, findings }) => areas.map((area) => ({ area, findings }))), (held) => held.area);
     const total = (held: ReadonlyArray<{ findings: number }>) => held.reduce((sum, { findings }) => sum + findings, 0);
     return {
+      notInPullRequest: judged.length - reviews.length,
       reviews: reviews.length,
       failed: failed.length,
       findings: total(blocked),
@@ -2097,15 +2303,15 @@ export class RecordQueries {
   }
 
   /**
-   * Each role's runs by the tmb version they ran on. A task's first check run, and a reviewed
-   * branch's or task's reviews, count once per role, on the role's first run on that work: a worker
-   * works on a branch through its tasks. Both are read over the work's whole life, so a rework
+   * Each role's runs by the tmb version they ran on. A task's first check run, and a reviewed pull
+   * request's or task's reviews, count once per role, on the role's first run on that work: a worker
+   * works on a pull request through its tasks. Both are read over the work's whole life, so a rework
    * after the period, or on a later version, still counts for the version that began the work.
    */
   insightPrompts(scope: InsightScope): InsightPrompts {
-    const workedOn = "COALESCE(r.task_id, v.task_id) AS worked_task_id, f.id AS worked_feature_id";
+    const works = this.workBindings();
     const passedFirst = this.firstCheckPassed(scope.repo);
-    const { things } = reviewedThingsOf(this.allIn(scope.repo, `SELECT v.verdict, v.feature_id, v.task_id, f.name AS feature_name, vt.title AS task_title ${REVIEW_FROM}`, REVIEW_IN_REPO, ["v.carried_from IS NULL"], "ORDER BY v.id"));
+    const { things } = reviewedThingsOf(this.allIn(scope.repo, `SELECT v.verdict, v.feature_id, v.task_id, ${REVIEW_WORK} AS bound_work, vt.title AS task_title ${REVIEW_FROM}`, REVIEW_IN_REPO, ["v.carried_from IS NULL"], "ORDER BY v.id"), works);
     const begun = new Set<string>();
     const begins = (run: Row, key: string) => {
       const work = JSON.stringify([run.role, key]);
@@ -2113,18 +2319,20 @@ export class RecordQueries {
       begun.add(work);
       return true;
     };
-    const allRuns = this.allIn(scope.repo, `SELECT r.id, r.role, r.started_at, ${workedOn}${RUN_FROM}`, RUN_IN_REPO, [], "ORDER BY r.started_at, r.id");
+    const allRuns = this.allIn(scope.repo, `SELECT r.id, r.role, r.started_at, COALESCE(r.task_id, v.task_id) AS worked_task_id, ${RUN_WORK} AS bound_work${RUN_FROM}`, RUN_IN_REPO, [], "ORDER BY r.started_at, r.id");
     const outcomes = new Map(
       allRuns.map((run) => {
         const task = run.worked_task_id === null ? null : thingKey("task", String(run.worked_task_id));
-        const feature = run.worked_feature_id === null ? null : thingKey("feature", String(run.worked_feature_id));
+        const boundTo = works.pullRequestOf(run.bound_work);
+        const pullRequest = boundTo === null ? null : thingKey("pull_request", boundTo.id);
         const beginsTask = task !== null && begins(run, task);
-        const beginsFeature = feature !== null && begins(run, feature);
-        const thing = (beginsFeature ? things.get(feature) : undefined) ?? (beginsTask ? things.get(task) : undefined);
+        const beginsPullRequest = pullRequest !== null && begins(run, pullRequest);
+        const thing = (beginsPullRequest ? things.get(pullRequest) : undefined) ?? (beginsTask ? things.get(task) : undefined);
         return [String(run.id), { passedFirst: beginsTask ? (passedFirst.get(String(run.worked_task_id)) ?? null) : null, reviews: thing?.attempts ?? null }] as const;
       }),
     );
-    const runs = this.runsInWindow(this.insightWindow(scope), scope.repo, `r.id, r.host, r.tmb_version, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, ${ISSUE_KEY_COLUMNS}`).map((run): PromptRun => {
+    const window = this.insightWindow(scope);
+    const runs = this.runsInWindow(window, scope.repo, `r.id, r.host, r.tmb_version, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, ${ISSUE_KEY_COLUMNS}`).map((run): PromptRun => {
       const { role, model } = dimensionValues(run);
       return {
         version: (run.tmb_version as string | null) || null,
@@ -2139,8 +2347,10 @@ export class RecordQueries {
       };
     });
     const first = allRuns[0]?.started_at;
+    const branchReviews = this.reviewsInWindow(window, scope.repo, `${REVIEW_WORK} AS bound_work`, WHOLE_BRANCH_REVIEWS);
     return {
       minSample: MIN_SAMPLE,
+      notInPullRequest: branchReviews.filter((review) => works.pullRequestOf(review.bound_work) === null).length,
       amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
       runs: runs.length,
       historyFrom: typeof first === "string" ? dayAt(first, scope.tzOffset) : null,
@@ -2256,30 +2466,22 @@ export class RecordQueries {
   }
 
   /**
-   * Each feature branch with a pull request opened, or a merge recorded, in the period: its newest
-   * such pull request, or the merge of a branch that had none. A branch reopened after a merge opens
-   * another pull request, whose first task is the first started after the reopening, or, when none
-   * was, after the pull request before it opened. Only
-   * a pull request an older tmb opened holds its opening time, and only a merge it made holds its merge time:
-   * of any other the record holds when it learned of it, which places the branch in the period but
-   * is no duration. A feature branch holds no one role, model or effort, so of the filters this read takes only the intent.
+   * Each pull request of recorded work that opened in the period, or else merged in it, and how many
+   * tasks started in the period are in none yet. Its opening is timed when the remote's time was read or
+   * an older tmb opened it, and its merge when the remote's time was read or tmb made it: of any other
+   * the record holds when it learned of it, which places the pull request in the period but is no
+   * duration. A pull request holds no one role, model or effort, so of the filters this read takes only the intent.
    */
-  private branchLeads(window: InsightWindow, repo: string | undefined): BranchLead[] {
-    type Round = { openedAt: string | null; openingHeld: boolean; mergeLearnedAt: string | null };
-    const dayInPeriod = (at: string | null) => (at === null ? null : placeIn(window, at));
-    const byFeature = <T extends Row>(rows: T[]) => Map.groupBy(rows, (row) => String(row.feature_id));
-    const pullRequests = byFeature(
-      this.allIn(
-        repo,
-        `SELECT p.feature_id, p.created_at, p.created_by, p.state,
-           (SELECT e.at FROM events e WHERE e.record_id = p.id AND json_extract(e.data, '$.state') = 'merged' ORDER BY e.id LIMIT 1) AS merged_at
-         FROM pull_requests p JOIN features f ON f.id = p.feature_id`,
-        FEATURE_IN_REPO,
-        ["p.link_source = 'tmb'"],
-        "ORDER BY p.created_at, p.id",
-      ),
+  private pullRequestLeads(window: InsightWindow, repo: string | undefined, works: WorkBindings): { leads: PullRequestLead[]; notInPullRequest: number } {
+    const started = this.allIn(
+      repo,
+      "SELECT t.id, t.issue_id, t.state, min(e.at) AS at FROM events e JOIN tasks t ON t.id = e.record_id",
+      TASK_IN_REPO,
+      [`json_extract(e.data, '$.state') IN (${STARTED_NAMES.map((name) => `'${name}'`).join(", ")})`],
+      "GROUP BY t.id",
     );
-    const merges = byFeature(
+    const startOf = new Map(started.map((task) => [String(task.id), String(task.at)]));
+    const merges = Map.groupBy(
       this.allIn(
         repo,
         "SELECT e.record_id AS feature_id, e.at, json_extract(e.data, '$.merged_with') IS NOT NULL AS made_by_tmb FROM events e JOIN features f ON f.id = e.record_id",
@@ -2287,68 +2489,65 @@ export class RecordQueries {
         ["(json_extract(e.data, '$.state') = 'merged' OR json_extract(e.data, '$.merged_with') IS NOT NULL)"],
         "ORDER BY e.id",
       ),
+      (merge) => merge.feature_id,
     );
-    const starts = byFeature(
-      this.allIn(
-        repo,
-        `SELECT t.feature_id, (SELECT e.at FROM events e WHERE e.record_id = t.id AND json_extract(e.data, '$.state') IN (${STARTED_NAMES.map((name) => `'${name}'`).join(", ")}) ORDER BY e.id LIMIT 1) AS at FROM tasks t JOIN features f ON f.id = t.feature_id`,
-        FEATURE_IN_REPO,
-        [],
-        "",
-      ),
-    );
-    const reopenings = byFeature(
-      this.allIn(repo, "SELECT e.record_id AS feature_id, e.at FROM events e JOIN features f ON f.id = e.record_id", FEATURE_IN_REPO, ["json_extract(e.data, '$.reopened') = 1"], "ORDER BY e.id"),
-    );
-    const branches: BranchLead[] = [];
-    for (const feature of this.allIn(repo, "SELECT f.id, f.name FROM features f", FEATURE_IN_REPO, [], "ORDER BY f.id")) {
-      const id = String(feature.id);
-      if (!window.keeps({ feature: id })) continue;
-      const merged = (merges.get(id) ?? []).map((m) => ({ at: String(m.at), madeByTmb: m.made_by_tmb === 1 }));
-      const opened = pullRequests.get(id) ?? [];
-      const rounds: Round[] =
-        opened.length === 0
-          ? merged.map((m) => ({ openedAt: null, openingHeld: false, mergeLearnedAt: m.at }))
-          : opened.map((p) => ({ openedAt: String(p.created_at), openingHeld: openedByTmb(p), mergeLearnedAt: p.merged_at as string | null }));
-      const mergeIn = (from: string, until: string | null) => merged.find((m) => m.at >= from && (until === null || m.at < until));
-      for (let i = rounds.length - 1; i >= 0; i--) {
-        const { openedAt, openingHeld, mergeLearnedAt } = rounds[i]!;
-        const merge = openedAt === null ? undefined : mergeIn(openedAt, rounds[i + 1]?.openedAt ?? null);
-        const day = dayInPeriod(openedAt) ?? dayInPeriod(merge?.at ?? mergeLearnedAt);
-        if (day === null) continue;
-        const previous = rounds[i - 1]?.openedAt ?? "";
-        const reopened = (reopenings.get(id) ?? []).map((r) => String(r.at)).findLast((at) => openedAt !== null && at > previous && at <= openedAt);
-        const firstStartAfter = (after: string) => (starts.get(id) ?? []).flatMap((t) => (typeof t.at === "string" && openedAt !== null && t.at > after && t.at <= openedAt ? [t.at] : [])).sort()[0];
-        const firstStart = (reopened === undefined ? undefined : firstStartAfter(reopened)) ?? firstStartAfter(previous);
-        branches.push({
+    const pullRequests = this.allIn(
+      repo,
+      `SELECT p.id, p.title, p.url, p.feature_id, p.link_source, p.created_by, p.remote_created_at, COALESCE(p.remote_created_at, p.created_at) AS opened_at, p.remote_merged_at, ${PULL_REQUEST_STATE_SQL} AS state, ${mergeLearnedAt("p.id")} AS merge_learned_at
+       FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id`,
+      PULL_REQUEST_IN_REPO,
+      ["(p.feature_id IS NOT NULL OR p.task_id IS NOT NULL)"],
+      "ORDER BY p.id",
+    )
+      .filter((p) => holdsWork(p, works))
+      .sort((a, b) => Date.parse(String(a.opened_at)) - Date.parse(String(b.opened_at)));
+    const leads = pullRequests.flatMap((p, i): PullRequestLead[] => {
+      const id = String(p.id);
+      const opened = Date.parse(String(p.opened_at));
+      const next = p.feature_id === null ? undefined : pullRequests.slice(i + 1).find((later) => later.feature_id === p.feature_id);
+      const mergeOnFeature = p.state === "closed" ? undefined : merges.get(p.feature_id)?.find(({ at }) => Date.parse(String(at)) >= opened && (next === undefined || Date.parse(String(at)) < Date.parse(String(next.opened_at))));
+      const mergeTimed = (p.remote_merged_at ?? (mergeOnFeature?.made_by_tmb === 1 ? mergeOnFeature.at : null)) as string | null;
+      const mergedAt = (mergeTimed ?? mergeOnFeature?.at ?? p.merge_learned_at ?? null) as string | null;
+      const day = placeIn(window, String(p.opened_at)) ?? (mergedAt === null ? null : placeIn(window, mergedAt));
+      if (day === null || !window.keeps({ pullRequest: id })) return [];
+      const openingTimed = p.remote_created_at !== null || openedByTmb(p);
+      const firstStart = (works.tasksOf.get(id) ?? [])
+        .flatMap((task) => startOf.get(task.id) ?? [])
+        .filter((at) => Date.parse(at) <= opened)
+        .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+      return [
+        {
           day,
           id,
-          name: String(feature.name),
-          leadMs: openingHeld ? durationMs(firstStart, openedAt) : null,
-          mergeMs: openingHeld && merge?.madeByTmb ? durationMs(openedAt, merge.at) : null,
-          merged: merge !== undefined || mergeLearnedAt !== null,
-        });
-        break;
-      }
-    }
-    return branches;
+          name: titleOf(p as Pick<BoundPullRequest, "title" | "url">),
+          url: String(p.url),
+          leadMs: openingTimed ? durationMs(firstStart, p.opened_at) : null,
+          mergeMs: openingTimed ? durationMs(p.opened_at, mergeTimed) : null,
+          merged: p.state === "merged" || mergedAt !== null,
+        },
+      ];
+    });
+    const unbound = started.filter((task) => task.state !== ABANDONED && works.pullRequestOf(task.id) === null && isInWindow(window, String(task.at)) && window.keeps({ issue: task.issue_id }));
+    return { leads, notInPullRequest: unbound.length };
   }
 
   private leadTimes(window: InsightWindow, repo: string | undefined): LeadTimes {
-    const branches = this.branchLeads(window, repo).map(({ day: _, ...branch }) => branch);
+    const { leads, notInPullRequest } = this.pullRequestLeads(window, repo, this.workBindings());
+    const pullRequests = leads.map(({ day: _, ...lead }) => lead);
     const medianOf = (stretch: "leadMs" | "mergeMs"): Median => {
-      const { value, basis, interval } = medianValue(branches.flatMap((b) => (b[stretch] === null ? [] : [{ issueKey: b.id, value: b[stretch] }])));
+      const { value, basis, interval } = medianValue(pullRequests.flatMap((p) => (p[stretch] === null ? [] : [{ issueKey: p.id, value: p[stretch] }])));
       return { medianMs: value, measured: basis, interval };
     };
     const lead = medianOf("leadMs");
-    const longest = branches.filter((b) => b.leadMs !== null).sort((a, b) => b.leadMs! - a.leadMs! || a.id.localeCompare(b.id));
+    const longest = pullRequests.filter((p) => p.leadMs !== null).sort((a, b) => b.leadMs! - a.leadMs! || a.id.localeCompare(b.id));
     return {
-      branches: listed(longest),
-      count: branches.length,
+      notInPullRequest,
+      pullRequests: listed(longest),
+      count: pullRequests.length,
       lead,
       merge: medianOf("mergeMs"),
-      notMeasured: branches.length - lead.measured,
-      mergeNotRecorded: branches.filter((b) => b.merged && b.mergeMs === null).length,
+      notMeasured: pullRequests.length - lead.measured,
+      mergeNotRecorded: pullRequests.filter((p) => p.merged && p.mergeMs === null).length,
     };
   }
 
@@ -2363,17 +2562,12 @@ export class RecordQueries {
 
   /**
    * What waits on the Human now, whatever the period and the filters but the intent: every open pull request, tasks
-   * in review, feature branches with none open whose tip did, and open issues marked for triage.
+   * in review, work whose branch tip passed review while a task of it is in no pull request, and open issues marked for triage.
    * A branch still at the commit it was cut from holds no work to wait on.
    */
   /** Each repo's triage marks, by its list in force; `status/triage` alone while the settings cannot be read. */
   private triageMarksReader(): (repoId: string) => ReadonlySet<string> {
-    let settings: ReturnType<typeof readSettings> | null = null;
-    try {
-      settings = readSettings(this.store);
-    } catch (error) {
-      if (!(error instanceof SettingError)) throw error;
-    }
+    const settings = this.readableSettings();
     const read = new Map<string, ReadonlySet<string>>();
     return (repoId) => {
       let marks = read.get(repoId);
@@ -2390,7 +2584,7 @@ export class RecordQueries {
 
     const pullRequests = this.allIn(
       repo,
-      "SELECT p.id, p.url, p.head_commit, p.created_at, p.created_by, p.feature_id, p.task_id, f.name AS feature_name, t.title AS task_title FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id",
+      "SELECT p.id, p.title, p.url, p.head_commit, p.created_at, p.created_by FROM pull_requests p",
       `p.repo_id = ${CHOSEN_ID}`,
       ["p.state = 'open'", "p.remote_gone_at IS NULL"],
       "",
@@ -2398,10 +2592,8 @@ export class RecordQueries {
       const passed = p.head_commit ? this.passedSince(String(p.head_commit)) : null;
       const recorded = String(p.created_at);
       const passedLater = passed !== null && passed > recorded;
-      const wait = [passedLater ? passed : recorded, !passedLater && !openedByTmb(p)] as const;
       const url = String(p.url);
-      const work = p.feature_id !== null ? item("feature", String(p.feature_id), String(p.feature_name), ...wait) : p.task_id !== null ? item("task", String(p.task_id), String(p.task_title), ...wait) : item("pull_request", url, url, ...wait);
-      return { ...work, url, reviewed: passed !== null };
+      return { ...item("pull_request", String(p.id), titleOf(p as Pick<BoundPullRequest, "title" | "url">), passedLater ? passed : recorded, !passedLater && !openedByTmb(p)), url, reviewed: passed !== null };
     });
 
     const tasks = this.allIn(
@@ -2414,7 +2606,7 @@ export class RecordQueries {
 
     const tipOf = this.cachedTipOf(projectDir);
     const states = FEATURE_BEFORE_PULL_REQUEST.map((state) => `'${state}'`).join(", ");
-    const branches = this.allIn(repo, "SELECT f.id FROM features f", FEATURE_IN_REPO, [`f.state IN (${states})`], "").filter(({ id }) => keeps({ feature: id })).flatMap(({ id }) => {
+    const passed = this.allIn(repo, "SELECT f.id FROM features f", FEATURE_IN_REPO, [`f.state IN (${states})`], "").filter(({ id }) => keeps({ feature: id })).flatMap(({ id }) => {
       const feature = this.store.getFeature(String(id))!;
       const tip = tipOf(feature);
       if (tip === null) {
@@ -2422,7 +2614,12 @@ export class RecordQueries {
         return [];
       }
       const since = tip === feature.baseCommit ? null : this.passedSince(tip);
-      return since === null ? [] : [item("feature", feature.id, feature.name, since)];
+      return since === null ? [] : [{ id: feature.id, since }];
+    });
+    const deliveries = this.deliveriesOf(passed.map(({ id }) => ({ id, feature: id, covers: (task) => task.state !== ABANDONED })));
+    const work = passed.flatMap(({ id, since }): WaitingWork[] => {
+      const { pull_request, issues } = deliveries.get(id)!;
+      return pull_request === null ? [{ ...item("work", id, issues[0]?.title ?? "", since), issues }] : [];
     });
 
     const marks = this.triageMarksReader();
@@ -2440,7 +2637,7 @@ export class RecordQueries {
       }
       return [item("issue", String(issue.id), String(issue.title), since.at, since.atLeast)];
     });
-    return { pullRequests: group(pullRequests, pullRequests.length), tasks: group(tasks), branches: group(branches), issues: group(issues), notMeasured };
+    return { pullRequests: group(pullRequests, pullRequests.length), tasks: group(tasks), work: group(work), issues: group(issues), notMeasured };
   }
 
   /**
@@ -2584,9 +2781,13 @@ export class RecordQueries {
 
   /** The done tasks, each with when it was last marked done, null when no event tells. */
   private closings(repo: string | undefined): Row[] {
-    const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
-    const read = narrowed(repo, `SELECT t.id, t.issue_id, t.title, ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
+    const read = narrowed(repo, `SELECT t.id, t.issue_id, t.title, ${CLOSED_AT_SQL} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
     return this.all(read.sql, ...(repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [repo, JSON.stringify(DONE_NAMES), DONE]));
+  }
+
+  /** The done ones of the tasks given, as closings reads them. */
+  private closingsOf(tasks: Row[]): Row[] {
+    return this.all(`SELECT t.id, t.issue_id, t.title, ${CLOSED_AT_SQL} AS at FROM tasks t WHERE t.state = ? AND t.id IN (SELECT value FROM json_each(?))`, JSON.stringify(DONE_NAMES), DONE, JSON.stringify(tasks.map((task) => task.id)));
   }
 
   private closedTasks(window: InsightWindow, repo: string | undefined): { tasks: Array<{ day: string; issueKey: string }>; notMeasured: number } {
@@ -2639,11 +2840,13 @@ export class RecordQueries {
 
   /**
    * Where the runs the filters keep spent tokens and time. A run reaches its issue through its task. A
-   * reviewer run with no task judged a whole feature branch, so it is counted apart, with the
-   * issues of the branch's tasks. Labels and types are the issues' own today, not those at the time of the run.
+   * reviewer run with no task judged a pull request, or work in none yet, so it is counted apart, with the
+   * issues of the tasks it judged. Labels and types are the issues' own today, not those at the time of the run.
    */
   insightWorkMix(scope: InsightScope, labelGroup: string = DEFAULT_LABEL_GROUP): InsightWorkMix {
-    const held = this.runsInWindow(this.insightWindow(scope), scope.repo, "r.task_id, r.role, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, t.issue_id, f.id AS feature_id, vt.id AS reviewed_task_id").map((run) => {
+    const works = this.workBindings();
+    const unboundOf = Map.groupBy((works.tasksOf.get(null) ?? []).filter((task) => task.feature_id !== null), (task) => task.feature_id);
+    const held = this.runsInWindow(this.insightWindow(scope), scope.repo, `r.task_id, r.role, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, t.issue_id, f.id AS feature_id, ${RUN_WORK} AS bound_work, CASE WHEN v.feature_id IS NULL THEN vt.issue_id END AS reviewed_issue_id`).map((run) => {
       const tokens = tokensOf(measuredCost(run));
       const work: WorkRun = {
         issueId: run.issue_id as string | null,
@@ -2652,15 +2855,20 @@ export class RecordQueries {
         durationMs: durationMs(run.started_at, run.ended_at),
         amount: runAmount(run),
       };
-      return { work, judged: { feature: run.feature_id as string | null, task: run.reviewed_task_id as string | null }, from: run.task_id !== null ? "task" : run.role === REVIEWER ? "branch" : "none" };
+      return { work, run, from: run.task_id !== null ? "task" : run.role === REVIEWER ? "review" : "none" };
     });
     const workOf = (from: string) => held.filter((run) => run.from === from).map((run) => run.work);
-    const judged = held.flatMap((run) => (run.from === "branch" ? [run.judged] : []));
-    const reviewed = this.db
-      .query("SELECT count(DISTINCT issue_id) AS n FROM tasks WHERE feature_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))")
-      .get(JSON.stringify(judged.flatMap((j) => j.feature ?? [])), JSON.stringify(judged.flatMap((j) => j.task ?? []))) as { n: number };
+    const reviews = held.flatMap(({ run, from }) => (from === "review" ? [{ run, pullRequest: works.pullRequestOf(run.bound_work) }] : []));
+    const reviewedIssues = new Set(
+      reviews.flatMap(({ run, pullRequest }) => {
+        if (run.reviewed_issue_id !== null) return [String(run.reviewed_issue_id)];
+        const tasks = pullRequest === null ? unboundOf.get(run.feature_id as string | null) : works.tasksOf.get(pullRequest.id);
+        return (tasks ?? []).map((task) => task.issue_id);
+      }),
+    ).size;
+    const apart = { withoutIssue: workOf("none"), pullRequestReviews: workOf("review"), reviewedIssues, notInPullRequest: reviews.filter(({ pullRequest }) => pullRequest === null).length };
     const issues = this.workIssues(scope.repo);
-    return { minSample: MIN_SAMPLE, ...workMixOf(workOf("task"), { withoutIssue: workOf("none"), branchReviews: workOf("branch"), reviewedIssues: reviewed.n }, issues, labelGroup) };
+    return { minSample: MIN_SAMPLE, ...workMixOf(workOf("task"), apart, issues, labelGroup) };
   }
 
   private workIssues(repo: string | undefined): WorkIssue[] {
@@ -2676,11 +2884,11 @@ export class RecordQueries {
     const runs = everyRun.filter((run) => isInWindow(window, run.startedAt));
     const ownRuns = Map.groupBy(everyRun.filter((run) => run.taskId !== null), (run) => run.taskId!);
     const worked = new Set(runs.flatMap((run) => run.taskId ?? []));
-    const tasks = this.allIn(scope.repo, "SELECT t.id, t.title, t.issue_id FROM tasks t", TASK_IN_REPO, [], "ORDER BY t.id")
-      .map((task): CostTask => ({ id: String(task.id), title: String(task.title), issueId: String(task.issue_id) }))
-      .filter((task) => worked.has(task.id));
+    const workedTasks = this.allIn(scope.repo, "SELECT t.id, t.title, t.issue_id, t.state FROM tasks t", TASK_IN_REPO, [], "ORDER BY t.id").filter((task) => worked.has(String(task.id)));
+    const tasks = workedTasks.map((task): CostTask => ({ id: String(task.id), title: String(task.title), issueId: String(task.issue_id) }));
     const issues = new Map(this.workIssues(scope.repo).map((issue) => [issue.id, issue]));
     const turns = this.taskTurns(scope.repo);
+    const works = this.workBindings();
     const sessions = this.sessionsInWindow(window, scope.repo).map(({ role, used, amount }, session) => ({ session, role, outputTokens: tokensOf(used.flatMap(({ cost }) => cost))?.output ?? 0, amount: heldAmountOf(amount) }));
     return {
       minSample: MIN_SAMPLE,
@@ -2689,7 +2897,7 @@ export class RecordQueries {
       amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
       models: modelCostsOf(runs),
       tasks: taskCostsOf(tasks, ownRuns, issues),
-      pullRequests: pullRequestCostsOf(this.mergedPullRequests(window, scope.repo, turns), ownRuns),
+      pullRequests: pullRequestCostsOf(this.mergedPullRequests(window, scope.repo, works), ownRuns, workedTasks.filter((task) => deliveryOf(String(task.state), works.pullRequestOf(task.id)) === "none").length),
       rework: reworkCostsOf(runs, turns),
       roles: roleCostsOf([...runs.map(({ role, outputTokens, amount }) => ({ ...useOfRun(amount), role, outputTokens })), ...sessions]),
     };
@@ -2738,32 +2946,21 @@ export class RecordQueries {
   }
 
   /**
-   * The pull requests of tmb's tasks merged in the period, by when the record learned of the merge. A
-   * task's own carries it. A feature branch's carries the tasks first done by its merge and after the
-   * merge before it, so each task is in one. With sync off, a merge written on the feature branch
-   * alone counts for its newest pull request.
+   * The pull requests of recorded work merged in the period, each with the tasks that belong to it, by
+   * the remote's merge time, else when the record learned of the merge. With sync off, a merge written
+   * on the feature branch alone counts for its newest pull request.
    */
-  private mergedPullRequests(window: InsightWindow, repo: string | undefined, turns: ReadonlyMap<string, { doneAt: string | null }>): MergedPullRequest[] {
-    const mergeOf = (record: string) => `(SELECT min(e.at) FROM events e WHERE e.record_id = ${record} AND json_extract(e.data, '$.state') = 'merged')`;
-    const merged = this.allIn(
+  private mergedPullRequests(window: InsightWindow, repo: string | undefined, works: WorkBindings): MergedPullRequest[] {
+    return this.allIn(
       repo,
-      `SELECT p.id, p.url, p.feature_id, p.task_id, COALESCE(f.name, t.title) AS name, CASE WHEN p.state = 'merged' THEN ${mergeOf("p.id")} ELSE ${mergeOf("f.id")} END AS at
-       FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id`,
+      `SELECT p.id, p.url, p.title, p.link_source, COALESCE(p.remote_merged_at, CASE WHEN p.state = 'merged' THEN ${mergeLearnedAt("p.id")} ELSE ${mergeLearnedAt("f.id")} END) AS at
+       FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id`,
       PULL_REQUEST_IN_REPO,
-      ["p.link_source = 'tmb'", `(p.state = 'merged' OR (${MERGED_ON_FEATURE_SQL}))`],
+      [`${PULL_REQUEST_STATE_SQL} = 'merged'`],
       "ORDER BY at, p.id",
-    ).filter((pull) => typeof pull.at === "string");
-    const ofFeature = Map.groupBy(this.allIn(repo, "SELECT t.id, t.feature_id FROM tasks t", TASK_IN_REPO, ["t.feature_id IS NOT NULL"], "ORDER BY t.id"), (task) => String(task.feature_id));
-    const carried = new Set<string>();
-    return merged.flatMap((pull) => {
-      const doneByMerge = (id: string) => {
-        const doneAt = turns.get(id)?.doneAt ?? null;
-        return doneAt !== null && doneAt <= String(pull.at);
-      };
-      const taskIds = pull.task_id !== null ? [String(pull.task_id)] : (ofFeature.get(String(pull.feature_id)) ?? []).map((task) => String(task.id)).filter((id) => !carried.has(id) && doneByMerge(id));
-      for (const id of taskIds) carried.add(id);
-      const mergedOn = dayAt(String(pull.at), window.tzOffset);
-      return mergedOn !== null && isInWindow(window, String(pull.at)) && window.keeps({ pullRequest: pull.id }) ? [{ id: String(pull.id), url: String(pull.url), name: String(pull.name), mergedOn, taskIds }] : [];
+    ).flatMap((pull) => {
+      if (typeof pull.at !== "string" || !holdsWork(pull, works) || !isInWindow(window, pull.at) || !window.keeps({ pullRequest: pull.id })) return [];
+      return [{ id: String(pull.id), url: String(pull.url), name: titleOf(pull as Pick<BoundPullRequest, "title" | "url">), mergedOn: dayAt(pull.at, window.tzOffset)!, taskIds: (works.tasksOf.get(String(pull.id)) ?? []).map((task) => task.id) }];
     });
   }
 
@@ -2810,14 +3007,15 @@ export class RecordQueries {
     const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period, granularity: "day" }));
     const issues = this.issuesById();
     const intents = workIntents(this.db);
-    const runs = windows.map((window) => this.exploredRuns(window, scope.repo, issues, intents));
+    const works = this.workBindings();
+    const runs = windows.map((window) => this.exploredRuns(window, scope.repo, issues, intents, works));
     return { periods: windows.map(({ buckets }) => ({ from: buckets[0]!.from, to: buckets.at(-1)!.to })), ...pivotOf(this.db, runs, pivot) };
   }
 
   /** How the median of `measure` over the runs the filters keep moved at each tmb version's first run in the period. */
   insightChangeImpact(scope: InsightScope, measure: PivotMeasure): ChangeImpact {
     const window = this.insightWindow({ ...scope, filters: NO_FILTERS, granularity: "day" });
-    return changeImpactOf(this.db, this.exploredRuns(window, scope.repo, this.issuesById(), workIntents(this.db)), measure, (run) => passesFilters(run.dimensions, scope.filters) && keepsIntents(run.intent === null ? [] : [run.intent], scope.filters.intent));
+    return changeImpactOf(this.db, this.exploredRuns(window, scope.repo, this.issuesById(), workIntents(this.db), this.workBindings()), measure, (run) => passesFilters(run.dimensions, scope.filters) && keepsIntents(run.intent === null ? [] : [run.intent], scope.filters.intent));
   }
 
   /** Every issue, whichever repo it is in, as a run may be for an issue of another repo. */
@@ -2825,22 +3023,24 @@ export class RecordQueries {
     return new Map(this.workIssues(undefined).map((issue) => [issue.id, issue]));
   }
 
-  private exploredRuns(window: InsightWindow, repo: string | undefined, issues: ReadonlyMap<string, WorkIssue>, intents: WorkIntents): ExploredRun[] {
-    const columns = `r.task_id, r.host, r.tmb_version, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, f.name AS feature_name, vt.id AS reviewed_task_id,
+  private exploredRuns(window: InsightWindow, repo: string | undefined, issues: ReadonlyMap<string, WorkIssue>, intents: WorkIntents, works: WorkBindings): ExploredRun[] {
+    const columns = `r.task_id, r.host, r.tmb_version, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, ${RUN_WORK} AS bound_work, vt.id AS reviewed_task_id,
       (SELECT path FROM repos WHERE id = COALESCE(t.repo_id, vt.repo_id, f.repo_id)) AS repo_path`;
     return this.runsInWindow(window, repo, columns).map((run): ExploredRun => {
       const tokens = tokensOf(measuredCost(run));
       const dimensions = dimensionValues(run);
+      const pullRequest = works.pullRequestOf(run.bound_work);
+      const reviewKind = pullRequest === null ? "unbound_review" : "pull_request_review";
       return {
         day: run.day,
         startedAt: String(run.started_at),
         dimensions,
         host: (run.host as string | null) || null,
         repo: run.repo_path as string | null,
-        feature: run.feature_name as string | null,
+        pullRequest: pullRequest && { id: pullRequest.id, title: pullRequest.title, url: pullRequest.url },
         issue: issues.get(String(run.intent_issue_id)) ?? null,
         intent: intents.of({ issue: run.intent_issue_id })[0] ?? null,
-        work: run.task_id !== null || run.reviewed_task_id !== null ? "task" : dimensions.role === REVIEWER ? "branch_review" : "no_task",
+        work: run.task_id !== null || run.reviewed_task_id !== null ? "task" : dimensions.role === REVIEWER ? reviewKind : "no_task",
         version: (run.tmb_version as string | null) || null,
         tokens: tokens && { output: tokens.output, total: allTokens(tokens), cacheRead: tokens.cacheRead },
         durationMs: durationMs(run.started_at, run.ended_at),
@@ -2924,8 +3124,9 @@ export class RecordQueries {
    * page's other charts over time have.
    */
   insightCompare(scope: InsightScope, { baseline, later }: ComparedWith): InsightCompare {
-    const second = this.comparedPeriod(scope);
-    const over = (period: Period) => this.comparedPeriod({ ...scope, period, granularity: second.granularity });
+    const works = this.workBindings();
+    const second = this.comparedPeriod(scope, works);
+    const over = (period: Period) => this.comparedPeriod({ ...scope, period, granularity: second.granularity }, works);
     const first = over(baseline);
     const compared = [first, second, ...later.map(over)];
     const held = this.recordHolds(first.period, scope.tzOffset);
@@ -2957,10 +3158,11 @@ export class RecordQueries {
   insightSummary(projectDir: string, scope: InsightScope, compared?: ComparedWith): InsightSummary {
     const window = this.insightWindow(scope);
     const timelines = this.issueTimelines(window, scope.repo).byIssue;
-    const now = this.headlines(window, scope.repo, timelines);
+    const works = this.workBindings();
+    const now = this.headlines(window, scope.repo, timelines, works);
     const over = (period: Period) => {
       const held = this.insightWindow({ ...scope, period, granularity: window.granularity });
-      return { headlines: this.headlines(held, scope.repo, timelines), span: { from: held.days[0]!, to: held.days.at(-1)! } };
+      return { headlines: this.headlines(held, scope.repo, timelines, works), span: { from: held.days[0]!, to: held.days.at(-1)! } };
     };
     const before = compared === undefined ? null : over(compared.baseline);
     const later = (compared?.later ?? []).map(over);
@@ -2968,8 +3170,8 @@ export class RecordQueries {
     const span = before?.span ?? null;
     const held = span !== null && this.recordHolds(span, scope.tzOffset);
     const first = this.firstDay(scope.tzOffset);
-    const { pullRequests, tasks, branches, issues, notMeasured } = this.waitingOnHuman(projectDir, scope.repo, window.keeps);
-    const waiting = pullRequests.count + tasks.count + branches.count + issues.count;
+    const { pullRequests, tasks, work, issues, notMeasured } = this.waitingOnHuman(projectDir, scope.repo, window.keeps);
+    const waiting = pullRequests.count + tasks.count + work.count + issues.count;
     const changeFrom = <V>(was: V, changed: (was: V) => MeasureChange): MeasureChange => (held ? changed(was) : { kind: "no_baseline" });
     const amountOver = (rows: HeadlineAmount, was: AmountValue | null, laterRows: readonly HeadlineAmount[]): SummaryAmount => {
       const period = headlineAmount(rows);
@@ -3021,7 +3223,7 @@ export class RecordQueries {
   }
 
   /** What each headline measure counts in the window, and how its value is told from any of those rows. */
-  private headlines(window: InsightWindow, repo: string | undefined, timelines: ReadonlyMap<string, IssueTimeline>): Record<Exclude<SummaryMeasureKey, "waitingOnHuman">, Headline> {
+  private headlines(window: InsightWindow, repo: string | undefined, timelines: ReadonlyMap<string, IssueTimeline>, works: WorkBindings): Record<Exclude<SummaryMeasureKey, "waitingOnHuman">, Headline> {
     const checks = this.checksInWindow(window, repo, "c.task_id", [FIRST_CHECK_RUN]).map((check) => ({ day: check.day, issueKey: String(check.task_id) }));
     const passedFirst = this.firstCheckPassed(repo);
     const moves = this.reworkMoves(repo);
@@ -3031,7 +3233,7 @@ export class RecordQueries {
     const shareWhen = (recorded: boolean) => (rows: readonly IssueValue[]) => rateValue(rows.filter(({ value }) => value === 1).length, rows.length, recorded);
     const judged = checks.filter(({ issueKey }) => passedFirst.has(issueKey));
     const closed = this.closedTasks(window, repo);
-    const leads = this.branchLeads(window, repo);
+    const { leads } = this.pullRequestLeads(window, repo, works);
     const measuredLeads = leads.flatMap(({ id, day, leadMs }) => (leadMs === null ? [] : [{ day, issueKey: id, value: leadMs }]));
     const issues = this.closedIssues(window, timelines).filter((issue) => issue.runs > 0);
     const measuredIssues = issues.filter(tokensMeasured).map(({ id, day, outputTokens }) => ({ day, issueKey: id, value: outputTokens }));
@@ -3057,9 +3259,9 @@ export class RecordQueries {
   }
 
   /** One period of a comparison: its days, its output tokens over time, and each measure's value. */
-  private comparedPeriod(scope: InsightScope): { granularity: Granularity; period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedFigure> } {
+  private comparedPeriod(scope: InsightScope, works: WorkBindings): { granularity: Granularity; period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedFigure> } {
     const tokens = this.insightTokens(scope);
-    const quality = this.reviewQuality(scope);
+    const quality = this.reviewQuality(scope, works);
     const window = this.insightWindow(scope);
     const closed = totalValue(this.closedTasks(window, scope.repo).tasks.map(({ issueKey }) => ({ issueKey, value: 1 })));
     const runs = this.runsInWindow(window, scope.repo, `r.ended_at, r.cost, r.usage_source, r.amount, r.tools, ${ISSUE_KEY_COLUMNS}`).map((run) => ({
@@ -3108,7 +3310,7 @@ export class RecordQueries {
       toolCallsPerRun: meanValue(ofRuns((run) => run.toolCalls)),
     };
     const hasData = runs.length > 0 || tokens.sessions + tokens.sessionsNotMeasured > 0 || closed.basis > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
-    const period = { amount: tokens.amount, from: window.days[0]!, to: window.days.at(-1)!, hasData, runs: tokens.runs, notMeasured: tokens.notMeasured, sessions: tokens.sessions, sessionsNotMeasured: tokens.sessionsNotMeasured, buckets };
+    const period = { amount: tokens.amount, from: window.days[0]!, to: window.days.at(-1)!, hasData, notInPullRequest: quality.notInPullRequest, runs: tokens.runs, notMeasured: tokens.notMeasured, sessions: tokens.sessions, sessionsNotMeasured: tokens.sessionsNotMeasured, buckets };
     return { granularity: tokens.granularity, period, values };
   }
 
@@ -3150,6 +3352,7 @@ export class RecordQueries {
       work_id: String(issue.id),
       work_name: String(issue.title),
       work_kind: "issue",
+      delivery: null,
       cause: DECISION_WAITS,
       revision: NEEDS_HUMAN_LABEL,
       resolved_by: "the Human's decision",
@@ -3165,13 +3368,16 @@ export class RecordQueries {
   private pendingExceptions(projectDir: string, repo?: string): AttentionEntry[] {
     const tips = memoisedTipOf(this.store, this.cachedTipOf(projectDir));
     const inRepo = (kind: AttentionWorkKind, id: string) => repo === undefined || this.db.query(WORK_IN_REPO[kind]).get(repo, id) !== null;
-    return pendingExceptions(this.store, tips).flatMap((entry) => {
+    const entries = pendingExceptions(this.store, tips).filter((entry) => inRepo(WORK_OF_CAUSE[entry.cause], entry.workId));
+    const onBranch = entries.filter((entry) => WORK_OF_CAUSE[entry.cause] === "feature");
+    const deliveries = this.deliveriesOf(onBranch.map(({ workId }) => ({ id: workId, feature: workId, covers: (task) => task.state !== ABANDONED })));
+    return entries.map((entry) => {
       const work_kind = WORK_OF_CAUSE[entry.cause];
-      if (!inRepo(work_kind, entry.workId)) return [];
       return {
         work_id: entry.workId,
         work_name: entry.workName,
         work_kind,
+        delivery: deliveries.get(entry.workId) ?? null,
         cause: entry.cause,
         revision: entry.revision,
         resolved_by: entry.resolvedBy,
@@ -3209,27 +3415,35 @@ export class RecordQueries {
   liveActivity(repo?: string, limit: number = LIVE_ACTIVITY_ROWS): Row[] {
     const running = this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC LIMIT ?", limit);
     const ended = running.length < limit ? this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NOT NULL"], "ORDER BY r.ended_at DESC, r.id DESC LIMIT ?", limit - running.length) : [];
-    return this.withAmounts([...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))]);
+    return this.withDeliveries(this.withAmounts([...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))]));
   }
 
   /**
    * The Live page: every open session, each judged live or without a recent event, every run with no end judged by the engine's
    * stale rule, and the tasks in progress or in review. Narrowed to a repo, a session is kept for the work it did there.
    */
-  liveWork(project: string, repo?: string, source?: ActivitySource, connections?: Connections | null): LiveWork {
+  liveWork(project: string, repo?: string, source?: ActivitySource, connections?: Connections | null): LiveWorkRead {
     const now = new Date(this.now());
     const signsOf = runSigns(this.store, now, source);
-    const runs = this.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC").map((r) => ({ ...r, ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveRun);
+    const runs = this.withDeliveries(this.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC")).map(
+      ({ feature_id, ...r }) => ({ ...r, ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveWorkRead["runs"][number],
+    );
     const freeze = this.store.activeFreeze();
     return {
       project,
       frozen: freeze && { reason: freeze.reason, at: freeze.createdAt },
-      open_features: this.countIn(repo, "FROM features f", FEATURE_IN_REPO, ["f.state = 'open'"]),
+      tasks_in_no_pull_request: this.tasksInNoPullRequest(repo),
       sessions: this.liveSessions(new Set(runs.flatMap((run) => run.session_id ?? [])), sessionLiveness(this.store, runs, now, source, connections), repo),
       runs,
-      tasks: this.allIn(repo, LIVE_TASK_SQL, TASK_IN_REPO, [`t.state IN ('${IN_PROGRESS}', '${IN_REVIEW}')`], "ORDER BY t.updated_at DESC, t.id DESC") as LiveTask[],
+      tasks: this.liveTasks(repo),
       last_run_at: (this.allIn(repo, `SELECT max(COALESCE(r.ended_at, r.started_at)) AS at${RUN_FROM}`, RUN_IN_REPO, [], "")[0]?.at ?? null) as string | null,
     };
+  }
+
+  /** The tasks in progress or in review, last changed first. */
+  private liveTasks(repo?: string): LiveTask[] {
+    const open = this.allIn(repo, LIVE_TASK_SQL, TASK_IN_REPO, [`t.state IN ('${IN_PROGRESS}', '${IN_REVIEW}')`], "ORDER BY t.updated_at DESC, t.id DESC");
+    return withPullRequests(open, this.bindings(open, [])).map(({ feature_id, commit_sha, ...task }) => task as LiveTask);
   }
 
   /** The open sessions and those `named` by a run without an end, newest activity first. */
@@ -3256,7 +3470,7 @@ export class RecordQueries {
         closed: this.countIn(repo, "FROM issues i", ISSUE_IN_REPO, ["i.state = 'closed'"]),
       },
       tasks_by_state: this.allIn(repo, "SELECT t.state, count(*) AS count FROM tasks t", TASK_IN_REPO, [], "GROUP BY t.state ORDER BY t.state"),
-      open_features: this.countIn(repo, "FROM features f", FEATURE_IN_REPO, ["f.state = 'open'"]),
+      tasks_in_no_pull_request: this.tasksInNoPullRequest(repo),
       open_runs: this.countIn(repo, RUN_FROM, RUN_IN_REPO, ["r.ended_at IS NULL"]),
       recent_runs: this.runs(RECENT_RUNS, repo),
     };
@@ -3276,28 +3490,29 @@ export class RecordQueries {
   pins(list: PagePinList, repo?: string): ListPins {
     const held = repo === undefined ? pinsByRepo(this.store, list) : [{ repo, pins: pinsIn(this.store, list, repo) }];
     const pins = held.flatMap((entry) => entry.pins.map((pin) => ({ ...pin, repo: entry.repo }))).sort((a, b) => b.at.localeCompare(a.at));
-    const holdsTask = pins.some((pin) => pin.kind === "task");
-    const checks = holdsTask ? failedRemoteChecks(this.store) : [];
-    const closings = holdsTask ? this.closings(repo) : [];
-    const intents = workIntents(this.db);
+    const rowsOf = new Map(
+      [...Map.groupBy(pins, (pin) => pin.kind)].flatMap(([kind, held]) => (isPagePinKind(kind) ? [[kind, this.pinnedRows(kind, held.map((pin) => pin.id))] as const] : [])),
+    );
     return {
       cap: PINS_PER_LIST,
       pins: pins.flatMap(({ kind, ...pin }) => {
         if (!isPagePinKind(kind)) return [];
-        const read = PINNED_ROW[kind];
-        const found = this.db.query(read.sql).get(pin.id) as Row | null;
-        if (found === null) return [];
-        const row = read.row(found);
-        const complete =
-          kind === "task"
-            ? { ...this.listedTasks([row], checks, closings)[0]!, intents: intents.of({ issue: row.issue_id }) }
-            : kind === "issue"
-              ? { ...row, intents: intents.of({ issue: row.id }) }
-              : kind === "run"
-                ? this.withAmounts([row])[0]!
-                : row;
-        return [{ kind, ...pin, row: complete }];
+        const row = rowsOf.get(kind)?.get(pin.id);
+        return row === undefined ? [] : [{ kind, ...pin, row }];
       }),
     };
+  }
+
+  /** The pinned rows of one kind as their list shows them, by id, in as many reads for many as for one. */
+  private pinnedRows(kind: PagePinKind, ids: string[]): Map<string, Row> {
+    const { sql, row } = PINNED_ROW[kind];
+    const found = this.all(sql, JSON.stringify(ids)).map(row);
+    const completed: Record<PagePinKind, () => Row[]> = {
+      task: () => this.listedTasks(found, failedRemoteChecks(this.store), this.closingsOf(found)).map(this.withIntents((task) => ({ issue: task.issue_id }))),
+      issue: () => found.map(this.withIntents((issue) => ({ issue: issue.id }))),
+      run: () => this.withDeliveries(this.withAmounts(found)),
+      check: () => found,
+    };
+    return new Map(completed[kind]().map((complete) => [String(complete.id), complete]));
   }
 }

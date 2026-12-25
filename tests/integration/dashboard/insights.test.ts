@@ -21,6 +21,7 @@ const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
 const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const PR = "https://github.com/o/r/pull/1";
 const DAY_MS = 86_400_000;
 
 /** The UTC day `daysAgo` days before today, as YYYY-MM-DD. */
@@ -47,7 +48,7 @@ const OLD_CLOSE = at(3, "12:00");
 
 let scratch: string;
 let dashboard: RunningDashboard;
-const made = {} as { feature: string; firstPassTask: string; failedTask: string; oldClose: string };
+const made = {} as { feature: string; pullRequest: string; firstPassTask: string; failedTask: string; oldClose: string };
 
 beforeAll(async () => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-insights-")));
@@ -60,6 +61,8 @@ beforeAll(async () => {
     made.feature = store.createFeature(PLANNER, { name: "charts", baseBranch: "main", baseCommit: COMMIT });
     made.firstPassTask = store.appendTask(PLANNER, { issueId, title: "Passes first", state: "done", kind: "code", featureId: made.feature });
     made.failedTask = store.appendTask(PLANNER, { issueId, title: "Fails once", state: "in_progress", kind: "code", featureId: made.feature });
+    store.updateFeature(PLANNER, made.feature, { state: "pr_open", prUrl: PR, prHeadCommit: COMMIT });
+    made.pullRequest = store.mirror.pullRequestAt(PR)!.id;
     const oldClose = store.appendTask(PLANNER, { issueId, title: "Closed under the old name", state: "done", kind: "code" });
 
     const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN.finished, effort: "high" });
@@ -292,9 +295,9 @@ describe("quality", () => {
       notMeasured: 1,
     });
     expect(quality.attempts).toEqual([
-      { kind: "feature", id: made.feature, name: "charts", attempts: 3, passed: true },
-      { kind: "task", id: made.firstPassTask, name: "Passes first", attempts: 1, passed: true },
-      { kind: "task", id: made.failedTask, name: "Fails once", attempts: 1, passed: false },
+      { kind: "pull_request", id: made.pullRequest, name: PR, url: PR, attempts: 3, passed: true },
+      { kind: "task", id: made.firstPassTask, name: "Passes first", url: null, attempts: 1, passed: true },
+      { kind: "task", id: made.failedTask, name: "Fails once", url: null, attempts: 1, passed: false },
     ]);
   });
 });
@@ -475,7 +478,7 @@ describe("the filters", () => {
   test("quality's reviews follow their reviewer run; its check runs, throughput and checks ignore the filters", async () => {
     const quality = await read<InsightQuality>("quality?model=opus");
     expect(quality.verdicts).toEqual({ pass: 1, fail: 3 });
-    expect(quality.attempts.map((t) => t.kind)).toEqual(["feature"]);
+    expect(quality.attempts.map((t) => t.kind)).toEqual(["pull_request"]);
     expect(quality.checkRuns).toBe(2);
     expect((await read<InsightQuality>("quality?role=worker")).reviewed).toBe(0);
     expect(await read<InsightThroughput>("throughput?role=planner&model=x")).toEqual(await read<InsightThroughput>("throughput"));
@@ -526,6 +529,9 @@ describe("the filters", () => {
     ]);
   });
 
+  /** A read without how long each thing has waited by now, which differs between two reads. */
+  const untimed = (answer: object) => JSON.parse(JSON.stringify(answer), (key, value) => (key === "waitedMs" ? undefined : value));
+
   test("a vendor or a family narrows every read over runs to its models, with AND across settings and OR within one", async () => {
     const runsOf = async (query: string) => (await read<InsightTime>(`time?${query}`)).roles.map((r) => [r.role, r.runs]);
     expect(await runsOf("vendor=Anthropic")).toEqual([["reviewer", 1], ["worker", 2]]);
@@ -534,7 +540,7 @@ describe("the filters", () => {
     expect(await runsOf("family=Claude+Sonnet&family=Claude+Opus&role=worker")).toEqual([["worker", 2]]);
     expect(await runsOf("vendor=OpenAI&model=opus")).toEqual([]);
     for (const [vendor, model] of [["family=Claude+Opus", "model=opus"], ["vendor=Anthropic", "model=opus&model=sonnet"]]) {
-      for (const route of ["tokens", "time", "quality", "tools", "outcomes", "models", "hosts", "prompts", "work-mix", "summary", "flow"]) expect(await read<object>(`${route}?${vendor}`)).toEqual(await read<object>(`${route}?${model}`));
+      for (const route of ["tokens", "time", "quality", "tools", "outcomes", "models", "hosts", "prompts", "work-mix", "summary", "flow"]) expect(untimed(await read<object>(`${route}?${vendor}`))).toEqual(untimed(await read<object>(`${route}?${model}`)));
     }
   });
 
@@ -748,19 +754,20 @@ describe("an empty record", () => {
       verdicts: { pass: 0, fail: 0 },
       attempts: [],
       notMeasured: 0,
+      notInPullRequest: 0,
       firstChecks: { tasks: 0, passed: 0, failedWork: 0, failedSetup: 0, notMeasured: 0 },
       failingChecks: { commands: { rows: [], more: 0 }, runs: 0, failed: 0, notRun: 0 },
       expensiveTasks: { amount: unpriced(), byAmount: { rows: [], more: 0 }, tasks: { rows: [], more: 0 }, measuredTasks: 0, notMeasured: 0, withoutTask: 0 },
       stoppedRuns: { runs: { rows: [], more: 0 }, stopped: 0, ended: 0, notMeasured: 0 },
       gateRefusals: { refusals: { rows: [], more: 0 }, refused: 0, decisions: 0, notMeasured: 0, withoutRepo: 0 },
       intervals: { firstChecks: null, firstPass: null, checkPass: null, reviewsPassed: null },
-      rework: { tasks: NO_REWORK, branches: NO_REWORK, causes: [], tasksReopened: 0 },
-      remoteFailures: { branchReviews: { failed: NO_RATE, branches: 0, branchesFailed: 0, failedAfter: NO_RATE, branchesFailedAfter: 0 }, passedReview: NO_RATE, escapes: [], endings: [], tasks: { failedAfter: NO_RATE, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 0 } },
+      rework: { tasks: NO_REWORK, pullRequests: NO_REWORK, notInPullRequest: 0, causes: [], tasksReopened: 0 },
+      remoteFailures: { pullRequestReviews: { failed: NO_RATE, pullRequests: 0, pullRequestsFailed: 0, failedAfter: NO_RATE, pullRequestsFailedAfter: 0, notInPullRequest: 0 }, passedReview: NO_RATE, escapes: [], endings: [], tasks: { failedAfter: NO_RATE, reviewedAlone: 0, reviewedTogether: 0, withoutReview: 0 } },
       taskRuns: { amount: unpriced(), tasks: [], notMeasured: 0 },
       rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
-      reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 },
+      reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0, notInPullRequest: 0 },
     });
-    expect(await readEmpty<InsightPrompts>("prompts")).toEqual({ minSample: 10, amount: unpriced(), runs: 0, historyFrom: null, hosts: 0, models: 0, roles: [] });
+    expect(await readEmpty<InsightPrompts>("prompts")).toEqual({ minSample: 10, amount: unpriced(), runs: 0, historyFrom: null, hosts: 0, models: 0, roles: [], notInPullRequest: 0 });
     expect(await readEmpty<InsightThroughput>("throughput")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), closed: 0 })), notMeasured: 0 });
     expect(await readEmpty<InsightTools>("tools")).toEqual({ minSample: 10, runs: 0, tools: [], other: { tools: 0, calls: 0 }, notMeasured: 0 });
     const outcomes = await readEmpty<InsightOutcomes>("outcomes");

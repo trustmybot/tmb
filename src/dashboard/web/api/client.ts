@@ -10,19 +10,29 @@ export type Actor = { kind: 'human' } | { kind: 'agent'; role: string; host: str
 export interface Summary {
   issues: { open: number; closed: number };
   tasks_by_state: Array<{ state: string; count: number }>;
-  open_features: number;
+  /** The tasks bound to no pull request, the abandoned left out. */
+  tasks_in_no_pull_request: number;
   open_runs: number;
   recent_runs: Row[];
 }
 
-/** The work a Needs attention entry is on, which names the page it links to. */
+/** What the work on a feature branch delivers or decides: the pull request its tasks are in, null while one is in none, then the issues of those, and how many tasks it is. */
+export interface WorkDelivery {
+  pull_request: BoundPullRequest | null;
+  issues: Array<{ id: string; title: string }>;
+  tasks: number;
+}
+
+/** An issue a pull request is linked to; one the record does not hold is known by its number and its page on the remote. */
+export type IssueOfPullRequest = { id: string; title: string } | { id: null; number: number; url: string };
+
+/** The work a Needs attention entry is on, which names the page it links to; `feature` is told by its delivery. */
 export type AttentionWorkKind = 'task' | 'feature' | 'issue';
 
 /** GET /api/needs-attention: the exceptions the engine's needs-attention derivation holds, in its order, then the open issues whose decision waits for the Human, newest first. */
-export interface AttentionEntry {
+export type AttentionEntry = {
   work_id: string;
   work_name: string;
-  work_kind: AttentionWorkKind;
   cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'decision_waits';
   /** The commit sha or event id the condition rests on; the label, for a decision that waits. */
   revision: string;
@@ -30,7 +40,8 @@ export interface AttentionEntry {
   resolved_by: string;
   /** When the condition arose, or null when the record cannot say. */
   at: string | null;
-}
+  /** Null only for work on no feature branch. */
+} & ({ work_kind: AttentionWorkKind; delivery: WorkDelivery } | { work_kind: Exclude<AttentionWorkKind, 'feature'>; delivery: null });
 
 /** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
 export type ActivityRun = Row & { running: boolean };
@@ -46,12 +57,14 @@ export type LiveRun = {
   effort: string | null;
   task_id: string | null;
   task_title: string | null;
-  feature_id: string | null;
-  feature_name: string | null;
+  issue_id: string | null;
+  issue_title: string | null;
   started_at: string;
   stalled: boolean;
   stalled_at: string | null;
   last_event_at: string;
+  /** What a review of a whole feature branch judges; any other run has none. */
+  delivery?: WorkDelivery;
 };
 export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
 export type LiveTask = {
@@ -60,8 +73,7 @@ export type LiveTask = {
   state: string;
   issue_id: string;
   issue_title: string;
-  feature_id: string | null;
-  feature_name: string | null;
+  pull_request: BoundPullRequest | null;
   repo: string | null;
   run_id: string | null;
   run_role: string | null;
@@ -72,7 +84,8 @@ export type LiveTask = {
 export interface LiveWork {
   project: string;
   frozen: { reason: string; at: string } | null;
-  open_features: number;
+  /** The tasks bound to no pull request, the abandoned left out. */
+  tasks_in_no_pull_request: number;
   sessions: LiveSession[];
   runs: LiveRun[];
   tasks: LiveTask[];
@@ -141,6 +154,8 @@ export interface IssueDetail {
   comments: Row[];
   decision_in_force: string | null;
   tasks: Row[];
+  /** Its tasks grouped by the pull request each is bound to, oldest pull request first; a last group, `pull_request` null, holds those bound to none. */
+  task_groups: TaskGroup[];
   milestones: string[];
   /** The Human's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
   pending: PendingChange[];
@@ -154,6 +169,39 @@ export interface PullRequestDetail {
   failed_checks: FailedRemoteCheck[];
   /** `issue` is null when the record holds no issue of that number. */
   issues: Array<{ number: number; url: string; issue: TitledState | null }>;
+  /** The tasks bound to it: each task is bound to at most one pull request. */
+  tasks: PullRequestTask[];
+  /** One entry for each issue it closes that the record holds and each issue of its tasks. */
+  issue_tasks: IssueTaskShare[];
+}
+
+/** A pull request as the tasks bound to it name it; `number` is null when its url ends in none. */
+export interface BoundPullRequest {
+  id: string;
+  number: number | null;
+  title: string | null;
+  state: string;
+  url: string;
+  draft: boolean;
+  merged: boolean;
+  opened_at: string;
+  merged_at: string | null;
+}
+
+/** How an issue's tasks, the abandoned left out, are shared out: `here` in this pull request, the rest in `elsewhere`, oldest pull request first, or in none yet. */
+export interface IssueTaskShare {
+  issue: TitledState;
+  here: number;
+  total: number;
+  elsewhere: Array<BoundPullRequest & { tasks: number }>;
+  in_no_pull_request: number;
+}
+
+/** An issue's tasks bound to one pull request that cites it, oldest first; none when it only closes the issue. */
+export interface TaskGroup {
+  pull_request: BoundPullRequest | null;
+  /** Whether that pull request closes the issue; one that does not only references it. */
+  closes_issue: boolean;
   tasks: PullRequestTask[];
 }
 
@@ -181,15 +229,6 @@ export interface TitledState {
   id: string;
   title: string;
   state: string;
-}
-
-/** The pull request a task's row shows: its own, or its feature branch's. */
-export interface TaskPullRequest {
-  id: string;
-  url: string;
-  state: string;
-  draft: boolean;
-  of: 'task' | 'feature';
 }
 
 /** GET /api/milestones: a milestone with its issues counted; `due_on` is a day as YYYY-MM-DD, `repo` is null for one of the project folder, and a mirrored one names its `remote`, such as github.com/owner/name. */
@@ -497,11 +536,12 @@ export interface InsightTime extends Sampled, WithSessions {
   notMeasured: number;
 }
 
-/** A feature branch or task the period's reviews judged: reviews until its first pass, all of them when none passed. */
+/** A pull request or task the period's reviews judged: reviews until its first pass, all of them when none passed. `url` is a pull request's. */
 export interface ReviewedThing {
-  kind: 'feature' | 'task';
+  kind: 'pull_request' | 'task';
   id: string;
   name: string;
+  url: string | null;
   attempts: number;
   passed: boolean;
 }
@@ -536,7 +576,7 @@ export interface GateRefusal {
   at: string;
 }
 
-/** A pull request our own review had passed when a remote check failed on it, named by its feature branch or task, with those checks. */
+/** A pull request our own review had passed when a remote check failed on it, named by its title, with those checks. */
 export interface EscapedPullRequest {
   id: string;
   url: string;
@@ -575,19 +615,21 @@ export interface InsightQuality extends Sampled {
   checksPassed: number;
   verdicts: { pass: number; fail: number };
   attempts: ReviewedThing[];
+  /** The period's reviews of work in no pull request yet, in none of the figures by pull request. */
+  notInPullRequest: number;
   notMeasured: number;
   /** The 95% intervals of the rates above, null where there was nothing to rate. */
   intervals: { firstChecks: Interval | null; firstPass: Interval | null; checkPass: Interval | null; reviewsPassed: Interval | null };
-  /** How the period's tasks and feature branches held up over their whole life, and why tasks went back to work in the period, `tasksReopened` of them. */
-  rework: { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
-  /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. `branchReviews.failed` are, of the feature branch reviews that passed in the period, on `branches` feature branches, those with a failed remote check on the commit they reviewed, on `branchesFailed` of them; `failedAfter` and `branchesFailedAfter` count only a check that failed after our review had passed. `tasks.failedAfter` are, of the tasks covered by a review that passed in the period, those that then had a failed remote check that may come from them or were reopened for one; `reviewedAlone` of its total passed a review of their own and `reviewedWithBranch` only one of their feature branch. `tasks.withoutReview` finished in the period with no passing review that covers them and are in none of these. */
-  remoteFailures: { branchReviews: { failed: RecordedRate; branches: number; branchesFailed: number; failedAfter: RecordedRate; branchesFailedAfter: number }; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: RecordedRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number } };
+  /** How the period's tasks and pull requests held up over their whole life, a pull request being reopened when a task of it went back to work, and why tasks went back to work in the period, `tasksReopened` of them. */
+  rework: { tasks: ReworkRates; pullRequests: ReworkRates; notInPullRequest: number; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
+  /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. `pullRequestReviews.failed` are, of the reviews of `pullRequests` pull requests that passed in the period, those with a failed remote check on the commit they reviewed, on `pullRequestsFailed` of them; `failedAfter` and `pullRequestsFailedAfter` count only a check that failed after our review had passed, and `notInPullRequest` passed reviews of work in no pull request yet are in none of these. `tasks.failedAfter` are, of the tasks covered by a review that passed in the period, those that then had a failed remote check that may come from them or were reopened for one; `reviewedAlone` of its total passed a review of their own and `reviewedTogether` only one of the whole change they are part of. `tasks.withoutReview` finished in the period with no passing review that covers them and are in none of these. */
+  remoteFailures: { pullRequestReviews: { failed: RecordedRate; pullRequests: number; pullRequestsFailed: number; failedAfter: RecordedRate; pullRequestsFailedAfter: number; notInPullRequest: number }; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: RecordedRate; reviewedAlone: number; reviewedTogether: number; withoutReview: number } };
   /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
   taskRuns: { amount: UsageAmount; tasks: TaskRunsRow[]; notMeasured: number };
   /** Tasks with more than one worker run in the period, most runs first: `rerun` of the `withRuns` tasks with any. */
   rerunTasks: { tasks: Listed<{ id: string; title: string; runs: number }>; rerun: number; withRuns: number };
-  /** Blocking findings of the failed feature branch reviews, `failed` of `reviews`, by the area labels of the branch's issues, most first, null for none; a branch in several areas counts under each. */
-  reviewFailures: { reviews: number; failed: number; findings: number; areas: Array<{ area: string | null; findings: number; reviews: number }>; severalAreas: number; withoutBlocking: number };
+  /** Blocking findings of the failed reviews of a pull request, `failed` of `reviews`, by the area labels of the issues of its tasks, most first, null for none; one in several areas counts under each. `notInPullRequest` reviews of work in no pull request yet are in no other count. */
+  reviewFailures: { notInPullRequest: number; reviews: number; failed: number; findings: number; areas: Array<{ area: string | null; findings: number; reviews: number }>; severalAreas: number; withoutBlocking: number };
 }
 
 /** The ends of a 95% confidence interval. */
@@ -596,7 +638,7 @@ export interface Interval {
   high: number;
 }
 
-/** `count` of `total` tasks, feature branches or failed checks. */
+/** `count` of `total` tasks, pull requests, reviews or failed checks. */
 export interface ReworkRate {
   count: number;
   total: number;
@@ -620,9 +662,9 @@ export interface TaskRunsRow {
   amount: UsageAmount;
 }
 
-/** One thing that waits on the Human; a pull request of no recorded work has its address as `id`. `atLeast` when the record learned of the wait after it began. */
+/** One thing that waits on the Human. `atLeast` when the record learned of the wait after it began. */
 export interface WaitingItem {
-  kind: 'feature' | 'task' | 'issue' | 'pull_request';
+  kind: 'work' | 'task' | 'issue' | 'pull_request';
   id: string;
   name: string;
   since: string;
@@ -636,6 +678,9 @@ export type WaitingGroup<T = WaitingItem> = Listed<T> & { count: number };
 /** An open pull request; `reviewed` when its head commit passed review, which its wait then counts from. */
 export type WaitingPullRequest = WaitingItem & { url: string; reviewed: boolean };
 
+/** Work that passed review and is in no pull request yet, by the issues its tasks serve. */
+export type WaitingWork = WaitingItem & Pick<WorkDelivery, 'issues'>;
+
 /** A median time with its 95% interval, null where too little tells one, and how many it rests on. */
 export interface MedianTime {
   medianMs: number | null;
@@ -645,9 +690,10 @@ export interface MedianTime {
 
 /** GET /api/insights/flow. A time or count is null where the record does not hold it. */
 export interface InsightFlow extends Timed {
-  /** The period's feature branches, longest from first task to pull request first; `mergeNotRecorded` were merged at a time the record does not hold. */
+  /** The period's pull requests, longest from first task to opening first; `mergeNotRecorded` were merged at a time the record does not hold, and `notInPullRequest` tasks started in the period are in none yet. */
   leadTime: {
-    branches: Listed<{ id: string; name: string; leadMs: number | null; mergeMs: number | null; merged: boolean }>;
+    notInPullRequest: number;
+    pullRequests: Listed<{ id: string; name: string; url: string; leadMs: number | null; mergeMs: number | null; merged: boolean }>;
     count: number;
     lead: MedianTime;
     merge: MedianTime;
@@ -655,7 +701,7 @@ export interface InsightFlow extends Timed {
     mergeNotRecorded: number;
   };
   /** What waits now, whatever the period and the filters. */
-  waiting: { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
+  waiting: { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; work: WaitingGroup<WaitingWork>; issues: WaitingGroup; notMeasured: number };
   /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. `issues` were opened or closed at least once in the period. `milestones` hold the same counts by the milestone each issue holds today, in a fixed order, the issues of none last with no title. */
   backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; milestones: Array<{ id: string | null; title: string | null; repo: string | null; slot: number; opened: Array<number | null>; closed: Array<number | null>; open: Array<number | null>; issues: number; notMeasured: number }>; issues: number; notMeasured: number };
   /** Output tokens per issue closed in the period, and the amount per issue: `notMeasured` issues have runs and none measured, or none priced, `withoutRuns` have none. Each bucket holds both measures of its issues' runs. */
@@ -792,16 +838,17 @@ export interface PerIssue {
 
 export type WorkIssue = WorkTally & { id: string; title: string; type: string | null; labels: string[] };
 
-/** GET /api/insights/work-mix: where the run tokens and time went, by one label group, by issue type, by area and type, and by issue. Reviews of a whole branch, and runs with no issue, are in none of these but counted apart. */
+/** GET /api/insights/work-mix: where the run tokens and time went, by one label group, by issue type, by area and type, and by issue. Reviews of a whole pull request, and runs with no issue, are in none of these but counted apart. */
 export interface InsightWorkMix extends Sampled {
-  /** Every run's amount: of tasks, with no issue, and of branch reviews. */
+  /** Every run's amount: of tasks, with no issue, and of pull request reviews. */
   amount: UsageAmount;
   labelGroup: string;
   /** Every label group the record holds. */
   labelGroups: string[];
   taskRuns: WorkTally;
   withoutIssue: WorkTally;
-  branchReviews: WorkTally;
+  /** `notInPullRequest` of them judged work in no pull request yet. */
+  pullRequestReviews: WorkTally & { notInPullRequest: number };
   /** The task runs whose issue has a label of the group, an area, and a type. */
   coverage: { labelled: number; withArea: number; typed: number };
   /** The issues counted under each of their several labels of the group, and of their several areas. */
@@ -900,6 +947,8 @@ export interface PromptVersion extends Record<Exclude<PromptMeasure, 'amount'>, 
 
 /** GET /api/insights/prompts: each role's runs by tmb version, in version order; `historyFrom` is the day of the first run the record holds. */
 export interface InsightPrompts extends Sampled {
+  /** The period's reviews of work in no pull request yet, in no version's reviews. */
+  notInPullRequest: number;
   amount: UsageAmount;
   runs: number;
   historyFrom: string | null;
@@ -1021,6 +1070,7 @@ export interface InsightCost extends Sampled, WithSessions {
     amount: WithTally<MeasureSummary>;
     pullRequests: Array<{ id: string; url: string; name: string; mergedOn: string; tasks: number; amount: UsageAmount }>;
     withoutRuns: number;
+    notInPullRequest: number;
   };
   rework: { amount: UsageAmount; firstAttempt: CostShare; rework: CostShare; withoutTask: number };
   roles: { amount: UsageAmount; roles: RoleCost[] };
@@ -1028,7 +1078,7 @@ export interface InsightCost extends Sampled, WithSessions {
 
 export type PivotMeasure = 'outputTokens' | 'totalTokens' | 'cacheReadTokens' | 'durationMs' | 'toolCalls' | 'amount' | 'runs';
 export type PivotAggregate = 'sum' | 'average' | 'median' | 'p90' | 'max' | 'count';
-export type PivotDimension = 'role' | 'vendor' | 'family' | 'model' | 'effort' | 'host' | 'repo' | 'feature' | 'type' | 'area' | 'intent' | 'work' | 'week';
+export type PivotDimension = 'role' | 'vendor' | 'family' | 'model' | 'effort' | 'host' | 'repo' | 'pull_request' | 'type' | 'area' | 'intent' | 'work' | 'week';
 
 /** What Explore's pivot aggregates, how, and the one or two dimensions it groups by. */
 export interface Pivot {
@@ -1056,6 +1106,8 @@ export interface InsightExplore extends Sampled {
   severalAreas: number;
   /** The intents the runs are grouped by; none when no dimension is the intent. */
   intents: Intent[];
+  /** The pull requests the runs are grouped by, a title being null until it is read; none when no dimension is the pull request. */
+  pullRequests: Array<{ id: string; title: string | null; url: string }>;
   groups: Array<string | null>;
   splits: Array<string | null>;
   cells: PivotCell[];
@@ -1112,6 +1164,8 @@ export interface ComparedPeriod extends TokenCounts {
   from: string;
   to: string;
   hasData: boolean;
+  /** Its reviews of work in no pull request yet, left out of the first-pass review rate. */
+  notInPullRequest: number;
   amount: UsageAmount;
   buckets: Array<TimeBucket & TokenCounts & { outputTokens: number | null; amount: UsageAmount }>;
 }

@@ -465,7 +465,7 @@ describe("the work mix", () => {
   const issue = (id: string, type: string | null, ...labels: string[]): WorkIssue => ({ id, title: `Issue ${id}`, type, labels });
   const run = (issueId: string | null, outputTokens: number | null, durationMs: number | null = 1000, amount: HeldAmount | null = null): WorkRun => ({ issueId, amount, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs });
   const ISSUES = [issue("a", "feature", "area/dashboard", "theme/debt"), issue("b", "bug", "area/dashboard", "area/docs"), issue("c", null, "ui"), issue("d", "task", "area/unused")];
-  const NONE = { withoutIssue: [], branchReviews: [], reviewedIssues: 0 };
+  const NONE = { withoutIssue: [], pullRequestReviews: [], reviewedIssues: 0, notInPullRequest: 0 };
   const byName = <T extends { name: string | null }>(groups: T[], name: string | null) => groups.find((group) => group.name === name)!;
 
   test.each([["area/dashboard", "area"], ["a/b/c", "a"], ["ui", null], ["/x", null], ["area/", null], ["Area: X", null]])("the group of the label %s is %p", (label, group) => {
@@ -473,12 +473,12 @@ describe("the work mix", () => {
   });
 
   test("tokens and time by label, a run counting under each of its issue's labels, none a group of its own, and shares of every run's tokens", () => {
-    const mix = workMixOf([run("a", 100), run("a", null, null), run("b", 200), run("c", 300)], { withoutIssue: [run(null, 100)], branchReviews: [run(null, 300)], reviewedIssues: 2 }, ISSUES, "area");
+    const mix = workMixOf([run("a", 100), run("a", null, null), run("b", 200), run("c", 300)], { withoutIssue: [run(null, 100)], pullRequestReviews: [run(null, 300)], reviewedIssues: 2, notInPullRequest: 1 }, ISSUES, "area");
     expect(byName(mix.labels, "area/dashboard")).toEqual({ name: "area/dashboard", slot: 0, runs: 3, notMeasured: 1, issues: 2, outputTokens: 300, totalTokens: 3000, durationMs: 2000, notEnded: 1, share: 0.3, amount: unpriced(3), amountShare: null });
     expect(byName(mix.labels, "area/docs")).toMatchObject({ runs: 1, outputTokens: 200 });
     expect(byName(mix.labels, null)).toMatchObject({ runs: 1, issues: 1, outputTokens: 300 });
     expect(mix.taskRuns).toMatchObject({ runs: 4, notMeasured: 1, issues: 3, outputTokens: 600, share: 0.6 });
-    expect(mix.branchReviews).toMatchObject({ runs: 1, issues: 2, outputTokens: 300, share: 0.3 });
+    expect(mix.pullRequestReviews).toMatchObject({ notInPullRequest: 1, runs: 1, issues: 2, outputTokens: 300, share: 0.3 });
     expect(mix.withoutIssue).toMatchObject({ runs: 1, issues: 0, outputTokens: 100 });
     expect(mix.coverage).toEqual({ labelled: 3, withArea: 3, typed: 3 });
     expect(mix.counted).toEqual({ severalLabels: 1, severalAreas: 1 });

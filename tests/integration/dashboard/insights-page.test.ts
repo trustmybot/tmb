@@ -20,6 +20,7 @@ const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
 const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const PR = "https://github.com/o/r/pull/1";
 const DAY_MS = 86_400_000;
 const COMPARED = "[data-compare] [data-change]";
 const PERIOD_BUTTON = ".tmb-settings-menu-trigger[data-summary]:has(+ .tmb-settings-menu-trigger)";
@@ -84,6 +85,7 @@ beforeAll(async () => {
     const feature = store.createFeature(PLANNER, { name: "charts", baseBranch: "main", baseCommit: COMMIT });
     const passedTask = store.appendTask(PLANNER, { issueId, title: "Passes first", state: "done", kind: "code", featureId: feature });
     const failedTask = store.appendTask(PLANNER, { issueId, title: "Fails once", state: "in_progress", kind: "code", featureId: feature });
+    store.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: PR, prHeadCommit: COMMIT });
 
     store.backdated(at(1, "11:00"), () => store.openSession({ host: "test", hostSessionId: "planner", role: "planner" }));
     store.backdated(at(1, "11:01"), () => store.endSession("test", "planner", [model("planner-model", 7, 3, 2, 1)]));
@@ -261,7 +263,7 @@ describe("the Insights page", () => {
   });
 
   test("an address of no section opens Summary, and an old section link the section that holds its card now", () => {
-    const old = [["tokens", "Models", "Output tokens"], ["time", "Models", "Run duration"], ["throughput", "Flow", "Closed tasks"], ["tools", "Models", "Calls per tool"], ["outcomes", "Quality", "Runs by outcome"], ["quality", "Quality", "First-time pass rate"], ["flow", "Flow", "Lead time per feature branch"], ["checks", "Flow", "Slowest check commands"]] as const;
+    const old = [["tokens", "Models", "Output tokens"], ["time", "Models", "Run duration"], ["throughput", "Flow", "Closed tasks"], ["tools", "Models", "Calls per tool"], ["outcomes", "Quality", "Runs by outcome"], ["quality", "Quality", "First-time pass rate"], ["flow", "Flow", "Lead time per pull request"], ["checks", "Flow", "Slowest check commands"]] as const;
     const rendered = render([{ hash: "#/insights/nonsense", texts: ["Summary shows up to 6 periods"], selectors: [HEADING] }, ...old.map(([key, , card]) => ({ hash: `#/insights?days=30&section=${key}`, texts: [card], selectors: [HEADING] }))]);
     expect(rendered.map((s) => s.found[HEADING])).toEqual([["Summary"], ...old.map(([, tab]) => [tab])]);
     for (const [i, [, , card]] of old.entries()) {
@@ -285,7 +287,7 @@ describe("the Insights page", () => {
     for (const value of ["Bash: calls 7", "Edit: calls 4", "Read: calls 3"]) expect(shown).toContain(value);
     // Quality: 1 of 3 reviewed things passed first; 2 pass and 3 fail verdicts; the feature took 3 reviews.
     // Outcomes: two finished and one stopped by max turns; the running worker is not measured.
-    for (const value of ["33%", "1 of 3 reviewed branches and tasks passed their first review", "pass", "fail", "2 reviews (40%)", "3 reviews (60%)", "charts: 3 reviews", "Fails once (no pass yet)", `${day}, finished: 2`, `${day}, stopped: 1`, "max turns", "1 run not measured"]) {
+    for (const value of ["33%", "1 of 3 reviewed pull requests and tasks passed their first review", "pass", "fail", "2 reviews (40%)", "3 reviews (60%)", "https://github.com/o/r/pull/1: 3 reviews", "Fails once (no pass yet)", `${day}, finished: 2`, `${day}, stopped: 1`, "max turns", "1 run not measured"]) {
       expect(words(quality)).toContain(value);
     }
     // Throughput: the task closed today.

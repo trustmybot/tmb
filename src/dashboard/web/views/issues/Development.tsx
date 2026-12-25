@@ -20,28 +20,11 @@ function PullRequest({ pullRequest: { id, url, state, draft, checks } }: { pullR
   );
 }
 
-/** The work on an issue: its feature branches, its tasks, its pull requests and the branches linked to it on its remote. */
+/** The work on an issue: its tasks, its pull requests and the branches linked to it on its remote. */
 export function Development({ tasks, pullRequests, branches }: { tasks: Row[]; pullRequests: IssuePullRequest[]; branches: string[] }) {
-  const features = [...new Map(tasks.filter((t) => t['feature_id']).map((t) => [String(t['feature_id']), String(t['feature_name'] ?? t['feature_id'])]))];
   const done = tasks.filter((t) => t['state'] === 'done').length;
   return (
     <Section title="Development">
-      <Group title="Feature Branches">
-        {features.length ? (
-          <ul className="space-y-1">
-            {features.map(([featureId, name]) => (
-              <li key={featureId} className="font-mono break-all text-fg">
-                <a href={hrefFor('feature', featureId)} className={`${ENTITY_LINK} flex items-start gap-1`}>
-                  <GitBranchIcon size={16} className="shrink-0 text-fg-muted" aria-hidden="true" />
-                  {name}
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <None />
-        )}
-      </Group>
       <Group title="Tasks" aside={tasks.length > 0 && <span data-progress>{done} / {tasks.length}</span>}>
         {tasks.length > 0 ? (
           <>

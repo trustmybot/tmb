@@ -142,11 +142,11 @@ describe("the Quality section's failed remote checks", () => {
     store.failedChecks.recordPasses(SYNCER, escaped, { nextPass: { commit: "bbb", at: ended(2) }, lastPass: null, noPass: false });
     expect(queries.failedChecks(300).map((check) => [check.name, check.escaped_review])).toEqual([["build", false], ["test", false], ["lint", true]]);
     expect(quality(DAY, DAY).remoteFailures).toEqual({
-      branchReviews: { failed: { count: 3, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, branches: 1, branchesFailed: 1, failedAfter: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, branchesFailedAfter: 1 },
+      pullRequestReviews: { failed: { count: 3, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, pullRequests: 1, pullRequestsFailed: 1, failedAfter: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, pullRequestsFailedAfter: 1, notInPullRequest: 0 },
       passedReview: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } },
-      escapes: [{ id: pullRequest, url: url(1), name: "feat/1", verdict: "pass", reviewedAt: new Date(ended(0)).toISOString(), checks: [{ id: escaped, name: "lint", url: null }] }],
+      escapes: [{ id: pullRequest, url: url(1), name: url(1), verdict: "pass", reviewedAt: new Date(ended(0)).toISOString(), checks: [{ id: escaped, name: "lint", url: null }] }],
       endings: [{ ending: "open", failed: 2, passedReview: 0 }, { ending: "fixed", failed: 1, passedReview: 1 }],
-      tasks: { failedAfter: { count: 0, total: 3, interval: { low: 0, high: expect.any(Number) } }, reviewedAlone: 0, reviewedWithBranch: 3, withoutReview: 0 },
+      tasks: { failedAfter: { count: 0, total: 3, interval: { low: 0, high: expect.any(Number) } }, reviewedAlone: 0, reviewedTogether: 3, withoutReview: 0 },
     });
   });
 
@@ -159,7 +159,7 @@ describe("the Quality section's failed remote checks", () => {
     expect(quality("2098-01-01", "2098-12-31").remoteFailures.endings).toEqual([]);
   });
 
-  test("the headline counts the branch reviews that passed in the period and had a failed check on their commit, each once, as a separate count in SQL does", () => {
+  test("the headline counts the pull request reviews that passed in the period and had a failed check on their commit, each once, as a separate count in SQL does", () => {
     const [first, second, third] = [branch(1, ["aaa", "bbb"]), branch(2, ["ccc"], "shop"), branch(3, ["ddd"])];
     const original = review(first.feature, "aaa", "pass", ended(1));
     review(first.feature, "bbb", "pass", ended(2));
@@ -176,20 +176,20 @@ describe("the Quality section's failed remote checks", () => {
     fail(second.pullRequest, "build", "ccc", ended(4));
     fail(third.pullRequest, "types", "ddd", "2099-01-04T00:00:00Z");
 
-    const { branchReviews } = quality(DAY, DAY).remoteFailures;
-    expect(branchReviews).toEqual({ failed: { count: 2, total: 4, interval: { low: expect.closeTo(0.15, 2), high: expect.closeTo(0.85, 2) } }, branches: 3, branchesFailed: 2, failedAfter: { count: 2, total: 4, interval: expect.anything() }, branchesFailedAfter: 2 });
+    const { pullRequestReviews } = quality(DAY, DAY).remoteFailures;
+    expect(pullRequestReviews).toEqual({ failed: { count: 2, total: 4, interval: { low: expect.closeTo(0.15, 2), high: expect.closeTo(0.85, 2) } }, pullRequests: 3, pullRequestsFailed: 2, failedAfter: { count: 2, total: 4, interval: expect.anything() }, pullRequestsFailedAfter: 2, notInPullRequest: 0 });
     const counted = db
       .query(
-        `SELECT count(DISTINCT r.id) AS total, count(DISTINCT CASE WHEN c.id IS NOT NULL THEN r.id END) AS failed, count(DISTINCT r.feature_id) AS branches, count(DISTINCT CASE WHEN c.id IS NOT NULL THEN r.feature_id END) AS branchesFailed
+        `SELECT count(DISTINCT r.id) AS total, count(DISTINCT CASE WHEN c.id IS NOT NULL THEN r.id END) AS failed, count(DISTINCT r.feature_id) AS pullRequests, count(DISTINCT CASE WHEN c.id IS NOT NULL THEN r.feature_id END) AS pullRequestsFailed
         FROM reviews r LEFT JOIN pull_requests p ON p.feature_id = r.feature_id LEFT JOIN failed_checks c ON c.pull_request_id = p.id AND c.head_commit = r.commit_sha
         WHERE r.feature_id IS NOT NULL AND r.carried_from IS NULL AND r.verdict = 'pass' AND r.created_at LIKE '2099-01-01%'`,
       )
       .get();
-    expect(counted).toEqual({ total: branchReviews.failed.total, failed: branchReviews.failed.count, branches: branchReviews.branches, branchesFailed: branchReviews.branchesFailed });
+    expect(counted).toEqual({ total: pullRequestReviews.failed.total, failed: pullRequestReviews.failed.count, pullRequests: pullRequestReviews.pullRequests, pullRequestsFailed: pullRequestReviews.pullRequestsFailed });
 
-    expect(quality(DAY, DAY, "shop").remoteFailures.branchReviews).toMatchObject({ failed: { count: 1, total: 1 }, branches: 1, branchesFailed: 1 });
-    expect(quality("2099-01-03", "2099-01-03").remoteFailures.branchReviews).toMatchObject({ failed: { count: 1, total: 1 } });
-    expect(quality("2098-01-01", "2098-12-31").remoteFailures.branchReviews).toEqual({ failed: { count: 0, total: 0, interval: null }, branches: 0, branchesFailed: 0, failedAfter: { count: 0, total: 0, interval: null }, branchesFailedAfter: 0 });
+    expect(quality(DAY, DAY, "shop").remoteFailures.pullRequestReviews).toMatchObject({ failed: { count: 1, total: 1 }, pullRequests: 1, pullRequestsFailed: 1 });
+    expect(quality("2099-01-03", "2099-01-03").remoteFailures.pullRequestReviews).toMatchObject({ failed: { count: 1, total: 1 } });
+    expect(quality("2098-01-01", "2098-12-31").remoteFailures.pullRequestReviews).toEqual({ failed: { count: 0, total: 0, interval: null }, pullRequests: 0, pullRequestsFailed: 0, failedAfter: { count: 0, total: 0, interval: null }, pullRequestsFailedAfter: 0, notInPullRequest: 0 });
   });
 
   test("the headline can count only a check that failed after the review, while the latest verdict on its commit was a pass", () => {
@@ -200,17 +200,17 @@ describe("the Quality section's failed remote checks", () => {
     review(feature, "bbb", "fail", ended(3));
     fail(pullRequest, "caught", "bbb", ended(4));
     review(feature, "ccc", "pass", ended(2));
-    expect(quality(DAY, DAY).remoteFailures.branchReviews).toMatchObject({ failed: { count: 2, total: 3 }, branchesFailed: 1, failedAfter: { count: 0, total: 3 }, branchesFailedAfter: 0 });
+    expect(quality(DAY, DAY).remoteFailures.pullRequestReviews).toMatchObject({ failed: { count: 2, total: 3 }, pullRequestsFailed: 1, failedAfter: { count: 0, total: 3 }, pullRequestsFailedAfter: 0 });
     fail(pullRequest, "escaped", "ccc", ended(5));
-    expect(quality(DAY, DAY).remoteFailures.branchReviews).toMatchObject({ failed: { count: 3 }, failedAfter: { count: 1, total: 3 }, branchesFailedAfter: 1 });
+    expect(quality(DAY, DAY).remoteFailures.pullRequestReviews).toMatchObject({ failed: { count: 3 }, failedAfter: { count: 1, total: 3 }, pullRequestsFailedAfter: 1 });
   });
 
   test("the review and task rates are not measured without a remote check result, and a true zero once one is recorded", () => {
     const { feature, pullRequest } = branch(1, ["aaa"]);
     review(feature, "aaa", "pass", ended(1));
     const counts = () => {
-      const { branchReviews, tasks } = quality(DAY, DAY).remoteFailures;
-      return [branchReviews.failed, branchReviews.failedAfter, tasks.failedAfter];
+      const { pullRequestReviews, tasks } = quality(DAY, DAY).remoteFailures;
+      return [pullRequestReviews.failed, pullRequestReviews.failedAfter, tasks.failedAfter];
     };
     const unmeasured = Array(3).fill({ count: null, total: 1, interval: null });
     const see = (checks: string) => store.mirror.updateMirrored(SYNCER, "pull_request", pullRequest, { remote_id: "R1", checks });
@@ -224,7 +224,7 @@ describe("the Quality section's failed remote checks", () => {
   test("a check that failed in the period on other work makes a zero measured", () => {
     review(branch(1, ["aaa"]).feature, "aaa", "pass", ended(1));
     fail(branch(2, ["bbb"]).pullRequest, "lint", "bbb", ended(2));
-    expect(quality(DAY, DAY).remoteFailures).toMatchObject({ branchReviews: { failed: { count: 0, total: 1 } }, tasks: { failedAfter: { count: 0, total: 1 } } });
+    expect(quality(DAY, DAY).remoteFailures).toMatchObject({ pullRequestReviews: { failed: { count: 0, total: 1 } }, tasks: { failedAfter: { count: 0, total: 1 } } });
   });
 
   test("count the tasks whose own review passed in the period and then failed a remote check or went back for one", () => {
@@ -246,15 +246,15 @@ describe("the Quality section's failed remote checks", () => {
     expect(quality(DAY, DAY).remoteFailures.tasks.failedAfter).toMatchObject({ count: 0, total: 1 });
   });
 
-  test("a task reviewed alone, two reviewed with their branch and one no review covers each land in their figure", () => {
+  test("a task reviewed alone, two reviewed together and one no review covers each land in their figure", () => {
     const { feature, tasks: [alone, , , uncovered], pullRequest } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb", "ccc", "ddd"]));
     store.backdated(ended(2), () => store.appendReview(REVIEWER, { taskId: alone, commitSha: "own", verdict: "pass" }));
     review(feature, "ccc", "pass", ended(2));
     fail(pullRequest, "lint", "bbb", ended(3));
-    expect(quality(DAY, DAY).remoteFailures.tasks).toEqual({ failedAfter: { count: 2, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, reviewedAlone: 1, reviewedWithBranch: 2, withoutReview: 1 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toEqual({ failedAfter: { count: 2, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, reviewedAlone: 1, reviewedTogether: 2, withoutReview: 1 });
     expect(quality(DAY, DAY, "shop").remoteFailures.tasks).toMatchObject({ failedAfter: { total: 0 }, withoutReview: 0 });
     store.backdated(ended(4), () => store.appendReview(REVIEWER, { taskId: uncovered, commitSha: "own", verdict: "pass" }));
-    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 2, total: 4 }, reviewedAlone: 2, reviewedWithBranch: 2, withoutReview: 0 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 2, total: 4 }, reviewedAlone: 2, reviewedTogether: 2, withoutReview: 0 });
   });
 
   test("a branch review counts in the period it passed in, and a later failed one before the failure takes its tasks out", () => {
@@ -262,10 +262,10 @@ describe("the Quality section's failed remote checks", () => {
     review(feature, "bbb", "pass", ended(2));
     review(feature, "aaa", "fail", ended(3));
     const check = fail(pullRequest, "lint", "bbb", ended(4));
-    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 1, total: 2 }, reviewedAlone: 0, reviewedWithBranch: 2 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 1, total: 2 }, reviewedAlone: 0, reviewedTogether: 2 });
     store.backdated("2099-01-05T00:00:00Z", () => store.updateTask(PLANNER, tasks[1]!, { state: "in_progress", move: { cause: "failed_check", causeRef: check } }));
     expect(quality(DAY, DAY).remoteFailures.tasks.failedAfter).toMatchObject({ count: 1, total: 2 });
-    expect(quality("2099-01-02", "2099-01-05").remoteFailures.tasks).toMatchObject({ failedAfter: { total: 0 }, reviewedWithBranch: 0, withoutReview: 0 });
+    expect(quality("2099-01-02", "2099-01-05").remoteFailures.tasks).toMatchObject({ failedAfter: { total: 0 }, reviewedTogether: 0, withoutReview: 0 });
   });
 
   test("a branch review of a merge of the base branch covers the tasks folded before it, and keeps covering one that went back to work", () => {
@@ -275,7 +275,7 @@ describe("the Quality section's failed remote checks", () => {
     store.backdated(ended(3), () => store.updateTask(PLANNER, later, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "bbb" }));
     review(feature, "merge", "pass", ended(4));
     store.backdated(ended(5), () => store.updateTask(PLANNER, task!, { state: "in_progress", move: { cause: "failed_check", causeRef: null } }));
-    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 1, total: 1 }, reviewedWithBranch: 1, withoutReview: 1 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 1, total: 1 }, reviewedTogether: 1, withoutReview: 1 });
   });
 
   test("a review of a branch reopened after its merge covers the new round's tasks, not the merged round's", () => {
@@ -284,7 +284,7 @@ describe("the Quality section's failed remote checks", () => {
     const next = store.appendTask(PLANNER, { issueId, title: "Next round", featureId: feature, state: "in_progress", repo: "tools" });
     store.backdated(ended(2), () => store.updateTask(PLANNER, next, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "bbb" }));
     review(feature, "bbb", "pass", ended(3));
-    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 1 }, reviewedWithBranch: 1, withoutReview: 1 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 1 }, reviewedTogether: 1, withoutReview: 1 });
   });
 
   test("a branch review of a merge of the base made by hand covers the tasks folded before it", () => {
@@ -294,14 +294,14 @@ describe("the Quality section's failed remote checks", () => {
       const later = store.appendTask(PLANNER, { issueId, title: "Later", featureId: feature, state: "in_progress", repo: "tools" });
       store.updateTask(PLANNER, later, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "bbb", foldedFrom: "hand" });
     });
-    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 1 }, reviewedWithBranch: 1, withoutReview: 1 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 1 }, reviewedTogether: 1, withoutReview: 1 });
   });
 
   test("a review of the tip a merged branch was reopened at still covers the merged round's tasks", () => {
     const { feature } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb"]));
     review(feature, "bbb", "pass", ended(2));
     store.updateFeature(PLANNER, feature, { state: "open" }, { from: "bbb", to: "bbb", how: "moved_to_base", reopened_from: "merged" });
-    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 2 }, reviewedWithBranch: 2, withoutReview: 0 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 2 }, reviewedTogether: 2, withoutReview: 0 });
   });
 
   test("a finished task that only failed reviews cover, or whose branch was reviewed at an unknown commit seen before its fold, is left out and counted once", () => {
@@ -312,7 +312,7 @@ describe("the Quality section's failed remote checks", () => {
       store.updateTask(PLANNER, tasks[1]!, { state: "in_progress", move: { cause: "human_feedback", causeRef: null } });
       store.updateTask(PLANNER, tasks[1]!, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "ddd" });
     });
-    expect(quality(DAY, DAY).remoteFailures.tasks).toEqual({ failedAfter: { count: 0, total: 0, interval: null }, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 3 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toEqual({ failedAfter: { count: 0, total: 0, interval: null }, reviewedAlone: 0, reviewedTogether: 0, withoutReview: 3 });
     expect(quality("2098-01-01", "2098-12-31").remoteFailures.tasks.withoutReview).toBe(0);
   });
 

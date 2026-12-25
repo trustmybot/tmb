@@ -81,8 +81,8 @@ describe("the read", () => {
     expect(mix.areaByType.cells).toHaveLength(4);
   });
 
-  test("a review of the whole branch is counted apart, with the issues of the branch's tasks", async () => {
-    expect((await read()).branchReviews).toMatchObject({ runs: 1, issues: 2, outputTokens: 100, share: 0.1 });
+  test("a review of the whole branch is counted apart, with the issues of the work it judged, and says it is in no pull request yet", async () => {
+    expect((await read()).pullRequestReviews).toMatchObject({ notInPullRequest: 1, runs: 1, issues: 2, outputTokens: 100, share: 0.1 });
   });
 
   test("the label group, the period and the role filter each narrow it, the slots staying", async () => {
@@ -91,7 +91,7 @@ describe("the read", () => {
     expect(tokensBy((await read("?days=90")).labels)).toMatchObject({ "area/dashboard": 5900 });
     const reviews = await read("?role=reviewer");
     expect(tokensBy(reviews.labels)).toEqual({ "area/dashboard": 100 });
-    expect((await read("?role=worker")).branchReviews.runs).toBe(0);
+    expect((await read("?role=worker")).pullRequestReviews.runs).toBe(0);
     expect((await read("?days=30&model=none-such")).taskRuns.runs).toBe(0);
     const slots = new Map((await read()).labels.map((l) => [l.name, l.slot]));
     for (const label of reviews.labels) expect(label.slot).toBe(slots.get(label.name)!);
@@ -113,7 +113,8 @@ test("the tab: tiles by area, bars by type, area by type and the issues that use
   expect(area!.found[CHOSEN]).toEqual(["Area"]);
   expect(area!.found[LINK]).toHaveLength(1);
   const labels = area!.labels.join("\n");
-  for (const words of ["dashboard: 900, 90% of all run tokens, 3 runs on 2 issues, too few to compare", "Feature: 700", "dashboard, Feature: 700 output tokens", "branch review: 100"]) expect(labels).toContain(words);
+  for (const words of ["dashboard: 900, 90% of all run tokens, 3 runs on 2 issues, too few to compare", "Feature: 700", "dashboard, Feature: 700 output tokens", "pull request review: 100"]) expect(labels).toContain(words);
+  expect(area!.text).toContain("1 of those reviews judged work not in a pull request yet.");
   expect(theme!.found[CHOSEN]).toEqual(["Theme"]);
   expect(theme!.labels.join("\n")).toContain("tech-debt: 600");
   expect(theme!.reads.some((url) => url.includes("/api/insights/work-mix?") && url.includes("role=worker&label_group=theme"))).toBe(true);

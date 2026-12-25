@@ -37,11 +37,14 @@ SELECT top.issue_id, i.id, i.title, i.state FROM top JOIN issues i ON i.id = top
 
 const FEATURE_ISSUES_SQL = "SELECT DISTINCT feature_id AS of, issue_id FROM tasks WHERE feature_id IS NOT NULL ORDER BY issue_id";
 
+/** `numbered`: each mirrored issue with its remote and its number there, for the numbers a pull request closes. */
+export const NUMBERED_ISSUES_SQL = `numbered AS MATERIALIZED (
+  SELECT id, remote, CAST(substr(remote_url, instr(remote_url, '/issues/') + length('/issues/')) AS INTEGER) AS number FROM issues WHERE remote_url LIKE '%/issues/%'
+)`;
+
 /** A pull request's issues: its task's, its feature branch's tasks' and those it closes by their number on its remote. */
 const PULL_REQUEST_ISSUES_SQL = `
-WITH numbered AS MATERIALIZED (
-  SELECT id, remote, CAST(substr(remote_url, instr(remote_url, '/issues/') + length('/issues/')) AS INTEGER) AS number FROM issues WHERE remote_url LIKE '%/issues/%'
-)
+WITH ${NUMBERED_ISSUES_SQL}
 SELECT p.id AS of, t.issue_id FROM pull_requests p JOIN tasks t ON t.id = p.task_id
 UNION SELECT p.id, t.issue_id FROM pull_requests p JOIN tasks t ON t.feature_id = p.feature_id
 UNION SELECT p.id, n.id FROM pull_requests p, json_each(p.closes) c JOIN numbered n ON n.remote = p.remote AND n.number = c.value
