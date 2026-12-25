@@ -179,7 +179,7 @@ export class FeatureReviewService {
       // A report or an answer settles nothing, so what it left undone refuses no pass of it, as with a fail.
       const marked = checklistFindings(feature.name, part === null ? given.verdict : "fail", items, given.checklist ?? [], range, ruling);
       // A panel's finding marked as holding is one too.
-      if (given.verdict === "fail" && blocking.length === 0 && !marked.some((finding) => finding.blocking)) throw new HandlerError("invalid_input", "a fail names at least one blocking finding");
+      if (given.verdict === "fail" && blocking.length === 0 && !marked.some((finding) => finding.blocking)) throw new HandlerError("invalid_input", `a fail names at least one blocking finding${part === "answer" ? "; in a panel's answer a finding of another host that holds is none, so with no new fault that blocks the verdict is pass" : ""}`);
       if (state !== null && part === null) marked.push(panelNote(state, reasonsOf(items, given.checklist ?? [])));
       return { feature, dir, tip, base, run, marked, part, panel: state };
     };

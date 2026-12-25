@@ -1,7 +1,7 @@
 // A panel review: the Human's yes opens it, one reviewer per host reports on the same commit without seeing the
 // others, each then answers what the others found, and the planner's ruling is the branch's verdict. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { handleEvent, registerRoleCommand, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import { reviewHolding } from "../../../../../src/engine/hooks/task-folder.ts";
@@ -262,7 +262,7 @@ describe("a panel reviewer's report", () => {
 
 /** The checklist item a panel's blocking finding becomes. */
 const found = (host: string, text: string) =>
-  `Shown to hold, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold; the note opens with "holds" or "does not hold", then says what you ran (found by ${host}, ${host}-model): ${text}`;
+  `Shown to hold against this branch, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold, as when it was on the base already or is fixed since; the note opens with "holds" or "does not hold", then says why and what you ran (found by ${host}, ${host}-model): ${text}`;
 
 describe("an answer", () => {
   test("is asked of each host about the others' findings and never its own, blocking first, and nothing else is shown", async () => {
@@ -276,7 +276,7 @@ describe("an answer", () => {
     expect(asked(B)).toEqual([`1. ${one}`, `2. ${nit}`]);
     expect(asked(C)).toEqual([`1. ${one}`, `2. ${two}`, `3. ${nit}`]);
     const brief = read(C);
-    expect(brief.panel).toEqual({ part: "answer", means: expect.stringContaining("Try to refute each finding") });
+    expect(brief.panel).toEqual({ part: "answer", means: expect.stringContaining("A finding that holds changes neither your verdict nor blocking") });
     expect(brief).toMatchObject({ reviews: [], worktree: reviewWorktreePath(project, feature(), C), reviewRange: { from: brief.mergeBase, to: tip(), why: expect.stringContaining("judge their checklist, not the range again") } });
     // What one host answered is no other's to see before the ruling.
     await answer(A, { notes: ["a secret of host-a"] });
@@ -970,7 +970,37 @@ describe("a finding a panel reported", () => {
     await report(A, { blocking: ["one"] });
     await report(B);
     start(B);
-    expect((await asyncRefusal(() => hand(B, { verdict: "fail" }))).message).toContain("a fail names at least one blocking finding");
+    expect((await asyncRefusal(() => hand(B, { verdict: "fail" }))).message).toContain("a fail names at least one blocking finding; in a panel's answer a finding of another host that holds is none");
+    const { review } = await hand(B, { verdict: "pass" });
+    expect(review.findings).toEqual([expect.objectContaining({ text: expect.stringContaining("Answer: holds: a test shows it"), blocking: false })]);
+  });
+
+  test("marked as holding counts in GitHub's mark for a fail that names no other blocking finding", async () => {
+    await opened();
+    await report(A, { blocking: ["one"] });
+    await report(B);
+    await answer(B);
+    const checklist = dismissing(planner().checklist!).map((mark) => (mark.item === 5 ? { ...mark, note: "holds: it crashed" } : mark));
+    // An origin with a GitHub address that git rewrites to a local repository, and a gh that only logs its call.
+    const origin = path.join(scratch, "origin.git");
+    const address = "https://github.com/example/project.git";
+    git(scratch, "clone", "-q", "--bare", project, origin);
+    git(project, "config", `url.${origin}.insteadOf`, address);
+    git(project, "remote", "add", "origin", address);
+    const bin = path.join(scratch, "bin");
+    const called = path.join(scratch, "gh-called");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "gh"), `#!/bin/sh\necho "$@" >> '${called}'\n`);
+    chmodSync(path.join(bin, "gh"), 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+    try {
+      const { mark } = await rule({ verdict: "fail", checklist });
+      expect(mark).toEqual({ commit: tip(), state: "failure", description: "Failed tmb's review: 1 blocking finding", sent: true });
+    } finally {
+      process.env.PATH = savedPath;
+    }
+    expect(readFileSync(called, "utf8")).toContain("description=Failed tmb's review: 1 blocking finding");
   });
 
   test("that a fail could show neither way is kept on it, and comes back as the same item", async () => {

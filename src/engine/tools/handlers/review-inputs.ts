@@ -233,20 +233,20 @@ export const reviewRecordSchema: InputSchema = {
       description: "The tip you reviewed, as feature_brief showed it.",
       pattern: "^[0-9a-fA-F]{7,64}$",
     },
-    verdict: { type: "string", description: "pass when no finding blocks, fail when one does.", enum: VERDICTS },
+    verdict: { type: "string", description: "pass when no finding blocks, fail when one does. In a panel's answer only a new fault blocks, never a finding that holds.", enum: VERDICTS },
     blocking: {
       type: "array",
-      description: "Each blocking finding: file and line, the concrete failure and its task. A fail names one or more, unless the checklist marks a panel's finding as holding, which tmb adds; a pass none.",
+      description: "Each blocking finding: file and line, the concrete failure and its task. A fail names one or more, a pass none. In the verdict that settles a panel's findings, tmb adds each one the checklist marks as holding, and one of those is enough for a fail. In a panel's answer, name only new faults: a finding that holds changes neither this nor the verdict.",
       items: FINDING_ITEM,
     },
     notes: {
       type: "array",
-      description: "Each finding that does not block or was on the base already. tmb adds each blocking finding a panel reported that the checklist does not mark as holding.",
+      description: "Each finding that does not block or was on the base already. In the verdict that settles a panel's blocking findings, tmb adds each one the checklist does not mark as holding.",
       items: FINDING_ITEM,
     },
     checklist: {
       type: "array",
-      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why, and for a finding a panel reported: what you ran. In the verdict that settles one, a done note opens with holds or does not hold, and one shown neither way is not done; in a panel's answer each is done, its note opening with holds, does not hold or not shown. A pass needs every item done.",
+      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why, and for a finding a panel reported: what you ran. In the verdict that settles one, a done note opens with holds or does not hold, and one shown neither way is not done; in a panel's answer each is done, its note opening with holds, does not hold or not shown. A pass needs every item done, except as a panel's report or answer.",
       items: {
         type: "object",
         properties: { item: { type: "integer", minimum: 1 }, done: { type: "boolean" }, note: { type: "string", pattern: NOT_BLANK } },

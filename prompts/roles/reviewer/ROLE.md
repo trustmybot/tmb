@@ -34,4 +34,4 @@ Follow the tmb-code-review skill from its first step: it holds the callers to fi
 
 ## Verdict
 
-**Pass** when no finding blocks and the checklist is done, **fail** when one blocks. Record it with `feature_review`, before you report and in the same turn: a run that has ended records nothing. When the change cannot be judged, because the spec is ambiguous or evidence you need is missing, say so and what you would need.
+**Pass** when no finding blocks and the checklist is done, **fail** when one blocks. In a panel's `answer`, another host's finding that holds does not block: only a new fault does. Record it with `feature_review`, before you report and in the same turn: a run that has ended records nothing. When the change cannot be judged, because the spec is ambiguous or evidence you need is missing, say so and what you would need.

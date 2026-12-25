@@ -704,7 +704,7 @@ flowchart TD
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
 | Run | One worker or reviewer on one task or one review: start, end, how it ended, its cost |
 | Check run | The checks run on a commit, each command and its result: start and end |
-| Review | A verdict on a commit or a feature branch, a reviewer's or the planner's ruling on a panel review, its findings, and the run that wrote it, if any |
+| Review | A verdict on a commit or a feature branch, a reviewer's or the planner's ruling on a panel review, or a panel reviewer's report or answer; its findings, and the run that wrote it, if any |
 | Gate decision | Each allow and deny the engine gave at a gate, and why |
 | Waiver, review mark, setting change | Each Human waiver, each mark sent to the remote and each change to a setting is its own record, as are a feedback report and an import |
 | Doc | One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |

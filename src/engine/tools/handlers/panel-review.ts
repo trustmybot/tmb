@@ -24,7 +24,7 @@ const PART_MEANS: Record<PanelPart, string> = {
   report:
     "You are one of several reviewers, each on its own host, who judge this same commit apart. Review the whole branch and hand in your findings with feature_review; they are a report, not the branch's verdict. The brief leaves out the branch's earlier reviews, and nothing here shows another reviewer's work: do not look for it.",
   answer:
-    'The panel\'s reports are in, and the checklist holds what the other hosts\' reviewers found. Try to refute each finding: judge the checklist, not the whole range again. Mark each done, with a note that opens with "holds", "does not hold" or "not shown", then what you ran or the lines you quote. A new or wider fault you meet goes in blocking or notes, and the verdict is fail only when blocking names one. Hand it in with feature_review: it is your answer, not the branch\'s verdict, which the planner gives.',
+    'The panel\'s reports are in, and the checklist holds what the other hosts\' reviewers found. Try to refute each finding: judge the checklist, not the whole range again. Mark each done, with a note that opens with "holds", "does not hold" or "not shown", then what you ran or the lines you quote. A finding that holds changes neither your verdict nor blocking: a new or wider fault you meet goes in blocking or notes, and the verdict is fail only when blocking names one. Hand it in with feature_review: it is your answer, not the branch\'s verdict, which the planner gives.',
 };
 
 /** One report or answer with the host and model of the run that wrote it. */
@@ -138,7 +138,7 @@ const answersTo = ({ answers }: PanelState, { reported, review }: PanelFinding):
 
 /** The item that settles a panel's finding; `answers` are what the other hosts said of it, for the planner's ruling alone. */
 const settleItem = ({ reported }: PanelFinding, answers: readonly string[] = []): ReviewItem => ({
-  text: `Shown to hold, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold; the note opens with "holds" or "does not hold", then says what you ran (found by ${reported.by}): ${reported.text}${answeredBy(answers)}`,
+  text: `Shown to hold against this branch, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold, as when it was on the base already or is fixed since; the note opens with "holds" or "does not hold", then says why and what you ran (found by ${reported.by}): ${reported.text}${answeredBy(answers)}`,
   reported,
   answered: answers,
 });
