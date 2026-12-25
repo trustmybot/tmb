@@ -19,7 +19,7 @@ const DESCRIPTION_BUDGET = 600;
 /**
  * The most characters a description of a code-graph tool may hold as tmb serves it, any sentence
  * added when it is listed included. The longest, code_graph_dead's, is 1508: its own 1434 and the 74
- * of the next-step sentence code-graph's listing adds; tmb adds none to it (code-graph 0.1.0-dev.41.gh114).
+ * of the next-step sentence code-graph's listing adds; tmb adds none to it (code-graph 0.1.0-dev.44.gh122).
  */
 const CODE_GRAPH_DESCRIPTION_BUDGET = 1508;
 /** The most characters a role may load at session start, counting only the tools the role can reach. */

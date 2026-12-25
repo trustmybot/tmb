@@ -9,7 +9,7 @@ export const FORMER_TOOL_NAMES: Readonly<Record<string, string>> = {
 
 /** By a tool's name now, each former name of one of its inputs, with the input's name now. */
 export const FORMER_INPUT_NAMES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  code_graph_area_set: { asked_as: "search_terms" },
+  code_graph_area_set: { asked_as: "search_terms", placements: "symbols" },
   code_graph_concept_set: { asked_as: "search_terms" },
 };
 

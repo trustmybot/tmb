@@ -82,7 +82,7 @@ const refusedNot = <T extends object>(result: T): T => {
 /** Writes one of each declaration into the repo's graph, as an agent would. */
 function declare(db: Db, repoDir: string): void {
   const commit = git(repoDir, "rev-parse", "main");
-  refusedNot(upsertArea(db, HUMAN, { name: "pricing", purpose: "Prices.", include: ["src/pricing"], exclude: [], placements: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, commit));
+  refusedNot(upsertArea(db, HUMAN, { name: "pricing", purpose: "Prices.", include: ["src/pricing"], exclude: [], symbols: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, commit));
   refusedNot(upsertArea(db, HUMAN, { name: "discounts", purpose: "Discounts.", include: ["src/pricing/discount.ts"], exclude: [], parent: "pricing" }, commit));
   refusedNot(upsertArea(db, HUMAN, { name: "tests", purpose: "Test code here.", include: ["docs/**"], exclude: [] }, commit));
   const written = upsertConcept(db, HUMAN, { name: "Loyalty", kind: "flow", body: "The cart takes a discount.", anchors: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }], designPage: "docs/design.md#discounts" }, { repoDir, commit });
@@ -95,7 +95,7 @@ function declare(db: Db, repoDir: string): void {
 /** What a graph declares, as a reader sees it. */
 function declared(db: Db) {
   return {
-    areas: listAreas(db).map((a) => [a.name, a.purpose, a.parent, a.include, a.exclude, a.placements.map((p) => `${p.path}#${p.qualifiedName}`)]).sort(),
+    areas: listAreas(db).map((a) => [a.name, a.purpose, a.parent, a.include, a.exclude, a.symbols.map((p) => `${p.path}#${p.qualifiedName}`)]).sort(),
     concepts: listConcepts(db).map((c) => [c.name, c.kind, c.body, c.designPage, c.anchors.map((a) => `${a.path}#${a.qualifiedName}`)]),
     databases: listDatabases(db).map((d) => [d.name, d.purpose, d.include, d.exclude]),
     misses: db.query("SELECT actor, lookup, query, detail FROM misses ORDER BY id").all(),
@@ -137,7 +137,7 @@ async function olderTmb<T>(use: (db: Db) => T | Promise<T>): Promise<T> {
 /** What doctor finds the shared graph lacks of the project's one old graph, each by name. */
 const lacked = () => oldGraphs(project, null)[0]!.lacks?.map(({ what, differs }) => (differs ? `${what} differs` : what)) ?? null;
 const names = (db: Db) => listAreas(db).map((area) => area.name).sort();
-const writeArea = (db: Db, name: string, purpose: string) => refusedNot(upsertArea(db, HUMAN, { name, purpose, include: ["src/pricing"], exclude: [], placements: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, git(project, "rev-parse", "main")));
+const writeArea = (db: Db, name: string, purpose: string) => refusedNot(upsertArea(db, HUMAN, { name, purpose, include: ["src/pricing"], exclude: [], symbols: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, git(project, "rev-parse", "main")));
 
 const read = async (repo?: string) => {
   const view = await openView(project, store, repo === undefined ? {} : { repo });
@@ -219,6 +219,39 @@ describe("an earlier tmb's graph", () => {
     old.close();
     expect(await copyWarning()).toBe("");
     expect(withGraph(declared)).toEqual(was);
+  });
+
+  // Schema 30, of code-graph 0.1.0-dev.41.gh114, is this one without the column edges.type_only.
+  const toPreviousSchema = async (file: string): Promise<void> => {
+    const { Database } = await import("bun:sqlite");
+    const db = new Database(file);
+    db.run("ALTER TABLE edges DROP COLUMN type_only");
+    db.run("PRAGMA user_version = 30");
+    db.close();
+  };
+
+  test("of the previous code-graph is copied with its areas, their symbols and its concepts", async () => {
+    newProject();
+    const was = await makeOldGraph();
+    await toPreviousSchema(oldGraphDbPath(project, null));
+    expect(await copyWarning()).toBe("");
+    const now = withGraph(declared);
+    expect(now).toEqual(was);
+    expect(now.areas).toContainEqual(["pricing", "Prices.", null, ["src/pricing"], [], ["src/cart.ts#cartTotal"]]);
+    expect(now.concepts).toEqual([["Loyalty", "flow", "The cart takes a discount.", "docs/design.md#discounts", ["src/cart.ts#cartTotal"]]]);
+  });
+
+  test("a shared graph the previous code-graph made keeps its areas, their symbols and its concepts", async () => {
+    newProject();
+    await indexProject(project, store, { rebuild: false });
+    const was = withGraph((db) => {
+      declare(db, project);
+      return declared(db);
+    });
+    await toPreviousSchema(graphDbPath(project));
+    await read();
+    expect(withGraph(declared)).toEqual(was);
+    expect(was.areas).toContainEqual(["pricing", "Prices.", null, ["src/pricing"], [], ["src/cart.ts#cartTotal"]]);
   });
 
   // A mark as this build writes it but for the schema, and one as a build that did not count the schema wrote it.

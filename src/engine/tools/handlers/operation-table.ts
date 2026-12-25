@@ -458,7 +458,7 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.write",
     description:
-      "Write an area, a project part such as billing: path patterns in and out, functions and classes placed by name, a purpose, and in search_terms the everyday words it is searched by; find and scope filter by it. A pattern matching no file or a placement naming no symbol is refused. Use it when onboarding the code graph and when the project's parts change.",
+      "Write an area, a project part such as billing: path patterns in and out, functions and classes placed by name, a purpose, and in search_terms the everyday words it is searched by; find and scope filter by it. A pattern matching no file or a symbol the graph does not have is refused. Use it when onboarding the code graph and when the project's parts change.",
     inputSchema: graphAreas.graphAreaUpsertSchema,
     run: graphAreas.graphAreaUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -478,7 +478,7 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.read",
     description:
-      "List the areas with purpose, search words (searchTerms, empty when it has none), patterns, placements, file counts and whether each still matches, a placement whose symbol is gone marked gone, and the files in no area. Use it before writing or redefining an area.",
+      "List the areas with purpose, search words (searchTerms, empty when it has none), patterns, symbols held by name, file counts and whether each still matches, a symbol that is gone marked gone, and the files in no area. Use it before writing or redefining an area.",
     inputSchema: graphAreas.graphAreasSchema,
     run: graphAreas.graphAreas,
     annotations: { readOnlyHint: true, openWorldHint: false },

@@ -23,7 +23,7 @@ Call MCP tool: `code_graph_map`
 Parameters: none for the whole project, a path for one folder
 Wait for: the layout. Name the main parts from it and from what their READMEs say.
 Call MCP tool: `code_graph_area_set`
-Parameters: name; purpose (one line); include and exclude (path patterns); parent when it is a part of a larger area (areas nest one level deep); search_terms (below). When one file holds two parts, placements puts a function or a class in an area by name.
+Parameters: name; purpose (one line); include and exclude (path patterns); parent when it is a part of a larger area (areas nest one level deep); search_terms (below). When one file holds two parts, symbols puts a function or a class in an area by name.
 Wait for: the area as written. A project too small to split needs no area.
 
 ### Step 2: List what the code does

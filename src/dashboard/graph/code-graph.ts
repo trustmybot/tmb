@@ -424,7 +424,7 @@ export class CodeGraphView {
           parent: a.parent,
           include: a.include.map((pattern) => ({ pattern, place: placeOf(pattern) })),
           exclude: a.exclude,
-          placements: a.placements.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
+          placements: a.symbols.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
           builtin: a.builtin,
           status: a.status,
           statusReason: a.statusReason,

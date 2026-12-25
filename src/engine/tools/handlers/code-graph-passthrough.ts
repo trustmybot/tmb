@@ -19,7 +19,7 @@ import { changesInForce } from "./roles.ts";
  * is served unless it is named here (tests/unit/engine/tools/code-graph-passthrough.test.ts holds the contract).
  */
 export const EXCLUDED_CODE_GRAPH_TOOLS: Readonly<Record<string, string>> = {
-  code_graph_area_list: "tmb serves its own, which adds the files in no area and the placements whose symbol is gone.",
+  code_graph_area_list: "tmb serves its own, which adds the files in no area and marks the symbols that are gone.",
   code_graph_concept_list: "tmb serves its own, beside code_graph_concept_set, which writes the concepts it lists.",
 };
 

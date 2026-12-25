@@ -1,7 +1,7 @@
 // A call by a former name of a tool or an input runs as the call by its name now: the same answer, the
 // same permission check, the same change in the record, and no list that shows the former name.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { listConcepts, listStoredAreas, openGraphDb, upsertArea, upsertConcept } from "../../../../src/engine/graph/index.ts";
@@ -119,6 +119,42 @@ describe("asked_as, now search_terms", () => {
   });
 });
 
+describe("placements, now symbols", () => {
+  const PLACED = { name: "retries", purpose: "Tries again." };
+  const SYMBOLS = [{ path: "src/retry.ts", name: "nextTry" }];
+
+  test("code_graph_area_set writes the same area by either name, and answers it as symbols", async () => {
+    const now = (await answer("code_graph_area_set", { ...PLACED, symbols: SYMBOLS })).area;
+    const former = (await answer("code_graph_area_set", { ...PLACED, placements: SYMBOLS })).area;
+    expect(former).toMatchObject({ symbols: SYMBOLS, placed: 1, status: "ok" });
+    expect({ ...former, updatedAt: "" }).toEqual({ ...now, updatedAt: "" });
+    const { areas } = await answer("code_graph_area_list", {});
+    expect((areas as { name: string }[]).find(({ name }) => name === "retries")).toEqual(former);
+  });
+
+  test("code_graph_area_set refuses both at once", async () => {
+    expect(await call("code_graph_area_set", { ...PLACED, symbols: SYMBOLS, placements: SYMBOLS })).toEqual({ isError: true, text: "code_graph_area_set takes symbols once: placements is its former name; give symbols alone" });
+  });
+});
+
+describe("a former input name of a tool passed on from code-graph", () => {
+  test("code_graph_edges filters by from_lane and to_lane as by from_code_type and to_code_type", async () => {
+    git(project, "checkout", "-q", "main");
+    mkdirSync(path.join(project, "tests"));
+    writeFileSync(path.join(project, "src/pay.ts"), 'import { nextTry } from "./retry";\nexport const pay = () => nextTry();\n');
+    writeFileSync(path.join(project, "tests/retry.test.ts"), 'import { nextTry } from "../src/retry";\nexport const check = () => nextTry();\n');
+    git(project, "add", ".");
+    git(project, "commit", "-q", "-m", "callers");
+    await answer("code_graph_area_set", { name: "retries", purpose: "Tries again.", include: ["src/retry.ts"] });
+
+    const all = await answer("code_graph_edges", { to: "retries" });
+    const now = await answer("code_graph_edges", { to: "retries", from_code_type: "test", to_code_type: "product" });
+    expect(all.rows.length).toBeGreaterThan(1);
+    expect(now.rows).toEqual([{ area: "tests", count: 2 }]);
+    expect(await answer("code_graph_edges", { to: "retries", from_lane: "test", to_lane: "product" })).toEqual(now);
+  });
+});
+
 describe("the table of former names", () => {
   test("each name now is a tool or an input of the tool, and no former name is", () => {
     for (const [former, name] of Object.entries(FORMER_TOOL_NAMES)) expect([isToolName(name), isToolName(former)]).toEqual([true, false]);
@@ -148,7 +184,7 @@ test('an area and a concept stored before with the sentence "Also asked as:" are
   const commit = git(project, "rev-parse", "main");
   const db = openGraphDb(project);
   try {
-    expect(upsertArea(db, HUMAN, { name: "billing", purpose, include: ["src/**"], exclude: [], placements: [] }, commit)).not.toHaveProperty("reason");
+    expect(upsertArea(db, HUMAN, { name: "billing", purpose, include: ["src/**"], exclude: [], symbols: [] }, commit)).not.toHaveProperty("reason");
     expect(upsertConcept(db, HUMAN, { name: "Card retry", kind: "rule", body, anchors: [{ path: "src/retry.ts", qualifiedName: "nextTry" }] }, { repoDir: project, commit }).concept).not.toBeNull();
 
     const areas = (await answer("code_graph_area_list", {})).areas as { name: string }[];
