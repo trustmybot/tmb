@@ -42,7 +42,7 @@ function ports(refuses: string[] = []): CodeGraphPorts {
 }
 
 describe("the version", () => {
-  const VERSIONS = ["0.1.0-dev.9.gh1", "0.1.0-dev.30.gh101", "0.1.0-dev.100.gh2", "0.1.0-dev.29.gh3", "0.2.0-dev.1.gh4", "0.3.0"];
+  const VERSIONS = ["0.1.0-dev.9.gh1", "0.1.0-dev.40.gh111", "0.1.0-dev.100.gh2", "0.1.0-dev.39.gh3", "0.2.0-dev.1.gh4", "0.3.0"];
 
   test.each([
     ["tmb-dev", "0.3.0"],
@@ -57,8 +57,8 @@ describe("the version", () => {
   });
 
   test.each(["tmb-rc", "tmb"])("%s takes none outside the range, though it has no other", async (name) => {
-    releases.versions = ["0.1.0-dev.29.gh3", "0.2.0"];
-    await expect(placeCodeGraph(install(name), ports())).rejects.toThrow("no code-graph release in >=0.1.0-dev.30.gh101 <0.2.0 with files for this machine");
+    releases.versions = ["0.1.0-dev.39.gh3", "0.2.0"];
+    await expect(placeCodeGraph(install(name), ports())).rejects.toThrow("no code-graph release in >=0.1.0-dev.40.gh111 <0.2.0 with files for this machine");
     expect(releases.downloaded).toEqual([]);
   });
 

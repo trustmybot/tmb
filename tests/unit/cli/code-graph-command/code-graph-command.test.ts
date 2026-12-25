@@ -69,7 +69,7 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
       expect(snapshot()).toEqual(before);
     });
 
-    test.each([["0.1.1", "0.1.2"], ["0.1.0-dev.39", "0.1.0-dev.100"]])("moves its own link from %s to %s and keeps the copy before it", async (from, to) => {
+    test.each([["0.1.1", "0.1.2"], ["0.1.0-dev.59", "0.1.0-dev.100"]])("moves its own link from %s to %s and keeps the copy before it", async (from, to) => {
       await place(install("tmb"), built(from));
       await place(install("tmb"), built(to));
       expect(run()).toBe(`${to} x`);
@@ -208,15 +208,15 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
 
   describe("two programs", () => {
     test.each([["tmb", "tmb-dev"], ["tmb-dev", "tmb"], ["tmb-1.2.3", "tmb-rc"]])("the newest has the link, whichever starts last (%s older than %s)", async (older, newer) => {
-      await place(install(newer), built("0.1.0-dev.40"));
-      expect(await place(install(older), built("0.1.0-dev.39"))).toBe(`installed code-graph 0.1.0-dev.39 in ${copy(older, "0.1.0-dev.39")}`);
-      expect(run()).toBe("0.1.0-dev.40 x");
-      expect(codeGraphState(install(older), built("0.1.0-dev.39"))).toEqual({ state: "another-tmbs", link: link(), version: "0.1.0-dev.40", program: newer, inUse: "0.1.0-dev.39" });
+      await place(install(newer), built("0.1.0-dev.60"));
+      expect(await place(install(older), built("0.1.0-dev.59"))).toBe(`installed code-graph 0.1.0-dev.59 in ${copy(older, "0.1.0-dev.59")}`);
+      expect(run()).toBe("0.1.0-dev.60 x");
+      expect(codeGraphState(install(older), built("0.1.0-dev.59"))).toEqual({ state: "another-tmbs", link: link(), version: "0.1.0-dev.60", program: newer, inUse: "0.1.0-dev.59" });
       rmSync(link());
-      await place(install(older), built("0.1.0-dev.39"));
-      expect(run()).toBe("0.1.0-dev.39 x");
-      await place(install(newer), built("0.1.0-dev.40"));
-      expect(run()).toBe("0.1.0-dev.40 x");
+      await place(install(older), built("0.1.0-dev.59"));
+      expect(run()).toBe("0.1.0-dev.59 x");
+      await place(install(newer), built("0.1.0-dev.60"));
+      expect(run()).toBe("0.1.0-dev.60 x");
     });
 
     test("equal versions leave the link, and a broken one of another program's is taken", async () => {

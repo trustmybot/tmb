@@ -427,7 +427,7 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.read",
     description:
-      "List the code graph's concepts or read one by name, with anchors, design page and whether they still exist. Use it before recording a concept, or to learn a flow or rule the project already named.",
+      "List the code graph's concepts, the flows and rules that span files, or read one by name, with anchors, design page and whether they still exist. Use it when you are about to change a file, with its path, to learn which flows and rules pass through it, and before recording a concept. Survey a folder or an area with names_only; with gaps, list the files no concept anchors. Page with limit and offset.",
     inputSchema: graphConcepts.graphConceptsSchema,
     run: graphConcepts.graphConcepts,
     annotations: { readOnlyHint: true, openWorldHint: false },

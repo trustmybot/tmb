@@ -51,7 +51,7 @@ The examples on this page say `tmb`; use the name of the program you installed.
 |---|---|
 | `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. It also brings the newest code-graph this program takes, names the one in use and each newer one it refused, with the reason, and puts the `code-graph` command back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it. It also says when a newer code-graph is there |
-| `tmb code-graph install [<version>]` | Install the code-graph release you name, such as `0.1.0-dev.32.gh104`, older or newer than the one in use, or the newest this program takes when you name none. A running session moves to it at its next tool call. A named one, the one in use included, stays until a release newer than all that were out when you chose it ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
+| `tmb code-graph install [<version>]` | Install the code-graph release you name, such as `0.1.0-dev.41.gh114`, older or newer than the one in use, or the newest this program takes when you name none. A running session moves to it at its next tool call. A named one, the one in use included, stays until a release newer than all that were out when you chose it ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
@@ -367,7 +367,7 @@ The code graph comes from the [@trustmybot/code-graph](https://github.com/trustm
 
 To look code up yourself, run the `code-graph` command in the repo; `code-graph --help` lists its commands. tmb [installs it](../flows/1_INSTALL.md#the-code-graph-command). Agents use tmb's `code_graph_*` tools.
 
-The command lacks some of what the agents have: it lists no areas and no concepts, and it cannot read the code as a task or a feature branch sees it. It also reads the graph as tmb last brought it up to date, and says when that is behind HEAD.
+Unlike the agents' tools, the command cannot read the code as a task or a feature branch sees it. It also reads the graph as tmb last brought it up to date, and says when that is behind HEAD.
 
 ### Closing a task
 
