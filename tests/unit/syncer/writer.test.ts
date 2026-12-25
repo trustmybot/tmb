@@ -214,6 +214,18 @@ describe("labels, a type and assignees written to a mirrored issue", () => {
     ]);
   });
 
+  test("cleared, an answer that leaves them out does not say they are cleared", async () => {
+    const { type: _type, labels: _labels, assignees: _assignees, ...after } = rawIssue();
+    const answer = await writeIssue({ ask: async () => printed(200, held), send: sending([], after), target: { ...TARGET, base: { labels: ["bug", "area/sync"], assignees: ["octocat"], type: "Bug" } }, edit: { labels: [], assignees: [], type: null }, now: NOW });
+    const { issue } = answer as Extract<typeof answer, { ok: true }>;
+    expect([issue.labels, issue.assignees, issue.type]).toEqual([undefined, undefined, undefined]);
+  });
+
+  test.each([["title", { title: "New" }], ["milestone", { milestone: null }]] as const)("an answer that leaves out the %s it was sent is no word on it: the change may have arrived", async (field, edit) => {
+    const { [field]: _left, ...after } = rawIssue();
+    expect(await writeIssue({ ask: unchanged, send: sending([], after), target: TARGET, edit, now: NOW })).toMatchObject({ ok: false, temporary: true, unheard: true, why: expect.stringContaining(`leaves out its ${field}`) });
+  });
+
   test("an empty list and a null type are sent as they are, to clear each", async () => {
     const sent: Change[] = [];
     const answer = await writeIssue({ ask: async () => printed(200, held), send: sending(sent, rawIssue({ type: null })), target: { ...TARGET, base: { labels: ["bug", "area/sync"], assignees: ["octocat"], type: "Bug" } }, edit: { labels: [], assignees: [], type: null }, now: NOW });

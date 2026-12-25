@@ -76,7 +76,7 @@ import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from
 import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
-import { notTaken, recordAnswer, sentBody } from "./mirrored-issue.ts";
+import { notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
 import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, notKept, olderOver, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
@@ -86,8 +86,6 @@ const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "ty
 /** The fields of a mirrored issue that go to its remote. */
 const SENT_FIELDS = ["title", "body", "state", "status", "milestone", "priority", "type", "labels", "assignees"] as const satisfies readonly RemoteIssueField[];
 export const UPDATABLE = [...FIELDS, "link", "unlink", "repo", "take_remote"] as const;
-/** The most characters of a text a refusal repeats; a longer one, or one of several lines, is cut to its first line. */
-const SHOWN_TEXT_MAX = 100;
 
 /** The fields an edit asks to change. */
 const editedFields = (edit: RemoteIssueEdit): (typeof SENT_FIELDS)[number][] => SENT_FIELDS.filter((field) => edit[field] !== undefined);
@@ -97,8 +95,7 @@ function shownValue(value: FieldConflict["mine"]): string {
   if (value === null) return "none";
   if (typeof value !== "string" && "state" in value) return [value.state, value.status].flatMap((word) => (word == null ? [] : [JSON.stringify(word)])).join(", ");
   if (typeof value !== "string") return (value as readonly string[]).length === 0 ? "none" : (value as readonly string[]).map((name) => JSON.stringify(name)).join(", ");
-  const [first = ""] = value.split(/\r?\n/);
-  return first === value && value.length <= SHOWN_TEXT_MAX ? JSON.stringify(value) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${value.length} characters)`;
+  return shownText(value);
 }
 
 /** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `pending` is the change as it is kept, `waiting` its other fields, with what becomes of them. `outcomes` says what else became of the call, each as a sentence. */
@@ -775,7 +772,7 @@ export class IssueService {
           if (!(error instanceof TrialRollback)) throw error;
         }
       });
-      const { kept, dropped } = await this.updateMirrored(mirrored, changes, changes.state === undefined && changes.status === undefined ? undefined : request.status, linksChanged, request.replace_remote, takenBack);
+      const { kept, dropped } = await this.updateMirrored(mirrored, changes, changes.state === undefined && changes.status === undefined ? undefined : request.status, linksChanged, request.replace_remote, takenBack, request);
       // The record may have changed during the remote write, so the links can still be refused here.
       try {
         recordWrite(() => this.store.transaction(writeLinks));
@@ -832,6 +829,9 @@ export class IssueService {
   private async closeIfSettled(before: Issue, request: IssueUpdateRequest, changes: IssueChanges): Promise<void> {
     if (changes.body === undefined || request.state !== undefined || request.status !== undefined) return;
     if (outcomeState(before.body).state === "settled" || outcomeState(changes.body).state !== "settled") return;
+    // The Human may have named a state in another call while this one was on its way to the remote.
+    const asked = this.store.pendingChanges.list(before.id).findLast(({ field, value }) => field === "body" && value === changes.body);
+    if (asked !== undefined && this.store.pendingChanges.isStateNamedSince(asked)) return;
     await closeIssuesIfDone(this.store, lifecycleActor(this.actor), [before.id], this.remoteIssues);
   }
 
@@ -989,6 +989,7 @@ export class IssueService {
     linksPending: boolean,
     replaceRemote: Record<string, unknown> | undefined,
     takenBack: readonly PendingChange[],
+    named: Pick<IssueUpdateRequest, "state" | "status">,
   ): Promise<{ kept: ReadonlySet<keyof IssueChanges>; dropped: string | null }> {
     const id = row.id;
     const remote = String(row.remote);
@@ -1017,7 +1018,7 @@ export class IssueService {
       edit.milestone = { remoteId: String(milestone!.remote_id) };
     }
     dropped = [takeBack(this.store, this.actor, takenBack)].filter((said) => said !== null);
-    const asked = humanEdit(this.store, this.actor, row, edit, replaceRemote);
+    const asked = humanEdit(this.store, this.actor, row, edit, replaceRemote, wantedState(named));
     const answer = await this.remoteIssues!(asked.target, changes.body === undefined ? edit : { ...edit, body: sentBody(this.store, row, changes.body) }, checkEdit(asked));
     if (!answer.ok) {
       if (answer.conflicts !== undefined && answer.conflicts.length > 0) {
@@ -1050,7 +1051,7 @@ export class IssueService {
     const { left } = answer;
     const answered: HumanEdit = left === undefined ? asked : { ...asked, edit: { ...edit, priority: undefined } };
     const priorityAlone: HumanEdit = { ...asked, edit: { priority: edit.priority } };
-    const untaken = notTaken(answered.edit, held);
+    const untaken = notTaken(this.store, answered.edit, held);
     const whyLeft = asked.write.calledOff ?? left?.why;
     const { unkept, over } = this.store.transaction(() => {
       const fields = SENT_FIELDS.filter((field) => changes[field] !== undefined && field !== left?.field);

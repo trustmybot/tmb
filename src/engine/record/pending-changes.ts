@@ -3,7 +3,8 @@
 // Of a value's live rows the newest is the one that counts. A row ends by what the remote did with it. The older rows of its value end with
 // it once the remote took it, whole or in part, or once it is kept itself, as it then takes their place; while it is on its way they stay
 // beneath it, one that waits since then too, and one of them counts again if the remote takes nothing of it. A settled row stays, so what was
-// asked for can still be read; only one that was replaced while its own send was on its way still becomes `applied` where that send landed.
+// asked for can still be read; only one that was replaced while its own send was on its way still becomes `applied` or `applied_in_part`
+// where that send landed.
 // The engine and the syncer decide what becomes of a row (tools/handlers/pending-changes.ts); this file only finds and writes the rows.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
@@ -41,7 +42,7 @@ export type PendingChange = {
 };
 
 /** What a new change sets. */
-export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number]; sendingUntil?: string };
+export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number] | "applied"; sendingUntil?: string };
 
 /** What becomes of a row; a field left out stays as it is. */
 export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "base" | "theirs" | "sendingUntil">>;
@@ -98,7 +99,14 @@ export const REPLACED = "the Human asked for another value later";
 
 const isLive = ({ state }: { state: PendingChangeState }): boolean => (LIVE_PENDING_CHANGE_STATES as readonly PendingChangeState[]).includes(state);
 /** Whether a change was settled as a newer one took its place, whatever its own send came to. */
-export const isReplaced = ({ state, why }: { state: PendingChangeState; why: string | null }): boolean => state === "discarded" && why === REPLACED;
+const isReplaced = ({ state, why }: { state: PendingChangeState; why: string | null }): boolean => state === "discarded" && why === REPLACED;
+
+/** The states in which the remote took a change, whole or in part: what a replaced one still becomes once its own send landed. */
+const LANDED: readonly (PendingChangeState | undefined)[] = ["applied", "applied_in_part"];
+/** Whether a change, as it is now, may still take this state: a live one any, a replaced one only that its own send landed, another settled one none. */
+export const mayBecome = (change: { state: PendingChangeState; why: string | null }, state: PendingChangeState | undefined): boolean => isLive(change) || (isReplaced(change) && LANDED.includes(state));
+/** The states whose change ends every older one of its value. Of one the remote took in part, the caller says which it ends, as that depends on what the older one asks for. */
+const TAKES_THE_PLACE: readonly PendingChangeState[] = ["waiting", "conflict", "applied", "superseded"];
 
 /** The newest change of each value, of changes in the order they were asked for. */
 const newestOf = (changes: readonly PendingChange[]): PendingChange[] => changes.filter(({ issueId, field }, at) => !changes.slice(at + 1).some((later) => later.issueId === issueId && later.field === field));
@@ -132,11 +140,11 @@ export class PendingChangeRepository {
     });
   }
 
-  /** Changes a live row; one already settled stays as it is, but one replaced by a newer change whose own send landed is `applied`. A new state ends the send that led to it. Writes nothing when nothing differs. */
+  /** Changes a live row; one already settled stays as it is, but for `mayBecome`. A new state ends the send that led to it. Writes nothing when nothing differs. */
   update(actor: Actor, id: string, { base, theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
     this.log.transaction(() => {
       const row = this.log.db.query("SELECT * FROM pending_changes WHERE id = ?").get(id) as PendingChangeRow | null;
-      if (row === null || !(isLive(row) || (isReplaced(row) && rest.state === "applied"))) return;
+      if (row === null || !mayBecome(row, rest.state)) return;
       const wanted = { ...rest, ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: rest.state === undefined ? sendingUntil : null };
       const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column as keyof PendingChangeRow] !== value));
       if (Object.keys(data).length > 0) this.log.update(actor, "pending_change", id, data);
@@ -144,9 +152,9 @@ export class PendingChangeRepository {
     });
   }
 
-  /** Once a change is anything but on its way or given up, the older ones of its value are replaced by it. */
+  /** Once a change is kept, or the remote has its value or a newer one, the older ones of its value are replaced by it. */
   private settleOlder(actor: Actor, change: PendingChange): void {
-    if (change.state !== "sending" && change.state !== "discarded") this.replaceOlder(actor, change);
+    if (TAKES_THE_PLACE.includes(change.state)) this.replaceOlder(actor, change);
   }
 
   /** Ends the older live changes of the change's value, or those `isOver` holds for, as replaced by it. Answers them. */
@@ -194,6 +202,20 @@ export class PendingChangeRepository {
   /** Every change of the issue, settled ones too, oldest first. */
   list(issueId: string): PendingChange[] {
     return (this.log.db.query("SELECT * FROM pending_changes WHERE issue_id = ? ORDER BY id").all(issueId) as PendingChangeRow[]).map(toPendingChange);
+  }
+
+  /**
+   * The Human's changes of the issue's state or status that tmb's own close respects, oldest first: every one, whatever became of it, a part
+   * or nothing of it taken included, but for one they took back or replaced, or that gave way to the remote's newer change.
+   */
+  statesNamed(issueId: string): PendingChange[] {
+    return this.list(issueId).filter(({ field, state }) => field === "state" && state !== "discarded" && state !== "superseded");
+  }
+
+  /** Whether the Human named the issue's state or status in the call that asked for `change`, or later. */
+  isStateNamedSince({ issueId, id, askedAt }: PendingChange): boolean {
+    // Later by the order of the ids, as this machine's clock may have been put back.
+    return this.statesNamed(issueId).some((each) => each.id > id || each.askedAt === askedAt);
   }
 
   /** The issues now mirrored from `remote`, as host/owner/name, that have a change to be sent, the oldest change first. */

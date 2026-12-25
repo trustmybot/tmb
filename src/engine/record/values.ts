@@ -188,7 +188,7 @@ export type Billing = (typeof BILLINGS)[number];
 /** A pending change whose field is still to be sent or answered: on its way in the call that asks for it, waiting for the remote, or in conflict and waiting for the Human. */
 export const LIVE_PENDING_CHANGE_STATES = ["sending", "waiting", "conflict"] as const;
 /** The states of the Human's change to a mirrored issue: the live ones, then how it was settled. */
-export const PENDING_CHANGE_STATES = [...LIVE_PENDING_CHANGE_STATES, "applied", "superseded", "discarded"] as const;
+export const PENDING_CHANGE_STATES = [...LIVE_PENDING_CHANGE_STATES, "applied", "applied_in_part", "refused", "superseded", "discarded"] as const;
 export type PendingChangeState = (typeof PENDING_CHANGE_STATES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
 export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;

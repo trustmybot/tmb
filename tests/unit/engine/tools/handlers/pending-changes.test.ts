@@ -88,6 +88,21 @@ describe("a change GitHub cannot take now", () => {
     expect(store.getIssue(id)!.links).toHaveLength(1);
   });
 
+  test.each([
+    ["set", null, "Level 2", null, "holds none"],
+    ["cleared", "M2", "", "M2", "holds Level 2"],
+  ] as const)("a milestone %s in a sync that GitHub drops is no change made: it waits for the Human and says what GitHub holds", async (_how, before, milestone, held, says) => {
+    const level = store.mirror.createMirrored(SYNCER, "milestone", { title: "Level 2", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "M2", remote_url: `https://${REMOTE}/milestone/2` });
+    const id = mirrored({ milestone_id: before === null ? null : level });
+    await run("issue_update", HUMAN, { id, milestone }, down);
+    await sendPendingChanges(store, REMOTE, async (...asked) => {
+      const answer = await taking(...asked);
+      return answer.ok ? { ...answer, issue: { ...answer.issue, milestoneRemoteId: held } } : answer;
+    });
+    expect(store.pendingChanges.list(id)).toMatchObject([{ field: "milestone", state: "conflict", why: expect.stringContaining(says) }]);
+    expect(store.getIssue(id)!.milestone).toBe(held === null ? null : "Level 2");
+  });
+
   test("a milestone waits by its remote id and is shown by its title", async () => {
     store.mirror.createMirrored(SYNCER, "milestone", { title: "Level 2", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "M2", remote_url: `https://${REMOTE}/milestone/2` });
     const id = mirrored();
@@ -117,7 +132,7 @@ describe("a change GitHub cannot take now", () => {
     const id = mirrored();
     const lasting: RemoteIssueWriter = async (target, edit, beforeSend) => (beforeSend?.(sendCheck(target, edit)), { ok: false, why: "no write access" });
     expect((await refusal(run("issue_update", HUMAN, { id, title: "New" }, lasting))).message).toContain("no write access");
-    expect(store.pendingChanges.list(id)).toMatchObject([{ value: "New", state: "discarded", why: "no write access" }]);
+    expect(store.pendingChanges.list(id)).toMatchObject([{ value: "New", state: "refused", why: "no write access" }]);
     await run("issue_update", HUMAN, { id, title: "New" }, down);
     await refusal(run("issue_update", HUMAN, { id, title: "Newer" }, lasting));
     expect(store.pendingChanges.live(id)).toMatchObject([{ value: "New", state: "waiting", sendingUntil: null }]);
@@ -199,7 +214,7 @@ describe("a change in conflict with GitHub's", () => {
     expect(message).toContain("did not take the change to its labels (it holds a)");
     expect(message).toEndWith("The remote did take its title, which is recorded. Your earlier change to its labels is kept and still waits.");
     expect(store.getIssue(id)!.title).toBe("New");
-    expect(rows(id)).toEqual([["labels", ["area/tests"], "waiting"], ["title", "New", "applied"], ["labels", ["area/tests"], "discarded"]]);
+    expect(rows(id)).toEqual([["labels", ["area/tests"], "waiting"], ["title", "New", "applied"], ["labels", ["area/tests"], "refused"]]);
   });
 
   test("is only the Human's to answer", async () => {
@@ -300,7 +315,7 @@ describe("while an earlier change of the field is on its way to GitHub", () => {
     await calls[0];
     second.resolve();
     expect((await calls[1]!).message).toContain("no write access");
-    expect(rows(id)).toEqual([["title", "Kept", "waiting"], ["title", "First", "discarded"], ["title", "Second", "discarded"]]);
+    expect(rows(id)).toEqual([["title", "Kept", "waiting"], ["title", "First", "refused"], ["title", "Second", "refused"]]);
   });
 
   test("an edit of another field goes through", async () => {
@@ -409,6 +424,49 @@ describe("the syncer's send of what waits", () => {
       await calls(id, { input: { status: "in_progress", ...TICKED } });
       await sendPendingChanges(store, REMOTE, (target, edit, beforeSend) => (edit.status === undefined ? taking : conflicting(conflict("state", { state: "open", status: "todo" })))(target, edit, beforeSend));
       expect(rows(id).map(([field, , state]) => [field, state])).toEqual([["body", "applied"], ["state", "conflict"]]);
+      expect(store.getIssue(id)).toMatchObject({ state: "open", body: TICKED.body });
+    });
+
+    /** GitHub taking a state and dropping its status, as for an account without triage access. */
+    const inPart: RemoteIssueWriter = async (target, edit, beforeSend) => {
+      const { status: _dropped, ...sent } = edit;
+      const state = { value: { state: "closed", status: "done" }, token: "a" };
+      const answer = await taking(target, sent, beforeSend);
+      return answer.ok ? { ...answer, wrote: [{ field: "state", before: state, after: { value: { state: "open", status: null }, token: "b" } }] } : answer;
+    };
+    const refusing: RemoteIssueWriter = async () => ({ ok: false, why: "no write access" });
+
+    test.each([
+      ["took a part of", "closed", inPart, "applied_in_part"],
+      ["refused", "open", refusing, "refused"],
+      ["took whole", "open", taking, "applied"],
+    ] as const)("stays open against a later status GitHub %s, on an issue that was %s", async (_how, first, by, state) => {
+      const id = merged(first);
+      await calls(id, { input: TICKED }, { input: { status: "in_progress" }, by });
+      expect(rows(id).at(-1)).toEqual(["state", { state: "open", status: "in_progress" }, state]);
+      const { edits, writer } = listening();
+      await sendPendingChanges(store, REMOTE, writer);
+      expect(edits).toEqual([TICKED]);
+      expect(store.getIssue(id)).toMatchObject({ state: "open", body: TICKED.body });
+    });
+
+    test.each([
+      ["taken back", async (id: string) => void (await run("issue_update", HUMAN, { id, take_remote: ["state"] }))],
+      ["given way to GitHub's newer change", async (id: string) => store.pendingChanges.update(SYNCER, store.pendingChanges.newest(id).find(({ field }) => field === "state")!.id, { state: "superseded", why: "GitHub's change is newer" })],
+    ])("closes an open one once the later status was %s", async (_how, end) => {
+      const id = merged("open");
+      await calls(id, { input: TICKED }, { input: { status: "in_progress" } });
+      await end(id);
+      await sendPendingChanges(store, REMOTE, taking);
+      expect(store.getIssue(id)!.state).toBe("closed");
+    });
+
+    test("stays open where the same call named the status the issue shows, which is no change of its own", async () => {
+      const id = merged("open");
+      store.mirror.updateMirrored(SYNCER, "issue", id, { status: "in_progress" });
+      await calls(id, { input: { ...TICKED, status: "in_progress" } });
+      expect(store.pendingChanges.live(id).map(({ field }) => field)).toEqual(["body"]);
+      await sendPendingChanges(store, REMOTE, taking);
       expect(store.getIssue(id)).toMatchObject({ state: "open", body: TICKED.body });
     });
 

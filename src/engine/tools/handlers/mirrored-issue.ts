@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { type Actor, attributionColumns, attributionOf, type FieldValue, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, writeAttribution } from "../../record/index.ts";
 import { loginsOf, settingsByRepo } from "../../workspace/index.ts";
-import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, type WrittenValue } from "./common.ts";
+import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
 
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
 
@@ -48,6 +48,12 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   if (Object.keys(data).length > 0) store.mirror.updateMirrored(actor, "issue", row.id, { ...data, ...(nothingUnread ? { remote_updated_at: held.remoteUpdatedAt } : {}) });
 }
 
+/** Whether two bodies say the same on the remote: whatever their line endings, their trailing white space and the attribution line of the account's post. */
+export function isSameBody(one: string, other: string): boolean {
+  const key = (body: string) => (readAttribution(body)?.text ?? body).replace(/\r\n?/g, "\n").trimEnd();
+  return key(one) === key(other);
+}
+
 /** Whether two values the record stores of a field say the same; a list in any order. */
 function isSameStored(one: FieldValue, other: FieldValue): boolean {
   const key = (value: FieldValue) => (value === null || typeof value === "string" ? JSON.stringify(value) : "length" in value ? namesKey(value) : JSON.stringify([value.state, value.status ?? null]));
@@ -72,15 +78,18 @@ export function followOwnWrite(store: Store, actor: Actor, issueId: string, { is
   }
 }
 
+/** Whether a write changed the value the remote holds. */
+export const hasMoved = ({ before, after }: WrittenValue): boolean => !isSameStored(before.value, after.value);
+
 /**
  * Whether the remote took a part of `edit`, a value it now holds otherwise: this write changed what it holds, or it holds a part of it,
  * from before the write or not, that the `older` change would undo. So an older change is never sent over what the Human asked for later,
  * while one the remote took nothing of leaves it. A list's parts are its names, a state with its status has those two, and any other value
  * has none.
  */
-export function isTakenInPart(edit: FieldValue, older: FieldValue, { before, after }: WrittenValue): boolean {
-  if (!isSameStored(before.value, after.value)) return true;
-  const held = after.value;
+export function isTakenInPart(edit: FieldValue, older: FieldValue, written: WrittenValue): boolean {
+  if (hasMoved(written)) return true;
+  const held = written.after.value;
   if (isList(edit) && isList(older) && isList(held)) {
     const has = (list: readonly string[], name: string) => list.some((each) => each.toLowerCase() === name.toLowerCase());
     return held.some((name) => has(edit, name) && !has(older, name));
@@ -103,17 +112,39 @@ function priorityColumns(row: MirroredRow, held: Readonly<Record<string, string>
   return { priority, fields: priority === null ? others : { ...others, [PRIORITY_FIELD]: held[PRIORITY_FIELD] } };
 }
 
-/** A field the remote answered without taking its change: `names` is what it holds instead, null when its answer leaves the field out. */
-export type NotTaken = { field: "status" | "labels" | "assignees" | "type" | "priority"; names: readonly string[] | null };
+/** A field the remote answered without taking its change: `names` is what it holds instead, in the words a person is shown, null when its answer leaves the field out. */
+export type NotTaken = { field: RemoteIssueField; names: readonly string[] | null };
 
-/** The fields of `edit` the remote did not take, though it answered with no error: it drops a change to labels, assignees or type when the account has no push access. */
-export function notTaken(edit: RemoteIssueEdit, held: TakenAnswer["issue"]): NotTaken[] {
+/** The most characters of a text a refusal repeats; a longer one, or one of several lines, is cut to its first line. */
+const SHOWN_TEXT_MAX = 100;
+/** A text as a refusal shows it: a long one, or one of several lines, by its first line and length. */
+export function shownText(text: string): string {
+  const [first = ""] = text.split(/\r?\n/);
+  return first === text && text.length <= SHOWN_TEXT_MAX ? JSON.stringify(text) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${text.length} characters)`;
+}
+
+/**
+ * The fields of `edit` the remote did not take, though it answered with no error: it drops a change to the milestone, labels, assignees or
+ * type when the account has no push access. Every field an edit can name is compared, the status before its state.
+ */
+export function notTaken(store: Store, edit: RemoteIssueEdit, held: TakenAnswer["issue"]): NotTaken[] {
   const found: NotTaken[] = [];
-  if (edit.status !== undefined && recordableStatus(held).status !== edit.status) found.push({ field: "status", names: held.status === null ? [] : [held.status] });
-  const compare = (field: NotTaken["field"], asked: readonly string[], answered: readonly string[] | undefined) => {
-    if (namesKey(answered ?? []) !== namesKey(asked)) found.push({ field, names: answered ?? null });
-  };
   const named = (value: string | null) => (value === null ? [] : [value]);
+  const refuse = (field: RemoteIssueField, names: NotTaken["names"]) => void found.push({ field, names });
+  if (edit.status !== undefined && recordableStatus(held).status !== edit.status) refuse("status", named(held.status));
+  const state = wantedState(edit)?.state;
+  if (state !== undefined && held.state !== state) refuse("state", [held.state]);
+  if (edit.title !== undefined && held.title.trim() !== edit.title.trim()) refuse("title", [shownText(held.title)]);
+  if (edit.body !== undefined && !isSameBody(held.body, edit.body)) refuse("body", held.body === "" ? [] : [shownText(held.body)]);
+  const milestone = edit.milestone === null ? null : edit.milestone?.remoteId;
+  if (milestone !== undefined && held.milestoneRemoteId !== milestone) {
+    const title = held.milestoneRemoteId === null ? undefined : store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.title;
+    refuse("milestone", named(typeof title === "string" ? title : held.milestoneRemoteId));
+  }
+  const compare = (field: RemoteIssueField, asked: readonly string[], answered: readonly string[] | undefined) => {
+    if (answered === undefined) refuse(field, null);
+    else if (namesKey(answered) !== namesKey(asked)) refuse(field, answered);
+  };
   if (edit.labels !== undefined) compare("labels", edit.labels, held.labels);
   if (edit.assignees !== undefined) compare("assignees", edit.assignees, held.assignees);
   if (edit.type !== undefined) compare("type", named(edit.type), held.type === undefined ? undefined : named(held.type));

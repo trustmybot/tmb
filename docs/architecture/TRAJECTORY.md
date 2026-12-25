@@ -440,7 +440,7 @@ flowchart LR
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first. Under `sync.enabled = false` a change to its labels, type, assignees or priority is refused, naming that key, and the issue's repo when the repo sets it.
 - **Edge case 4.** tmb itself moves an issue's status as a task starts or a pull request opens. The same path runs in the background, and a move the remote did not take is left out: it never holds up the work.
-- **Edge case 5.** With `fields` in `sync.issues.push`, GitHub answers a change to labels, type or assignees without an error but drops it, as it does for an account with no push access. The record takes what the remote answered, and the call says the remote did not take the change and what it holds. Links the same call carried are not written, and the call says so. Of a field the answer leaves out nothing is recorded, and the call says the record keeps what it held. A priority is told by the answer to [its own write](#the-priority-is-a-write-of-its-own), which names the value GitHub holds: when that is not the one asked for, the priority is refused with what GitHub holds and nothing of it is recorded, while the call's other fields GitHub took are recorded.
+- **Edge case 5.** With `fields` in `sync.issues.push`, GitHub answers a change to the milestone, labels, type or assignees without an error but drops it, as it does for an account with no push access; the milestone whatever `sync.issues.push` holds. Every other field is compared with the answer too: a title, a body, a state or a status it does not hold as asked was not taken. The record takes what the remote answered, and the call says the remote did not take the change and what it holds. Links the same call carried are not written, and the call says so. Of a field the answer leaves out nothing is recorded, and the call says the record keeps what it held. A priority is told by the answer to [its own write](#the-priority-is-a-write-of-its-own), which names the value GitHub holds: when that is not the one asked for, the priority is refused with what GitHub holds and nothing of it is recorded, while the call's other fields GitHub took are recorded.
 - **Edge case 6.** The Human changes an issue whose row holds no `remote_updated_at`, so the record never read GitHub's values. tmb cannot tell whether they changed: each edited field whose value on GitHub is not the one asked for is a conflict, as below.
 
 **A field is written only over the value the Human was last shown.** Each edited field is compared with GitHub right before the write. The value shown is the one the record holds, the base, unless the Human [answered a conflict](#a-change-the-remote-did-not-take-yet-is-kept) with its token: then it is the one that token stands for, whatever the record holds by then.
@@ -490,8 +490,8 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 | That it took the change | `applied`, and the field is in `changed` |
 | Nothing, or that it cannot now: no network, no `gh`, no sign-in, a rate limit, a 5xx, an answer that cannot be read | Kept as `waiting`; the call answers with `pending`, not with the field in `changed` |
 | Another value than the one the record last read | Kept as `conflict`, and the call is refused with both values. The call's other fields are kept as `waiting` |
-| A part of the value: the state without its status, or some names of a list | Refused, and the row is `discarded` with what the remote holds, which the refusal says too. [Every older change of the value is over](#when-an-older-change-of-a-value-ends) |
-| A refusal that trying again would not change: no write access, gone, a value it does not take; or an answer that shows it took nothing | Refused, and the row is `discarded` with the reason. An earlier change of the value that waited, or was in conflict, is again the one that counts |
+| A part of the value: the state without its status, or some names of a list | Refused, and the row is `applied_in_part` with what the remote holds, which the refusal says too. [Every older change of the value is over](#when-an-older-change-of-a-value-ends) |
+| A refusal that trying again would not change: no write access, gone, a value it does not take; or an answer that shows it took nothing, or leaves the field out | Refused, and the row is `refused` with the reason. An earlier change of the value that waited, or was in conflict, is again the one that counts |
 
 **The Human is shown what waits in three places outside the issue itself.**
 
@@ -507,9 +507,9 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 
 | State | Who moves it | To | When |
 |---|---|---|---|
-| `sending` | The call that made it | `applied`, `waiting`, `conflict` or `discarded` | The call ends: the remote took it, could not take it now, holds another value, or refused it for good or took only a part |
+| `sending` | The call that made it | `applied`, `waiting`, `conflict`, `refused` or `applied_in_part` | The call ends: the remote took it, could not take it now, holds another value, took none of it for good, or took only a part |
 | `sending` | A newer edit | `discarded` | The newer one landed, whole or in part, waits or is in conflict |
-| `discarded`, as replaced | The call or the sync that sent it | `applied` | Its own send landed after all. No other settled row changes |
+| `discarded`, as replaced | The call or the sync that sent it | `applied` or `applied_in_part` | Its own send landed after all, whole or in part. No other settled row changes |
 | `sending` | A sync | `waiting` | The mark ran out, as the run was killed |
 | `waiting` | A sync | `applied`, `superseded` or `conflict` | It sent the change, or found what GitHub holds |
 | `conflict` | A sync | `conflict` | GitHub's value changed again, which it shows in `theirs` |
@@ -534,8 +534,17 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 - **Example, held already.** A close waits, and the Human then sets In review, which GitHub drops while the issue is open. "Open" is a part of that later edit, and the close would undo it, so the close is over.
 - **Example, both came to nothing.** "First" cannot reach GitHub while "Second" is on its way, so it waits beneath it. GitHub refuses "Second" for good, and the next sync sends "First".
 - **An answer to a conflict taken in part** ends the conflict the same way. One a sync sent stays a conflict that says what GitHub holds, and no longer has the value and the token from before the write.
-- **Edge case.** GitHub's answer leaves the field out, so it is not known whether it took anything. The older change counts again, but the value stays [guarded](#the-guard-of-a-value), so the Human is asked before it is sent.
+- **Edge case.** GitHub's answer leaves the field out, so it is not known whether it took anything. The row is `refused` and says so. The older change counts again, but the value stays [guarded](#the-guard-of-a-value), so the Human is asked before it is sent.
 - **Edge case.** A send lands after a newer edit began to wait. Its row is `applied`, as it was made, and the newer one still waits.
+
+**The states say how a change ended, and `why` only words it for a person.** tmb's automatic close respects a state or a status the Human named, by [the rule on closing an issue](ISSUES.md#closing-an-issue):
+
+| The change of the state is | It holds the close back |
+|---|---|
+| `sending`, `waiting`, `conflict`, `applied`, `applied_in_part`, `refused` | Yes: the Human asked for it, whatever GitHub did with it |
+| `discarded`, `superseded` | No: they took it back or asked for another later, which counts itself, or GitHub's newer change stands |
+
+- **Edge case.** A call names a new body and the state the issue shows already. That state is no change to send, so its row is `applied` from the start, and it holds the close back as any other.
 
 **The next sync sends what waits.** After it read a repo's issues, under the same claim that keeps two polls apart, it sends each `waiting` row through the same writer, compared with the row's own base, and records what the remote then holds as the Human's change.
 
@@ -545,8 +554,11 @@ stateDiagram-v2
     sending --> applied: the remote took it, or holds it already
     sending --> waiting: the remote is out of reach, or the run was killed
     sending --> conflict: the remote holds another value
-    sending --> discarded: the remote refuses it for good or takes only a part, or a newer edit takes its place
+    sending --> refused: the remote takes none of it, for good
+    sending --> applied_in_part: the remote takes only a part
+    sending --> discarded: a newer edit takes its place
     discarded --> applied: replaced while its own send was on its way, which landed
+    discarded --> applied_in_part: the same, and the remote took only a part
     waiting --> applied: the remote took it, or holds it already
     waiting --> superseded: the remote's change is newer
     waiting --> conflict: the Human's change is newer, the value is guarded, or the remote refuses it for good

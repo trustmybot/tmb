@@ -1530,7 +1530,7 @@ describe("the guard of a value on GitHub", () => {
     remote.inTheWay.write = async () => (isSent.resolve(), await isShown.promise, status(422));
     await refusal(edit(remote.writer, { title: "Mine 2" }));
     await sync;
-    expect(changes()).toMatchObject([{ value: "Mine", state: "conflict", theirs: { value: "Theirs" } }, { value: "Mine 2", state: "discarded" }]);
+    expect(changes()).toMatchObject([{ value: "Mine", state: "conflict", theirs: { value: "Theirs" } }, { value: "Mine 2", state: "refused" }]);
     expect(guardOf("title")).toMatchObject({ sent: false });
   });
 
@@ -1850,7 +1850,7 @@ describe("a newer edit GitHub takes only in part, or not at all, over an older c
     expect(message).toMatch(/Your earlier change to its [a-z, ]+ is over/);
     expect(message).toContain(REPLACED_IT);
     expect(message).not.toContain("still waits");
-    expect(rowsOf(field)).toEqual(["discarded", "discarded"]);
+    expect(rowsOf(field)).toEqual(["discarded", "applied_in_part"]);
     const held = structuredClone(remote.issue());
     for (let sync = 0; sync < 2; sync++) await poll(remote);
     expect(remote.sent).toEqual([]);
@@ -1866,7 +1866,7 @@ describe("a newer edit GitHub takes only in part, or not at all, over an older c
     await edit(down, older);
     takes(remote, {});
     expect((await refusal(edit(remote.writer, newer))).message).toEndWith(`Your earlier change to its ${field} is kept and still waits.`);
-    expect(rowsOf(field)).toEqual(["waiting", "discarded"]);
+    expect(rowsOf(field)).toEqual(["waiting", "refused"]);
     await poll(remote);
     expect(remote.sent).toEqual([sent]);
   });
@@ -1883,7 +1883,7 @@ describe("a newer edit GitHub takes only in part, or not at all, over an older c
     const { remote, token } = await inConflict();
     takes(remote, part);
     expect((await refusal(edit(remote.writer, { assignees: answer, replace_remote: { assignees: token } }))).message).toContain(REPLACED_IT);
-    expect(rowsOf("assignees")).toEqual(["discarded", "discarded"]);
+    expect(rowsOf("assignees")).toEqual(["discarded", "applied_in_part"]);
     await poll(remote);
     expect(remote.sent).toEqual([]);
   });
@@ -1906,9 +1906,23 @@ describe("a newer edit GitHub takes only in part, or not at all, over an older c
     if (end !== "lands") remote.inTheWay.write = () => ((remote.inTheWay.write = undefined), status(422));
     second.resolve();
     await newer;
-    expect(rowsOf("title")).toEqual(end === "lands" ? ["discarded", "applied"] : ["waiting", "discarded"]);
+    expect(rowsOf("title")).toEqual(end === "lands" ? ["discarded", "applied"] : ["waiting", "refused"]);
     await poll(remote);
     expect(remote.issue().title).toBe(end === "lands" ? "Second" : "First");
+  });
+
+  test.each(["a call", "a sync"])("a send of %s that GitHub takes in part after a newer edit began to wait says so, and the newer one still waits", async (by) => {
+    const remote = await ready();
+    if (by === "a sync") await edit(down, { assignees: ["cy", "ghost"] });
+    remote.inTheWay.write = async () => {
+      remote.inTheWay.write = undefined;
+      await edit(down, { assignees: ["dan"] });
+      remote.change({ assignees: names("login", ["cy"]) }, later(0));
+      return ok(remote.issue());
+    };
+    if (by === "a sync") await poll(remote);
+    else await refusal(edit(remote.writer, { assignees: ["cy", "ghost"] }));
+    expect(rowsOf("assignees")).toEqual(["applied_in_part", "waiting"]);
   });
 
   test("a send that lands after a newer edit began to wait is applied, a sync's too", async () => {

@@ -346,8 +346,11 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     if (why !== null) return { ...refused(why, answer, now), ...unheardOf(answer) };
     try {
       const said = JSON.parse((answer as Sent).body) as Record<string, unknown>;
+      const unsaid = sending.filter((field) => !(field in said));
+      const unknown = unsaid.filter((field) => !(["type", "labels", "assignees"] as RemoteIssueField[]).includes(field));
+      if (unknown.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unknown.join(", ")}; the change may have reached GitHub, and the next sync brings in what it holds`, temporary: true, unheard: true };
       const after = toIssue(said, target.remote);
-      issue = stateOf(after);
+      issue = Object.fromEntries(Object.entries(stateOf(after)).filter(([field]) => !(unsaid as string[]).includes(field))) as RemoteIssueState;
       // Of a field its answer leaves out nothing is known.
       wrote = writtenValues(target, sending.filter((field) => field in said), held, after);
     } catch {
