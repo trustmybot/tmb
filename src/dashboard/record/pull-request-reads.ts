@@ -74,14 +74,22 @@ export type PullRequestTask = Named & {
   work_ms: number | null;
   issue: Named;
 };
+/** A pull request as the tasks bound to it name it; `number` is null when its url ends in none. */
+export type BoundPullRequest = { id: string; number: number | null; title: string | null; state: string; url: string; draft: boolean; merged: boolean; opened_at: string; merged_at: string | null };
+/** How an issue's tasks, the abandoned left out, are shared out: `here` in this pull request, the rest in `elsewhere`, oldest pull request first, or in none yet. */
+export type IssueTaskShare = { issue: Named; here: number; total: number; elsewhere: Array<BoundPullRequest & { tasks: number }>; in_no_pull_request: number };
+/** An issue's tasks bound to one pull request, oldest first; `pull_request` is null for those bound to none. */
+export type TaskGroup = { pull_request: BoundPullRequest | null; tasks: PullRequestTask[] };
 /** GET /api/pull-requests/:id. */
 export type PullRequestDetail = {
   pull_request: PullRequestRow & DescriptionAndSize;
   failed_checks: FailedRemoteCheck[];
   /** The issues it closes, each by its number, with the record's own issue when it holds one. */
   issues: Array<{ number: number; url: string; issue: Named | null }>;
-  /** Its task, or the tasks of its feature branch. */
+  /** The tasks bound to it, of its feature branch or its own. */
   tasks: PullRequestTask[];
+  /** One entry for each issue it closes that the record holds and each issue of its tasks, oldest issue first. */
+  issue_tasks: IssueTaskShare[];
 };
 
 const PULL_REQUEST_SQL = `
@@ -108,7 +116,12 @@ SELECT c.value AS number, i.id, i.title, i.state FROM pull_requests p JOIN json_
 LEFT JOIN issues i ON i.remote = p.remote AND i.remote_url LIKE '%/issues/' || c.value
 WHERE p.id = ? ORDER BY c.value`;
 
-export function pullRequestDetail(db: Database, store: Store, id: string, tasksOf: (taskId: string | null, featureId: string | null) => PullRequestTask[]): PullRequestDetail | null {
+export function pullRequestDetail(
+  db: Database,
+  store: Store,
+  id: string,
+  tasksOf: (pullRequest: { id: string; task_id: string | null; feature_id: string | null }, closedIssues: string[]) => Pick<PullRequestDetail, "tasks" | "issue_tasks">,
+): PullRequestDetail | null {
   const found = db.query(`${PULL_REQUEST_SQL} WHERE p.id = ?`).get(id) as StoredRow | null;
   if (found === null) return null;
   const closed = db.query(CLOSED_ISSUES_SQL).all(id) as Array<{ number: number } & (Named | Record<keyof Named, null>)>;
@@ -116,8 +129,67 @@ export function pullRequestDetail(db: Database, store: Store, id: string, tasksO
     pull_request: { ...shaped(found), ...(db.query("SELECT body, additions, deletions, changed_files, commit_count FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
     failed_checks: failedRemoteChecks(store, { pullRequestIds: [id] }),
     issues: closed.map(({ number, ...issue }) => ({ number, url: found.url.replace(/\/pull\/\d+$/, `/issues/${number}`), issue: issue.id === null ? null : issue })),
-    tasks: tasksOf(found.task_id, found.feature_id),
+    ...tasksOf(found, closed.flatMap((issue) => (issue.id === null ? [] : [issue.id]))),
   };
+}
+
+/** What the binding rule reads of a task; `closed_at` is null while it is not done. */
+export type BindableTask = { id: string; feature_id: string | null; commit_sha: string | null; closed_at: string | null };
+/** A pull request of a task's branch; `ended_at` is null while it is open, and `commits_read` says the record holds its whole commit list. */
+type BranchPullRequest = BoundPullRequest & { ended_at: string | null; commits_read: boolean; holds: (commit: string) => boolean };
+
+/**
+ * The one pull request a task belongs to, of `ofBranch`, its branch's pull requests oldest first: the earliest whose
+ * commits hold the task's commit. An ended one before it whose list cannot tell, as it was not read in full, takes the
+ * task when it ended at or after the task closed, the earliest such. With neither, the task goes to the newest open
+ * one. Null when none takes it.
+ */
+export function pullRequestOfTask<P extends Pick<BranchPullRequest, "ended_at" | "commits_read" | "holds">>(task: BindableTask, ofBranch: readonly P[]): P | null {
+  const commit = task.commit_sha;
+  const holder = commit === null ? -1 : ofBranch.findIndex((pullRequest) => pullRequest.holds(commit));
+  const closed = task.closed_at === null ? null : Date.parse(task.closed_at);
+  const byTime = (holder === -1 ? ofBranch : ofBranch.slice(0, holder)).find(
+    (pullRequest) => pullRequest.ended_at !== null && closed !== null && (commit === null || !pullRequest.commits_read) && Date.parse(pullRequest.ended_at) >= closed,
+  );
+  return byTime ?? ofBranch[holder] ?? ofBranch.findLast((pullRequest) => pullRequest.ended_at === null) ?? null;
+}
+
+const BRANCH_PULL_REQUESTS_SQL = `
+SELECT p.id, p.url, p.title, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.task_id, p.feature_id, p.head_commit, p.commits_cut, p.remote_merged_at AS merged_at,
+  COALESCE(p.remote_created_at, p.created_at) AS opened_at, COALESCE(p.remote_merged_at, p.remote_closed_at, p.updated_at) AS last_at
+FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id
+WHERE p.task_id IN (SELECT value FROM json_each(?1)) OR p.feature_id IN (SELECT value FROM json_each(?2))`;
+const HELD_COMMITS_SQL = "SELECT pull_request_id, commit_sha FROM pull_request_commits WHERE pull_request_id IN (SELECT value FROM json_each(?1)) AND commit_sha IN (SELECT value FROM json_each(?2))";
+
+type StoredBranchPullRequest = Omit<BoundPullRequest, "number" | "draft" | "merged"> & { draft: number; task_id: string | null; feature_id: string | null; head_commit: string | null; commits_cut: number | null; last_at: string };
+
+/** The pull request each task given is bound to, by pullRequestOfTask over its feature branch's pull requests, else its own; null for a task none takes. Two reads, whatever the number of tasks. */
+export function taskBindings(db: Database, tasks: readonly BindableTask[]): Map<string, BoundPullRequest | null> {
+  const json = (values: Array<string | null>) => JSON.stringify([...new Set(values.filter((value) => value !== null))]);
+  const stored = db.query(BRANCH_PULL_REQUESTS_SQL).all(json(tasks.map((task) => task.id)), json(tasks.map((task) => task.feature_id))) as StoredBranchPullRequest[];
+  const held = Map.groupBy(db.query(HELD_COMMITS_SQL).all(json(stored.map((row) => row.id)), json(tasks.map((task) => task.commit_sha))) as Array<{ pull_request_id: string; commit_sha: string }>, (row) => row.pull_request_id);
+  const ofWork = new Map<string, BranchPullRequest[]>();
+  for (const { task_id, feature_id, head_commit, commits_cut, last_at, draft, ...row } of stored.sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1))) {
+    const commits = new Set((held.get(row.id) ?? []).map((commit) => commit.commit_sha));
+    const pullRequest: BranchPullRequest = {
+      ...row,
+      number: Number(/\/pull\/(\d+)$/.exec(row.url)?.[1] ?? Number.NaN) || null,
+      draft: draft === 1,
+      merged: row.state === "merged",
+      ended_at: row.state === "open" ? null : last_at,
+      commits_read: commits_cut === 0,
+      holds: (commit) => commit === head_commit || commits.has(commit),
+    };
+    for (const work of [task_id, feature_id]) if (work !== null) ofWork.set(work, [...(ofWork.get(work) ?? []), pullRequest]);
+  }
+  return new Map(
+    tasks.map((task) => {
+      const bound = pullRequestOfTask(task, ofWork.get(task.feature_id ?? "") ?? ofWork.get(task.id) ?? []);
+      if (bound === null) return [task.id, null];
+      const { ended_at, commits_read, holds, ...pullRequest } = bound;
+      return [task.id, pullRequest];
+    }),
+  );
 }
 
 /** The pull request a task shows: its own, else its feature branch's, the newest tmb linked of each; one linked by evidence only traces to the work. */

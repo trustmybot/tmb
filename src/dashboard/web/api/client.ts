@@ -120,6 +120,8 @@ export interface IssueDetail {
   comments: Row[];
   decision_in_force: string | null;
   tasks: Row[];
+  /** Its tasks grouped by the pull request each is bound to, oldest pull request first; a last group, `pull_request` null, holds those bound to none. */
+  task_groups: TaskGroup[];
   milestones: string[];
   /** The sidebar's fields the engine refuses to change here, as the issue is mirrored; none for a local issue. */
   changed_on_remote: string[];
@@ -131,6 +133,37 @@ export interface PullRequestDetail {
   failed_checks: FailedRemoteCheck[];
   /** `issue` is null when the record holds no issue of that number. */
   issues: Array<{ number: number; url: string; issue: TitledState | null }>;
+  /** The tasks bound to it: each task is bound to at most one pull request. */
+  tasks: PullRequestTask[];
+  /** One entry for each issue it closes that the record holds and each issue of its tasks. */
+  issue_tasks: IssueTaskShare[];
+}
+
+/** A pull request as the tasks bound to it name it; `number` is null when its url ends in none. */
+export interface BoundPullRequest {
+  id: string;
+  number: number | null;
+  title: string | null;
+  state: string;
+  url: string;
+  draft: boolean;
+  merged: boolean;
+  opened_at: string;
+  merged_at: string | null;
+}
+
+/** How an issue's tasks, the abandoned left out, are shared out: `here` in this pull request, the rest in `elsewhere`, oldest pull request first, or in none yet. */
+export interface IssueTaskShare {
+  issue: TitledState;
+  here: number;
+  total: number;
+  elsewhere: Array<BoundPullRequest & { tasks: number }>;
+  in_no_pull_request: number;
+}
+
+/** An issue's tasks bound to one pull request, oldest first. */
+export interface TaskGroup {
+  pull_request: BoundPullRequest | null;
   tasks: PullRequestTask[];
 }
 

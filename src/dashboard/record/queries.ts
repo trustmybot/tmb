@@ -37,6 +37,7 @@ import {
   tasksOfBranchReviews,
   type ToolUse,
   type UsageSource,
+  ABANDONED,
   DAY_MS,
   IN_PROGRESS,
   IN_REVIEW,
@@ -159,7 +160,7 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { type Connections, latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns, sessionLiveness } from "./live-work.ts";
-import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
+import { type BoundPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, withPullRequests } from "./pull-request-reads.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
 export type Row = Record<string, unknown>;
@@ -819,6 +820,10 @@ const figureChange = (measure: CompareMeasure, before: ComparedFigure, after: Co
 
 /** The task states an event sets when it closes a task: done, and the name an older event used for it. */
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
+/** When task `t` was last marked done; its one parameter is the JSON list of the names done has had. */
+const CLOSED_AT_SQL = "(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)";
+/** Orders pull requests oldest first by when each was opened, then by id. */
+const byOpening = (a: BoundPullRequest, b: BoundPullRequest) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1);
 const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
 
 /**
@@ -1221,6 +1226,7 @@ export class RecordQueries {
       comments,
       decision_in_force: decision?.id ?? null,
       tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map(taskRow),
+      task_groups: this.taskGroups(id),
       milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
   }
@@ -1321,16 +1327,72 @@ export class RecordQueries {
   }
 
   pullRequestDetail(id: string): PullRequestDetail | null {
-    return pullRequestDetail(this.db, this.store, id, (taskId, featureId) => this.pullRequestTasks(taskId, featureId));
+    return pullRequestDetail(this.db, this.store, id, (pullRequest, closedIssues) => this.pullRequestTasks(pullRequest, closedIssues));
   }
 
-  /** A pull request's task, or its feature branch's tasks, from the rows the Tasks page lists, each with its issue, its newest worker run's host and model and how long its ended worker runs took. */
-  private pullRequestTasks(taskId: string | null, featureId: string | null): PullRequestTask[] {
-    const listed = this.all(`${TASK_LIST_SQL} WHERE t.id = ?1 OR t.feature_id = ?2 ORDER BY t.id`, taskId as string, featureId as string).map(taskRow);
+  /** The tasks bound to a pull request, and how each issue it closes or serves shares its tasks out between this pull request and others. */
+  private pullRequestTasks(pullRequest: { id: string; task_id: string | null; feature_id: string | null }, closedIssues: string[]): Pick<PullRequestDetail, "tasks" | "issue_tasks"> {
+    const ofIssues = this.all(
+      "SELECT t.id, t.issue_id, t.feature_id, t.commit_sha, t.state FROM tasks t WHERE t.issue_id IN (SELECT issue_id FROM tasks WHERE id = ?1 OR feature_id = ?2 UNION SELECT value FROM json_each(?3)) ORDER BY t.id",
+      pullRequest.task_id as string,
+      pullRequest.feature_id as string,
+      JSON.stringify(closedIssues),
+    );
+    const closings = this.closingsOf(ofIssues);
+    const boundTo = this.bindings(ofIssues, closings);
+    const here = (task: Row) => boundTo.get(String(task.id))?.id === pullRequest.id;
+    const issueIds = [...new Set([...closedIssues, ...ofIssues.filter(here).map((task) => String(task.issue_id))])].sort();
+    const counted = Map.groupBy(ofIssues.filter((task) => task.state !== ABANDONED), (task) => String(task.issue_id));
+    const issues = new Map(this.all("SELECT i.id, i.title, i.state FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))", JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue]));
+    return {
+      tasks: this.asPullRequestTasks(this.all(`${TASK_LIST_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow), closings),
+      issue_tasks: issueIds.map((id) => {
+        const tasks = counted.get(id) ?? [];
+        const elsewhere = new Map<string, BoundPullRequest & { tasks: number }>();
+        for (const task of tasks) {
+          const other = boundTo.get(String(task.id)) ?? null;
+          if (other !== null && other.id !== pullRequest.id) elsewhere.set(other.id, { ...other, tasks: (elsewhere.get(other.id)?.tasks ?? 0) + 1 });
+        }
+        const issue = issues.get(id)!;
+        return {
+          issue: { id, title: String(issue.title), state: String(issue.state) },
+          here: tasks.filter(here).length,
+          total: tasks.length,
+          elsewhere: [...elsewhere.values()].sort(byOpening),
+          in_no_pull_request: tasks.filter((task) => (boundTo.get(String(task.id)) ?? null) === null).length,
+        };
+      }),
+    };
+  }
+
+  /** An issue's tasks grouped by the pull request each is bound to, oldest pull request first, those bound to none last. */
+  private taskGroups(issueId: string): TaskGroup[] {
+    const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow);
+    const closings = this.closingsOf(listed);
+    const boundTo = this.bindings(listed, closings);
+    const groups = Map.groupBy(this.asPullRequestTasks(listed, closings), (task) => boundTo.get(task.id) ?? null);
+    const unbound = groups.get(null);
+    return [
+      ...[...groups].flatMap(([pull_request, tasks]) => (pull_request === null ? [] : [{ pull_request, tasks }])).sort((a, b) => byOpening(a.pull_request, b.pull_request)),
+      ...(unbound === undefined ? [] : [{ pull_request: null, tasks: unbound }]),
+    ];
+  }
+
+  /** The pull request each task is bound to, by the one rule every read shares. */
+  private bindings(tasks: Row[], closings: Row[]): Map<string, BoundPullRequest | null> {
+    const closedAt = new Map(closings.map((task) => [task.id, task.at as string | null]));
+    return taskBindings(
+      this.db,
+      tasks.map((task) => ({ id: String(task.id), feature_id: task.feature_id as string | null, commit_sha: task.commit_sha as string | null, closed_at: closedAt.get(task.id) ?? null })),
+    );
+  }
+
+  /** The tasks given as a pull request's page draws them, from the rows the Tasks page lists: each with its issue, its newest worker run's host and model and how long its ended worker runs took. */
+  private asPullRequestTasks(listed: Row[], closings: Row[]): PullRequestTask[] {
     const ids = JSON.stringify(listed.map((task) => task.id));
     const workOf = Map.groupBy(this.all(WORKER_RUNS_SQL, WORKER, ids), (run) => run.task_id);
     const issueStates = new Map(this.all("SELECT i.id, i.state FROM issues i WHERE i.id IN (SELECT t.issue_id FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?)))", ids).map((issue) => [issue.id, String(issue.state)]));
-    return this.listedTasks(listed, [], this.closings(undefined)).map((task): PullRequestTask => {
+    return this.listedTasks(listed, [], closings).map((task): PullRequestTask => {
       const work = workOf.get(task.id) ?? [];
       const newest = work.at(-1);
       const ended = work.filter((run) => run.ended_at !== null);
@@ -2582,9 +2644,13 @@ export class RecordQueries {
 
   /** The done tasks, each with when it was last marked done, null when no event tells. */
   private closings(repo: string | undefined): Row[] {
-    const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
-    const read = narrowed(repo, `SELECT t.id, t.issue_id, t.title, ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
+    const read = narrowed(repo, `SELECT t.id, t.issue_id, t.title, ${CLOSED_AT_SQL} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
     return this.all(read.sql, ...(repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [repo, JSON.stringify(DONE_NAMES), DONE]));
+  }
+
+  /** The done ones of the tasks given, as closings reads them. */
+  private closingsOf(tasks: Row[]): Row[] {
+    return this.all(`SELECT t.id, t.issue_id, t.title, ${CLOSED_AT_SQL} AS at FROM tasks t WHERE t.state = ? AND t.id IN (SELECT value FROM json_each(?))`, JSON.stringify(DONE_NAMES), DONE, JSON.stringify(tasks.map((task) => task.id)));
   }
 
   private closedTasks(window: InsightWindow, repo: string | undefined): { tasks: Array<{ day: string; issueKey: string }>; notMeasured: number } {
