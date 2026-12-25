@@ -53,10 +53,17 @@ export type RoleRun = {
 
 /**
  * A host's command: its argv, what it reads on stdin (which is ended at once when there is none),
- * `warning` saying what the host will not do in the folder the command runs in, and `env` holding
- * environment variables to set or (with undefined) remove from the inherited environment.
+ * `warning` saying what the host will not do in the folder the command runs in, `env` holding
+ * environment variables to set or (with undefined) remove from the inherited environment, and
+ * `unsetEnvPrefixes` naming prefixes of inherited environment variables to remove before `env` is applied.
  */
-export type HostCommand = { readonly argv: string[]; readonly stdin?: string; readonly warning?: string; readonly env?: Readonly<Record<string, string | undefined>> };
+export type HostCommand = {
+  readonly argv: string[];
+  readonly stdin?: string;
+  readonly warning?: string;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly unsetEnvPrefixes?: readonly string[];
+};
 
 /** A host's own run of one prompt as a role, `prompt` opening with the start line, `folder` where it runs and `projectDir` the project folder tmb resolved for the start. */
 export type RoleCommand = (role: RoleRun, prompt: string, folder: string, projectDir: string) => HostCommand;
@@ -86,6 +93,18 @@ export function registerRoleCommand(id: string, command: RoleCommand): void {
 /** How host `id` runs a role as a command, or null while no adapter registered it. */
 export function roleCommandOf(id: string): RoleCommand | null {
   return roleCommands.get(id) ?? null;
+}
+
+const interactiveCommands = new Map<string, RoleCommand>();
+
+/** Records how host `id` runs an interactive local session as a role; a later call for the same id replaces it. */
+export function registerInteractiveCommand(id: string, command: RoleCommand): void {
+  interactiveCommands.set(id, command);
+}
+
+/** How host `id` runs an interactive local session as a role, or null while no adapter registered it. */
+export function interactiveCommandOf(id: string): RoleCommand | null {
+  return interactiveCommands.get(id) ?? null;
 }
 
 /** An effort's name: a word, so a model's name that holds a colon followed by a number is kept whole. */

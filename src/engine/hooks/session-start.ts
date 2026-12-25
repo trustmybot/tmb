@@ -153,12 +153,14 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * How the host takes the session start. `withRole` puts the role in the same text as the state;
  * without it the host takes the role apart, from `sessionRole`. `budget` is the most characters
  * the state's text may have, below the host's cap on one text: tmb shortens its own lists to fit,
- * so the host never cuts it. `hostNote` is the adapter's own line for the planner, which the
+ * so the host never cuts it. `opening` is the adapter's own text that opens the whole session
+ * start, before the unattended section, the role and the state, so a host that cuts the middle of
+ * a long text never cuts it. `hostNote` is the adapter's own line for the planner, which the
  * state's text opens with. `hostFamily` is the model family the planner's attribution line names
  * when `model`, the one the host names at this start, is absent or unknown; with no `hostFamily`
  * the lines are not given. The adapter names them; with no budget nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string };
+export type SessionStartTexts = { withRole: boolean; budget?: number; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -172,12 +174,12 @@ function hostNoteSection(hostNote: string | undefined): string {
  * The two lines an entry recorded in tmb and a post on the remote end with, each under what it is for; empty when the adapter
  * names no family. Posts take none where the `attribution` setting is off; where repos differ, it names those.
  */
-function attributionSection(store: Store, projectDir: string, { hostFamily, model }: SessionStartTexts): string {
+function attributionSection(store: Store, projectDir: string, { hostFamily, model, local }: SessionStartTexts): string {
   const by = reposByValue(readSettings(store), attributionOn);
   if (hostFamily === undefined) return "";
   const without = by.has(false) ? `; one posted to ${by.get(false)!.join(" or ")} ends with none` : "";
   const posts = by.has(true) ? `so does a body posted to the remote${without}` : "a body posted to the remote ends with none";
-  const { human, planner } = attributionLines(model, hostFamily);
+  const { human, planner } = attributionLines(model, hostFamily, local);
   return `${ATTRIBUTION_HEADING}\n\nAn issue's body, a note and a decision recorded in tmb end with one of these as the last line, and ${posts}.\n\nThe user agreed the text or asked for it:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
 }
 
@@ -206,11 +208,12 @@ export function sessionStartContext(
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
   activity?: ActivityProbe,
-  main: Pick<MainSession, "folder" | "folderIsFallback" | "start"> & MainPrompt = {},
+  main: Pick<MainSession, "folder" | "folderIsFallback" | "start" | "localSession"> & MainPrompt = {},
 ): string {
-  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start }, { prompt: main.prompt, requestedModel: main.requestedModel });
+  const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start, localSession: main.localSession }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity }).context(texts);
+  const effectiveTexts = main.localSession === undefined ? texts : { ...texts, model: main.localSession.model, local: true };
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity }).context(effectiveTexts);
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */
@@ -387,13 +390,14 @@ class SessionStart {
     const { projectDir, unattended, host } = this.options;
     this.writeMarkers = texts.writeMarkers ?? [];
     const reviewer = reviewsHere(projectDir, host);
+    const opening = texts.opening === undefined || texts.opening.trim() === "" ? "" : texts.opening.trim();
     const head = unattended ? UNATTENDED_SECTION : "";
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
-    // The head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
-    const taken = [head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
+    // The opening, the head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
+    const taken = [opening, head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
     const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
     const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget) : this.plannerState(budget, texts);
-    return joined([head, role, state]);
+    return joined([opening, head, role, state]);
   }
 
   /**

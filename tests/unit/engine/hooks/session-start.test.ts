@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { DOCTOR_HEADING, handleEvent, HOST_NOTE_HEADING, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { areaLine, BROKEN_CONCEPTS_MAX } from "../../../../src/engine/session/project-map.ts";
@@ -70,14 +70,42 @@ describe("session start", () => {
     expect(context()).toBe(plannerRole);
   });
 
-  test("cuts a state that no shorter list fits at its budget, and says which tools show the rest", () => {
+  test("cuts a state that no shorter list fits at its budget, keeping hostNote whole and saying which tools show the rest", () => {
     withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
     const budget = 2_000;
-    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => "finding ".repeat(1_000), texts: { withRole: false, budget } }).context;
+    const hostNote = "Keep this host instruction intact even when the state is cut.";
+    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => "finding ".repeat(1_000), texts: { withRole: false, budget, hostNote } }).context;
     expect(text.length).toBeLessThanOrEqual(budget);
     expect(text).not.toContain("# You are bro");
+    expect(text).toStartWith(`${HOST_NOTE_HEADING}\n\n${hostNote}`);
     expect(text).toContain("Resume me");
     expect(text).toContain("issue_list, task_list, settings_get and code_graph_map show the rest");
+  });
+
+  test("places texts.opening before unattended, role and state, counts it against budget, and leaves output unchanged when omitted or blank", () => {
+    withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
+    const plain = handleEvent({ type: "session-start", projectDir: project, unattended: true, texts: { withRole: true, hostNote: "Host line." } }).context;
+    const blank = handleEvent({ type: "session-start", projectDir: project, unattended: true, texts: { withRole: true, opening: "   ", hostNote: "Host line." } }).context;
+    expect(blank).toBe(plain);
+
+    const opening = "Open with this instruction first.";
+    const withOpening = handleEvent({ type: "session-start", projectDir: project, unattended: true, texts: { withRole: true, opening, hostNote: "Host line." } }).context;
+    expect(withOpening).toStartWith(`${opening}\n\n## Unattended run`);
+    expect(withOpening.indexOf(opening)).toBeLessThan(withOpening.indexOf("## Unattended run"));
+    expect(withOpening.indexOf("## Unattended run")).toBeLessThan(withOpening.indexOf("# You are bro"));
+    expect(withOpening.indexOf("# You are bro")).toBeLessThan(withOpening.indexOf(`${HOST_NOTE_HEADING}\n\nHost line.`));
+    expect(withOpening.slice(`${opening}\n\n`.length)).toBe(plain);
+
+    const budget = 1_500;
+    const fitted = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: false,
+      doctor: () => "finding ".repeat(1_000),
+      texts: { withRole: false, budget, opening },
+    }).context;
+    expect(fitted).toStartWith(`${opening}\n\n`);
+    expect(fitted.length).toBeLessThanOrEqual(budget);
   });
 
   // trustmybot/tmb#268: the doctor heading names the program that runs, as the line under it does.

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { call, callAnswer, connect, env, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./entry-points-harness.ts";
+import { call, callAnswer, connect, env, human, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./entry-points-harness.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
@@ -86,6 +86,47 @@ describe("tool server", () => {
       const issue = await callAnswer(client, "issue_create", { title: "Served issue", role: "planner" });
       const decision = await callAnswer(client, "issue_note", { issue_id: issue.id, kind: "decision", body: "Go", role: "planner" });
       expect(decision).toMatchObject({ author: `planner (${family})`, unsigned: expect.stringContaining("not the user's") });
+    } finally {
+      await client.close();
+    }
+  });
+
+  test.each([
+    ["claude-code", "gpt-oss:20b", "gpt-oss"],
+    ["codex", "qwen3.8:27b", "qwen3-8"],
+    ["claude-code", "hf.co/x/Llama-3:Q4", "Llama-3"],
+    ["codex", "7b", "Local"],
+  ])("in a local planner session on %s with %s, an unsigned note is stored with %s", async (host, model, family) => {
+    const project = newGitProject();
+    tmb(["init"], project);
+    const client = await connect(project, host, { TMB_LOCAL_SERVER: "http://127.0.0.1:11434", TMB_LOCAL_MODEL: model });
+    try {
+      const issue = await callAnswer(client, "issue_create", { title: "Local issue", role: "planner" });
+      const note = await callAnswer(client, "issue_note", { issue_id: issue.id, kind: "note", body: "Local note", role: "planner" });
+      expect(note.author).toBe(`planner (${family})`);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test.each([
+    ["claude-code", "worker", "task_id=01TESTTASK0000000000000001", "gpt-oss:20b", "gpt-oss"],
+    ["codex", "reviewer", "feature=feat/local", "qwen3.8:27b", "qwen3-8"],
+  ])("in a local %s %s start (%s) on %s, an unsigned note is stored with %s", async (host, role, line, model, family) => {
+    const project = newGitProject();
+    tmb(["init"], project);
+    human(["role", "grant", role, "issue.note"], project);
+    const planner = await connect(project, host);
+    let issueId: string;
+    try {
+      issueId = (await callAnswer(planner, "issue_create", { title: "Local role issue", role: "planner" })).id;
+    } finally {
+      await planner.close();
+    }
+    const client = await connect(project, host, { TMB_START_LINE: line, TMB_START_ID: `start-${role}`, TMB_START_MODEL: model });
+    try {
+      const note = await callAnswer(client, "issue_note", { issue_id: issueId, kind: "note", body: "From local role", role });
+      expect(note.author).toBe(`planner (${family})`);
     } finally {
       await client.close();
     }

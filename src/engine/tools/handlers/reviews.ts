@@ -69,7 +69,7 @@ export class FeatureReviewService {
       return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, dir, panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
     if (panel !== null) return this.panelBrief(found, brief, panel);
-    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand);
+    const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
     if (review === null) removeReviewWorktree(store, this.context.projectDir, found);

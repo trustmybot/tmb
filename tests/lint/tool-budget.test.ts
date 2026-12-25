@@ -6,7 +6,7 @@
 // (docs/architecture/MEMORY.md §4).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Tool } from "@modelcontextprotocol/server";
-import { defaultPermissions, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
+import { defaultPermissions, LOCAL_ROLE_TOOLS, localRoleInstruction, plannerRole, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
 import { isOperationName } from "../../src/engine/tools/handlers/index.ts";
 import { ALWAYS_LOAD_KEY, listTools, SERVER_INSTRUCTIONS } from "../../src/engine/tools/server.ts";
 
@@ -49,6 +49,9 @@ function sessionStartOf(role: RoleName): { tools: number; pinned: number; charac
   return { tools: reachable.length, pinned: pinned.length, characters: names + instructions.length + definitions };
 }
 
+/** The most characters a local planner's tool definitions, role text and instruction may hold (trustmybot/tmb#1117). */
+const LOCAL_PLANNER_BUDGET = 45_000;
+
 describe("tool budget", () => {
   test("the check sees every tool", () => {
     expect(tools.length).toBeGreaterThan(0);
@@ -76,4 +79,20 @@ describe("tool budget", () => {
       if (load.characters > budget) throw new Error(`the ${role}'s session-start load (${load.tools} tool names, ${load.pinned} pinned definitions) is ${load.characters} characters, over its ${budget}`);
     });
   }
+
+  test(`the local planner's tool definitions, role text and instruction are under ${LOCAL_PLANNER_BUDGET} characters`, () => {
+    const keep = new Set(LOCAL_ROLE_TOOLS.planner!);
+    const plannerTools = tools.filter((tool) => keep.has(tool.name));
+    expect(plannerTools).toHaveLength(keep.size);
+    const definitions = plannerTools.reduce(
+      (sum, tool) => sum + JSON.stringify({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema, _meta: tool._meta }).length,
+      0,
+    );
+    const instruction = localRoleInstruction("planner", (name) => `mcp__tmb__${name}`);
+    const total = definitions + plannerRole.length + instruction.length;
+    if (total >= LOCAL_PLANNER_BUDGET) {
+      throw new Error(`local planner first-request size is ${total} characters (tools ${definitions}, role ${plannerRole.length}, instruction ${instruction.length}), not under ${LOCAL_PLANNER_BUDGET}`);
+    }
+    expect(total).toBeLessThan(LOCAL_PLANNER_BUDGET);
+  });
 });

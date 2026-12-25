@@ -601,17 +601,22 @@ describe("roleCommand", () => {
       return argv.filter((arg) => arg === flag).length;
     }
 
-    /** Verifies no two variadic list flags sit adjacent in `argv` and `--allowedTools` is last. */
-    function expectSafeListFlags(argv: readonly string[]): void {
-      const flags = argv.filter((arg) => arg.startsWith("--") || arg === "-p");
+    /** Verifies no two variadic list flags sit adjacent in `argv` and `--allowedTools` is the last flag before any `--`. */
+    function expectSafeListFlags(argv: readonly string[], lastFlag = "--allowedTools"): void {
+      const stop = argv.indexOf("--");
+      const beforeStop = stop === -1 ? argv : argv.slice(0, stop);
+      const flags = beforeStop.filter((arg) => arg.startsWith("--") || arg === "-p");
       for (let i = 0; i < flags.length - 1; i++) {
         expect(LIST_FLAGS.has(flags[i]!) && LIST_FLAGS.has(flags[i + 1]!)).toBe(false);
       }
-      expect(flags.at(-1)).toBe("--allowedTools");
+      expect(flags.at(-1)).toBe(lastFlag);
     }
 
-    test("leaves a role with no server with no env", () => {
-      expect(roleCommand(WORKER, "task_id=1").env).toBeUndefined();
+    test("leaves a role with no server with no env and no unsetEnvPrefixes", () => {
+      const cmd = roleCommand(WORKER, "task_id=1");
+      expect(cmd.env).toBeUndefined();
+      expect(cmd.unsetEnvPrefixes).toBeUndefined();
+      expect(cmd.argv).not.toContain("--settings");
     });
 
     test("for a worker in a single-repo project, maps the older model name, sets the effort, limits tools and scrubs env", () => {
@@ -627,9 +632,10 @@ describe("roleCommand", () => {
         server: SERVER,
         capabilities: ["read-files", "edit-files", "run-commands"] as const,
       };
-      const { argv, env } = adapter.roleCommand(role, "task_id=1", worktree, project);
+      const { argv, env, unsetEnvPrefixes } = adapter.roleCommand(role, "task_id=1", worktree, project);
 
       expectSafeListFlags(argv);
+      expect(unsetEnvPrefixes).toEqual(["ANTHROPIC_"]);
       const workerPrompt = flagValue(argv, "-p");
       expect(workerPrompt).toBe(
         `task_id=1\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
@@ -646,6 +652,7 @@ describe("roleCommand", () => {
       const parsedSettings = JSON.parse(flagValue(argv, "--settings")!) as Record<string, unknown>;
       const blankedEnv = Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""]));
       expect(parsedSettings).toEqual({
+        apiKeyHelper: "",
         customHeadersHelper: "",
         modelOverrides: { [LOCAL_RUN.model]: "gpt-oss:20b" },
         env: {
@@ -671,23 +678,13 @@ describe("roleCommand", () => {
       }
 
       expect(env).toEqual({
+        ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
         ANTHROPIC_BASE_URL: SERVER,
         ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
         ANTHROPIC_API_KEY: "",
         CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
         CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
         CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
-        CLAUDE_CODE_ENTRYPOINT: undefined,
-        CLAUDE_CODE_OAUTH_TOKEN: undefined,
-        CLAUDE_CODE_USE_BEDROCK: undefined,
-        CLAUDE_CODE_USE_VERTEX: undefined,
-        CLAUDE_CODE_USE_FOUNDRY: undefined,
-        ANTHROPIC_CUSTOM_HEADERS: undefined,
-        ANTHROPIC_MODEL: undefined,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: undefined,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: undefined,
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: undefined,
-        CLAUDE_CODE_SUBAGENT_MODEL: undefined,
       });
     });
 
@@ -727,8 +724,9 @@ describe("roleCommand", () => {
       const settingsRaw = flagValue(argv, "--settings")!;
       expect(settingsRaw).not.toContain("SECRET_TOKEN");
       expect(settingsRaw).not.toContain("human-session");
-      const parsedSettings = JSON.parse(settingsRaw) as { customHeadersHelper?: unknown; hooks?: unknown; modelOverrides?: unknown; env?: unknown };
-      expect(Object.keys(parsedSettings).sort()).toEqual(["customHeadersHelper", "env", "hooks", "modelOverrides"]);
+      const parsedSettings = JSON.parse(settingsRaw) as { apiKeyHelper?: unknown; customHeadersHelper?: unknown; hooks?: unknown; modelOverrides?: unknown; env?: unknown };
+      expect(Object.keys(parsedSettings).sort()).toEqual(["apiKeyHelper", "customHeadersHelper", "env", "hooks", "modelOverrides"]);
+      expect(parsedSettings.apiKeyHelper).toBe("");
       expect(parsedSettings.customHeadersHelper).toBe("");
       expect(parsedSettings.modelOverrides).toEqual({ [LOCAL_RUN.model]: "qwen3:32b" });
       expect(parsedSettings.env).toEqual({
@@ -789,6 +787,168 @@ describe("roleCommand", () => {
 
       const noCaps = adapter.roleCommand({ ...designer, capabilities: [] }, "agent=designer", project, project);
       expect(flagValue(noCaps.argv, "--tools")).toBe("");
+    });
+
+    test("interactiveCommand opens interactive claude for a local planner in manual mode with tmb tools and the wired role start command allowed", () => {
+      adapter.setup(project, BINARY);
+      const planner = { name: "planner", model: "gpt-oss:20b", effort: "medium", server: SERVER };
+      const { argv, env, unsetEnvPrefixes } = adapter.interactiveCommand!(planner, "fix the login bug", project, project);
+
+      expectSafeListFlags(argv);
+      expect(unsetEnvPrefixes).toEqual(["ANTHROPIC_"]);
+      expect(argv.slice(-2)).toEqual(["--", "fix the login bug"]);
+      expect(argv).not.toContain("-p");
+      expect(argv).not.toContain("--agent");
+      expect(argv).not.toContain("--output-format");
+      expect(argv).not.toContain("--verbose");
+      expect(argv).not.toContain("--disable-slash-commands");
+      expect(flagValue(argv, "--permission-mode")).toBe(LOCAL_RUN.plannerPermissionMode);
+      const allowedIndex = argv.indexOf("--allowedTools");
+      const stopIndex = argv.indexOf("--");
+      expect(allowedIndex).toBeGreaterThan(-1);
+      expect(stopIndex).toBeGreaterThan(allowedIndex);
+      const allowed = argv.slice(allowedIndex + 1, stopIndex);
+      expect(allowed).toEqual(["mcp__tmb", `Bash('${BINARY[0]}' role start *)`]);
+      expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
+      expect(flagValue(argv, "--effort")).toBe("medium");
+      expect(argv).toContain("--strict-mcp-config");
+      expect(flagValue(argv, "--tools")).toBe("Read,Edit,Write,Bash,Skill");
+      const appended = flagValue(argv, "--append-system-prompt");
+      expect(appended).toContain('pass role "planner"');
+      expect(appended).toContain("Start a worker or a reviewer only by running the startOn command of its brief with Bash in the background, then read task_brief or feature_brief when it ends.");
+      expect(appended).not.toMatch(/without asking/i);
+
+      expect(env).toEqual({
+        ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
+        ANTHROPIC_BASE_URL: SERVER,
+        ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+        ANTHROPIC_API_KEY: "",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
+        CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
+        CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "1",
+      });
+
+      const parsedSettings = JSON.parse(flagValue(argv, "--settings")!) as { apiKeyHelper?: unknown; customHeadersHelper?: unknown; modelOverrides?: unknown; env?: unknown };
+      expect(parsedSettings).toEqual({
+        modelOverrides: { [LOCAL_RUN.model]: "gpt-oss:20b" },
+        apiKeyHelper: "",
+        customHeadersHelper: "",
+        env: {
+          ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""])),
+          ANTHROPIC_BASE_URL: SERVER,
+          ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+          ANTHROPIC_API_KEY: "",
+          CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
+          CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
+          CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "1",
+        },
+      });
+      expect(JSON.parse(flagValue(argv, "--mcp-config")!)).toEqual({
+        mcpServers: { tmb: { command: BINARY[0], args: ["mcp", "--host", "claude-code"] } },
+      });
+
+      const disallowed = new Set(flagValue(argv, "--disallowedTools")!.split(","));
+      for (const kept of ["issue_create", "task_start", "task_brief", "feature_brief", "code_graph_scope", "code_graph_find", "settings_get"]) {
+        expect(disallowed.has(`mcp__tmb__${kept}`)).toBe(false);
+      }
+      for (const hidden of ["settings_set", "settings_questions", "doc", "rules_scan", "paper_scan", "skill_eval", "feedback_draft", "code_graph_map"]) {
+        expect(disallowed.has(`mcp__tmb__${hidden}`)).toBe(true);
+      }
+
+      // Multi-word wired command (such as running from source) is shell-quoted word by word.
+      const fromSource = [path.join(tmpdir(), "my bun", "bun"), path.join(tmpdir(), "tmb src", "cli.ts")];
+      adapter.setup(project, fromSource);
+      const sourceCmd = adapter.interactiveCommand!(planner, "plan it", project, project);
+      const sourceAllowed = sourceCmd.argv.slice(sourceCmd.argv.indexOf("--allowedTools") + 1, sourceCmd.argv.indexOf("--"));
+      expect(sourceAllowed).toEqual(["mcp__tmb", `Bash('${fromSource[0]}' '${fromSource[1]}' role start *)`]);
+      expect(sourceCmd.argv.slice(-2)).toEqual(["--", "plan it"]);
+
+      // Opening prompts stay last after `--`; a one-word prompt gets a trailing newline so Claude Code does not match it as a subcommand.
+      for (const [input, expected] of [
+        ["- list issues", "- list issues"],
+        ["mcp", "mcp\n"],
+        ["  mcp  ", "mcp\n"],
+        ["mcp\n", "mcp\n"],
+        ["features", "features\n"],
+      ] as const) {
+        const trickyCmd = adapter.interactiveCommand!(planner, input, project, project);
+        expect(trickyCmd.argv.slice(-2)).toEqual(["--", expected]);
+        expectSafeListFlags(trickyCmd.argv);
+      }
+
+      // With no wired tool server entry, the allowed rule falls back to the running program name.
+      const unwired = adapter.interactiveCommand!(planner, "", project, undefined);
+      const unwiredAllowed = unwired.argv.slice(unwired.argv.indexOf("--allowedTools") + 1);
+      expect(unwiredAllowed[0]).toBe("mcp__tmb");
+      expect(unwiredAllowed[1]).toMatch(/^Bash\(\S+ role start \*\)$/);
+      expect(unwired.argv).not.toContain("--");
+
+      // With no opening words and no effort, neither is passed.
+      const bare = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "", project, project);
+      expect(bare.argv[0]).toBe("claude");
+      expect(bare.argv[1]).toBe("--model");
+      expect(bare.argv).not.toContain("--effort");
+      expect(bare.argv).not.toContain("--");
+      expectSafeListFlags(bare.argv);
+    });
+
+    describe("scrubs every listed credential, provider and model variable for both local role and local planner", () => {
+      const LISTED_SCRUBBED_NAMES = [
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_MANTLE",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        "CLAUDE_CODE_USE_GATEWAY",
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_BETAS",
+        "CLAUDE_CODE_EXTRA_BODY",
+        "CLAUDE_CODE_EXTRA_METADATA",
+        "ANTHROPIC_UNIX_SOCKET",
+        "ANTHROPIC_PROFILE",
+        "ANTHROPIC_IDENTITY_TOKEN",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE",
+        "ANTHROPIC_FEDERATION_RULE_ID",
+        "ANTHROPIC_AWS_API_KEY",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+        "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+        "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+        "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+        "CLAUDE_CODE_HOST_CREDS_FILE",
+        "CLAUDE_CODE_HOST_GATEWAY_KEY_HELPER",
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_CUSTOM_MODEL_OPTION",
+        "CLAUDE_CODE_SUBAGENT_MODEL",
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
+      ] as const;
+
+      test.each(LISTED_SCRUBBED_NAMES)("removes %s from env and blanks it in inline --settings for local role and local planner", (name) => {
+        const localWorker = adapter.roleCommand({ name: "worker", model: "gpt-oss:20b", server: SERVER, capabilities: ["read-files"] }, "task_id=1", project, project);
+        const localPlanner = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "", project, project);
+        for (const cmd of [localWorker, localPlanner]) {
+          expect(Object.hasOwn(cmd.env ?? {}, name)).toBe(true);
+          expect(cmd.env?.[name]).toBeUndefined();
+          expect(cmd.unsetEnvPrefixes).toContain("ANTHROPIC_");
+          const settings = JSON.parse(flagValue(cmd.argv, "--settings")!) as { apiKeyHelper?: unknown; customHeadersHelper?: unknown; env: Record<string, unknown> };
+          expect(settings.apiKeyHelper).toBe("");
+          expect(settings.customHeadersHelper).toBe("");
+          expect(settings.env[name]).toBe("");
+        }
+      });
     });
   });
 });

@@ -1,12 +1,12 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
-import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
-import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, MODEL_FAMILY, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
+import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -98,21 +98,24 @@ export class CodexHookTranslator {
   private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string | HookReply>> = {
     "session-start": (input, run) => this.sessionStart(input, run),
     "user-prompt-submit": (input, run) => this.userPromptSubmit(input, run),
-    "pre-tool-use": (input) => this.preToolUse(input),
+    "pre-tool-use": (input, run) => this.preToolUse(input, run),
     "subagent-start": (input) => this.subagentStart(input),
-    "subagent-stop": (input) => this.subagentStop(input),
+    "subagent-stop": (input, run) => this.subagentStop(input, run),
     stop: (input) => this.stop(input),
-    "session-end": (input) => this.sessionEnd(input),
+    "session-end": (input, run) => this.sessionEnd(input, run),
   };
 
   /**
    * The role and the project's state in one text, opening the record's session under Codex's
-   * session_id. Codex gives SessionStart's stdout to the model as plain text. Its cap on that text is
-   * not measured, so tmb names no budget and the engine cuts nothing.
+   * session_id. Codex gives SessionStart's stdout to the model as plain text. Measured on
+   * codex-cli 0.179.0, Codex passes the model about 5,000 characters of the head and 5,000 of
+   * the tail of SessionStart's stdout and cuts the middle; tmb names no budget, and in a local
+   * session puts the planner's instruction first as `opening` so Codex never cuts it.
    */
   private sessionStart(input: JsonObject, run: HookRun): string {
     const projectDir = projectDirOf(input);
     const refreshed = run.refresh?.(projectDir) ?? null;
+    const local = run.localSession !== undefined;
     const answer = handleEvent({
       type: "session-start",
       projectDir,
@@ -122,11 +125,17 @@ export class CodexHookTranslator {
       refreshed,
       doctor: run.doctor,
       activity: run.activity,
-      texts: { withRole: true, hostNote: START_SUBAGENT_NOTE, hostFamily: MODEL_FAMILY, model: stringField(input, "model") },
+      texts: {
+        withRole: true,
+        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote) } : { hostNote: START_SUBAGENT_NOTE }),
+        hostFamily: MODEL_FAMILY,
+        model: stringField(input, "model"),
+      },
       hostSessionId: hostSessionIdOf(input),
       folder: folderOf(input),
       folderIsFallback: stringField(input, "cwd") === undefined,
       start: run.start,
+      localSession: run.localSession,
     });
     return answer.context;
   }
@@ -137,11 +146,11 @@ export class CodexHookTranslator {
    * Codex's own sandbox for those. Every deny the engine gives reaches Codex, such as a record tmb cannot
    * read, as the gates fail closed; the tool's own handler would refuse such a call too.
    */
-  private preToolUse(input: JsonObject): string | HookReply {
+  private preToolUse(input: JsonObject, run: HookRun): string | HookReply {
     const tool = stringField(input, "tool_name");
     if (tool === undefined) return "";
     const toolInput = isObject(input.tool_input) ? input.tool_input : {};
-    if (SPAWN_AGENT_TOOLS.includes(tool)) return this.spawn(input, toolInput);
+    if (SPAWN_AGENT_TOOLS.includes(tool)) return this.spawn(input, toolInput, run);
     if (tool === EDIT_TOOL) return this.edit(input);
     if (TASK_NAMING_TOOLS.includes(tool)) return this.taskNaming(input, tool, toolInput);
     if (RUN_TOOLS.includes(tool)) return this.runToolCall(input, tool);
@@ -153,9 +162,11 @@ export class CodexHookTranslator {
    * agent when it names none, from the start line its `task_name` stands for, as Codex encrypts its
    * message. An allowed start of a tmb role opens its run; a denied one says how to set `task_name`.
    */
-  private spawn(input: JsonObject, toolInput: JsonObject): string | HookReply {
+  private spawn(input: JsonObject, toolInput: JsonObject, run: HookRun): string | HookReply {
     const role = stringField(toolInput, SPAWN_FIELDS.role) ?? DEFAULT_SUBAGENT;
-    const requestedModel = stringField(toolInput, SPAWN_FIELDS.model);
+    const local = run.localSession;
+    const requestedModel = local !== undefined ? local.model : stringField(toolInput, SPAWN_FIELDS.model);
+    const effort = local?.effort;
     const name = stringField(toolInput, SPAWN_FIELDS.name);
     const nameLine = name === undefined ? null : startLineOfSpawnName(name);
     // The message is ciphertext on codex-cli 0.179.0; read only when task_name names no task, should a Codex send it plain.
@@ -164,6 +175,7 @@ export class CodexHookTranslator {
       ...eventOf(input, "before-agent-start", action, role),
       runner: role,
       ...(requestedModel === undefined ? {} : { requestedModel }),
+      ...(effort === undefined ? {} : { effort }),
     });
     return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDirOf(input))}` } : answer);
   }
@@ -217,12 +229,16 @@ export class CodexHookTranslator {
    * reopens it. The subagent's rollout, named by agent_transcript_path, gives its resolved model, effort, provider,
    * token use and tool calls; with none readable the run has no cost and guesses no model. Codex takes no answer.
    */
-  private subagentStop(input: JsonObject): string {
+  private subagentStop(input: JsonObject, run: HookRun): string {
     const role = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (role === undefined) return "";
     const transcript = stringField(input, "agent_transcript_path");
-    const { usage, effort, provider, tools } = readRollout(transcript);
+    const { usage, effort: readEffort, provider: readProvider, tools } = readRollout(transcript);
+    const local = run.localSession;
+    const cost = usage !== null && local !== undefined ? costUnderModel(usage, local.model) : usage;
+    const effort = local?.effort ?? readEffort;
+    const provider = local !== undefined ? LOCAL_PROVIDER : readProvider;
     const { agentPath, parentThreadId } = spawnOfRollout(transcript);
     const name = agentPath?.split("/").at(-1);
     const prompt = name === undefined ? null : startLineOfSpawnName(name);
@@ -230,8 +246,8 @@ export class CodexHookTranslator {
       ...eventOf(input, "after-agent-stop", role),
       ...(parentThreadId === null ? {} : { parentHostSessionId: parentThreadId }),
       ...(prompt === null ? {} : { prompt }),
-      cost: usage,
-      ...(usage === null ? {} : { usageSource: "transcript" as const }),
+      cost,
+      ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
       ...(provider === null ? {} : { provider }),
       ...(tools ?? {}),
@@ -244,7 +260,7 @@ export class CodexHookTranslator {
     const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
     const session = hostSessionIdOf(input);
     const { usage: cost, provider } = readRollout(main && session !== undefined ? stringField(input, "transcript_path") : null);
-    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, updateNotice: run.updateNotice } : {}) }).context;
+    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, updateNotice: run.updateNotice } : {}) }).context;
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */
@@ -255,9 +271,9 @@ export class CodexHookTranslator {
   }
 
   /** Codex takes no answer to a session's end; the session's row ends with the main rollout's token use, read from transcript_path, or none when it is unreadable. */
-  private sessionEnd(input: JsonObject): string {
+  private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), ...sessionReadingOf(stringField(input, "transcript_path")) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, ...sessionReadingOf(stringField(input, "transcript_path")) });
     return "";
   }
 
