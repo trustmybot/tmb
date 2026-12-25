@@ -88,7 +88,7 @@ type RecordShape = {
 
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
-/** What the syncer read from a post's attribution line (attribution.ts). */
+/** Whose decision a post or an entry carries, by its attribution line or, on an entry with none, by who wrote it (attribution.ts). */
 const ATTRIBUTION_COLUMNS = ["decided_by", "agent_family"] as const;
 /** Whether the syncer found the project's account mentioned in a post's text (trustmybot/tmb#952), and which teams the account is in, by their slugs (trustmybot/tmb#1042); once set, each stays. */
 const MENTION_COLUMNS = ["mentioned", "mentioned_teams"] as const;

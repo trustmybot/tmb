@@ -132,10 +132,10 @@ The keys of GitHub's status categories, as it answered them on 2026-12-22. Owned
 
 | Value | Source | Meaning |
 |---|---|---|
-| `human` | tmb | The post's attribution line says the Human decided it |
-| `planner` | tmb | The post's attribution line says it is the planner's own |
+| `human` | tmb | Its attribution line says the Human decided it, or the Human typed it in tmb with no line |
+| `planner` | tmb | Its attribution line says it is the planner's own, or an agent recorded or changed it in tmb with no line |
 
-`comments.decided_by` and `pull_requests.decided_by` hold the same values. NULL when no line was read ([ISSUES.md](../architecture/ISSUES.md#whose-decision-a-post-carries)). Owned by the code (`src/engine/record/attribution.ts`); the database checks it.
+`comments.decided_by` and `pull_requests.decided_by` hold the same values. NULL when nothing says it ([ISSUES.md](../architecture/ISSUES.md#whose-decision-a-post-carries)). Owned by the code (`src/engine/record/attribution.ts`); the database checks it.
 
 ### `issue_links.kind` — how one issue links to another
 

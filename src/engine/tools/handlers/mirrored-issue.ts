@@ -2,7 +2,7 @@
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
 import { type Actor, attributionColumns, attributionOf, type FieldValue, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, SYNCER, writeAttribution } from "../../record/index.ts";
-import { loginsOf, settingsByRepo } from "../../workspace/index.ts";
+import { attributionOn, loginsOf, settingsByRepo } from "../../workspace/index.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
 
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
@@ -11,12 +11,16 @@ export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
 export const accountOf = (store: Store, row: MirroredRow) => settingsByRepo(store)(row.repo_id).account;
 
 /**
- * A new body as it is sent. The stored text lost its attribution line, so the body carries it again, unless it ends with its own. A row
- * holds a line only of a post by the project's account, so none with no account set.
+ * A new body as it is sent. The stored text lost its attribution line, so the body carries it again, unless it ends with its own; none
+ * with no account set. With the repo's `attribution` false the body is sent with no line, its own taken off.
  */
 export function sentBody(store: Store, row: MirroredRow, body: string): string {
+  const own = readAttribution(body);
+  if (!attributionOn(settingsByRepo(store)(row.repo_id))) return own?.text ?? body;
   const line = accountOf(store, row) ? attributionOf(row) : null;
-  return line === null || readAttribution(body) !== null ? body : writeAttribution(body, line);
+  // A planner's own with no family known has no line to write.
+  if (line === null || own !== null || (line.decidedBy === "planner" && line.family === null)) return body;
+  return writeAttribution(body, line);
 }
 
 /** Writes what the remote holds of these fields after a change into the issue's row, as `actor`; nothing when the row already says it. */

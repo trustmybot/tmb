@@ -23,6 +23,7 @@ import { HandlerError } from "../errors.ts";
 /** `tmbCommand` runs this tmb, for a command the planner is told to run, given by the entry point; without it the command names the program alone. */
 /** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
+/** `hostFamily` is the family of the host's own models, such as Claude, given by the entry point from the host's adapter; without it an entry whose agent's model is not known names no family. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 /** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of the pr_tests command; tests set them, and unset each keeps its own default. */
 export type OperationContext = {
@@ -40,6 +41,7 @@ export type OperationContext = {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   host?: string;
+  hostFamily?: string;
   skillEvaluator?: SkillEvaluator;
   hostOwnFiles?: (projectDir: string) => string[];
   hostCheckVariables?: readonly string[];

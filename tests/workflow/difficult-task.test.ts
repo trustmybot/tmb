@@ -26,11 +26,15 @@ describe("a difficult task: its questions, answers and decision are on the recor
       await answer("RS256 with rotation; compliance needs it.");
       await ask("Question: migrate existing sessions, or force a new login at cutover?");
       await answer("Force a new login.");
-      const decision = await callJson(client, "issue_note", {
+      const { unsigned, ...decision } = await callJson(client, "issue_note", {
         issue_id: issue.id,
         kind: "decision",
         body: "RS256 with key rotation, and a forced new login at cutover.",
       });
+      // Only the answer says so: the decision has no attribution line, so it is stored as the planner's own.
+      expect(unsigned).toContain(`stored as the planner's own, not the Human's`);
+      expect(unsigned).toContain(decision.id);
+      expect(decision.author).toBe("planner");
 
       const read = await callJson(client, "issue_get", { id: issue.id });
       expect(read.comments.map((entry: any) => [entry.kind, entry.createdBy, entry.body])).toEqual([

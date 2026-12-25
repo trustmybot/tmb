@@ -195,6 +195,8 @@ export class ToolSession {
     private readonly readRemoteIssue?: RemoteIssueReader,
     /** The command that runs this tmb, for a start of a role on another host. */
     private readonly tmbCommand?: readonly string[],
+    /** The family of the host's own models: the command line hands it the adapter's. */
+    private readonly hostFamily?: string,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -274,6 +276,7 @@ export class ToolSession {
         questionUi: this.questionUi,
         modelAdvice: this.modelAdvice,
         host: this.host,
+        hostFamily: this.hostFamily,
         skillEvaluator: this.skillEvaluator,
         hostOwnFiles: this.hostOwnFiles,
         hostCheckVariables: this.hostCheckVariables,
@@ -448,6 +451,8 @@ export async function serveTools(options: {
   spawnName?: SpawnNamer;
   /** The command that runs this tmb, for a start of a role on another host; its name alone when not given. */
   tmbCommand?: readonly string[];
+  /** The family of the host's own models, such as Claude, which its adapter names; none when not given. */
+  hostFamily?: string;
   /** When a host's agent last did something, which the adapters read; no host can tell when not given. */
   activity?: ActivityProbe;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
@@ -475,6 +480,7 @@ export async function serveTools(options: {
     options.remoteLists,
     options.readRemoteIssue,
     options.tmbCommand,
+    options.hostFamily,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));
