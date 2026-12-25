@@ -138,9 +138,9 @@ describe("the code graph's colours come from one named palette with a day and a 
     client.setQueryData([`graph/files?${graphQuery({}, null)}`], {
       commit: "abc",
       files: [
-        { path: "src/a.ts", purpose: "" },
-        { path: "src/b.ts", purpose: "" },
-        { path: "jobs/send.py", purpose: "" },
+        { path: "src/a.ts", purpose: "", concepts: [] },
+        { path: "src/b.ts", purpose: "", concepts: [] },
+        { path: "jobs/send.py", purpose: "", concepts: [] },
       ],
       edges: [
         { src: 0, dst: 1, kind: "imports", weight: 1 },

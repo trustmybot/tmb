@@ -175,6 +175,8 @@ describe("the function page's columns", () => {
       parent: null,
       parentName: null,
       card: { symbol: { kind: "function", qualifiedName: "decide", path: "src/decide.ts", startLine: 1, endLine: 9, signature: "", doc: "" }, calls: { internal: 0, external: 0 } },
+      concepts: [],
+      fileConcepts: [],
       callers,
       callees: [ref("helper", "src/h.ts", 2)],
       more: { callers: 0, callees: 0 },

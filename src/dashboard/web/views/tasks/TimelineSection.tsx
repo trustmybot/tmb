@@ -1,7 +1,7 @@
 import { ChecklistIcon, CloudIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, EntryRow, hostAndModel, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, EntryRow, hasFigure, hostAndModel, isExplained, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
@@ -42,14 +42,13 @@ const RunsLink = ({ id, children }: { id: unknown; children: string }) => (
   </a>
 );
 
-/** A run's facts, its amount after its tokens when it has a priced line or a gap to explain. */
+/** A run's facts, its amount after its tokens when it has a figure or a gap to explain. */
 function runDetails(run: Row): ComponentProps<typeof DescriptionList>['items'] {
   const amount = amountOf(run);
-  const explained = amount !== null && amount.totals.length + amount.gaps.length > 0;
   return RUN_DETAILS.flatMap((c) => {
     if (c.key !== 'tokens') return [{ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }];
     const tokens = { term: c.header, detail: <UsageBreakdown usage={runUsage(run)} /> };
-    return explained ? [tokens, { term: 'Amount', detail: <AmountBreakdown amount={amount} cost={run['cost']} /> }] : [tokens];
+    return isExplained(amount) ? [tokens, { term: 'Amount', detail: <AmountBreakdown amount={amount} cost={run['cost']} /> }] : [tokens];
   });
 }
 
@@ -211,7 +210,7 @@ function Entry({ entry, taskId, last }: { entry: TimelineEntry; taskId: string; 
             <RelativeTime value={entry.startedAt} />
             {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
             {run ? <> · <TokenFigure total={runTokenTotal(run)} named /></> : null}
-            {amount && amount.totals.length > 0 ? <> · <RunAmount amount={amount} /></> : null}
+            {amount && hasFigure(amount) ? <> · <RunAmount amount={amount} /></> : null}
           </Meta>
         </>
       }

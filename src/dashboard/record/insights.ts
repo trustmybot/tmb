@@ -4,7 +4,7 @@
 import { dayOfPlace, placeAt } from "../../local-times.ts";
 import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay, MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "../../engine/index.ts";
-import { type AmountTotal, type HeldAmount, taskAmountOf } from "./amounts.ts";
+import { type AmountSum, type HeldAmount, isEstimate, type TaskAmountTotal, taskAmountOf } from "./amounts.ts";
 import { DAY_MS, MINUTE_MS } from "../../engine/index.ts";
 
 /** The presets the Insights page offers, in days back from today, today included. */
@@ -496,13 +496,14 @@ export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, be
 /**
  * What a usage figure's amount adds up to and covers: a total per currency, never added together,
  * over the `priced` of its `runs` and the `pricedSessions` of its main `sessions`. What has no price
- * is in no total and never estimated; `partial` when something priced leaves tokens out.
+ * is in no total and never estimated; `partial` when something priced leaves tokens out. `estimates`
+ * of the priced runs and `estimatedSessions` of the priced sessions have an amount that is an estimate.
  */
-export type UsageAmount = { totals: AmountTotal[]; partial: boolean; runs: number; priced: number; sessions: number; pricedSessions: number };
+export type UsageAmount = TaskAmountTotal & { sessions: number; pricedSessions: number; estimatedSessions: number };
 /** One run, or one main session, `session` naming which, that a usage figure counts, and its amount. */
 export type AmountUse = { session: number | null; amount: HeldAmount | null };
 
-export const isPriced = (amount: HeldAmount | null): amount is HeldAmount => amount !== null && amount.totals.length > 0;
+export const isPriced = <A extends AmountSum>(amount: A | null): amount is A => amount !== null && amount.totals.length > 0;
 export const useOfRun = (amount: HeldAmount | null): AmountUse => ({ session: null, amount });
 
 /** The amount of a figure over `uses`: the one rule for what an amount covers. A main session with several uses counts once, and is priced in part when only some of them are. */
@@ -512,15 +513,16 @@ export function usageAmountOf(uses: readonly AmountUse[]): UsageAmount {
   const runsIn = (held: readonly AmountUse[]) => held.filter((use) => use.session === null).length;
   const sessionsIn = (held: readonly AmountUse[]) => new Set(held.flatMap((use) => use.session ?? []));
   const pricedSessions = sessionsIn(priced);
+  const estimates = priced.filter((use) => isEstimate(use.amount!));
   const partlyPriced = uses.some((use) => use.session !== null && !isPriced(use.amount) && pricedSessions.has(use.session));
-  return { totals, partial: partial || partlyPriced, runs: runsIn(uses), priced: runsIn(priced), sessions: sessionsIn(uses).size, pricedSessions: pricedSessions.size };
+  return { totals, partial: partial || partlyPriced, runs: runsIn(uses), priced: runsIn(priced), estimates: runsIn(estimates), sessions: sessionsIn(uses).size, pricedSessions: pricedSessions.size, estimatedSessions: sessionsIn(estimates).size };
 }
 
 export const inOneCurrency = (amount: Pick<UsageAmount, "totals">) => amount.totals.length === 1;
 
 /** Each amount as the one number a statistic takes, its low end, null for one not priced; all null when they are in several currencies, which are never compared. */
-export function amountValues(amounts: ReadonlyArray<HeldAmount | null>): Array<number | null> {
-  const one = inOneCurrency(taskAmountOf(amounts));
+export function amountValues(amounts: ReadonlyArray<AmountSum | null>): Array<number | null> {
+  const one = new Set(amounts.flatMap((amount) => amount?.totals.map(({ currency }) => currency) ?? [])).size === 1;
   return amounts.map((amount) => (one ? (amount?.totals[0]?.low ?? null) : null));
 }
 
@@ -529,7 +531,7 @@ export type WithTally<S> = S & { tally: UsageAmount };
 export type AmountValue = WithTally<IntervalValue>;
 
 /** The priced rows as values a bootstrap takes, each by its issue. */
-export const amountIssueValues = (rows: ReadonlyArray<{ issueKey: string; amount: HeldAmount | null }>): IssueValue[] =>
+export const amountIssueValues = (rows: ReadonlyArray<{ issueKey: string; amount: AmountSum | null }>): IssueValue[] =>
   amountValues(rows.map((row) => row.amount)).flatMap((value, i) => (value === null ? [] : [{ issueKey: rows[i]!.issueKey, value }]));
 
 const medianAmount = (runs: ReadonlyArray<{ issueKey: string; amount: HeldAmount | null }>): AmountValue => ({ ...medianValue(amountIssueValues(runs)), tally: usageAmountOf(runs.map((run) => useOfRun(run.amount))) });
@@ -1012,9 +1014,9 @@ const summaryOfHeld = (held: ReadonlyArray<number | null>): Summary => {
 };
 
 /** The spread of the rows' amounts, over `uses`, the runs or main sessions they are made of. */
-export const amountSummary = (amounts: ReadonlyArray<HeldAmount | null>, uses: readonly AmountUse[] = amounts.map(useOfRun)): WithTally<Summary> => ({ ...summaryOfHeld(amountValues(amounts)), tally: usageAmountOf(uses) });
+export const amountSummary = (amounts: ReadonlyArray<AmountSum | null>, uses: readonly AmountUse[]): WithTally<Summary> => ({ ...summaryOfHeld(amountValues(amounts)), tally: usageAmountOf(uses) });
 
-const measuresOf = (rows: ReadonlyArray<Pick<ModelRun, (typeof MODEL_MEASURES)[number] | "amount">>, runs: ReadonlyArray<Pick<ModelRun, "amount">> = rows): ModelMeasures => ({
+const measuresOf = (rows: ReadonlyArray<Pick<ModelRun, (typeof MODEL_MEASURES)[number]> & { amount: AmountSum | null }>, runs: ReadonlyArray<Pick<ModelRun, "amount">>): ModelMeasures => ({
   outputTokens: summaryOfHeld(rows.map((row) => row.outputTokens)),
   totalTokens: summaryOfHeld(rows.map((row) => row.totalTokens)),
   durationMs: summaryOfHeld(rows.map((row) => row.durationMs)),
@@ -1054,7 +1056,7 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
           slot: slotOf(name),
           runs: held.length,
           few: held.length < MIN_SAMPLE,
-          perRun: measuresOf(held),
+          perRun: measuresOf(held, held),
           tasks: tasks.length,
           withoutTask: held.filter((run) => run.taskId === null).length,
           perTask: measuresOf(tasks, held.filter((run) => run.taskId !== null)),
@@ -1135,7 +1137,7 @@ export function hostsMixOf(runs: ReadonlyArray<Pick<ModelRun, "host" | "role" | 
         role,
         runs: ofRole.length,
         hosts: [...Map.groupBy(ofRole, (run) => run.host)]
-          .map(([host, held]) => ({ host, slot: slotOf(host), runs: held.length, share: held.length / ofRole.length, outputTokens: summaryOfHeld(held.map((run) => run.outputTokens)), durationMs: summaryOfHeld(held.map((run) => run.durationMs)), amount: amountSummary(held.map((run) => run.amount)) }))
+          .map(([host, held]) => ({ host, slot: slotOf(host), runs: held.length, share: held.length / ofRole.length, outputTokens: summaryOfHeld(held.map((run) => run.outputTokens)), durationMs: summaryOfHeld(held.map((run) => run.durationMs)), amount: amountSummary(held.map((run) => run.amount), held.map((run) => useOfRun(run.amount))) }))
           .sort((a, b) => b.runs - a.runs || a.slot - b.slot),
       }))
       .sort((a, b) => a.role.localeCompare(b.role)),

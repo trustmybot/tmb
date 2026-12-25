@@ -3,6 +3,7 @@
 import { FileCodeIcon, FileDirectoryFillIcon } from '@primer/octicons-react';
 import { Box, BoxHeader, CounterLabel } from '../../ui/index.ts';
 import { rootName, TOP } from './folders.ts';
+import { AreaLink, conceptText } from './PassingConcepts.tsx';
 import { placeHref, plural } from './navigation.tsx';
 import type { TreeChild, TreeData } from './types.ts';
 
@@ -33,7 +34,7 @@ export function FolderListing({ data, repo }: { data: TreeData; repo: string | n
               <col className="w-20" />
               <col className="w-24" />
               <col className="w-32" />
-              <col className="w-36" />
+              <col className="w-52" />
             </colgroup>
             <thead className="text-left text-xs text-fg-muted">
               <tr>
@@ -82,8 +83,15 @@ function ChildRow({ child: c, purposes }: { child: TreeChild; purposes: Map<stri
         {c.functions}
       </td>
       <td className={`${CELL} truncate text-fg-muted`}>{c.kind === 'file' && c.lang !== null ? c.lang : NONE}</td>
-      <td className={`${CELL} truncate text-fg-muted`} data-area={c.area ?? undefined} title={c.area === null ? undefined : purposes.get(c.area)}>
-        {c.area ?? NONE}
+      <td className={`${CELL} text-fg-muted`} data-area={c.area ?? undefined}>
+        <span className="flex min-w-0 items-baseline gap-2">
+          {c.area === null ? NONE : <AreaLink name={c.area} title={[c.area, purposes.get(c.area)].filter(Boolean).join(': ')} className="min-w-0 truncate" />}
+          {c.kind === 'file' && c.concepts.length > 0 && (
+            <span data-concept-count className="shrink-0 text-xs" title={c.concepts.map(conceptText).join('\n')}>
+              {plural(c.concepts.length, 'concept')}
+            </span>
+          )}
+        </span>
       </td>
     </tr>
   );

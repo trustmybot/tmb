@@ -1,9 +1,11 @@
 // The Code page's data types: what each graph read returns.
 export type Base = { commit: string; baseBranch: string };
 
+/** A concept that passes through a file or a function: `steps` are the places of its anchors there among the concept's `of`, from 1. */
+export type PassingConcept = { name: string; kind: ConceptKind; status: string; steps: number[]; of: number };
 export type TreeChild =
   | { kind: 'dir'; path: string; name: string; files: number; functions: number; area: string | null }
-  | { kind: 'file'; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null };
+  | { kind: 'file'; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null; concepts: PassingConcept[] };
 export type TreeArea = { name: string; purpose: string; parent: string | null; status: string };
 export type TreeData = Base & {
   path: string;
@@ -46,6 +48,7 @@ export type FileData = Base & {
   lane: string;
   notParsed: string | null;
   areas: string[];
+  concepts: PassingConcept[];
   functions: number;
   symbols: FileSymbol[];
   edges: { from: number; to: number; count: number }[];
@@ -54,9 +57,9 @@ export type FileData = Base & {
 /** The kinds of a proven edge between two files: the code graph package's call edges and imports, which file-graph.test.ts holds this list to. */
 export const FILE_EDGE_KINDS = ['calls', 'imports', 'runs', 'sources', 'instantiates', 'references'] as const;
 export type FileEdgeKind = (typeof FILE_EDGE_KINDS)[number];
-/** Every file of the repo with its main area as its purpose ('' when none), and the edges between files; `src` and `dst` index `files`. */
+/** Every file of the repo with its main area as its purpose ('' when none) and the concepts that pass through it, and the edges between files; `src` and `dst` index `files`. */
 export type FileGraph = Base & {
-  files: { path: string; purpose: string }[];
+  files: { path: string; purpose: string; concepts: PassingConcept[] }[];
   edges: { src: number; dst: number; kind: FileEdgeKind; weight: number }[];
 };
 
@@ -74,6 +77,9 @@ export type FunctionData = Base & {
     calls: CallCounts;
     callsNote?: string;
   };
+  concepts: PassingConcept[];
+  /** The concepts that pass through its file. */
+  fileConcepts: PassingConcept[];
   callers: NodeRef[];
   callees: NodeRef[];
   /** How many distinct callers and callees were left out past the cap. */
@@ -82,6 +88,11 @@ export type FunctionData = Base & {
 };
 
 export type Hit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
+
+/** What a topic finds of one kind: the first few, the best match first, and how many there are. */
+export type Found<T> = { first: T[]; total: number };
+/** GET /api/graph/search: the concepts and the areas about a topic, and the functions and types named by it. */
+export type SearchData = Base & { concepts: Found<Pick<Concept, 'name' | 'kind' | 'body'>>; areas: Found<Pick<Area, 'name' | 'purpose'>>; hits: Hit[] };
 
 /** A database the planner named: its purpose, how many tables its statements create, and whether its patterns hold no creating statement. */
 export type DatabaseSummary = { id: string; name: string; purpose: string; include: string[]; exclude: string[]; tables: number; noCreatingStatement: boolean };
@@ -97,3 +108,36 @@ export type DiagramLink = { from: string; columns: string[]; to: string; referre
 export type Diagram = { tables: DiagramTable[]; links: DiagramLink[] };
 /** One database's diagram; `database` is null for the tables in no named database. */
 export type DiagramData = Base & { database: string | null; diagram: Diagram; mermaid: string };
+
+/** Where the page opens a pattern: a folder or a file. */
+export type GraphPlace = { dir: string } | { file: string };
+/** A function, or a whole file when `qualifiedName` is empty, that an area or a concept names. */
+export type CodeAnchor = { path: string; qualifiedName: string; present: boolean };
+/** A named part of the code; `status` is ok, broken or review. */
+export type Area = {
+  name: string;
+  purpose: string;
+  parent: string | null;
+  include: { pattern: string; place: GraphPlace | null }[];
+  exclude: string[];
+  placements: CodeAnchor[];
+  builtin: boolean;
+  status: string;
+  statusReason: string | null;
+  files: number;
+  concepts: { name: string; kind: ConceptKind }[];
+};
+export type AreasData = Base & { files: number; unplaced: number; areas: Area[] };
+export type ConceptKind = 'flow' | 'rule';
+/** A flow or a rule that spans files; `status` is verified or broken. */
+export type Concept = {
+  name: string;
+  kind: ConceptKind;
+  body: string;
+  designPage: { path: string; heading: string | null; present: boolean } | null;
+  status: string;
+  statusReason: string | null;
+  steps: CodeAnchor[];
+  areas: string[];
+};
+export type ConceptsData = Base & { concepts: Concept[] };

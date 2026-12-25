@@ -6,7 +6,7 @@ import { type FilterChoice, repoRead } from '../../shared/index.ts';
 import { type ChartTable, type ColumnCategory, daysIn, type LegendEntry, type OrdinarySeries, periodColour, type Series } from '../../ui/index.ts';
 import { filterParams, sessionsLeftOutWords } from './filters.ts';
 import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, plural, sampleWords, shortCount, TOO_FEW } from './format.ts';
-import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, periodsState, type UsageMeasure, usageView, type Viewed } from './measure.ts';
+import { AMOUNT_COLUMNS, amountCells, amountFigure, coverageWords, DEFAULT_MEASURE, markedAmountTip, markedFigure, periodsState, sourcedCoverage, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import type { CardModel } from './mappings.ts';
 import { baselineName, comparedParams, type InsightPeriod, periodName, periodParams, spanWords } from './period.ts';
 import { granularityParams } from './reads.ts';
@@ -84,7 +84,7 @@ export const NO_CLEAR_DIFFERENCE = 'no clear difference';
 /** What a value rests on, in words, a token measure's runs and main sessions told apart, and an amount's by how many are priced. */
 export function valueBasis(value: ComparedValue, basis: ComparedMeasure['basis'], minSample: number): string {
   const { sessions = 0, tally } = value;
-  if (tally !== undefined) return `${coverageWords(tally)}${value.basis > 0 && value.basis < minSample ? `, ${basis.few}` : ''}`;
+  if (tally !== undefined) return `${sourcedCoverage(tally)}${value.basis > 0 && value.basis < minSample ? `, ${basis.few}` : ''}`;
   if (sessions > 0) return measuredUnitWords({ runs: value.basis - sessions, sessions }, minSample);
   return (value.value === null ? measuredWords : sampleWords)(value.basis, basis, minSample);
 }
@@ -131,7 +131,7 @@ export function valueTip(read: Pick<InsightCompare, 'measures'>, measure: Compar
   if (measure.unit !== 'tokens') return undefined;
   const amount = counterpart(perRun ? 'amountPerRun' : 'totalAmount');
   if (amount?.tally === undefined) return tokensTip(value);
-  const amountWords = `${amountFigure(amount.value, amount.tally)}, ${coverageWords(amount.tally)}`;
+  const amountWords = `${markedFigure(amount.value, amount.tally)}, ${coverageWords(amount.tally)}`;
   return `${tokensTip(value)}; amount ${perRun ? 'per run' : 'of every kind of token'}: ${amountWords}`;
 }
 
@@ -171,7 +171,7 @@ function wholeChange({ measures }: Pick<Periods, 'measures'>, measure: UsageMeas
 
 /** Each period's output tokens, or its amount, with the runs and main sessions they rest on and its change from Period 1, beside its name in the legend. */
 export function periodLegend(read: Periods, measure: UsageMeasure = DEFAULT_MEASURE): LegendEntry[] {
-  const valueOf = (period: ComparedPeriod) => measure === 'amount' ? amountTip(period.amount).replace(/^amount /, '') : `${anyMeasured(period) ? shortCount(outputTotal(period)) : 'No data'} on ${measuredUnitWords(period, read.minSample)}`;
+  const valueOf = (period: ComparedPeriod) => measure === 'amount' ? markedAmountTip(period.amount).replace(/^amount /, '') : `${anyMeasured(period) ? shortCount(outputTotal(period)) : 'No data'} on ${measuredUnitWords(period, read.minSample)}`;
   return periodSeries(read).map((series, place) => {
     const change = wholeChange(read, measure, place);
     return { series, value: `${valueOf(read.periods[place]!)}${change === null ? '' : `; from ${periodLabel(0)}: ${change}`}` };
@@ -234,7 +234,7 @@ export function alignedTable(read: Periods): ChartTable {
 export function alignedLabel(read: Periods, measure: UsageMeasure = DEFAULT_MEASURE): string {
   const noun = read.granularity;
   const each = (wordsOf: (period: ComparedPeriod) => string) => read.periods.map((period, place) => `${periodTitle(place)} ${wordsOf(period)}`).join(', ');
-  if (measure === 'amount') return `Amount per ${noun} by ${noun} number: ${each(({ amount }) => amountTip(amount))}.`;
+  if (measure === 'amount') return `Amount per ${noun} by ${noun} number: ${each(({ amount }) => markedAmountTip(amount))}.`;
   const words = (period: ComparedPeriod) =>
     `${anyMeasured(period) ? exactCount(outputTotal(period)) : 'no measured'} output tokens over ${plural(period.buckets.length, noun)} on ${measuredUnitWords(period, read.minSample)}`;
   return `Output tokens per ${noun} by ${noun} number: ${each(words)}.`;

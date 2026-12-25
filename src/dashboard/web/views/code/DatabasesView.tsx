@@ -8,7 +8,7 @@ import { hrefWith, useHashParam } from '../../shared/index.ts';
 import { Blankslate, CodeBlock, Label } from '../../ui/index.ts';
 import { DiagramCanvas } from './DiagramCanvas.tsx';
 import { GraphLoading } from './GraphBuild.tsx';
-import { graphQuery, LINK, plural } from './navigation.tsx';
+import { GraphFooter, graphQuery, LINK, plural } from './navigation.tsx';
 import type { DatabasesData, DatabaseSummary, DiagramData } from './types.ts';
 
 /** The address of the Databases part: the list, one database's diagram, or that of the tables in no named database. */
@@ -48,9 +48,7 @@ export function DatabasesView({ repo }: { repo: string | null }) {
               )}
             </>
           )}
-          <p className="text-xs text-fg-muted">
-            From the graph of {data.baseBranch} at {data.commit.slice(0, 7)}.
-          </p>
+          <GraphFooter data={data} />
         </>
       )}
     </GraphLoading>

@@ -5,7 +5,7 @@ import { queryHref } from '../../shared/index.ts';
 import type { KpiTileProps, SparklineProps } from '../../ui/index.ts';
 import { changeText, periodLabel, valueWords, withPeriodColours } from './compare.ts';
 import { bucketCell, bucketName, bucketPhrase, durationWords, exactCount, intervalWords, percentWords, plural, shortCount, NOT_MEASURED } from './format.ts';
-import { coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, type UsageMeasure } from './measure.ts';
+import { DEFAULT_MEASURE, markedFigure, medianAmountTip, medianTokensTip, sourcedCoverage, type UsageMeasure } from './measure.ts';
 import { type CardModel, perWords } from './mappings.ts';
 import { spanWords } from './period.ts';
 import { SECTION_PARAM } from './reads.ts';
@@ -42,7 +42,7 @@ const intervalOf = ({ unit, period }: Shown) => (period.interval === null || uni
 const basisOf = (m: Shown, count: number) => plural(count, m.basis.one, m.basis.many);
 /** A value in words; one with rows to rest on and yet no value was never measured, which is not a period with no data. */
 const figureWords = ({ value, basis, tally }: Pick<IntervalValue, 'value' | 'basis'> & Tallied, unit: SummaryValue['unit']) => (value === null && basis > 0 && tally === undefined ? 'Not measured' : valueWords(value, unit, tally));
-const coveredWords = ({ tally }: Tallied) => (tally === undefined ? '' : `, ${coverageWords(tally)}`);
+const coveredWords = ({ tally }: Tallied) => (tally === undefined ? '' : `, ${sourcedCoverage(tally)}`);
 
 function sparklineOf(m: Shown, otherOf: (pointIndex: number) => string, granularity: InsightSummary['granularity']): SparklineProps | undefined {
   const measured = m.series?.filter((point) => point.value !== null) ?? [];
@@ -78,9 +78,9 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
       key: m.key,
       title: m.name,
       href: queryHref({ [SECTION_PARAM]: MEASURE_CARD[m.key] }, sectionPath(sectionOfCard(MEASURE_CARD[m.key]).key)),
-      value: figureWords(m.period, m.unit),
+      value: m.period.tally !== undefined && value !== null ? markedFigure(value, m.period.tally) : figureWords(m.period, m.unit),
       ...(held.amount !== null ? { exact: `${value === null ? valueWords(value, m.unit, m.period.tally) : m.unit === 'tokens' ? `${exactCount(value)} output tokens` : valueWords(value, m.unit, m.period.tally)}${otherWords(held, measure, (of) => of.period)}` } : {}),
-      basis: m.key === 'outputTokensPerRun' && m.period.tally ? coverageWords(m.period.tally) : `on ${basisOf(m, basis)}${m.unit === 'amount' ? coveredWords(m.period) : m.notMeasured > 0 ? `, ${exactCount(m.notMeasured)} not measured` : ''}`,
+      basis: m.key === 'outputTokensPerRun' && m.period.tally ? sourcedCoverage(m.period.tally) : `on ${basisOf(m, basis)}${m.unit === 'amount' ? coveredWords(m.period) : m.notMeasured > 0 ? `, ${exactCount(m.notMeasured)} not measured` : ''}`,
       ...(!now && basis < read.minSample ? { few: m.basis.few } : {}),
       interval: intervalOf(m),
       sparkline: sparklineOf(m, (i) => otherWords(held, measure, (of) => of.series![i]!), read.granularity),

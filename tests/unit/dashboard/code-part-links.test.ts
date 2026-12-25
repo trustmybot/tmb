@@ -1,4 +1,4 @@
-// The Code page's part links, Code graph and Databases: each opens its part afresh, carrying only
+// The Code page's part links, Code graph, Areas, Concepts and Databases: each opens its part afresh, carrying only
 // the repo, never the query string of the page it is on.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -11,6 +11,8 @@ setDefaultTimeout(30_000);
 // Loaded by a non-literal path, as render-page.ts loads the page, which keeps the pages, checked by
 // the dashboard's own tsconfig, out of the root typecheck.
 const CODE_VIEW = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "CodeView.tsx");
+
+const PART_LINKS = ["#/code", "#/code/areas", "#/code/concepts", "#/code/databases"];
 
 const global = globalThis as { window?: unknown };
 
@@ -32,11 +34,16 @@ afterEach(() => {
 
 describe("the Code page's part links", () => {
   test("from a function with a search open, they carry no query string", async () => {
-    expect(await partLinks("#/code?file=src%2Fa.ts&fn=f&q=pars&dir=src")).toEqual(["#/code", "#/code/databases"]);
+    expect(await partLinks("#/code?file=src%2Fa.ts&fn=f&q=pars&dir=src")).toEqual(PART_LINKS);
   });
 
   test("from a database's diagram, they carry no query string", async () => {
-    expect(await partLinks("#/code/databases?db=shop&nodb=1", "databases")).toEqual(["#/code", "#/code/databases"]);
+    expect(await partLinks("#/code/databases?db=shop&nodb=1", "databases")).toEqual(PART_LINKS);
+  });
+
+  test("from an open area or concept with a search, they carry no query string", async () => {
+    expect(await partLinks("#/code/areas?area=billing&q=pay", "areas")).toEqual(PART_LINKS);
+    expect(await partLinks("#/code/concepts?concept=Checkout", "concepts")).toEqual(PART_LINKS);
   });
 
   test("a workspace's repo cards link each repo's part with only its name", async () => {

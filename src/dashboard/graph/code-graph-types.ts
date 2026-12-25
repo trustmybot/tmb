@@ -2,12 +2,18 @@
 import type { CallCounts, DatabaseDiagram, LanguageCount, SymbolCard } from "../../engine/index.ts";
 
 /**
+ * A concept that passes through a file or a function: one of its anchors names it, or a function in
+ * the file. `steps` are the places of those anchors among the concept's `of`, in order, from 1.
+ */
+export type PassingConcept = { name: string; kind: string; status: string; steps: number[]; of: number };
+
+/**
  * A child's area is its main area: for a file the first of its areas, for a folder the one main
  * area every file under it shares, else null. The page draws each area as a box around its children.
  */
 export type TreeChild =
   | { kind: "dir"; path: string; name: string; files: number; functions: number; area: string | null }
-  | { kind: "file"; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null };
+  | { kind: "file"; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null; concepts: PassingConcept[] };
 
 /** Proven edges between two children of the folder: calls and imports, counted. */
 export type TreeEdge = { from: string; to: string; calls: number; imports: number };
@@ -27,8 +33,8 @@ export type FileEdgeKind = "calls" | "imports" | "runs" | "sources" | "instantia
 /** `src` and `dst` index `files`; `weight` counts the proven edges of `kind` from one file to the other. */
 export type FileGraphEdge = { src: number; dst: number; kind: FileEdgeKind; weight: number };
 
-/** Every file of the layer, its main area as its purpose ("" when none), and the edges between files. */
-export type FileGraphResult = { files: { path: string; purpose: string }[]; edges: FileGraphEdge[] };
+/** Every file of the layer, its main area as its purpose ("" when none) and the concepts that pass through it, and the edges between files. */
+export type FileGraphResult = { files: { path: string; purpose: string; concepts: PassingConcept[] }[]; edges: FileGraphEdge[] };
 
 export type FileSymbol = {
   id: number;
@@ -56,6 +62,7 @@ export type FileResult = {
   notParsed: string | null;
   /** The file's areas, its main one first; each of its functions is in them too. */
   areas: string[];
+  concepts: PassingConcept[];
   functions: number;
   symbols: FileSymbol[];
   /** Proven calls between the symbols of this file. */
@@ -73,6 +80,9 @@ export type FunctionResult = {
   /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
   parentName: string | null;
   card: SymbolCard;
+  concepts: PassingConcept[];
+  /** The concepts that pass through its file. */
+  fileConcepts: PassingConcept[];
   /** The card's callers, each with the id to open it by; a caller at the top level of a file has no id. */
   callers: NodeRef[];
   /** The card's proven callees, each with its id. */
@@ -85,5 +95,55 @@ export type FunctionResult = {
 
 export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
 
+/** What a topic finds of one kind: the first few, the best match first, and how many there are. */
+export type Found<T> = { first: T[]; total: number };
+
+/** What a topic finds: the concepts and the areas about it, and the functions and types whose name holds one of its words. */
+export type SearchResult = {
+  concepts: Found<Pick<ConceptEntry, "name" | "kind" | "body">>;
+  areas: Found<Pick<AreaEntry, "name" | "purpose">>;
+  hits: SearchHit[];
+};
+
 /** One database's diagram as the page reads it: the database asked for (null for the tables in none), its tables and links, and its Mermaid erDiagram text. */
 export type DiagramResult = { database: string | null; diagram: DatabaseDiagram; mermaid: string };
+
+/** A folder or a file of the graph, as the page opens it. */
+export type GraphPlace = { dir: string } | { file: string };
+
+/** A function, or a whole file when `qualifiedName` is empty, that an area or a concept names; `present` is false once the code is gone. */
+export type CodeAnchor = { path: string; qualifiedName: string; present: boolean };
+
+/** One area: `files` it holds, where each include pattern opens (`place` null when the graph holds nothing there), and the concepts that have a step in it. */
+export type AreaEntry = {
+  name: string;
+  purpose: string;
+  parent: string | null;
+  include: { pattern: string; place: GraphPlace | null }[];
+  exclude: string[];
+  /** The functions and classes it holds by name. */
+  placements: CodeAnchor[];
+  builtin: boolean;
+  status: string;
+  statusReason: string | null;
+  files: number;
+  concepts: { name: string; kind: string }[];
+};
+
+/** The areas, the built-in one last; `files` counts the whole repo's and `unplaced` those in no area. */
+export type AreasResult = { files: number; unplaced: number; areas: AreaEntry[] };
+
+/** One flow or rule: its steps in the order stored, and the main area of each step still there, each once. */
+export type ConceptEntry = {
+  name: string;
+  kind: string;
+  body: string;
+  /** `present` is false when the graph holds no such file. */
+  designPage: { path: string; heading: string | null; present: boolean } | null;
+  status: string;
+  statusReason: string | null;
+  steps: CodeAnchor[];
+  areas: string[];
+};
+
+export type ConceptsResult = { concepts: ConceptEntry[] };

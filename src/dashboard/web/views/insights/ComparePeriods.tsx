@@ -26,7 +26,7 @@ import {
 } from './compare.ts';
 import { durationWords, percentileBasis, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
-import { byMeasure } from './measure.ts';
+import { byMeasure, markedFigure } from './measure.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import type { InsightScope } from './reads.ts';
 
@@ -59,7 +59,7 @@ export function ValueCell({ measure, place, minSample, tip }: { measure: Compare
   return (
     <span className="flex flex-col">
       <span className="tabular-nums text-fg" title={tip}>
-        {valueWords(value, measure.unit, tally)}
+        {tally !== undefined && value !== null ? markedFigure(value, tally) : valueWords(value, measure.unit, tally)}
       </span>
       {p90 !== undefined && p90 !== null && <span className="text-xs text-fg-muted tabular-nums">p90 {durationWords(p90)}</span>}
       <span className="text-xs text-fg-muted">{tally ? '' : 'on '}{p90 === undefined || value === null ? basis : percentileBasis(basis, measure.basis.few, { name: '90th', value: p90, count: held.basis, minSample })}</span>

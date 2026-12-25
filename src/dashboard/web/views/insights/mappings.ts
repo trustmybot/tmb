@@ -7,7 +7,7 @@ import { type BarListItem, type ChartLink, type ChartTable, type Choice, type Co
 import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS, PULL_REQUESTS } from './format.ts';
 import { closedTasksLink, type DrillScope, runsLink } from './drill.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
+import { AMOUNT_COLUMNS, amountCells, amountFigure, coverageWords, DEFAULT_MEASURE, grouped, markedAmountTip, medianAmountTip, medianTokensTip, sourcedCoverage, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
 /** What every card shows besides its chart: its finding, its rows, and whether it has anything to draw. */
@@ -427,7 +427,7 @@ export function roleMeasureBars(read: InsightTime, measure: RoleMeasure, format:
   };
   const otherCells = (name: string) => {
     const { outputTokens, amount } = roleOf(name);
-    return measure === 'amount' ? [outputTokens.p50 === null ? NOT_MEASURED : exactCount(outputTokens.p50), coverageWords(amount.tally)] : [amountFigure(amount.p50, amount.tally), coverageWords(amount.tally)];
+    return measure === 'amount' ? [outputTokens.p50 === null ? NOT_MEASURED : exactCount(outputTokens.p50), sourcedCoverage(amount.tally)] : [amountFigure(amount.p50, amount.tally), sourcedCoverage(amount.tally)];
   };
   const measured = read.roles.map((r) => ({ role: r.role, spread: r[measure] })).filter((r): r is { role: string; spread: Spread & { p50: number; max: number } } => r.spread.count > 0 && r.spread.p50 !== null && r.spread.max !== null);
   const tokenMeasure = measure !== 'toolCalls';
@@ -828,7 +828,7 @@ export function issueTokens(read: InsightFlow, measure: UsageMeasure = DEFAULT_M
   const issuesWords = sampleWords(count, inTokens ? MEASURED_ISSUES : PRICED_ISSUES, read.minSample);
   return {
     buckets: inTokens
-      ? tokens.buckets.map((b) => ({ ...b, tip: amountTip(b.amount) }))
+      ? tokens.buckets.map((b) => ({ ...b, tip: markedAmountTip(b.amount) }))
       : amount.buckets.map((b) => ({ ...b, tip: view.other(b) })),
     markers: p50 === null ? [] : [{ label: 'median', value: p50 }],
     empty: count === 0,

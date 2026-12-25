@@ -1,11 +1,9 @@
-// The Code page's shared text helpers and navigation: links to a place, the breadcrumb and the search box.
-import { useState, type ReactNode } from 'react';
-import { useApi } from '../../api/index.ts';
+// The Code page's shared text helpers and navigation: links to a place and the breadcrumb.
+import type { ReactNode } from 'react';
 import { hrefWith, REPO_PARAM, useHashParam } from '../../shared/index.ts';
-import { ExpandingSearch } from '../../ui/index.ts';
-import { functionPlace, graphQuery, placeParams, type Place } from './address.ts';
+import { placeParams, type Place } from './address.ts';
 import { rootName } from './folders.ts';
-import type { CallCounts, Hit } from './types.ts';
+import type { Base, CallCounts } from './types.ts';
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const lines = (start: number | null, end: number | null) => (start === null ? '' : end === null || end === start ? `line ${start}` : `lines ${start}–${end}`);
@@ -20,6 +18,15 @@ export const placeHref = (place: Place) => hrefWith(placeParams(place), 'code');
 
 export function open(place: Place) {
   window.location.hash = placeHref(place);
+}
+
+/** The branch and commit the page's data was read at. */
+export function GraphFooter({ data }: { data: Base }) {
+  return (
+    <p className="text-xs text-fg-muted">
+      From the graph of {data.baseBranch} at {data.commit.slice(0, 7)}.
+    </p>
+  );
 }
 
 export const LINK = 'text-fg-link hover:underline';
@@ -57,30 +64,5 @@ export function Breadcrumb({ path, last }: { path: string; last?: ReactNode }) {
         </span>
       )}
     </nav>
-  );
-}
-
-export function Search({ repo }: { repo: string | null }) {
-  const [text, setText] = useState('');
-  const hits = useApi<{ hits: Hit[] }>(`graph/search?${graphQuery({ q: text }, repo)}`, { enabled: text.trim().length > 1, keepPrevious: true });
-  return (
-    <ExpandingSearch label="Find a function by name" placeholder="Find a function by name" value={text} onValueChange={setText} openWidth="28rem" className="relative">
-      {text.trim().length > 1 && hits.data && (
-        <ul aria-label="Functions found" className="absolute z-10 mt-1 max-h-80 w-full overflow-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) text-sm shadow-(--shadow-floating-small)">
-          {hits.data.hits.length === 0 && <li className="px-3 py-2 text-fg-muted">No function by that name.</li>}
-          {hits.data.hits.map((h) => (
-            <li key={h.id}>
-              <a className="block px-3 py-1.5 tmb-row-hover" href={placeHref(functionPlace(h))} onClick={() => setText('')}>
-                <span className={h.unnamed ? 'italic' : 'font-semibold'}>{h.name}</span>
-                <span className="block truncate text-xs text-fg-muted">
-                  {h.path}
-                  {h.line === null ? '' : `:${h.line}`}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </ExpandingSearch>
   );
 }
