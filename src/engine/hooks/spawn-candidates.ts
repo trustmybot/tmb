@@ -8,7 +8,8 @@ export type SpawnCandidate = { kind: "task" | "feature"; id: string; title: stri
 
 /**
  * The brief of a feature branch that waits for a review, null for one that does not. It waits when it takes a review and
- * a panel at its tip has no last verdict yet, or it has work on it and no review or waiver at its tip.
+ * a panel at its tip has no last verdict yet, or a finding a panel reported is not settled (panelWaitsAt), or it has
+ * work on it and no review or waiver at its tip.
  */
 export function briefToReview(store: Store, projectDir: string, feature: Feature): ReturnType<typeof featureBriefOf> | null {
   if (!takesReview(feature)) return null;

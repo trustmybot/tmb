@@ -22,7 +22,7 @@ const MIN_HOSTS = 2;
 const REPORT_MEANS =
   "You are one of several reviewers, each on its own host, who judge this same commit apart. Review the whole branch and hand in your findings with feature_review; they are a report, not the branch's verdict. The brief leaves out the branch's earlier reviews, and nothing here shows another reviewer's work: do not look for it.";
 const LAST_MEANS =
-  "The panel's reports are in, and your verdict alone counts. Settle each blocking finding in the checklist by a scenario you run or, for a contradiction in text, by the lines you quote. One shown to hold blocks. One shown not to hold is a note. Mark either done, with a note that says what you ran. One you can show neither way is not done, so the branch does not pass. Read each report's notes for one that should block. In your verdict, name with each blocking finding the hosts that found it, or yourself.";
+  "The panel's reports are in, and your verdict alone counts. Judge the checklist, not the whole range again: each panel reviewer already did. Settle each blocking finding in the checklist by a scenario you run or, for a contradiction in text, by the lines you quote. One shown to hold blocks. One shown not to hold is a note. Mark either done, with a note that says what you ran. One you can show neither way is not done, so the branch does not pass. Read each report's notes for one that should block. In your verdict, name with each blocking finding the hosts that found it, or yourself.";
 
 /** One report with the host and model of the run that wrote it. */
 type HostReport = { host: string; model: string | null; review: Review; run: Run | null };
@@ -55,10 +55,15 @@ const holdsPanel = (startable: readonly string[], host: string | null): boolean 
 const lastVerdictOf = (store: Store, feature: Feature, panel: Panel): Review | null =>
   store.listFeatureReviews(feature.id).findLast((review) => review.commitSha === panel.commit && review.createdAt >= panel.at) ?? null;
 
-/** Whether a panel at `tip` still waits for its last verdict, whatever verdict or waiver the tip had before it opened. */
+/**
+ * Whether `tip` waits for a verdict because of a panel, whatever verdict or waiver it had before: a panel there has no
+ * last verdict yet, or, with none there, a finding one reported is not settled. A verdict at `tip` that left a finding undone is a fail, which waits for rework.
+ */
 export function panelWaitsAt(store: Store, feature: Feature, tip: string): boolean {
   const panel = panelAt(feature, tip);
-  return panel !== null && lastVerdictOf(store, feature, panel) === null;
+  if (panel !== null) return lastVerdictOf(store, feature, panel) === null;
+  const last = store.listFeatureReviews(feature.id).at(-1);
+  return reportedSince(store, feature, last).length > 0 || (last?.commitSha !== tip && leftBy(last).length > 0);
 }
 
 /** The host and model of the run that wrote a report; the host is null when the record names none. */
@@ -68,21 +73,25 @@ function writerOf(store: Store, review: Review): { host: string | null; model: s
   return { host, model: run?.model ?? run?.requestedModel ?? null, run };
 }
 
+/** The findings of a panel that the verdict `last` could show neither way. */
+const leftBy = (last: Review | undefined): ReportedFinding[] => (last === undefined ? [] : findingsOf(last).flatMap(({ reported }) => reported ?? []));
+
+/** The blocking findings of every panel report recorded since the verdict `last`. */
+function reportedSince(store: Store, feature: Feature, last: Review | undefined): ReportedFinding[] {
+  const since = store.listPanelReports(feature.id).filter((report) => last === undefined || report.id > last.id);
+  return since.flatMap((report) => {
+    const { host, model } = writerOf(store, report);
+    return findingsOf(report).filter((finding) => finding.blocking).map(({ text }) => ({ by: `${host ?? "a host not known"}, ${modelName(model)}`, text }));
+  });
+}
+
 /**
  * The blocking findings the next verdict on the branch has to settle, at whatever tip: those of every report recorded
  * since the last pass or fail, and those that one could show neither way.
  */
 function findingsToSettle(store: Store, feature: Feature): ReportedFinding[] {
   const last = store.listFeatureReviews(feature.id).at(-1);
-  const left = last === undefined ? [] : findingsOf(last).flatMap(({ reported }) => reported ?? []);
-  const since = store.listPanelReports(feature.id).filter((report) => last === undefined || report.id > last.id);
-  return [
-    ...left,
-    ...since.flatMap((report) => {
-      const { host, model } = writerOf(store, report);
-      return findingsOf(report).filter((finding) => finding.blocking).map(({ text }) => ({ by: `${host ?? "a host not known"}, ${modelName(model)}`, text }));
-    }),
-  ];
+  return [...leftBy(last), ...reportedSince(store, feature, last)];
 }
 
 const settleItem = (reported: ReportedFinding): ReviewItem => ({
@@ -137,6 +146,20 @@ function waitsForOf({ settled, reported, missing, running }: PanelState): string
   const which = missing.map(({ host, why }) => `${host} (${why})`).join(", ");
   if (reported.length < MIN_HOSTS) return `reports from at least ${MIN_HOSTS} hosts, and ${reported.length} reported; no report yet from ${which}`;
   return running.length === 0 ? null : `the reviewer still running on ${running.map(({ host }) => host).join(", ")}`;
+}
+
+/** What the planner reads that the last reviewer waits for: with the reports in, a base that moved, since tmb would refuse the last verdict; null once one may start, and in a settled panel. */
+function lastWaitsFor(store: Store, dir: string, state: PanelState): string | null {
+  const { feature, panel, settled } = state;
+  const waits = waitsForOf(state);
+  if (waits !== null || settled !== null) return waits;
+  try {
+    requireTipHoldsBase(store, dir, feature, panel.commit, "the base moved since the panel opened and its last verdict would be refused");
+    return null;
+  } catch (error) {
+    if (!(error instanceof HandlerError)) throw error;
+    return `${error.message}. The reports are kept: there an ordinary review gets their blocking findings, or a new panel does, with a new yes`;
+  }
 }
 
 /** The part a reviewer on `host` has in the panel. Refuses a host with none now, saying what the panel waits for, and every host once it is settled. */
@@ -207,10 +230,10 @@ export function panelNote({ panel, reports, missing }: PanelState): Finding {
 /** What an agent may start in a panel now, and what it may start in place of a run that is dead. */
 type PanelStarts = Pick<PanelStatus, "starts" | "replacements">;
 
-/** The panel as the planner reads it, with what it may start now: nothing, for a reader that starts none. */
-export function panelStatusOf(state: PanelState, { starts, replacements }: PanelStarts = { starts: [], replacements: [] }): PanelStatus {
+/** The panel as the planner reads it, with what it may start now: nothing, for a reader that starts none; `dir` is its repo's folder. */
+export function panelStatusOf(store: Store, dir: string, state: PanelState, { starts, replacements }: PanelStarts = { starts: [], replacements: [] }): PanelStatus {
   const { panel, reports, missing } = state;
-  return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, settled: settledOf(state), waitsFor: waitsForOf(state), starts, replacements };
+  return { hosts: panel.hosts, approval: panel.approval, at: panel.at, reports: reports.map(countOf), missing, settled: settledOf(state), waitsFor: lastWaitsFor(store, dir, state), starts, replacements };
 }
 
 /**
@@ -223,7 +246,7 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
   if (state.settled !== null) return { starts: [], replacements: [] };
   const line = reviewLine(feature.name);
   const folderOf = (reportHost?: string) => openReviewWorktree(store, context.projectDir, feature, panel.commit, reportHost).worktree;
-  // The run to replace may be alive and at work in its folder, so one that stands is left as it is; the new reviewer's own brief cleans it.
+  // The run to replace may be alive and at work in its folder, so one that stands is left as it is; the new reviewer's own brief makes it anew when a tracked file changed there, and leaves untracked files.
   const folderKept = (host: string): string => {
     const folder = reviewWorktreePath(context.projectDir, feature, host);
     return existsSync(folder) ? folder : folderOf(host);
@@ -238,9 +261,9 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
   const starts = missing.filter(({ host }) => !running.some((each) => each.host === host) && startable.includes(host)).map(({ host }) => on("report", host, () => folderOf(host)));
   const replacements = running.map(({ host, runs }): PanelReplacement => {
     const which = runs.map((run) => run.id);
-    return { ...on("report", host, () => folderKept(host)), runs: which, when: `Only when ${which.length === 1 ? `run ${which[0]} is` : `runs ${which.join(", ")} are`} dead: this start ends ${which.length === 1 ? "it" : "them"}, and a reviewer still at work there could no longer hand in its report` };
+    return { ...on("report", host, () => folderKept(host)), runs: which, when: `Only when ${which.length === 1 ? `run ${which[0]} is` : `runs ${which.join(", ")} are`} dead: this start ends ${which.length === 1 ? "it" : "them"}, and a reviewer still at work there may have its report taken as the new run's, or refused` };
   });
-  if (waitsForOf(state) !== null) return { starts, replacements };
+  if (lastWaitsFor(store, featureDir(store, context.projectDir, feature), state) !== null) return { starts, replacements };
   // The last reviewer starts as any does, unless the host it would run on wrote no report and so has no last part.
   const usual = readSettings(store).role_hosts?.[REVIEWER] ?? actor.host;
   const reported = state.reported.filter((host) => startable.includes(host));

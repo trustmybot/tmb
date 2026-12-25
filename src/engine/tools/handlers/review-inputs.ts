@@ -73,7 +73,7 @@ export type PanelReplacement = PanelStart & { runs: string[]; when: string };
 
 /**
  * The panel as whoever is no reviewer reads it. `settled` says that its last verdict is recorded, null until then;
- * `waitsFor` what the last reviewer waits for, null once one may start and in a settled panel.
+ * `waitsFor` what the last reviewer waits for, or that the base moved so none starts, null once one may start and in a settled panel.
  */
 export type PanelStatus = { hosts: string[]; approval: string; at: string; reports: PanelReportCount[]; missing: MissingReport[]; settled: string | null; waitsFor: string | null; starts: PanelStart[]; replacements: PanelReplacement[] };
 /** The panel as a reviewer reads it: its part, and for the last one what each report holds beside the blocking findings of its checklist. */

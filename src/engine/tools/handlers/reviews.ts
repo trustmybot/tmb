@@ -65,7 +65,7 @@ export class FeatureReviewService {
     if (blockedBy !== undefined) {
       const dir = featureDir(store, this.context.projectDir, found);
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
-      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
+      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, dir, panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
     if (panel !== null) return this.panelBrief(found, brief, panel);
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand);
@@ -93,13 +93,15 @@ export class FeatureReviewService {
     const { store, actor, context } = this;
     const dir = featureDir(store, context.projectDir, found);
     const state = panelStateOf(store, found, panel);
-    const reviewRange = { ...reviewRangeOf(dir, [], brief.mergeBase, brief.tip, brief.base), why: "A panel review judges the whole branch, so this review reads from where the branch leaves its base branch to the tip." };
-    const shared = { ...brief, ...checksOf(store, found, brief.tip), reviewRange, ...docReviewOf(store, dir, reviewRange, brief.mergeBase, context) };
+    const sharedFor = (part: PanelPart) => {
+      const reviewRange = { ...reviewRangeOf(dir, [], brief.mergeBase, brief.tip, brief.base), why: PANEL_RANGE_WHY[part] };
+      return { ...brief, ...checksOf(store, found, brief.tip), reviewRange, ...docReviewOf(store, dir, reviewRange, brief.mergeBase, context) };
+    };
     if (actor.kind !== "agent" || actor.role !== "reviewer") {
-      const status = panelStatusOf(state, actor.kind === "agent" ? panelStartsOf(store, actor, context, state, brief.review.value) : undefined);
-      const last = status.settled === null && status.waitsFor === null;
-      const review = last ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
-      return { ...shared, panel: status, checklist: status.settled === null ? numbered(panelItemsOf(state, last ? "last" : "report")) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+      const status = panelStatusOf(store, dir, state, actor.kind === "agent" ? panelStartsOf(store, actor, context, state, brief.review.value) : undefined);
+      const part: PanelPart = status.settled === null && status.waitsFor === null ? "last" : "report";
+      const review = part === "last" ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
+      return { ...sharedFor(part), panel: status, checklist: status.settled === null ? numbered(panelItemsOf(state, part)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
     }
     const part = partOf(state, actor.host);
     if (part === "last") requireFresh(store, actor, state);
@@ -113,7 +115,7 @@ export class FeatureReviewService {
     // An earlier verdict names what the hosts of its panel found, so a report's brief holds none, nor whether one covers the tip.
     const waived = brief.coveredBy === "waiver";
     const apart: Partial<FeatureBrief> = part === "report" ? { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null } : {};
-    return { ...shared, ...apart, panel: panelRoleOf(state, part), checklist: numbered(panelItemsOf(state, part)), worktree: review.worktree, projectFolder: review.projectFolder, ...staleNote(review) };
+    return { ...sharedFor(part), ...apart, panel: panelRoleOf(state, part), checklist: numbered(panelItemsOf(state, part)), worktree: review.worktree, projectFolder: review.projectFolder, ...staleNote(review) };
   }
 
   async record(input: unknown): Promise<ReviewRecordResult> {
@@ -348,6 +350,12 @@ export class FeatureReviewService {
     return feature;
   }
 }
+
+/** Why a panel's reviewRange is the whole branch, for each part. */
+const PANEL_RANGE_WHY: Record<PanelPart, string> = {
+  report: "A panel review judges the whole branch, so this review reads from where the branch leaves its base branch to the tip.",
+  last: "The panel's reports judged this range, from where the branch leaves its base branch to the tip. It is there to look things up in: the last reviewer judges its checklist, not the range again.",
+};
 
 /** What a panel reviewer is told once its report is recorded. */
 const REPORT_NEXT = "your findings are recorded as this host's report to the panel review, which neither passes nor fails the branch: the panel's last reviewer decides. Your work on it is done";
