@@ -791,20 +791,23 @@ describe("roleCommand", () => {
       expect(flagValue(noCaps.argv, "--tools")).toBe("");
     });
 
-    test("interactiveCommand opens interactive claude for a local planner with simple system prompt, Skill tool, planner instruction and no -p/--agent/output/permissions", () => {
+    test("interactiveCommand opens interactive claude for a local planner in manual mode with tmb tools and the wired role start command allowed", () => {
       adapter.setup(project, BINARY);
       const planner = { name: "planner", model: "gpt-oss:20b", effort: "medium", server: SERVER };
       const { argv, env } = adapter.interactiveCommand!(planner, "fix the login bug", project, project);
 
-      expectSafeListFlags(argv, "--disallowedTools");
+      expectSafeListFlags(argv);
       expect(argv[1]).toBe("fix the login bug");
       expect(argv).not.toContain("-p");
       expect(argv).not.toContain("--agent");
       expect(argv).not.toContain("--output-format");
       expect(argv).not.toContain("--verbose");
-      expect(argv).not.toContain("--permission-mode");
-      expect(argv).not.toContain("--allowedTools");
       expect(argv).not.toContain("--disable-slash-commands");
+      expect(flagValue(argv, "--permission-mode")).toBe(LOCAL_RUN.plannerPermissionMode);
+      const allowedIndex = argv.indexOf("--allowedTools");
+      expect(allowedIndex).toBeGreaterThan(-1);
+      const allowed = argv.slice(allowedIndex + 1);
+      expect(allowed).toEqual(["mcp__tmb", `Bash('${BINARY[0]}' role start *)`]);
       expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
       expect(flagValue(argv, "--effort")).toBe("medium");
       expect(argv).toContain("--strict-mcp-config");
@@ -852,11 +855,25 @@ describe("roleCommand", () => {
         expect(disallowed.has(`mcp__tmb__${hidden}`)).toBe(true);
       }
 
+      // Multi-word wired command (such as running from source) is shell-quoted word by word.
+      const fromSource = [path.join(tmpdir(), "my bun", "bun"), path.join(tmpdir(), "tmb src", "cli.ts")];
+      adapter.setup(project, fromSource);
+      const sourceCmd = adapter.interactiveCommand!(planner, "plan it", project, project);
+      const sourceAllowed = sourceCmd.argv.slice(sourceCmd.argv.indexOf("--allowedTools") + 1);
+      expect(sourceAllowed).toEqual(["mcp__tmb", `Bash('${fromSource[0]}' '${fromSource[1]}' role start *)`]);
+
+      // With no wired tool server entry, the allowed rule falls back to the running program name.
+      const unwired = adapter.interactiveCommand!(planner, "", project, undefined);
+      const unwiredAllowed = unwired.argv.slice(unwired.argv.indexOf("--allowedTools") + 1);
+      expect(unwiredAllowed[0]).toBe("mcp__tmb");
+      expect(unwiredAllowed[1]).toMatch(/^Bash\(\S+ role start \*\)$/);
+
       // With no opening words and no effort, neither is passed.
       const bare = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "", project, project);
       expect(bare.argv[0]).toBe("claude");
       expect(bare.argv[1]).toBe("--model");
       expect(bare.argv).not.toContain("--effort");
+      expectSafeListFlags(bare.argv);
     });
   });
 });

@@ -949,13 +949,15 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     }
   });
 
-  test.skipIf(!POSIX)("starts an interactive local planner on claude-code with inherited stdio, scrubbed credentials, TMB_LOCAL_* env, no claimed run, and records local model/provider/no price", async () => {
-    withStore((store) => {
+  test.skipIf(!POSIX)("starts an interactive local planner on claude-code with inherited stdio, manual mode, allowed tmb/role-start tools, scrubbed credentials, TMB_LOCAL_* env, no claimed run, and records local model/provider/no price", async () => {
+    const task = withStore((store) => {
       writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
+      return appendOpenTask(store, project, PLANNER);
     });
     adapterById("claude-code").setup(project, [process.execPath, CLI_ENTRY]);
 
     const seenFile = path.join(project, "planner-seen.json");
+    const briefFile = path.join(project, "planner-brief.json");
     const transcriptFile = path.join(project, "planner-transcript.jsonl");
     const binDir = path.join(project, "local-planner-bin");
     mkdirSync(binDir, { recursive: true });
@@ -989,6 +991,14 @@ const hook = (name: string, payload: Record<string, unknown>) =>
 hook("session-start", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionStart", transcript_path: ${JSON.stringify(transcriptFile)}, source: "startup", model: "claude-opus-4-6" });
 hook("user-prompt-submit", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "UserPromptSubmit", transcript_path: ${JSON.stringify(transcriptFile)}, prompt: "hello" });
 hook("session-end", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionEnd", transcript_path: ${JSON.stringify(transcriptFile)} });
+const mcpInput = [
+  JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "claude-stand-in", version: "1.0.0" } } }),
+  JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+  JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "task_brief", arguments: { id: ${JSON.stringify(task)}, role: "planner" } } }),
+].join("\\n") + "\\n";
+const mcp = spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(CLI_ENTRY)}, "mcp", "--host", "claude-code"], { cwd, env: process.env, input: mcpInput, encoding: "utf8", timeout: 15_000 });
+const mcpLines = mcp.stdout.trim().split("\\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as { id?: number; result?: { content?: { text?: string }[] } });
+writeFileSync(${JSON.stringify(briefFile)}, mcpLines.find((msg) => msg.id === 2)?.result?.content?.[0]?.text ?? "{}");
 writeFileSync(${JSON.stringify(seenFile)}, JSON.stringify({
   cwd,
   args: process.argv.slice(2),
@@ -1052,8 +1062,14 @@ process.exit(42);
     expect(args).not.toContain("-p");
     expect(args).not.toContain("--agent");
     expect(args).not.toContain("--output-format");
-    expect(args).not.toContain("--permission-mode");
     expect(args).not.toContain("--disable-slash-commands");
+    expect(args[args.indexOf("--permission-mode") + 1]).toBe("manual");
+    const allowed = args.slice(args.indexOf("--allowedTools") + 1);
+    expect(allowed[0]).toBe("mcp__tmb");
+    const allowedPrefix = /^Bash\((.+) \*\)$/.exec(allowed[1] ?? "")?.[1];
+    expect(allowedPrefix).toBeDefined();
+    const brief = JSON.parse(readFileSync(briefFile, "utf8")) as { startOn?: { command: string } };
+    expect(brief.startOn?.command.startsWith(`${allowedPrefix} `)).toBe(true);
     expect(args[args.indexOf("--tools") + 1]).toBe("Read,Edit,Write,Bash,Skill");
     expect(args[args.indexOf("--append-system-prompt") + 1]).toContain('pass role "planner"');
 

@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, localRoleInstruction, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, localRoleInstruction, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
@@ -260,8 +260,9 @@ function localRoleCommand(
  * Interactive `claude` for a local planner session (trustmybot/tmb#1117): shares the local server
  * environment, credential scrubbing, `modelOverrides` and strict MCP wiring of `localRoleCommand`,
  * adds `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=1` and `--append-system-prompt`, keeps `Skill` beside
- * `Read,Edit,Write,Bash`, and leaves out `-p`, `--agent`, output format, permission mode and
- * `--disable-slash-commands`.
+ * `Read,Edit,Write,Bash`, starts in `manual` permission mode with `--allowedTools` pre-allowing
+ * tmb's own tools and the session's `role start` command, and leaves out `-p`, `--agent`, output
+ * format and `--disable-slash-commands`.
  */
 export function interactiveCommand(
   role: RoleRun,
@@ -271,16 +272,19 @@ export function interactiveCommand(
   parts: { settings?: SettingsFile; toolServer?: ToolServer } = {},
 ): HostCommand {
   if (role.server === undefined) throw new Error("interactiveCommand requires a local server");
+  const toolServer = parts.toolServer ?? new ToolServer();
   const { env, inlineSettings, entry, disallowed, instruction } = localSetup(
     role as RoleRun & { readonly server: string },
     false,
     projectDir,
     parts.settings ?? new SettingsFile(),
-    parts.toolServer ?? new ToolServer(),
+    toolServer,
     { [LOCAL_RUN.simpleSystemPromptVar]: "1" },
   );
-  // List flags (--mcp-config, --tools, --disallowedTools) are separated by non-list flags, with
-  // --disallowedTools last so it never consumes a positional prompt.
+  const wired = projectDir === undefined ? null : toolServer.wiredCommand(projectDir);
+  const allowedTools = [...LOCAL_RUN.plannerAllowedTools, `Bash(${startOnCommandPrefix(wired ?? undefined)} *)`];
+  // List flags (--mcp-config, --tools, --disallowedTools, --allowedTools) are separated by non-list
+  // flags, with the prompt before all of them and --allowedTools last so none consumes the prompt.
   const argv = [
     HOST_COMMAND,
     ...(prompt.trim() === "" ? [] : [prompt]),
@@ -296,6 +300,10 @@ export function interactiveCommand(
     ROLE_RUN.appendSystemPrompt,
     instruction,
     ...(disallowed.length === 0 ? [] : [ROLE_RUN.disallowedTools, disallowed.join(",")]),
+    ROLE_RUN.permissionMode,
+    LOCAL_RUN.plannerPermissionMode,
+    ROLE_RUN.allowedTools,
+    ...allowedTools,
   ];
   return { argv, env };
 }

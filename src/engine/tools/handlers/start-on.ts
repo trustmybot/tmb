@@ -104,8 +104,16 @@ export function hostStartOf(
     startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", actor.host] : [])], tmbCommand);
 }
 
+/** The fixed subcommand words every `startOn` command puts after the tmb program. */
+const ROLE_START_WORDS = ["role", "start"] as const;
+
+/** The shell-quoted prefix every `startOn` command opens with: `<command> role start`. */
+export function startOnCommandPrefix(tmbCommand: readonly string[] = [runningName()]): string {
+  return [...tmbCommand, ...ROLE_START_WORDS].map(shellWord).join(" ");
+}
+
 /** The command that starts `role` on `host` in `folder`: `flags` follow its start line. */
 export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()]): StartOn {
-  const argv = [...tmbCommand, "role", "start", role, startLine, ...flags];
+  const argv = [...tmbCommand, ...ROLE_START_WORDS, role, startLine, ...flags];
   return { host, command: argv.map(shellWord).join(" "), argv, folder };
 }

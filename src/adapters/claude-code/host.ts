@@ -121,6 +121,8 @@ export const ROLE_RUN = {
   appendSystemPrompt: "--append-system-prompt",
   disableSlashCommands: "--disable-slash-commands",
   disallowedTools: "--disallowedTools",
+  permissionMode: "--permission-mode",
+  allowedTools: "--allowedTools",
   output: ["--output-format", "stream-json", "--verbose"],
   permissions: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", `mcp__${SERVER_KEY}`],
 } as const;
@@ -145,6 +147,10 @@ export const LOCAL_RUN = {
   maxOutputTokens: 12_000,
   /** Claude Code's built-in tools for an interactive planner running on a local model (trustmybot/tmb#1117). */
   plannerBuiltInTools: ["Read", "Edit", "Write", "Bash", "Skill"] as readonly string[],
+  /** Permission mode for a local interactive planner: manual avoids Claude Code's default auto mode stalling on the local server. */
+  plannerPermissionMode: "manual",
+  /** Pre-allowed tool rules for a local interactive planner, before the dynamic Bash role-start rule. */
+  plannerAllowedTools: [`mcp__${SERVER_KEY}`] as readonly string[],
   /** Environment variable that trims Claude Code's default system prompt for a local interactive planner. */
   simpleSystemPromptVar: "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT",
   /** How a local planner on Claude Code starts a worker or reviewer: through Bash in the background. */
